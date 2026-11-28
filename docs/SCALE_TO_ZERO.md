@@ -88,6 +88,16 @@ SQL writes through the same ingress and acknowledged a new write.
 The controlled interval from the cut through the confirmed replacement
 write was 30.56 seconds, including the deliberate fencing hold.
 
+A planned cross-version handoff used the same three hosts. The router
+held the transfer until its admitted Pi connection closed. The Pi's
+worker stopped and unmounted the volume before the storage claim.
+A request queued during the handoff returned the acknowledged value
+on AtlasServer. The replacement also recovered the document and SQL
+row and acknowledged a new write. Through the same ingress, a
+neighboring project completed 85 requests without errors. The operation
+took 15.20 seconds. The old and new binary SHA-256 prefixes were
+`0c78fed3d219fa98` and `f269e398143b9d0f`.
+
 The systemd router wakes a local project worker on demand, probes project
 readiness over hybrid TLS, and suspends idle workers after routed
 connections drain. One controller owns a project while routing is active.

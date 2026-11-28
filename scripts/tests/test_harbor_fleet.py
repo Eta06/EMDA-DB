@@ -4,6 +4,7 @@ import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest.mock import MagicMock, patch
@@ -11,8 +12,8 @@ from pathlib import Path
 
 DEPLOY = Path(__file__).resolve().parents[2] / "deploy" / "harbor"
 sys.path.insert(0, str(DEPLOY))
-from fleet_lifecycle import FleetProject, LifecycleError
-from route import Route
+from fleet_lifecycle import FleetProject, LifecycleError, request_routed_move
+from route import Route, control_server
 
 
 class FleetTest(unittest.TestCase):
@@ -127,6 +128,57 @@ class FleetTest(unittest.TestCase):
             self.assertEqual(self.controller().operate("status"),
                              {"owner": "beta", "target": None, "epoch": 2})
             self.assertEqual(self.calls[-2:], [("claim", "beta", 2), ("ensure", "beta", 2)])
+
+    def test_planned_transfer_drains_connections_and_drives_the_existing_router(self):
+        settings = {"preferred_worker": "alpha", "port": 19999, "idle_seconds": None,
+                    "connection_seconds": 5, "ready_timeout_seconds": 2}
+        route = Route(self.controller(), settings, lambda *_: True)
+        control = self.root / "move.sock"
+        results = []
+        errors = []
+
+        def move():
+            try:
+                results.append(request_routed_move(control, "library", "beta", 4))
+            except Exception as error:
+                errors.append(error)
+
+        with control_server(control, route), patch("route.socket.create_connection", return_value=MagicMock()):
+            with self.assertRaises(LifecycleError):
+                request_routed_move(control, "neighbor", "beta", 4)
+            self.assertIsNone(self.owner)
+            with route.connect():
+                self.assertEqual(route.endpoint[0], "10.0.0.2")
+                mover = threading.Thread(target=move)
+                mover.start()
+                deadline = time.monotonic() + 2
+                while not route.moving and time.monotonic() < deadline:
+                    time.sleep(0.01)
+                self.assertTrue(route.moving)
+                self.assertEqual(self.calls, [("claim", "alpha", 1), ("ensure", "alpha", 1)])
+            mover.join(5)
+            self.assertFalse(mover.is_alive())
+            self.assertEqual(errors, [])
+            self.assertEqual(results, [{"owner": "beta", "epoch": 2}])
+            self.assertEqual(self.calls[-3:], [("sleep", "alpha", 1), ("claim", "beta", 2),
+                                              ("ensure", "beta", 2)])
+            with route.connect():
+                self.assertEqual(route.endpoint[0], "10.0.0.3")
+
+    def test_planned_transfer_with_lost_claim_reply_keeps_the_epoch_pending(self):
+        settings = {"preferred_worker": "alpha", "port": 19999, "idle_seconds": None,
+                    "connection_seconds": 5, "ready_timeout_seconds": 2}
+        route = Route(self.controller(), settings, lambda *_: True)
+        self.assertEqual(route.open_endpoint()[0], "10.0.0.2")
+        self.drop_reply = True
+        with self.assertRaisesRegex(LifecycleError, "reply lost"):
+            route.move("beta")
+        self.assertIsNone(route.endpoint)
+        self.assertFalse(route.moving)
+        self.assertEqual(self.controller().operate("status"),
+                         {"owner": "alpha", "target": "beta", "epoch": 2})
+        self.assertEqual(route.move("beta"), {"owner": "beta", "epoch": 2})
+        self.assertEqual(self.calls.count(("sleep", "alpha", 1)), 1)
 
     def test_stale_provider_response_leaves_the_durable_intent_pending(self):
         project = self.controller(lambda *_: {"epoch": 0, "owner": "beta", "active": False})

@@ -64,6 +64,8 @@ class Route:
         self.now = now
         self.pause = pause
         self.lock = threading.Lock()
+        self.drained = threading.Condition(self.lock)
+        self.moving = False
         self.active = 0
         self.last_request = now()
         self.endpoint = None
@@ -134,9 +136,15 @@ class Route:
 
     @contextmanager
     def connect(self):
+        deadline = self.now() + self.settings["connection_seconds"]
         if not self.lock.acquire(timeout=self.settings["connection_seconds"]):
             raise LifecycleError("Timed out waiting for a project route")
         try:
+            while self.moving:
+                left = deadline - self.now()
+                if left <= 0:
+                    raise LifecycleError("Timed out waiting for a planned worker transfer")
+                self.drained.wait(left)
             endpoint = self.open_endpoint()
             self.active += 1
         finally:
@@ -157,13 +165,49 @@ class Route:
             with self.lock:
                 self.active -= 1
                 self.last_request = self.now()
+                if self.active == 0:
+                    self.drained.notify_all()
+
+    def move(self, worker):
+        if worker not in self.project.workers:
+            raise LifecycleError("Unknown replacement worker")
+        deadline = self.now() + self.settings["connection_seconds"]
+        if not self.lock.acquire(timeout=self.settings["connection_seconds"]):
+            raise LifecycleError("Timed out waiting to drain the project route")
+        try:
+            if self.moving:
+                raise LifecycleError("A planned worker transfer is already in progress")
+            self.moving = True
+            try:
+                while self.active:
+                    left = deadline - self.now()
+                    if left <= 0:
+                        raise LifecycleError("Timed out draining active project connections")
+                    self.drained.wait(left)
+                state = self.project.operate("status")
+                if state["target"] is not None and state["target"] != worker:
+                    raise LifecycleError("Reconcile the recorded transfer before changing destination")
+                self.endpoint = None
+                self.retry_after = 0
+                self.unreachable = None
+                if state["target"] is None and state["owner"] != worker:
+                    self.project.operate("sleep")
+                replacement = self.project.operate("move", worker)
+                self.endpoint = self.wait_ready(replacement)
+                return {"epoch": replacement["epoch"], "owner": worker}
+            finally:
+                self.moving = False
+                self.last_request = self.now()
+                self.drained.notify_all()
+        finally:
+            self.lock.release()
 
     def sleep_if_idle(self):
         interval = self.settings["idle_seconds"]
         if interval is None or not self.lock.acquire(blocking=False):
             return
         try:
-            if self.active or self.now() - self.last_request < interval:
+            if self.moving or self.active or self.now() - self.last_request < interval:
                 return
             self.endpoint = None
             try:
@@ -238,6 +282,46 @@ class Handler(socketserver.BaseRequestHandler):
         except (OSError, LifecycleError, ValueError, KeyError, TypeError):
             # Avoid logging payloads, credentials or provider responses.
             print("Harbor connection could not be routed or completed", file=sys.stderr)
+
+
+class ControlHandler(socketserver.StreamRequestHandler):
+    def handle(self):
+        try:
+            self.request.settimeout(5)
+            line = self.rfile.readline(99)
+            if not re.fullmatch(rb"[a-z0-9-]{1,48} [a-z0-9-]{1,48}\n", line):
+                raise LifecycleError("Invalid transfer request")
+            project, worker = line.decode("ascii").split()
+            route = self.server.route
+            if project != route.project.config["project"]:
+                raise LifecycleError("Control socket belongs to a different project")
+            result = route.move(worker)
+        except (OSError, LifecycleError, ValueError):
+            result = {"error": "Planned worker transfer could not be confirmed"}
+        try:
+            self.wfile.write(json.dumps(result).encode("ascii") + b"\n")
+        except OSError:
+            pass
+
+
+@contextmanager
+def control_server(path, route):
+    if path is None:
+        yield
+        return
+    validate_socket_directory(path.parent, None)
+    remove_stale_socket(path)
+    with socketserver.UnixStreamServer(str(path), ControlHandler) as server:
+        path.chmod(0o600)
+        server.route = route
+        thread = threading.Thread(target=server.serve_forever)
+        thread.start()
+        try:
+            yield
+        finally:
+            server.shutdown()
+            thread.join()
+            path.unlink()
 
 
 def read_private(path, limit):
@@ -338,7 +422,8 @@ def load_systemd_config(path):
     return config
 
 
-def run(project_id, project, volume_limit, lock_key, settings, socket_path, lock_directory):
+def run(project_id, project, volume_limit, lock_key, settings, socket_path, lock_directory,
+        control_path=None):
     from emda_db import Client, ConnectError, ResponseUnknownError, ServerError
 
     token = read_private(Path(settings["probe_token_file"]), 128).decode("ascii").strip()
@@ -374,7 +459,7 @@ def run(project_id, project, volume_limit, lock_key, settings, socket_path, lock
     with lock_volume(lock_directory, lock_key):
         os.umask(0o077)
         remove_stale_socket(socket_path)
-        with Server(str(socket_path), route) as server:
+        with Server(str(socket_path), route) as server, control_server(control_path, route):
             if ingress_gid is not None:
                 if socket_path.lstat().st_gid != ingress_gid:
                     socket_path.unlink()
@@ -401,7 +486,11 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--systemd", action="store_true", help="manage a local emda-server@ unit")
     mode.add_argument("--fleet", action="store_true", help="manage a project across a private fleet")
+    parser.add_argument("--control-socket", type=Path, help="private socket for planned fleet transfers")
     args = parser.parse_args()
+    if args.control_socket is not None and (
+            not args.fleet or args.control_socket.resolve() == args.socket.resolve()):
+        parser.error("planned transfer control requires a separate private fleet socket")
     try:
         if args.systemd:
             config = load_systemd_config(args.project)
@@ -423,7 +512,7 @@ def main():
             limit = config["max_volume_gib"] * (1 << 30)
             workers = config["workers"]
         run(config["project"], project, limit, lock_key, settings_from(args.route, workers, args.fleet),
-            args.socket, args.lock_directory)
+            args.socket, args.lock_directory, args.control_socket)
     except (OSError, ValueError, ImportError, LifecycleError):
         print("Harbor router could not start with the supplied configuration", file=sys.stderr)
         return 1

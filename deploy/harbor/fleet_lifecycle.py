@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import re
+import socket
 import stat
 import subprocess
 import sys
@@ -183,16 +184,49 @@ class FleetProject:
             raise LifecycleError("Fleet provider reported ambiguous ownership")
 
 
+def request_routed_move(path, project, worker, timeout):
+    if not valid_id(project) or not valid_id(worker):
+        raise LifecycleError("Invalid planned worker transfer")
+    parent = path.parent.lstat()
+    endpoint = path.lstat()
+    if (not stat.S_ISDIR(parent.st_mode) or not stat.S_ISSOCK(endpoint.st_mode)
+            or any(info.st_uid != os.geteuid() or info.st_mode & 0o077
+                   for info in (parent, endpoint))):
+        raise LifecycleError("Expected a private fleet control socket")
+    with socket.socket(socket.AF_UNIX) as control:
+        control.settimeout(timeout)
+        control.connect(str(path))
+        control.sendall(f"{project} {worker}\n".encode("ascii"))
+        with control.makefile("rb") as response:
+            raw = response.readline(513)
+    if len(raw) > 512 or not raw.endswith(b"\n"):
+        raise LifecycleError("Unconfirmed planned worker transfer")
+    result = json.loads(raw)
+    if (not isinstance(result, dict) or set(result) != {"owner", "epoch"}
+            or result["owner"] != worker or type(result["epoch"]) is not int
+            or not 0 < result["epoch"] < 1 << 63):
+        raise LifecycleError("Unconfirmed planned worker transfer")
+    return result
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("config", type=Path)
     parser.add_argument("directory", type=Path)
     parser.add_argument("action", choices=("status", "move"))
     parser.add_argument("worker", nargs="?")
+    parser.add_argument("--router-control", type=Path)
+    parser.add_argument("--control-timeout", type=int, default=120)
     args = parser.parse_args()
+    if args.router_control and (args.action != "move" or not 1 <= args.control_timeout <= 900):
+        parser.error("router control requires move and a valid deadline")
     try:
         config = load_config(args.config)
         check_authority_volume(config, args.directory)
+        if args.router_control:
+            print(json.dumps(request_routed_move(args.router_control, config["project"],
+                                                args.worker, args.control_timeout), sort_keys=True))
+            return 0
         with lock_volume(args.directory, f"fleet-{config['project']}"):
             project = FleetProject(config, args.directory, call_provider(config["provider"]))
             print(json.dumps(project.operate(args.action, args.worker), sort_keys=True))

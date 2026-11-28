@@ -30,9 +30,27 @@ Run the router with `--fleet` for projects whose storage provider can fence
 one worker and attach the same volume to another. Provision a single
 controller with durable local storage for its private lock and state directory.
 The router selects `preferred_worker` on first allocation and wakes the
-recorded owner thereafter. To move a project, drain the router, then run
-`python3 deploy/harbor/fleet_lifecycle.py project.json ./harbor-locks move beta`
-and restart the router. Use `status` to inspect a pending transfer.
+recorded owner thereafter.
+
+For a planned version handoff, install the replacement binary on the
+target worker with a compatible on-disk format and client protocol.
+Start the router with `--fleet --control-socket ./operator/library.sock`
+in addition to its usual arguments. Create the `operator` directory
+with mode 0700 under the router account.
+
+```sh
+python3 deploy/harbor/fleet_lifecycle.py project.json ./harbor-locks move beta \
+  --router-control ./operator/library.sock --control-timeout 120
+```
+
+The router finishes admitted connections and holds new connections within
+their route timeout. It stops the old worker, confirms storage ownership
+on the replacement, and checks authenticated readiness before admitting
+traffic there. Harbor ingress and other project routes stay up. Set the
+connection and client deadlines to cover the measured transition window.
+Retry an interrupted control request with the same target. It reconciles
+the durable intent if the original response was lost. The offline
+`move` command can still be used after stopping the project router.
 
 ```json
 {
