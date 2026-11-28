@@ -115,8 +115,21 @@ in front of a disposable NBD export. A new provider process rejected a
 lower-term stop at the same epoch. After the backend moved the export,
 the Pi's direct write failed. AtlasServer read the data written before the
 fence, found the attempted stale sector empty and wrote that sector itself.
-The drill used a single storage host. The redundant storage topology
-and combined controller-and-storage failure drill remain open.
+The drill used a single storage host.
+
+The combined drill ran two Harbor controllers with a three-host mutual
+TLS etcd quorum and the persisted term fence on RyzenServer. The backend
+first refused to revoke the Pi's export. AtlasServer did not attach the
+volume and the Pi still acknowledged a write. After the backend fenced
+the export, the harness discarded the claim reply and isolated the
+first controller from quorum. The second reconciled the pending transfer
+at epoch 2. The Pi's stale write failed and AtlasServer recovered the
+acknowledged KV values, document and SQL row through Harbor ingress.
+AtlasServer then acknowledged a new write. The provider rejected a
+same-epoch stop carrying the former controller's term. The interval from
+the dropped reply to the verified replacement write was 29.17 seconds.
+This drill used one storage host. A redundant block backend and its
+behavior under storage-node loss still need qualification.
 
 The systemd router wakes a local project worker on demand, probes project
 readiness over hybrid TLS, and suspends idle workers after routed
