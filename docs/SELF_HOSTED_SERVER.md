@@ -536,6 +536,33 @@ store, add `--store-key-file destination-store.key` to the restore command.
 Archive and live store keys can be independent. The native restore stage
 contains ciphertext throughout.
 
+### Maintenance on the project volume
+
+The Linux `emda-maintenance@.service` job uses the same project account
+and bounded ext filesystem as the worker. Provision the project mount and
+its `data` and `sql` stores before running jobs. Install the unit with
+the server template and keep the 32-byte archive key in the project's
+operator-owned `live/` directory as `archive.key`. Give it mode 0600
+and assign it to the project service UID. The service sees this
+directory through a read-only bind mount.
+
+Drain the project before capturing a consistent offline backup. Save
+the operator's maintenance request as `maintenance.json` alongside
+that instance's `server.json` and start `emda-maintenance@PROJECT.service`.
+
+```json
+{"store":"data","name":"daily-2026-11-28","job":{"operation":"backup","max_file_bytes":10485760,"max_log_scan_bytes":67108864}}
+```
+
+Use `store: "sql"` for the SQL log. For a restore use `operation: "restore"`
+with `max_log_bytes` and `max_log_scan_bytes`. The tool uses `archives/`
+and publishes restores under `recovery/`, both on the project volume.
+It rejects a missing or oversized mount, invalid names and off-volume
+directories. Restored stores stay separate until explicit operator activation.
+The maintenance unit limits a job to 256 MiB and half a CPU. Budget the
+worker's 512 MiB separately if it may run alongside maintenance.
+An off-host backup copy needs a separate retention quota on its destination.
+
 ### Encrypt a standalone checkpoint
 
 To export an encrypted index checkpoint without a plaintext staging file,

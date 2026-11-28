@@ -686,6 +686,33 @@ fn check_wake_deadline(deadline: Option<Instant>) -> io::Result<()> {
 }
 
 impl Config {
+    pub fn maintenance_volume(&self) -> io::Result<(PathBuf, Option<&Path>)> {
+        let [spec] = self.projects.as_slice() else {
+            return Err(config_error("maintenance requires exactly one project"));
+        };
+        validate_id(&spec.id)?;
+        ensure_private_directory(&self.data_root)?;
+        let max_bytes = spec
+            .max_volume_bytes
+            .filter(|value| *value > 0)
+            .ok_or_else(|| config_error("maintenance requires a bounded project volume"))?;
+        let path = self.data_root.join(&spec.id);
+        ensure_private_directory(&path)?;
+        let device = path.metadata()?.dev();
+        if device == self.data_root.metadata()?.dev() {
+            return Err(config_error(
+                "maintenance requires a dedicated project filesystem",
+            ));
+        }
+        VolumeGuard {
+            device,
+            max_bytes,
+            luks2_uuid: spec.luks2_volume_uuid.clone(),
+        }
+        .verify(&path)?;
+        Ok((path, spec.store_key_file.as_deref()))
+    }
+
     pub fn open_projects(&self) -> Result<HostedProjects, Box<dyn std::error::Error>> {
         if !(1..=128).contains(&self.max_connections)
             || !(100..=60_000).contains(&self.timeout_ms)

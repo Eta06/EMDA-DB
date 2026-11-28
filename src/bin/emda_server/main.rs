@@ -2,6 +2,7 @@
 
 mod encrypted_backup;
 mod harbor_ingress;
+mod maintenance;
 mod project;
 mod protocol;
 
@@ -476,11 +477,14 @@ fn main() -> ExitCode {
             || command == "encrypted-backup"
             || command == "encrypted-restore"
             || command == "encrypted-checkpoint"
+            || command == "project-maintenance"
         {
             let result = if command == "keys" {
                 project::keys::run(rest)
             } else if command == "key-accounts" {
                 project::key_api::manage_accounts(rest)
+            } else if command == "project-maintenance" {
+                maintenance::run(rest)
             } else if command == "encrypted-backup"
                 || command == "encrypted-restore"
                 || command == "encrypted-checkpoint"
