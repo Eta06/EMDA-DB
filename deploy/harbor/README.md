@@ -1,4 +1,31 @@
-# Harbor EC2 worker lifecycle
+# Harbor worker lifecycle
+
+Harbor runs the managed service on our own Linux fleet. Use the systemd
+worker controller for a single host. Install the repository's
+`emda-server@.service` template and provision a dedicated, bounded ext4
+mount for each project. Give each instance its own credentials, TLS
+identity, data volume and loopback port. Run one router per project. Give
+the controller permission to start and stop only that project's unit.
+
+```json
+{"project":"library","max_volume_bytes":5000000000,"timeout_seconds":60}
+```
+
+Save this as a mode `0600` project configuration and set
+`preferred_worker` to `local` in the router configuration.
+
+```sh
+PYTHONPATH=./sdk/python python3.15 deploy/harbor/route.py --systemd \
+  ./project.json ./route.json ./private/library.sock ./harbor-locks
+```
+
+The controller confirms the unit's process state and the router checks
+authenticated database readiness before forwarding requests. The
+[scale-to-zero evidence](../../docs/SCALE_TO_ZERO.md) records the independent
+storage drill for a cross-host transfer. Automatic fleet placement and a
+distributed fencing authority remain future work.
+
+## Optional EC2/EBS controller
 
 The operator controller runs `status`, `sleep`, `wake` and `move` for a
 project on one encrypted, single-attachment EBS gp3 volume. AWS API state
@@ -129,6 +156,7 @@ workers. The routing probe credential may stay worker-only.
       "id": "library",
       "socket": "/run/emda-harbor/library/library.sock",
       "router_uid": 991,
+      "max_in_flight": 8,
       "server_name": "library.internal",
       "ca_file": "/etc/emda/harbor/library-ca.pem"
     }
@@ -160,3 +188,9 @@ returns `unavailable`. A failure after sending starts can return
 `outcome_unknown`. The ingress never retries a request. Allow the SDK
 deadline to cover the ingress deadline and response window when possible.
 A worker start may continue after a client connection expires.
+
+Each authenticated project has its own `max_in_flight` limit, held
+through sending the response. The default on a shared ingress is half the
+global connection limit. A saturated project returns `busy` before
+opening the router socket. Unauthenticated TLS connections still share
+the listener's connection budget.

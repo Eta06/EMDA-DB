@@ -1,15 +1,17 @@
 import socket
+import subprocess
 import sys
 import tempfile
 import threading
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 from test_harbor_ebs_lifecycle import Provider
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "deploy" / "harbor"))
 from ebs_lifecycle import EbsProject, LifecycleError
-from route import Route, Server, remove_stale_socket, validate_socket_directory
+from route import Route, Server, SystemdProject, remove_stale_socket, validate_socket_directory
 
 
 class RoutingTest(unittest.TestCase):
@@ -112,3 +114,21 @@ class RoutingTest(unittest.TestCase):
             path.chmod(0o2730)
             with self.assertRaises(LifecycleError):
                 validate_socket_directory(path, group)
+
+    def test_local_worker_requires_confirmed_process_state(self):
+        project = SystemdProject({"project": "library", "timeout_seconds": 2})
+        states = ["ActiveState=active\nMainPID=52\n", "ActiveState=inactive\nMainPID=0\n",
+                  "ActiveState=active\nMainPID=0\n"]
+
+        def systemctl(args, **kwargs):
+            self.assertEqual(args[0], "/usr/bin/systemctl")
+            self.assertEqual(args[-1], "emda-server@library.service")
+            self.assertGreater(kwargs["timeout"], 0)
+            result = states.pop(0) if args[2] == "show" else ""
+            return subprocess.CompletedProcess(args, 0, stdout=result)
+
+        with patch("route.subprocess.run", side_effect=systemctl):
+            self.assertEqual(project.operate("ensure", "local"), {"host": "127.0.0.1"})
+            self.assertIsNone(project.operate("sleep"))
+            with self.assertRaises(LifecycleError):
+                project.operate("ensure", "local")

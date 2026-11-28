@@ -173,12 +173,13 @@ The [failure and recovery matrix](FOUNDATION_FAILURE_MATRIX.md) maps current evi
 - [x] Repeat four-client mixed and write-only measurements with [100,000 initialized keys](100K_ENGINE_COMPARISON_2026_11_06.md) against SQLite, PostgreSQL and MongoDB. All 16 runs completed; SQLite retained lower sampled median write latency. Two runs per configuration on a shared VM do not establish general rankings, cold recovery or total resource bounds.
 - [x] Repeat a [small process-crash check](CROSS_ENGINE_PROCESS_CRASH_2026_11_06.md) across the prototype and ten comparison configurations with fresh data. All 22 runs recovered the expected acknowledged inserts, updates and deletes. The pilot's missing FoundationDB library and successful retry are retained. This is not a recovery-speed, concurrent-crash, physical-power-loss or off-host-restore test.
 - [x] Check [100,000-key process-crash fixtures](LARGE_CROSS_ENGINE_CRASH_2026_11_06.md) for the prototype, SQLite, PostgreSQL and MongoDB. Two fresh runs each verified all 800,000 seeded values and every later value or deletion. Restart readiness and resource samples use different scopes; VM interference, in-flight crashes and physical power loss remain outside the check.
-- [ ] Keep write acknowledgement, unknown outcomes, corruption handling and compatibility limitations aligned with `STORAGE_TRANSACTION_CONTRACT.md` as behavior changes.
+- [x] Audit write acknowledgement, unknown outcomes, corruption handling and compatibility limitations against the storage contract for the milestone.
   An audit at `17420745` corrected the budget section, which still said
   automatic checkpoints were refused under a budget. It also added the
   classified budget outcomes and the checkpoint-backed retired-history
-  limit. This stays open as a standing obligation for every behavior change.
-  This is a standing obligation and stays open. The Steps 1–3 milestone
+  limit. Contract alignment remains a standing obligation for every behavior
+  change. The [service follow-up](STORAGE_TRANSACTION_CONTRACT.md#identifying-transaction-conflicts)
+  records Harbor admission, forwarding and storage handoff boundaries. The Steps 1–3 milestone
   audit on 2026-11-26 compared the contract with the behavior changes
   since `01b5b048`:
   - pipelined `Store` transactions (`01895952`) and read-only transactions
@@ -890,17 +891,14 @@ The [failure and recovery matrix](FOUNDATION_FAILURE_MATRIX.md) maps current evi
 - [x] Add per-open ordinary-store group-commit byte/record reservation limits and status, including live reconfiguration, rejection before submission and preservation across supported handoffs. [Fault, stress and performance evidence](GROUP_COMMIT_LIMITS_2026_11_05.md) records limitations and mixed measurements. These logical caps do not bound caller threads, other locks, checkpoint-store writes, process memory or project resources.
 - [x] Add per-open direct-write admission on both writable backends, including lock waiters, atomic reconfiguration, failure/unwind release and compaction-handoff preservation. [Measurements and limitations](DIRECT_WRITE_ADMISSION_2026_11_05.md) document workload variability; transactions use separate limits and this is not a project quota.
 - [x] Add an opt-in per-open active-call limit for independent key-value `get`, `get_many` and `scan` on both writable stores, enabled before sharing, including waiters, atomic reconfiguration and handoff preservation. An [earlier always-on prototype](../benchmarks/results/2026-11-05-direct-read-fuzz.json) was exercised by three finite model runs with 45,094 generated inputs without a finding. The [opt-in version](DIRECT_READ_ADMISSION_2026_11_05.md) has separate stress, model and paired performance evidence, including observed regressions. Transactions, snapshots, document APIs, maintenance, other stores and total resources remain outside this counter.
-- [ ] Add configurable request/connection limits, fair overload handling and cancellation/timeouts without violating unknown-outcome semantics. The current embedded API does not include a production server.
-  Embedded scope at the Steps 1–3 milestone: both writable stores have
-  per-open active-transaction, direct-write and opt-in direct-read
-  admission limits, optional FIFO admission, cooperative cancellation and
-  deadlines, and a distinct unknown outcome. There is no server, so
-  request and connection limits have nothing local to attach to. Their
-  acceptance is [roadmap step 5](ROADMAP.md#priority-4-secure-service-and-project-isolation):
-  "Control per-project requests, connections, CPU, memory, storage, and
-  background work; use admission control when capacity is exhausted",
-  with the exit evidence "isolation and overload tests pass and
-  operational limits are measurable".
+- [x] Add configurable request and connection limits, overload isolation and deadlines with explicit unknown outcomes.
+  Both writable stores have bounded admission and cooperative deadlines.
+  The [self-hosted service](SELF_HOSTED_SERVER.md) limits connections and
+  project requests. The [Harbor ingress](../deploy/harbor/README.md#authenticated-ingress)
+  rejects excess authenticated requests for a saturated project before routing.
+  The [SDK regression](../sdk/python/test_emda_db.py) verifies that a neighboring
+  project remains available and that a forwarded write with a lost response
+  returns an unknown outcome. Pre-authentication connections share a listener budget.
 - [x] Bound admitted transactions on each open writable store, including FIFO waiters and callbacks, with a configurable lower limit, overload rejection, status reporting and compaction-handoff preservation. [Model fuzzing](../benchmarks/results/2026-11-04-active-admission-fuzz.json) exercised 61,252 cases and [50 repeated checks](../benchmarks/results/2026-11-04-active-admission-stress.json) covered concurrency, cancellation, panic and online handoff; separate poisoned-lock tests include reopen and recovery on both backends. A [comparison](TRANSACTION_ADMISSION_COMPARISON_2026_11_04.md) records variable overhead and an unmerged atomic-counter experiment. Limits reset on reopen and do not cover direct writes, independent snapshots, other stores, caller threads, total memory or fairness.
 - [x] Run the full local stable, Rust 1.85 and release matrix on the merged admission and document-input changes. Four [merged-model campaigns](../benchmarks/results/2026-11-04-admission-input-merged-fuzz.json) exercised 44,576 cases without a finding. These finite serial campaigns do not replace wider fault, concurrency or deployment testing.
 - [x] Add an optional per-open log-file length cap with concurrency-safe admission, rejection before replay and unknown-outcome handling.

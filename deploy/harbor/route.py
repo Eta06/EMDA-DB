@@ -8,16 +8,51 @@ import ipaddress
 import json
 import os
 from pathlib import Path
+import re
 import selectors
 import signal
 import socket
 import socketserver
 import stat
+import subprocess
 import sys
 import threading
 import time
 
 from ebs_lifecycle import EbsProject, LifecycleError, aws_call, load_config, lock_volume
+
+
+class SystemdProject:
+    def __init__(self, config):
+        self.unit = f"emda-server@{config['project']}.service"
+        self.timeout = config["timeout_seconds"]
+
+    def operate(self, action, preferred=None):
+        if action == "ensure" and preferred == "local":
+            verb, expected = "start", "active"
+        elif action == "sleep":
+            verb, expected = "stop", "inactive"
+        else:
+            raise LifecycleError("Invalid local worker transition")
+        deadline = time.monotonic() + self.timeout
+        command = ["/usr/bin/systemctl", "--no-ask-password"]
+        try:
+            subprocess.run([*command, verb, self.unit], timeout=self.timeout, check=True,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            left = deadline - time.monotonic()
+            if left <= 0:
+                raise LifecycleError("Local worker transition deadline expired")
+            status = subprocess.run(
+                [*command, "show", "--property=ActiveState", "--property=MainPID", self.unit],
+                timeout=left, check=True, capture_output=True, text=True,
+            ).stdout.splitlines()
+            state = dict(line.split("=", 1) for line in status)
+            pid = int(state["MainPID"])
+            if state["ActiveState"] != expected or (pid > 0) != (verb == "start"):
+                raise LifecycleError("Local worker transition could not be confirmed")
+        except (subprocess.SubprocessError, ValueError, KeyError) as error:
+            raise LifecycleError("Local worker transition could not be confirmed") from error
+        return {"host": "127.0.0.1"} if verb == "start" else None
 
 
 class Route:
@@ -237,7 +272,22 @@ def validate_socket_directory(parent, ingress_gid):
         raise LifecycleError("Router socket directory ownership or permissions are invalid")
 
 
-def run(config, settings, socket_path, lock_directory):
+def load_systemd_config(path):
+    config = json.loads(read_private(path, 8192))
+    if not isinstance(config, dict) or config.keys() != {
+        "project", "max_volume_bytes", "timeout_seconds",
+    }:
+        raise LifecycleError("Invalid local worker configuration fields")
+    if not isinstance(config["project"], str) or not re.fullmatch(r"[a-z0-9-]{1,26}", config["project"]):
+        raise LifecycleError("Invalid local project identifier")
+    for name, maximum in (("max_volume_bytes", (1 << 64) - 1), ("timeout_seconds", 300)):
+        value = config[name]
+        if type(value) is not int or not 1 <= value <= maximum:
+            raise LifecycleError(f"Invalid local project {name}")
+    return config
+
+
+def run(project_id, project, volume_limit, lock_key, settings, socket_path, lock_directory):
     from emda_db import Client, ConnectError, ResponseUnknownError, ServerError
 
     token = read_private(Path(settings["probe_token_file"]), 128).decode("ascii").strip()
@@ -246,7 +296,7 @@ def run(config, settings, socket_path, lock_directory):
 
     def healthy(endpoint, timeout):
         client = Client(host=endpoint[0], port=endpoint[1], server_name=settings["server_name"],
-                        project=config["project"], credential=settings["probe_credential"],
+                        project=project_id, credential=settings["probe_credential"],
                         token=token, ca_file=settings["ca_file"], timeout=timeout)
         try:
             status = client.project_status()
@@ -254,14 +304,13 @@ def run(config, settings, socket_path, lock_directory):
             return False
         return (isinstance(status, dict) and status.get("storage") == "open"
                 and type(status.get("max_volume_bytes")) is int
-                and 0 < status["max_volume_bytes"] <= config["max_volume_gib"] * (1 << 30))
+                and 0 < status["max_volume_bytes"] <= volume_limit)
 
     ingress_gid = settings.get("ingress_gid")
     validate_socket_directory(socket_path.parent, ingress_gid)
     stop = threading.Event()
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, lambda *_: stop.set())
-    project = EbsProject(config, aws_call(config["region"]))
     route = Route(project, settings, healthy)
 
     def reap():
@@ -271,7 +320,7 @@ def run(config, settings, socket_path, lock_directory):
             except (OSError, LifecycleError, ValueError, KeyError, TypeError):
                 print("Harbor idle transition could not be confirmed", file=sys.stderr)
 
-    with lock_volume(lock_directory, config["volume"]):
+    with lock_volume(lock_directory, lock_key):
         os.umask(0o077)
         remove_stale_socket(socket_path)
         with Server(str(socket_path), route) as server:
@@ -298,10 +347,23 @@ def main():
     parser.add_argument("route", type=Path)
     parser.add_argument("socket", type=Path)
     parser.add_argument("lock_directory", type=Path)
+    parser.add_argument("--systemd", action="store_true", help="manage a local emda-server@ unit")
     args = parser.parse_args()
     try:
-        config = load_config(args.project)
-        run(config, settings_from(args.route, config["workers"]), args.socket, args.lock_directory)
+        if args.systemd:
+            config = load_systemd_config(args.project)
+            project = SystemdProject(config)
+            lock_key = f"systemd-{config['project']}"
+            limit = config["max_volume_bytes"]
+            workers = ["local"]
+        else:
+            config = load_config(args.project)
+            project = EbsProject(config, aws_call(config["region"]))
+            lock_key = config["volume"]
+            limit = config["max_volume_gib"] * (1 << 30)
+            workers = config["workers"]
+        run(config["project"], project, limit, lock_key, settings_from(args.route, workers),
+            args.socket, args.lock_directory)
     except (OSError, ValueError, ImportError, LifecycleError):
         print("Harbor router could not start with the supplied configuration", file=sys.stderr)
         return 1

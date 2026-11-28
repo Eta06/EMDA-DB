@@ -1,5 +1,6 @@
 """Integration test against the Rust service with its default hybrid TLS policy."""
 
+from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
 import os
@@ -144,7 +145,7 @@ class ClientTest(unittest.TestCase):
             "max_connections": 8, "timeout_ms": 3000, "credentials_poll_ms": 100,
             "credentials_file": str(credential_file), "projects": [
                 {"id": project, "socket": str(path), "server_name": options["server_name"],
-                 "ca_file": str(options["ca_file"])}
+                 "ca_file": str(options["ca_file"]), "max_in_flight": 1}
                 for project, path in [("app", address), ("other", root / "offline.sock")]
             ],
         }))
@@ -168,8 +169,11 @@ class ClientTest(unittest.TestCase):
                 with self.assertRaisesRegex(ServerError, "^unavailable$"):
                     other_client.project_status()
                 self.assertEqual(wake_calls, [])
-                self.check_unknown_outcome(root / "offline.sock", other_client, options["ca_file"], key)
                 client = Client(**remote)
+                with self.assertRaisesRegex(ServerError, "^unauthorized$"):
+                    Client(**(remote | {"credential": "other-admin", "token": "04" * 32})).document_get("people", "1")
+                self.check_unknown_outcome(root / "offline.sock", other_client, client,
+                                           options["ca_file"], key)
                 client.kv_put("routed", b"\xca\xfe")
                 self.assertEqual(client.kv_get("routed"), b"\xca\xfe")
                 self.assertEqual(wake_calls, ["test-worker"])
@@ -202,13 +206,15 @@ class ClientTest(unittest.TestCase):
                 ingress.wait(timeout=5)
         self.assertEqual(Client(**options).kv_get("routed"), b"\xca\xfe")
 
-    def check_unknown_outcome(self, address, client, cert, key):
+    def check_unknown_outcome(self, address, client, neighbor, cert, key):
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         context.minimum_version = context.maximum_version = ssl.TLSVersion.TLSv1_3
         context.set_groups("X25519MLKEM768")
         context.set_ciphersuites("TLS_AES_256_GCM_SHA384")
         context.load_cert_chain(cert, key)
         received = []
+        in_flight = threading.Event()
+        release = threading.Event()
         with socket.socket(socket.AF_UNIX) as listener:
             listener.bind(str(address))
             listener.listen()
@@ -220,12 +226,23 @@ class ClientTest(unittest.TestCase):
                     with context.wrap_socket(peer, server_side=True) as tls, tls.makefile("rb") as frame:
                         length, = struct.unpack("!I", frame.read(4))
                         received.append(json.loads(frame.read(length)))
+                        in_flight.set()
+                        release.wait(3)
 
             thread = threading.Thread(target=drop_response)
             thread.start()
             try:
-                with self.assertRaisesRegex(ServerError, "^outcome_unknown$"):
-                    client.kv_put("ambiguous", b"data")
+                with ThreadPoolExecutor(max_workers=1) as executor:
+                    first = executor.submit(client.kv_put, "ambiguous", b"data")
+                    try:
+                        self.assertTrue(in_flight.wait(2))
+                        with self.assertRaisesRegex(ServerError, "^busy$"):
+                            client.project_status()
+                        self.assertEqual(neighbor.project_status()["storage"], "open")
+                    finally:
+                        release.set()
+                    with self.assertRaisesRegex(ServerError, "^outcome_unknown$"):
+                        first.result(timeout=4)
             finally:
                 thread.join(6)
             self.assertEqual([request["operation"] for request in received], [

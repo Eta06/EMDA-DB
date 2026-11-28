@@ -62,11 +62,22 @@ the old test export, waited for its file lock to release and opened the
 replacement export. The replacement recovered the acknowledged value and
 acknowledged a new write. The first worker reported `outcome_unknown` for
 a stale write attempt. The replacement saw no record from that attempt.
-The drill used a disposable 32 MiB backing image. The private Harbor router
-now wakes workers on demand, probes project readiness over hybrid TLS,
-and suspends idle workers after routed connections drain. One controller
-owns a project while routing is active. Live EBS qualification and
-deployment of the authenticated ingress remain open.
+The drill used a disposable 32 MiB backing image. A subsequent private
+fleet drill used the authenticated Harbor ingress, a Raspberry Pi 5
+worker, AtlasServer as the replacement worker, and a disposable encrypted
+store on ext4 over a RyzenServer NBD export. While the Pi's ingress
+route was unavailable, the exclusive volume lock prevented a second
+export and the Pi could still commit. After the dedicated test export
+was fenced, a stale write through the Pi failed. AtlasServer recovered
+both acknowledged KV values, the document and the SQL row through
+Harbor, observed no stale write and acknowledged a new write. The
+controller changed placement explicitly during the drill.
+
+The systemd router wakes a local project worker on demand, probes project
+readiness over hybrid TLS, and suspends idle workers after routed
+connections drain. One controller owns a project while routing is active.
+The EBS provider remains optional and requires its own qualification
+before deployment.
 
 ## Correctness and resource requirements
 

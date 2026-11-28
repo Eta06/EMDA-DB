@@ -164,8 +164,10 @@ impl Server {
             }
             Backend::Harbor(ingress) => {
                 stream.sock.deadline = deadline.min(Instant::now() + Duration::from_secs(5));
-                let result = ingress
-                    .read_admitted(&mut stream)?
+                let admitted = ingress.read_admitted(&mut stream)?;
+                let result = admitted
+                    .as_ref()
+                    .map_err(|error| *error)
                     .and_then(|request| request.forward(deadline));
                 stream.sock.deadline = Instant::now() + Duration::from_secs(1);
                 match result {

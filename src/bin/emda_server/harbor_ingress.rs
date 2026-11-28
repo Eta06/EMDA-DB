@@ -1,4 +1,6 @@
-use crate::project::{CredentialBook, authenticate, load_credential_file, validate_id};
+use crate::project::{
+    Admission, CredentialBook, Permit, authenticate, load_credential_file, validate_id,
+};
 use crate::protocol::{self, Failure};
 use crate::{DeadlineSocket, remaining};
 use parking_lot::RwLock;
@@ -36,6 +38,7 @@ struct ProjectConfig {
     id: String,
     socket: PathBuf,
     router_uid: Option<u32>,
+    max_in_flight: Option<usize>,
     server_name: String,
     ca_file: PathBuf,
 }
@@ -44,6 +47,7 @@ struct Route {
     socket: SocketAddrUnix,
     server_name: ServerName<'static>,
     tls: Arc<ClientConfig>,
+    admission: Arc<Admission>,
 }
 
 pub struct Ingress {
@@ -54,10 +58,11 @@ pub struct Ingress {
 pub struct Admitted<'a> {
     route: &'a Route,
     body: Vec<u8>,
+    _permit: Permit,
 }
 
 impl Admitted<'_> {
-    pub fn forward(self, deadline: Instant) -> Result<Vec<u8>, Failure> {
+    pub fn forward(&self, deadline: Instant) -> Result<Vec<u8>, Failure> {
         self.route.forward(&self.body, deadline)
     }
 }
@@ -73,6 +78,10 @@ impl Config {
         }
         let mut routes = HashMap::new();
         let mut sockets = HashSet::new();
+        let shared = self.projects.len() > 1;
+        if shared && self.max_connections < 2 {
+            return Err("shared ingress requires at least two connection slots".into());
+        }
         for project in &self.projects {
             validate_id(&project.id)?;
             if routes.contains_key(&project.id)
@@ -93,7 +102,22 @@ impl Config {
             if !info.is_dir() || info.uid() != uid || info.permissions().mode() & 0o7777 != mode {
                 return Err("router socket directory ownership or permissions are invalid".into());
             }
-            routes.insert(project.id.clone(), Route::open(project)?);
+            let default_limit = if shared {
+                self.max_connections / 2
+            } else {
+                self.max_connections
+            };
+            let limit = project.max_in_flight.unwrap_or(default_limit);
+            if limit == 0
+                || limit > self.max_connections
+                || (shared && limit == self.max_connections)
+            {
+                return Err(
+                    "project ingress capacity must leave a connection slot for other projects"
+                        .into(),
+                );
+            }
+            routes.insert(project.id.clone(), Route::open(project, limit)?);
         }
         let credentials =
             load_credential_file(&self.credentials_file, routes.keys().map(String::as_str))?;
@@ -138,13 +162,18 @@ impl Ingress {
                 &request.credential,
                 &request.token,
             )?;
-            Ok(Admitted { route, body })
+            let permit = route.admission.enter().ok_or(Failure::Busy)?;
+            Ok(Admitted {
+                route,
+                body,
+                _permit: permit,
+            })
         }))
     }
 }
 
 impl Route {
-    fn open(config: &ProjectConfig) -> Result<Self, Box<dyn std::error::Error>> {
+    fn open(config: &ProjectConfig, limit: usize) -> Result<Self, Box<dyn std::error::Error>> {
         let mut roots = RootCertStore::empty();
         for certificate in CertificateDer::pem_file_iter(&config.ca_file)? {
             roots.add(certificate?)?;
@@ -160,6 +189,7 @@ impl Route {
             socket: SocketAddrUnix::new(&config.socket)?,
             server_name: ServerName::try_from(config.server_name.clone())?,
             tls: Arc::new(tls),
+            admission: Arc::new(Admission::new(limit)),
         })
     }
 

@@ -8,6 +8,16 @@ No performance optimization is accepted if it violates the durability, isolation
 
 ## Identifying transaction conflicts
 
+The standalone server and Harbor add network failure modes to this contract.
+A verified ingress `unauthorized` or `busy` response means the request did
+not reach the worker. An ingress `unavailable` from routing or worker TLS
+verification means it did not send the application frame. A worker response
+is relayed unchanged and uses the worker's own error semantics. After
+forwarding starts, a lost response is an unknown outcome even if the worker
+finished synchronizing the write. SDKs and Harbor do not replay mutations.
+During fleet transfer, the replacement must open only after the previous
+worker loses write access to the authoritative storage.
+
 `is_transaction_conflict(&error)` identifies the engine's directly returned
 pre-commit transaction conflict marker on ordinary and checkpoint-backed
 transactions and document operations. A confirmed conflict has not submitted
