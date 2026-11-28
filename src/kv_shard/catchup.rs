@@ -16,7 +16,10 @@ use std::path::{Path, PathBuf};
 use zeroize::Zeroizing;
 
 mod cutover;
-pub use cutover::{ReshardCutoverSource, cutover_checkpoints};
+pub use cutover::{
+    DistributedActivation, RemoteSource, ReshardCutoverSource, RetirementReceipt,
+    cutover_checkpoints, retire_remote_source,
+};
 
 const PROOF_FILE: &str = "reshard-checkpoints.json";
 const FENCE_MARKER: &str = "reshard-cutover-pending";
@@ -164,12 +167,7 @@ fn copy_sealed_targets(
     for (target, digest) in targets.iter().zip(&proof.target_sha256) {
         let index = target.shard.index;
         let path = base.join(format!("shard-{index:03}"));
-        let (data, sql) = open_shard_stores(&path, Some(key), options)?;
-        if KvShard::read(&data)?.as_ref() != Some(&target.shard)
-            || &shard_proof(&data, &sql, key, options.max_log_bytes_per_shard)? != digest
-        {
-            return Err(invalid("KV reshard base shard changed since it was sealed"));
-        }
+        let (data, sql) = open_verified_target(&path, &target.shard, digest, options, key)?;
         scan(&data, |page| {
             let mut operations = Vec::with_capacity(page.len());
             for (raw, value) in page {
@@ -184,6 +182,22 @@ fn copy_sealed_targets(
         base_locks.push((data, sql));
     }
     Ok(base_locks)
+}
+
+fn open_verified_target(
+    path: &Path,
+    shard: &KvShard,
+    digest: &str,
+    options: &ReshardOptions,
+    key: &[u8; 32],
+) -> io::Result<(Store, Store)> {
+    let (data, sql) = open_shard_stores(path, Some(key), options)?;
+    if KvShard::read(&data)?.as_ref() != Some(shard)
+        || shard_proof(&data, &sql, key, options.max_log_bytes_per_shard)? != digest
+    {
+        return Err(invalid("KV reshard base shard changed since it was sealed"));
+    }
+    Ok((data, sql))
 }
 
 fn seal_targets(

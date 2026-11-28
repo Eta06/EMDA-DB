@@ -488,7 +488,17 @@ fn read_manifest(source: &Path, key: &[u8; 32]) -> io::Result<[u8; MANIFEST_BYTE
     let mut manifest = [0; MANIFEST_BYTES];
     file.read_exact(&mut manifest)?;
     let mut extra = [0; 1];
-    if &manifest[..8] != MAGIC || file.read(&mut extra)? != 0 {
+    if file.read(&mut extra)? != 0 {
+        return Err(record::invalid_data(
+            "unrecognized project archive manifest",
+        ));
+    }
+    verify_manifest(&manifest, key)?;
+    Ok(manifest)
+}
+
+fn verify_manifest(manifest: &[u8; MANIFEST_BYTES], key: &[u8; 32]) -> io::Result<()> {
+    if &manifest[..8] != MAGIC {
         return Err(record::invalid_data(
             "unrecognized project archive manifest",
         ));
@@ -497,7 +507,19 @@ fn read_manifest(source: &Path, key: &[u8; 32]) -> io::Result<[u8; MANIFEST_BYTE
     mac.update(&manifest[..HEADER_BYTES]);
     mac.verify_slice(&manifest[HEADER_BYTES..])
         .map_err(|_| record::invalid_data("project archive manifest authentication failed"))?;
-    Ok(manifest)
+    Ok(())
+}
+
+#[cfg(feature = "server")]
+pub(crate) fn authenticated_offsets(
+    manifest: &[u8; MANIFEST_BYTES],
+    key: &[u8; 32],
+) -> io::Result<[u64; 2]> {
+    verify_manifest(manifest, key)?;
+    Ok([
+        decode_info(manifest, 0).log_len,
+        decode_info(manifest, 1).log_len,
+    ])
 }
 
 fn publish(

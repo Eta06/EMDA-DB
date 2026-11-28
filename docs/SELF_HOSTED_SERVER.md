@@ -657,6 +657,63 @@ backup as a writer requires a separate recovery decision under the same
 ownership authority. Hosts using independent writable replicas still
 require a distributed storage fence before this procedure can be used.
 
+### Activate a KV layout whose source stores are on separate hosts
+
+Freeze each source with the same transition ID, catch up the replacement
+to all final checkpoints, and retain the freeze receipts. The source
+hosts must each hold the sole authoritative copy for their shard. Drain
+and stop the older workers before taking their exclusive store locks.
+Use the storage authority to fence any independently writable copies.
+
+On the destination host, write an activation plan with the same
+`options` and `destination_store_key_file` as the catch-up plan.
+Set `prepared_layout_directory` to the final sealed generation and
+`transition_id` to the freeze ID shared by all sources. List each
+source once with its expected project, archive key, freeze receipt and
+the local path for its retirement receipt:
+
+```json
+{
+  "index": 0,
+  "project": "events-000",
+  "archive_key_file": "/etc/emda/archive-000.key",
+  "freeze_receipt_file": "/srv/migration/shard-000.freeze.json",
+  "retirement_receipt_file": "/srv/migration/shard-000.retired.json"
+}
+```
+
+```sh
+emda-server kv-reshard-intent /etc/emda/events-activation.json /srv/events-v2
+```
+
+The intent command verifies the entire freeze receipt set against the
+sealed replacement. Use the printed activation ID on every source.
+On each source host,
+write a retirement plan with `project`, `activation_id`,
+`freeze_receipt_file`, the same `options`, and a `source` object with
+`index`, `project_dir`, `archive_key_file` and the optional
+`store_key_file`. Run the command on the host with the original
+stores and securely copy its output to the corresponding
+`retirement_receipt_file` on the destination host.
+
+```sh
+emda-server kv-reshard-retire /etc/emda/events-source-retirement.json
+```
+
+The source command checks the exact final log lengths and digests under
+exclusive locks and durably records retirement before signing the
+receipt. Once retired for one activation ID, a source rejects another
+ID. Retry a lost response with the same plan.
+
+```sh
+emda-server kv-reshard-activate /etc/emda/events-activation.json /srv/events-v2
+```
+
+This verifies the entire receipt set and publishes the destination
+atomically. Keep the prepared generation and its intent on the
+original destination host through retries. After activation succeeds,
+start the new workers and switch ingress and clients to the new layout.
+
 ## Admission and storage limits
 
 - The global connection cap covers unauthenticated handshakes and partial

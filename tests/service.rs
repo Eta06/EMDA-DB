@@ -1445,6 +1445,250 @@ fn kv_reshard_checkpoints_catches_up_and_fences_sources_before_cutover() {
 }
 
 #[test]
+fn distributed_kv_activation_requires_every_retirement_for_one_destination() {
+    use database_engine::kv_shard::FreezeReceipt;
+    use database_engine::remote::{
+        Client, ClientOptions, Error, Operation, ShardedKv, kv_shard_index,
+    };
+    use std::os::unix::fs::PermissionsExt;
+
+    let target = Fixture::new();
+    let sources = [Fixture::new(), Fixture::new()];
+    let root = target.dir.path();
+    let binary = env!("CARGO_BIN_EXE_emda-server");
+    let transition = "47".repeat(32);
+    let destination_key = root.join("store.key");
+    let save_key = |path: &Path, bytes| {
+        fs::write(path, [bytes; 32]).unwrap();
+        fs::set_permissions(path, fs::Permissions::from_mode(0o600)).unwrap();
+    };
+    save_key(&destination_key, 18);
+    let start_worker = |source: &Fixture| {
+        let root = source.dir.path();
+        Fixture::wait_ready(
+            Command::new(binary)
+                .arg("--replication")
+                .arg(root.join("replication.json"))
+                .arg(root.join("server.json"))
+                .stdout(Stdio::piped())
+                .spawn()
+                .unwrap(),
+        )
+    };
+    let client = |fixture: &Fixture, addr, project: String, token: &str| {
+        Client::new(
+            ClientOptions {
+                address: addr,
+                server_name: "localhost".into(),
+                project,
+                credential: "admin".into(),
+                token: token.into(),
+                timeout: Duration::from_secs(3),
+            },
+            fixture.tls.clone(),
+        )
+        .unwrap()
+    };
+    let options = json!({"source_layout":"from", "destination_layout":"to", "destination_shards":3,
+                         "max_log_bytes_per_shard":65536, "max_live_keys_per_shard":128});
+    let mut seeds = Vec::new();
+    let mut attestations = Vec::new();
+    let mut retire_plans = Vec::new();
+    let mut keys = Vec::new();
+    for (index, source) in sources.iter().enumerate() {
+        let base = source.dir.path();
+        let config_path = base.join("server.json");
+        let mut config: Value = serde_json::from_slice(&fs::read(&config_path).unwrap()).unwrap();
+        config["projects"].as_array_mut().unwrap().truncate(1);
+        config["projects"][0]["kv_shard"] = json!({"layout":"from","index":index,"count":2});
+        fs::write(config_path, config.to_string()).unwrap();
+        let archive_key = base.join("archive.key");
+        save_key(&archive_key, 20 + index as u8);
+        let control = base.join("r");
+        fs::create_dir(&control).unwrap();
+        fs::set_permissions(&control, fs::Permissions::from_mode(0o700)).unwrap();
+        fs::write(
+            base.join("replication.json"),
+            json!({
+                "directory":control, "archive_key":archive_key, "max_file_bytes":8192,
+                "max_scan_bytes":65536, "timeout_ms":3000, "allow_kv_freeze":true,
+            })
+            .to_string(),
+        )
+        .unwrap();
+        let worker = start_worker(source);
+        let name = (0..)
+            .map(|n| format!("remote-{index}-{n}"))
+            .find(|key| kv_shard_index(key, 2) == Some(index as u16))
+            .unwrap();
+        let route = ShardedKv::new(
+            "from".into(),
+            (0..2)
+                .map(|_| client(source, worker.addr, "alpha".into(), ADMIN))
+                .collect(),
+        )
+        .unwrap();
+        route
+            .request(&Operation::kv_put(&name, &[40 + index as u8]).unwrap())
+            .unwrap();
+        let frozen = Command::new(binary)
+            .arg("replication-freeze")
+            .arg(control.join("export.sock"))
+            .arg(&transition)
+            .output()
+            .unwrap();
+        assert!(frozen.status.success(), "{frozen:?}");
+        let freeze_file = base.join("freeze.json");
+        fs::write(&freeze_file, &frozen.stdout).unwrap();
+        assert!(matches!(route.request(&Operation::KvDelete { key: &name }),
+                         Err(Error::Server(error)) if error == "write_frozen"));
+        drop(worker);
+        let checkpoint = root.join(format!("source-{index}"));
+        let project = base.join("projects/alpha");
+        let backup = Command::new(binary)
+            .arg("encrypted-project-backup")
+            .args([&project, &checkpoint, &archive_key])
+            .args(["65536", "262144"])
+            .output()
+            .unwrap();
+        assert!(backup.status.success(), "{backup:?}");
+        let captured: FreezeReceipt = serde_json::from_slice(&frozen.stdout).unwrap();
+        assert_eq!(
+            fs::read(checkpoint.join("manifest")).unwrap(),
+            captured.checkpoint
+        );
+        seeds.push(json!({"checkpoint_directory":checkpoint,"archive_key_file":archive_key}));
+        attestations.push(json!({"index":index,"project":"alpha","archive_key_file":archive_key,
+                                 "freeze_receipt_file":freeze_file,
+                                 "retirement_receipt_file":root.join(format!("retired-{index}.json"))}));
+        retire_plans.push(
+            json!({"project":"alpha","options":options,"freeze_receipt_file":freeze_file,
+            "source":{"index":index,"project_dir":project,"archive_key_file":archive_key}}),
+        );
+        keys.push(name);
+    }
+
+    let prepared = root.join("prepared");
+    let serving = root.join("serving");
+    let run = |command: &str, plan: &Value, dest: Option<&Path>| {
+        let plan_file = root.join("migration.json");
+        fs::write(&plan_file, plan.to_string()).unwrap();
+        Command::new(binary)
+            .arg(command)
+            .arg(plan_file)
+            .args(dest)
+            .output()
+            .unwrap()
+    };
+    let prepare = run(
+        "kv-reshard-checkpoints",
+        &json!({"sources":seeds, "options":options,
+        "destination_store_key_file":destination_key, "max_scan_bytes_per_store":262144}),
+        Some(&prepared),
+    );
+    assert!(prepare.status.success(), "{prepare:?}");
+    let plan = json!({"prepared_layout_directory":prepared,"transition_id":transition,
+        "sources":attestations, "options":options, "destination_store_key_file":destination_key});
+    let mut wrong_transition = plan.clone();
+    wrong_transition["transition_id"] = json!("53".repeat(32));
+    assert!(
+        !run("kv-reshard-intent", &wrong_transition, Some(&serving))
+            .status
+            .success()
+    );
+    assert!(!prepared.join("reshard-activation.intent").exists());
+    let intent = run("kv-reshard-intent", &plan, Some(&serving));
+    assert!(intent.status.success(), "{intent:?}");
+    let id = String::from_utf8(intent.stdout).unwrap();
+    assert_eq!(
+        run("kv-reshard-intent", &plan, Some(&serving)).stdout,
+        id.as_bytes()
+    );
+    assert!(
+        !run("kv-reshard-intent", &plan, Some(&root.join("alternate")))
+            .status
+            .success()
+    );
+    let activate = |plan| run("kv-reshard-activate", plan, Some(&serving));
+    assert!(!activate(&plan).status.success());
+    assert!(!serving.exists());
+
+    for (index, retire) in retire_plans.iter_mut().enumerate() {
+        retire["activation_id"] = json!(id.trim());
+        if index == 0 {
+            let old = start_worker(&sources[index]);
+            let held = run("kv-reshard-retire", retire, None);
+            assert!(!held.status.success(), "{held:?}");
+            assert!(held.stdout.is_empty());
+            drop(old);
+        }
+        let result = run("kv-reshard-retire", retire, None);
+        assert!(result.status.success(), "{result:?}");
+        assert_eq!(run("kv-reshard-retire", retire, None).stdout, result.stdout);
+        let receipt = root.join(format!("retired-{index}.json"));
+        fs::write(&receipt, &result.stdout).unwrap();
+        let mut conflicting = retire.clone();
+        conflicting["activation_id"] = json!("42".repeat(32));
+        assert!(
+            !run("kv-reshard-retire", &conflicting, None)
+                .status
+                .success()
+        );
+        if index == 0 {
+            assert!(!activate(&plan).status.success());
+            assert!(!serving.exists());
+        } else {
+            let mut forged: Value = serde_json::from_slice(&result.stdout).unwrap();
+            forged["mac"][0] = json!(forged["mac"][0].as_u64().unwrap() ^ 1);
+            fs::write(&receipt, forged.to_string()).unwrap();
+            assert!(!activate(&plan).status.success());
+            assert!(!serving.exists());
+            fs::write(&receipt, result.stdout).unwrap();
+        }
+    }
+    let result = activate(&plan);
+    assert!(result.status.success(), "{result:?}");
+    assert!(activate(&plan).status.success());
+
+    let config_path = root.join("server.json");
+    let mut config: Value = serde_json::from_slice(&fs::read(&config_path).unwrap()).unwrap();
+    config["data_root"] = json!(serving);
+    let tokens = [ADMIN, READER, WRITER];
+    config["projects"] =
+        json!(tokens.iter().enumerate().map(|(index, token)| json!({
+        "id":format!("shard-{index:03}"), "data_log_bytes":65536, "sql_log_bytes":65536,
+        "max_live_keys_per_store":128, "max_in_flight":1, "store_key_file":destination_key,
+        "kv_shard":{"layout":"to","index":index,"count":3},
+        "credentials":[credential("admin", token, "admin", u64::MAX)],
+    })).collect::<Vec<_>>());
+    fs::write(config_path, config.to_string()).unwrap();
+    let worker = target.start();
+    let route = ShardedKv::new(
+        "to".into(),
+        tokens
+            .iter()
+            .enumerate()
+            .map(|(index, token)| client(&target, worker.addr, format!("shard-{index:03}"), token))
+            .collect(),
+    )
+    .unwrap();
+    for (index, key) in keys.iter().enumerate() {
+        assert_eq!(
+            route.request(&Operation::KvGet { key }).unwrap(),
+            format!("{:02x}", 40 + index)
+        );
+    }
+    route
+        .request(&Operation::kv_put(&keys[0], &[88]).unwrap())
+        .unwrap();
+    assert!(activate(&plan).status.success());
+    assert_eq!(
+        route.request(&Operation::KvGet { key: &keys[0] }).unwrap(),
+        "58"
+    );
+}
+
+#[test]
 fn rust_client_routes_kv_to_distinct_shards() {
     use database_engine::remote::{Client, ClientOptions, Operation, ShardedKv};
     let left = Fixture::new();

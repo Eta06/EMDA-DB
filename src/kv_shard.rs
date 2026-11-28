@@ -16,8 +16,8 @@ const PAGE_ENTRIES: usize = 64;
 mod catchup;
 mod freeze_proof;
 pub use catchup::{
-    ReshardAdvance, ReshardCutoverSource, advance_checkpoints, cutover_checkpoints,
-    require_servable,
+    DistributedActivation, RemoteSource, ReshardAdvance, ReshardCutoverSource, RetirementReceipt,
+    advance_checkpoints, cutover_checkpoints, require_servable, retire_remote_source,
 };
 pub use freeze_proof::{FreezeReceipt, FreezeReceiptBody};
 

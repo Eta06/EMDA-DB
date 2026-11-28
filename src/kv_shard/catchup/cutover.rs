@@ -14,6 +14,11 @@ use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use zeroize::Zeroizing;
 
+mod distributed;
+pub use distributed::{
+    DistributedActivation, RemoteSource, RetirementReceipt, retire_remote_source,
+};
+
 const RECEIPT: &str = "reshard-cutover.receipt";
 
 /// A sole authoritative source project, available to the operator under the

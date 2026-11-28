@@ -509,6 +509,9 @@ fn main() -> ExitCode {
             || command == "kv-reshard-checkpoints"
             || command == "kv-reshard-catch-up"
             || command == "kv-reshard-cutover"
+            || command == "kv-reshard-retire"
+            || command == "kv-reshard-intent"
+            || command == "kv-reshard-activate"
             || command == "encrypted-verify"
             || command == "encrypted-restore-at"
             || command == "encrypted-project-backup"
@@ -534,6 +537,10 @@ fn main() -> ExitCode {
                 reshard::run_advance(rest)
             } else if command == "kv-reshard-cutover" {
                 reshard::run_cutover(rest)
+            } else if command == "kv-reshard-retire" {
+                reshard::run_retire(rest)
+            } else if command == "kv-reshard-intent" || command == "kv-reshard-activate" {
+                reshard::run_activate(rest, command == "kv-reshard-intent")
             } else if command == "encrypted-verify" {
                 encrypted_backup::verify(rest)
             } else if command == "encrypted-project-checkpoint-info" {
