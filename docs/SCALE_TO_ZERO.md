@@ -104,8 +104,13 @@ controller term, lease ID and placement revision together. The lab uses
 three members on AtlasServer, RyzenServer and AydinServer with mutual
 TLS. It exercises leader loss, a controller handoff with a pending
 intent, rejection of the former controller's placement write and
-recovery after loss of the majority. The production path still needs
-router lease admission and an independently fenced storage provider.
+recovery after loss of the majority. A separate drill used two Harbor
+routers against that mutual TLS quorum. The standby refused requests,
+the old relay closed after its controller lost quorum access, and the
+replacement opened the same worker at the same epoch. A test provider
+rejected a delayed same-epoch stop from the former controller. Storage
+qualification still requires a provider that enforces term fencing and
+block-write revocation independently.
 
 The systemd router wakes a local project worker on demand, probes project
 readiness over hybrid TLS, and suspends idle workers after routed

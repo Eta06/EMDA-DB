@@ -24,7 +24,9 @@ def load_config(path):
         raise LifecycleError("Fleet configuration exceeds 8 KiB")
     config = json.loads(data)
     required = {"project", "workers", "provider", "max_volume_bytes", "timeout_seconds"}
-    if not isinstance(config, dict) or not required <= config.keys() or config.keys() - required - {"max_authority_bytes"}:
+    if (not isinstance(config, dict) or not required <= config.keys()
+            or config.keys() - required - {"max_authority_bytes", "authority"}
+            or {"max_authority_bytes", "authority"} <= config.keys()):
         raise LifecycleError("Invalid fleet configuration fields")
     if not valid_id(config["project"]):
         raise LifecycleError("Invalid fleet project")
@@ -241,6 +243,14 @@ def request_routed_move(path, project, worker, timeout):
     return result
 
 
+def fleet_project(config, directory):
+    provider = call_provider(config["provider"])
+    if "authority" in config:
+        from quorum_fleet import quorum_project
+        return quorum_project(config, directory, provider)
+    return FleetProject(config, directory, provider)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("config", type=Path)
@@ -259,8 +269,13 @@ def main():
             print(json.dumps(request_routed_move(args.router_control, config["project"],
                                                 args.worker, args.control_timeout), sort_keys=True))
             return 0
+        if "authority" in config:
+            if args.action != "status":
+                raise LifecycleError("Quorum moves require the active router control socket")
+            print(json.dumps(fleet_project(config, args.directory).operate("status"), sort_keys=True))
+            return 0
         with lock_volume(args.directory, f"fleet-{config['project']}"):
-            project = FleetProject(config, args.directory, call_provider(config["provider"]))
+            project = fleet_project(config, args.directory)
             print(json.dumps(project.operate(args.action, args.worker), sort_keys=True))
     except (LifecycleError, OSError, ValueError):
         print("Fleet transition unavailable. Inspect the durable state before retrying.",

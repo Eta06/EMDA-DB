@@ -2,7 +2,7 @@
 """Private, bounded TLS passthrough for one Harbor project."""
 
 import argparse
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 import errno
 import ipaddress
 import json
@@ -21,8 +21,9 @@ import time
 
 from ebs_lifecycle import EbsProject, LifecycleError, aws_call, load_config, lock_volume
 from fleet_lifecycle import (
-    FleetProject, call_provider, check_authority_volume, load_config as load_fleet_config,
+    FleetProject, check_authority_volume, fleet_project, load_config as load_fleet_config,
 )
+from quorum_fleet import QuorumFleetProject
 
 
 class SystemdProject:
@@ -71,10 +72,11 @@ class Route:
         self.active = 0
         self.last_request = now()
         self.endpoint = None
+        self.endpoint_term = None
         self.retry_after = 0
         self.unreachable = None
 
-    def wait_ready(self, worker):
+    def wait_ready(self, worker, term=None):
         host = str(ipaddress.IPv4Address(worker["host"]))
         endpoint = host, self.settings["port"]
         deadline = self.now() + self.settings["ready_timeout_seconds"]
@@ -83,13 +85,14 @@ class Route:
             if left <= 0:
                 raise LifecycleError("Project worker readiness expired")
             if self.healthy(endpoint, min(left, 3)):
+                self.check_term(term)
                 if isinstance(self.project, FleetProject):
                     owner = next(name for name, address in self.project.workers.items() if address == host)
                     self.project.record(worker["epoch"], owner, "route", "ready")
                 return endpoint
             self.pause(min(1, max(0, deadline - self.now())))
 
-    def recover_unreachable_owner(self):
+    def recover_unreachable_owner(self, term):
         policy = self.settings.get("failover")
         if policy is None or self.active:
             return None
@@ -114,22 +117,45 @@ class Route:
             return None
         replacement = next(worker for worker in policy["workers"] if worker != owner)
         self.unreachable = None
-        return self.project.operate("move", replacement)
+        return self.operate("move", replacement, term=term)
 
-    def open_endpoint(self):
+    def route_term(self):
+        if isinstance(self.project, QuorumFleetProject):
+            return self.project.require_leadership().term
+        return None
+
+    def check_term(self, term):
+        if term is not None:
+            return self.project.require_leadership(term).valid_until
+        return float("inf")
+
+    def operate(self, action, *args, term=None):
+        if term is not None:
+            return self.project.operate(action, *args, term=term)
+        return self.project.operate(action, *args)
+
+    def open_endpoint(self, term=None):
+        term = self.route_term() if term is None else term
+        self.check_term(term)
+        if term != self.endpoint_term:
+            self.endpoint = None
+            self.endpoint_term = term
+            self.retry_after = 0
+            self.unreachable = None
         if self.endpoint is None:
             if self.now() < self.retry_after:
                 raise LifecycleError("Project worker is in readiness retry delay")
             self.last_request = self.now()
             try:
                 try:
-                    worker = self.project.operate("ensure", self.settings["preferred_worker"])
-                    endpoint = self.wait_ready(worker)
+                    worker = self.operate("ensure", self.settings["preferred_worker"], term=term)
+                    endpoint = self.wait_ready(worker, term)
                 except (OSError, LifecycleError):
-                    replacement = self.recover_unreachable_owner()
+                    replacement = self.recover_unreachable_owner(term)
                     if replacement is None:
                         raise
-                    endpoint = self.wait_ready(replacement)
+                    endpoint = self.wait_ready(replacement, term)
+                self.check_term(term)
                 self.endpoint = endpoint
                 self.unreachable = None
             except Exception:
@@ -140,7 +166,9 @@ class Route:
         return self.endpoint
 
     @contextmanager
-    def connect(self):
+    def connect(self, term=None):
+        if term is None:
+            term = self.route_term()
         deadline = self.now() + self.settings["connection_seconds"]
         if not self.lock.acquire(timeout=self.settings["connection_seconds"]):
             raise LifecycleError("Timed out waiting for a project route")
@@ -150,13 +178,18 @@ class Route:
                 if left <= 0:
                     raise LifecycleError("Timed out waiting for a planned worker transfer")
                 self.drained.wait(left)
-            endpoint = self.open_endpoint()
+            self.check_term(term)
+            endpoint = self.open_endpoint(term)
+            self.check_term(term)
             self.active += 1
         finally:
             self.lock.release()
         try:
             try:
-                upstream = socket.create_connection(endpoint, timeout=3)
+                limit = min(3, self.check_term(term) - time.monotonic())
+                if limit <= 0:
+                    raise LifecycleError("Route leadership expired before connection")
+                upstream = socket.create_connection(endpoint, timeout=limit)
             except OSError:
                 # Only failure to connect invalidates the route. Client
                 # disconnects must not trigger repeated cloud control requests.
@@ -165,6 +198,7 @@ class Route:
                         self.endpoint = None
                 raise
             with upstream:
+                self.check_term(term)
                 yield upstream
         finally:
             with self.lock:
@@ -174,6 +208,7 @@ class Route:
                     self.drained.notify_all()
 
     def move(self, worker):
+        term = self.route_term()
         if worker not in self.project.workers:
             raise LifecycleError("Unknown replacement worker")
         deadline = self.now() + self.settings["connection_seconds"]
@@ -190,15 +225,20 @@ class Route:
                         raise LifecycleError("Timed out draining active project connections")
                     self.drained.wait(left)
                 state = self.project.operate("status")
+                self.check_term(term)
                 if state["target"] is not None and state["target"] != worker:
                     raise LifecycleError("Reconcile the recorded transfer before changing destination")
                 self.endpoint = None
                 self.retry_after = 0
                 self.unreachable = None
                 if state["target"] is None and state["owner"] != worker:
-                    self.project.operate("sleep")
-                replacement = self.project.operate("move", worker)
-                self.endpoint = self.wait_ready(replacement)
+                    self.operate("sleep", term=term)
+                self.check_term(term)
+                replacement = self.operate("move", worker, term=term)
+                endpoint = self.wait_ready(replacement, term)
+                self.check_term(term)
+                self.endpoint = endpoint
+                self.endpoint_term = term
                 return {"epoch": replacement["epoch"], "owner": worker}
             finally:
                 self.moving = False
@@ -217,27 +257,50 @@ class Route:
             self.endpoint = None
             try:
                 # Reconcile even after restart or an unsuccessful readiness probe.
-                self.project.operate("sleep")
+                self.operate("sleep", term=self.route_term())
             finally:
                 self.last_request = self.now()
         finally:
             self.lock.release()
 
 
-def relay(client, upstream, timeout):
+def send_under_lease(target, payload, deadline, lease_deadline):
+    pending = memoryview(payload)
+    while pending:
+        left = min(deadline, lease_deadline()) - time.monotonic()
+        if left <= 0:
+            raise LifecycleError("Route leadership or connection deadline expired")
+        target.settimeout(min(left, 0.25))
+        try:
+            count = target.send(pending)
+        except TimeoutError:
+            continue
+        if count == 0:
+            raise BrokenPipeError("Worker closed its connection")
+        pending = pending[count:]
+
+
+def relay(client, upstream, timeout, lease_deadline=None):
     peers = {client: upstream, upstream: client}
     deadline = time.monotonic() + timeout
     with selectors.DefaultSelector() as selector:
         for peer in peers:
             selector.register(peer, selectors.EVENT_READ)
         while peers:
-            left = deadline - time.monotonic()
+            active_until = min(deadline, lease_deadline()) if lease_deadline else deadline
+            left = active_until - time.monotonic()
             if left <= 0:
                 return
-            for selected, _ in selector.select(left):
+            for selected, _ in selector.select(min(left, 0.25) if lease_deadline else left):
                 source = selected.fileobj
                 target = peers[source]
+                if lease_deadline:
+                    source.settimeout(max(0.001, min(deadline, lease_deadline()) - time.monotonic()))
                 payload = source.recv(32768)
+                if lease_deadline:
+                    active_until = min(deadline, lease_deadline())
+                    if time.monotonic() >= active_until:
+                        return
                 if not payload:
                     del peers[source]
                     selector.unregister(source)
@@ -246,8 +309,10 @@ def relay(client, upstream, timeout):
                     except OSError as error:
                         if error.errno not in (errno.ENOTCONN, errno.EPIPE):
                             raise
+                elif lease_deadline:
+                    send_under_lease(target, payload, deadline, lease_deadline)
                 else:
-                    target.settimeout(max(0.001, deadline - time.monotonic()))
+                    target.settimeout(max(0.001, active_until - time.monotonic()))
                     target.sendall(payload)
 
 
@@ -280,8 +345,10 @@ class Handler(socketserver.BaseRequestHandler):
     def handle(self):
         route = self.server.route
         try:
-            with route.connect() as upstream:
-                relay(self.request, upstream, route.settings["connection_seconds"])
+            term = route.route_term()
+            with route.connect(term) as upstream:
+                deadline = (lambda: route.check_term(term)) if term is not None else None
+                relay(self.request, upstream, route.settings["connection_seconds"], deadline)
         except (BrokenPipeError, ConnectionResetError):
             pass
         except (OSError, LifecycleError, ValueError, KeyError, TypeError):
@@ -464,7 +531,8 @@ def run(project_id, project, volume_limit, lock_key, settings, socket_path, lock
     with lock_volume(lock_directory, lock_key):
         os.umask(0o077)
         remove_stale_socket(socket_path)
-        with Server(str(socket_path), route) as server, control_server(control_path, route):
+        leadership = project.leadership_session() if isinstance(project, QuorumFleetProject) else nullcontext()
+        with Server(str(socket_path), route) as server, control_server(control_path, route), leadership:
             if ingress_gid is not None:
                 if socket_path.lstat().st_gid != ingress_gid:
                     socket_path.unlink()
@@ -506,7 +574,7 @@ def main():
         elif args.fleet:
             config = load_fleet_config(args.project)
             check_authority_volume(config, args.lock_directory)
-            project = FleetProject(config, args.lock_directory, call_provider(config["provider"]))
+            project = fleet_project(config, args.lock_directory)
             lock_key = f"fleet-{config['project']}"
             limit = config["max_volume_bytes"]
             workers = config["workers"]

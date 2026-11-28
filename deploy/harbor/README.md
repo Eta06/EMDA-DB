@@ -80,6 +80,50 @@ transfer intents, confirmed or uncertain storage claims, and authenticated
 ready routes without recording secrets or provider output. The durable
 placement state remains authoritative if the logging sink is unavailable.
 
+### Quorum-backed fleet routing
+
+For two controller hosts sharing an etcd cluster, use the same project
+configuration and authority namespace on both hosts. Give each controller
+a distinct identifier and client certificate. Add an `authority` object to
+each controller's fleet project configuration:
+
+```json
+{
+  "endpoints": ["https://etcd-a:2379", "https://etcd-b:2379", "https://etcd-c:2379"],
+  "cluster_id": "123456789",
+  "prefix": "/harbor/v1",
+  "controller": "controller-a",
+  "ca_file": "/etc/emda/etcd-ca.pem",
+  "cert_file": "/etc/emda/controller-a.pem",
+  "key_file": "/etc/emda/controller-a-key.pem"
+}
+```
+
+Use the cluster's actual decimal ID and a private key file accessible
+only to the controller account. Run the normal `--fleet` router on each
+host. The local lock still protects its Unix socket. Quorum mode holds
+placement in etcd and is exclusive with `max_authority_bytes`. Use it for
+a new project or after a separately verified migration of the existing
+placement and storage ownership record.
+
+The provider in quorum mode must accept a `controller_term` alongside the
+storage epoch and return that term with its confirmation. On promotion
+the router either asks the provider to `fence` the former controller at
+the current placement or reconciles the pending `claim` at its recorded
+epoch. A `fence` advances the accepted controller term without changing
+the worker's active state. It accepts a null worker only for an
+uninitialized placement at epoch zero. The provider must serialize its
+state changes, persist the accepted term and reject lower terms before
+acting, including on same-epoch `ensure` and `sleep` calls. It must still
+independently revoke the old worker's write access before confirming a
+new storage owner. The old provider response shape fails quorum admission.
+
+The standby closes connections before forwarding. When the active
+controller loses leadership, it closes its relays and invalidates
+its cached route. Planned moves go through the active router's private
+control socket. The `status` command can inspect placement from either
+controller through a linearizable quorum read.
+
 To enable request-driven automatic failover, add this optional policy to
 the private fleet route configuration:
 
