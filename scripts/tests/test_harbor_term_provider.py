@@ -55,6 +55,51 @@ class FencedProviderTest(unittest.TestCase):
         backend.assert_not_called()
         self.assertEqual(operate(self.root, self.config, backend, 1)["controller_term"], 10)
 
+    def test_claim_requires_confirmed_retirement_and_retries_without_refencing(self):
+        claim = self.config | {"action": "claim", "worker": "beta", "epoch": 2, "previous": "alpha"}
+        alpha = {"epoch": 1, "owner": "alpha", "active": False}
+        beta = {"epoch": 2, "owner": "beta", "active": False}
+        calls = []
+        placement = alpha
+
+        def backend(request, timeout, guard):
+            nonlocal placement
+            action = request["action"]
+            calls.append((action, request["worker"], request["epoch"]))
+            if action == "claim":
+                placement = beta
+                raise LifecycleError("claim applied but reply lost")
+            return placement
+
+        fence = Mock(return_value=alpha | {"active": True})
+        with self.assertRaisesRegex(LifecycleError, "did not confirm retirement"):
+            operate(self.root, claim, backend, 1, fence)
+        self.assertEqual(calls, [("inspect", "beta", 2), ("inspect", "alpha", 1)])
+        expected = {"action": "retire", "project": "library", "worker": "alpha", "epoch": 1,
+                    "previous": None}
+        self.assertEqual(fence.call_args.args[0], expected)
+
+        fence.reset_mock()
+        fence.return_value = alpha
+        with self.assertRaisesRegex(LifecycleError, "reply lost"):
+            operate(self.root, claim, backend, 1, fence)
+        fence.assert_called_once()
+        fence.reset_mock()
+        released = Mock(side_effect=(beta, beta))
+        response = operate(self.root, claim | {"controller_term": 11}, released, 1, fence)
+        self.assertEqual(response, beta | {"controller_term": 11})
+        fence.assert_not_called()
+
+    def test_stale_claim_cannot_retire_a_different_export(self):
+        claim = self.config | {"action": "claim", "worker": "beta", "epoch": 2, "previous": "alpha"}
+        backend = Mock(return_value={"epoch": 3, "owner": "alpha", "active": True})
+        fence = Mock()
+        with self.assertRaisesRegex(LifecycleError, "did not confirm the previous owner"):
+            operate(self.root, claim, backend, 1, fence)
+        self.assertEqual([call.args[0]["action"] for call in backend.call_args_list],
+                         ["inspect", "inspect"])
+        fence.assert_not_called()
+
     def test_inflight_backend_pins_lock_after_wrapper_is_killed(self):
         backend = self.root / "backend"
         backend.write_text(

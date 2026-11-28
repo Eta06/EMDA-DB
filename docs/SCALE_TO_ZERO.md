@@ -189,8 +189,16 @@ reopened the KV, document and SQL data through Harbor ingress, rejected
 the former controller's term and acknowledged a new write. The old
 worker's post-fence write failed. The interval from the lost claim reply
 to the confirmed replacement write was 51.67 seconds. This exercised a
-test backend on one NBD gateway host. Deployment packaging and loss of
-that gateway host remain open.
+test backend on one NBD gateway host.
+
+The packaged gateway retirement helper and systemd template passed a
+separate exercise on RyzenServer with the three-host Ceph pool. Harbor's
+term provider invoked the helper and confirmed that the old service and
+socket were retired before accepting the storage claim. Two established
+connections failed to write afterwards. A replacement export verified
+the prior acknowledged writes, the absence of rejected writes, and a
+new flushed write. This exercise used one gateway host. Gateway-host
+failover still requires an independently verified host fence.
 
 The manifest-driven rollout command exercised two local project routes
 through Harbor ingress. It moved the canary before the second project,

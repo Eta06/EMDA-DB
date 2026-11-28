@@ -1,0 +1,26 @@
+[Unit]
+Description=EMDA private Ceph RBD export %i
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=exec
+DynamicUser=yes
+EnvironmentFile=/etc/emda/harbor/rbd/%i.env
+LoadCredential=ceph.conf:/etc/emda/harbor/rbd/%i.ceph.conf
+LoadCredential=ceph.keyring:/etc/emda/harbor/rbd/%i.keyring
+RuntimeDirectory=emda-rbd-%i
+RuntimeDirectoryMode=0700
+WorkingDirectory=%d
+UMask=0077
+ExecStart=/usr/bin/qemu-nbd --socket=%t/emda-rbd-%i/volume.sock --persistent --shared=8 --format=raw --cache=none rbd:${EMDA_RBD_IMAGE}:id=${EMDA_RBD_CLIENT}:conf=ceph.conf:keyring=ceph.keyring
+Restart=no
+KillMode=control-group
+SendSIGKILL=yes
+TimeoutStopSec=10
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK

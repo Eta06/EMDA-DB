@@ -160,7 +160,8 @@ class QuorumFleetProject(FleetProject):
 def quorum_project(config, directory, provider):
     options = config["authority"]
     required = {"endpoints", "cluster_id", "prefix", "controller", "ca_file", "cert_file", "key_file"}
-    if (not isinstance(options, dict) or set(options) != required
+    optional = {"lease_ttl_seconds", "lease_margin_seconds"}
+    if (not isinstance(options, dict) or not required <= options.keys() <= required | optional
             or not isinstance(options["endpoints"], list)
             or any(not isinstance(endpoint, str) for endpoint in options["endpoints"])
             or any(not isinstance(options[field], str)
@@ -176,5 +177,7 @@ def quorum_project(config, directory, provider):
     context = ssl.create_default_context(cafile=options["ca_file"])
     context.load_cert_chain(options["cert_file"], options["key_file"])
     gateway = EtcdGateway(options["endpoints"], options["cluster_id"], context, timeout=2)
-    authority = QuorumAuthority(gateway, options["prefix"], config["project"], options["controller"], ttl=20)
+    authority = QuorumAuthority(gateway, options["prefix"], config["project"], options["controller"],
+                                ttl=options.get("lease_ttl_seconds", 20),
+                                margin=options.get("lease_margin_seconds", 3))
     return QuorumFleetProject(config, directory, provider, authority)

@@ -70,7 +70,31 @@ def validate(request):
         raise LifecycleError("Invalid fenced storage request")
 
 
-def operate(root, request, backend, timeout):
+def matches(response, epoch, worker):
+    return (isinstance(response, dict) and set(response) == {"epoch", "owner", "active"}
+            and type(response["epoch"]) is int and response["epoch"] == epoch
+            and response["owner"] == worker and type(response["active"]) is bool
+            and (worker is not None or not response["active"]))
+
+
+def fence_claim(payload, backend, fence, remaining, guard):
+    # The storage backend may already have applied this claim before its reply
+    # was lost. Confirm the current placement before retiring any export.
+    proposed = {**payload, "action": "inspect", "previous": None}
+    try:
+        if matches(backend(proposed, remaining(), guard), payload["epoch"], payload["worker"]):
+            return
+    except LifecycleError:
+        pass
+    prior = {**proposed, "worker": payload["previous"], "epoch": payload["epoch"] - 1}
+    if not matches(backend(prior, remaining(), guard), prior["epoch"], prior["worker"]):
+        raise LifecycleError("Storage backend did not confirm the previous owner")
+    response = fence({**prior, "action": "retire"}, remaining(), guard)
+    if not matches(response, prior["epoch"], prior["worker"]) or response["active"]:
+        raise LifecycleError("Storage fence did not confirm retirement")
+
+
+def operate(root, request, backend, timeout, claim_fence=None):
     validate(request)
     project = request["project"]
     term = request["controller_term"]
@@ -91,12 +115,19 @@ def operate(root, request, backend, timeout):
         payload = {key: value for key, value in request.items() if key != "controller_term"}
         if action == "fence":
             payload["action"] = "inspect"
-        response = backend(payload, timeout, guard)
-        if (not isinstance(response, dict) or set(response) != {"epoch", "owner", "active"}
-                or type(response["epoch"]) is not int or response["epoch"] != request["epoch"]
-                or response["owner"] != request["worker"] or type(response["active"]) is not bool
-                or (action != "fence" and response["active"] != (action == "ensure"))
-                or (response["owner"] is None and response["active"])):
+        deadline = time.monotonic() + timeout
+
+        def remaining():
+            left = deadline - time.monotonic()
+            if left <= 0:
+                raise LifecycleError("Storage provider exceeded its deadline")
+            return left
+
+        if claim_fence is not None and action == "claim" and payload["previous"] is not None:
+            fence_claim(payload, backend, claim_fence, remaining, guard)
+        response = backend(payload, remaining(), guard)
+        if (not matches(response, request["epoch"], request["worker"])
+                or (action != "fence" and response["active"] != (action == "ensure"))):
             raise LifecycleError("Storage backend did not confirm placement")
         return response | {"controller_term": term}
 
@@ -144,6 +175,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("state_directory", type=Path)
     parser.add_argument("backend", type=Path)
+    parser.add_argument("--claim-fence", type=Path)
     parser.add_argument("--timeout", type=int, default=15)
     args = parser.parse_args()
     if not 1 <= args.timeout <= 300:
@@ -153,7 +185,8 @@ def main():
         if len(incoming) > LIMIT:
             raise LifecycleError("Storage request exceeds its limit")
         config = json.loads(incoming)
-        reply = operate(args.state_directory, config, backend_command(args.backend), args.timeout)
+        fence = backend_command(args.claim_fence) if args.claim_fence else None
+        reply = operate(args.state_directory, config, backend_command(args.backend), args.timeout, fence)
         print(json.dumps(reply, sort_keys=True), flush=True)
     except (LifecycleError, OSError, ValueError, subprocess.SubprocessError):
         print("Storage provider did not confirm the fenced operation.", file=sys.stderr)

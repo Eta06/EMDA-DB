@@ -1,16 +1,17 @@
 from pathlib import Path
 import socket
+import ssl
 import sys
 import tempfile
 import threading
 import time
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "deploy" / "harbor"))
 from ebs_lifecycle import LifecycleError
 from quorum_authority import AuthorityConflict, Leadership, Placement
-from quorum_fleet import FleetLeadership, QuorumFleetProject
+from quorum_fleet import FleetLeadership, QuorumFleetProject, quorum_project
 from route import Route, relay
 
 
@@ -38,6 +39,29 @@ class QuorumFleetTest(unittest.TestCase):
         return {"epoch": payload["epoch"], "owner": payload["worker"],
                 "controller_term": payload["controller_term"],
                 "active": payload["action"] == "ensure"}
+
+    def test_configurable_lease_keeps_defaults_and_rejects_invalid_timing(self):
+        directory = self.project.state.parent
+        files = {}
+        for field in ("ca_file", "cert_file", "key_file"):
+            path = directory / field
+            path.touch(mode=0o600)
+            files[field] = str(path)
+        base = {"endpoints": ["https://etcd-a:2379", "https://etcd-b:2379", "https://etcd-c:2379"],
+                "cluster_id": "123",
+                "prefix": "/harbor", "controller": "first", **files}
+        tls = Mock(verify_mode=ssl.CERT_REQUIRED, check_hostname=True)
+        with patch("quorum_fleet.ssl.create_default_context", return_value=tls):
+            def configured(**timing):
+                return quorum_project(self.project.config | {"authority": base | timing},
+                                      directory, self.provider).authority
+
+            default = configured()
+            self.assertEqual((default.ttl, default.margin), (20, 3))
+            longer = configured(lease_ttl_seconds=45, lease_margin_seconds=5)
+            self.assertEqual((longer.ttl, longer.margin), (45, 5))
+            with self.assertRaisesRegex(ValueError, "lease timing"):
+                configured(lease_ttl_seconds=5, lease_margin_seconds=5)
 
     def test_promotion_reconciles_same_epoch_before_opening_route(self):
         settings = {"preferred_worker": "alpha", "ready_timeout_seconds": 2, "port": 5021}

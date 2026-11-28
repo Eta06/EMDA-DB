@@ -118,7 +118,9 @@ each controller's fleet project configuration:
   "controller": "controller-a",
   "ca_file": "/etc/emda/etcd-ca.pem",
   "cert_file": "/etc/emda/controller-a.pem",
-  "key_file": "/etc/emda/controller-a-key.pem"
+  "key_file": "/etc/emda/controller-a-key.pem",
+  "lease_ttl_seconds": 45,
+  "lease_margin_seconds": 5
 }
 ```
 
@@ -127,7 +129,9 @@ only to the controller account. Run the normal `--fleet` router on each
 host. The local lock still protects its Unix socket. Quorum mode holds
 placement in etcd and is exclusive with `max_authority_bytes`. Use it for
 a new project or after a separately verified migration of the existing
-placement and storage ownership record.
+placement and storage ownership record. The optional lease TTL and margin
+default to 20 and 3 seconds. The margin must be at least 2 seconds and
+smaller than the TTL, which is capped at 60 seconds.
 
 The provider in quorum mode must accept a `controller_term` alongside the
 storage epoch and return that term with its confirmation. On promotion
@@ -213,6 +217,70 @@ dedicated mount. AydinServer verified that a missing mount refuses a
 transfer and that remounting preserves the last owner. For deployment,
 qualify the chosen storage and controller failover topology before
 promising availability across infrastructure failures.
+
+### Ceph RBD gateway retirement
+
+Use the [gateway service template](../systemd/emda-rbd-gateway@.service)
+for a private QEMU NBD export on the storage gateway. Install QEMU
+with RBD support. For each project and worker, provision
+`/etc/emda/harbor/rbd/<project>.<worker>.env` with `EMDA_RBD_IMAGE`
+set to `pool/image` and `EMDA_RBD_CLIENT` set to its CephX client ID
+without the `client.` prefix. Install the matching `.ceph.conf` and
+`.keyring` files beside it. systemd supplies those credentials to a
+separate dynamic user for each export unit. Expose
+`/run/emda-rbd-<project>.<worker>/volume.sock` only over the authenticated
+worker channel. Each worker must reach storage solely through its
+assigned export and must lack direct Ceph credentials and access.
+
+The storage backend is the only component that may start the export
+units. Keep them disabled at boot and start a replacement only after
+the storage claim is authorized. Use a dedicated RBD image with
+`exclusive-lock` and a single gateway watcher at a time. Keep the
+backend's placement and retirement paths private and durable.
+
+Create a mode-0600 JSON configuration for the gateway retirement helper
+under the storage operator's account. Record the cluster ID with
+`ceph fsid` and the image ID from `rbd info <pool>/<image> --format json`.
+The fencing identity needs image inspection and OSD blocklist
+permissions. Use the narrower export identity for QEMU.
+
+```json
+{
+  "project": "library",
+  "ceph_config": "/etc/ceph/ceph.conf",
+  "ceph_name": "client.harbor-fence",
+  "ceph_keyring": "/etc/ceph/ceph.client.harbor-fence.keyring",
+  "fsid": "c042db97-a1f3-4780-867f-961e7f2e4f06",
+  "image": "projects/library",
+  "image_id": "a12b34c56"
+}
+```
+
+Create an operator-owned executable at
+`/usr/local/libexec/emda-rbd-claim-fence` that passes standard input to
+the helper. Its retirement directory must be private and persistent.
+
+```sh
+#!/bin/sh
+exec python3 /opt/emda/harbor/ceph_nbd_fence.py \
+  /etc/emda/harbor/library-fence.json /var/lib/emda/rbd-retirement
+```
+
+```sh
+python3 /opt/emda/harbor/term_provider.py /var/lib/emda/provider \
+  /usr/local/libexec/emda-block-backend \
+  --claim-fence /usr/local/libexec/emda-rbd-claim-fence --timeout 30
+```
+
+The term provider checks the current storage placement under its
+project lock before calling the helper. The helper pins the Ceph
+session in durable state, stops the previous systemd unit and confirms
+that its socket is gone before blocklisting that session. If the
+claim has already been applied, the term provider verifies that
+placement and skips retirement on retry. Bound controller, storage and
+readiness deadlines for the chosen deployment. Gateway-host failover
+requires an independent fence for the unavailable host before another
+gateway can serve this image.
 
 ## Optional EC2/EBS controller
 
