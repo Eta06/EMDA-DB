@@ -221,8 +221,58 @@ data keys that should be disabled through the key policy.
 Set `credentials_poll_ms` to an interval from 100 to 60,000 milliseconds
 to let the data service detect atomic policy replacements without a signal.
 Otherwise apply published changes with the existing operator reload.
-The private socket is a host-local interface. Remote Harbor traffic still
-requires an authenticated gateway and hosted identity provisioning.
+The private Unix socket provides host-local access. The TLS listener below
+provides remote access for trusted management clients.
+
+### Provisioning management accounts
+
+Initialize the operator-owned accounts file with `{"accounts":[]}` and
+write a grants file such as `{"example":"manage_read"}`. Use the operator
+commands to manage project accounts.
+
+```sh
+emda-server key-accounts ./server.json ./accounts.json issue automation 1900000000 ./grants.json
+emda-server key-accounts ./server.json ./accounts.json list
+emda-server key-accounts ./server.json ./accounts.json rotate automation 1900000001
+emda-server key-accounts ./server.json ./accounts.json revoke automation
+```
+
+Issue and rotate print the new token once. List prints grant metadata.
+Commands validate project names and replace the file durably. The authority
+reads account changes on subsequent requests without a restart.
+
+### Remote key gateway
+
+Use `key-api-tls` with the same authority files and a separate listener
+configuration. The process uses the same project grants and durable policy
+format as the Unix socket authority.
+
+```sh
+emda-server key-api-tls ./server.json ./accounts.json ./credentials.json ./gateway.json
+```
+
+```json
+{
+  "bind": "127.0.0.1:7444",
+  "tls_cert": "management-cert.pem",
+  "tls_key": "management-key.pem",
+  "client_ca": "management-client-ca.pem",
+  "max_connections": 8,
+  "timeout_ms": 5000
+}
+```
+
+TLS paths are relative to `gateway.json`. Clients need a certificate signed
+by the configured client CA and a valid management-account token. They must
+also verify the gateway's certificate and hostname. The gateway requires
+TLS 1.3 with `X25519MLKEM768` and AES-256-GCM. It disables early data and
+session resumption. Keep the client CA scoped to management callers.
+
+Connections beyond the configured ceiling are closed before request
+processing. The deadline starts when the server accepts a connection.
+A filesystem operation already in progress can outlive it. SIGINT and
+SIGTERM close the listener and let admitted requests drain. Keep the
+authority off the data plane's service port. Hosted identity federation and managed deployment remain separate work.
 
 ## Rust client
 

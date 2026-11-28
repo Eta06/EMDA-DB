@@ -1397,3 +1397,212 @@ fn management_accounts_delegate_keys_without_crossing_project_boundaries() {
     fs::write(&accounts, json!({"accounts":[]}).to_string()).unwrap();
     assert_eq!(request(MANAGER, "alpha", list), error("unauthorized"));
 }
+
+#[test]
+fn remote_key_gateway_requires_client_certificate_and_management_grant() {
+    use rustls::pki_types::PrivateKeyDer;
+
+    let fixture = Fixture::new();
+    let root = fixture.dir.path();
+    let path = root.join("server.json");
+    let policy = root.join("policy.json");
+    let accounts = root.join("accounts.json");
+    let gateway = root.join("gateway.json");
+    let mut config: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    for project in config["projects"].as_array_mut().unwrap() {
+        project.as_object_mut().unwrap().remove("credentials");
+    }
+    config["credentials_file"] = json!(policy);
+    fs::write(&path, config.to_string()).unwrap();
+    fs::write(
+        &policy,
+        json!({"projects":[
+            {"id":"alpha","credentials":[]},{"id":"beta","credentials":[]}
+        ]})
+        .to_string(),
+    )
+    .unwrap();
+    let grants = root.join("grants.json");
+    fs::write(&accounts, r#"{"accounts":[]}"#).unwrap();
+    fs::write(&grants, r#"{"alpha":"manage_read"}"#).unwrap();
+    let manage = |args: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_emda-server"))
+            .arg("key-accounts")
+            .arg(&path)
+            .arg(&accounts)
+            .args(args)
+            .output()
+            .unwrap()
+    };
+    let issued = manage(&["issue", "operator", "4102444800", grants.to_str().unwrap()]);
+    assert!(issued.status.success());
+    let token = String::from_utf8(issued.stdout).unwrap().trim().to_owned();
+    assert_eq!(token.len(), 64);
+    let listing = manage(&["list"]);
+    assert!(listing.status.success());
+    let listing = String::from_utf8(listing.stdout).unwrap();
+    assert!(listing.contains("manage_read"));
+    assert!(!listing.contains(&token));
+    assert!(!listing.contains("token_sha256"));
+
+    fs::write(root.join("ca.cnf"), "[req]\ndistinguished_name=dn\nprompt=no\nx509_extensions=ca\n[dn]\nCN=EMDA Test Management CA\n[ca]\nbasicConstraints=critical,CA:TRUE\nkeyUsage=critical,keyCertSign\n").unwrap();
+    fs::write(root.join("client.ext"), "basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\nextendedKeyUsage=clientAuth\n").unwrap();
+    let openssl = |args: &[&str]| {
+        assert!(
+            Command::new("openssl")
+                .current_dir(root)
+                .args(args)
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .status()
+                .unwrap()
+                .success()
+        );
+    };
+    openssl(&[
+        "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-config", "ca.cnf",
+        "-keyout", "ca.key", "-out", "ca.pem",
+    ]);
+    openssl(&[
+        "req",
+        "-new",
+        "-newkey",
+        "rsa:2048",
+        "-nodes",
+        "-subj",
+        "/CN=Gateway Client",
+        "-keyout",
+        "client.key",
+        "-out",
+        "client.csr",
+    ]);
+    openssl(&[
+        "x509",
+        "-req",
+        "-in",
+        "client.csr",
+        "-CA",
+        "ca.pem",
+        "-CAkey",
+        "ca.key",
+        "-set_serial",
+        "1",
+        "-days",
+        "1",
+        "-extfile",
+        "client.ext",
+        "-out",
+        "client.pem",
+    ]);
+    fs::write(
+        &gateway,
+        json!({
+            "bind":"127.0.0.1:0","tls_cert":"cert.pem","tls_key":"key.pem","client_ca":"ca.pem",
+            "max_connections":1,"timeout_ms":3000
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let running = Fixture::wait_ready(
+        Command::new(env!("CARGO_BIN_EXE_emda-server"))
+            .arg("key-api-tls")
+            .args([&path, &accounts, &policy, &gateway])
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+
+    let connect = |with_cert, classical| {
+        let mut provider = aws_lc_rs::default_provider();
+        if classical {
+            provider.kx_groups = vec![aws_lc_rs::kx_group::X25519];
+        }
+        let builder = ClientConfig::builder_with_provider(Arc::new(provider))
+            .with_protocol_versions(&[&rustls::version::TLS13])
+            .unwrap()
+            .with_root_certificates(fixture.tls.clone());
+        let config = if with_cert {
+            builder
+                .with_client_auth_cert(
+                    vec![CertificateDer::from_pem_file(root.join("client.pem")).unwrap()],
+                    PrivateKeyDer::from_pem_file(root.join("client.key")).unwrap(),
+                )
+                .unwrap()
+        } else {
+            builder.with_no_client_auth()
+        };
+        let socket = TcpStream::connect_timeout(&running.addr, Duration::from_secs(2)).unwrap();
+        socket
+            .set_read_timeout(Some(Duration::from_secs(3)))
+            .unwrap();
+        socket
+            .set_write_timeout(Some(Duration::from_secs(3)))
+            .unwrap();
+        StreamOwned::new(
+            ClientConnection::new(Arc::new(config), ServerName::try_from("localhost").unwrap())
+                .unwrap(),
+            socket,
+        )
+    };
+    let body = |token: &str, project: &str| {
+        json!({"account":"operator","token":token,"project":project,
+        "operation":{"op":"list"}})
+        .to_string()
+    };
+    let send = |stream: &mut StreamOwned<ClientConnection, TcpStream>, body: String| {
+        stream.write_all(&(body.len() as u32).to_be_bytes())?;
+        stream.write_all(body.as_bytes())?;
+        stream.read_exact(&mut [0; 4])
+    };
+    assert!(send(&mut connect(false, false), body(&token, "alpha")).is_err());
+    assert!(send(&mut connect(true, true), body(&token, "alpha")).is_err());
+    let available = || {
+        let until = std::time::Instant::now() + Duration::from_secs(3);
+        loop {
+            let mut stream = connect(true, false);
+            if stream.conn.complete_io(&mut stream.sock).is_ok() {
+                return stream;
+            }
+            assert!(
+                std::time::Instant::now() < until,
+                "gateway connection slot remained busy"
+            );
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+
+    let held = available();
+    assert!(send(&mut connect(true, false), body(&token, "alpha")).is_err());
+    let roundtrip = |mut stream: StreamOwned<ClientConnection, TcpStream>, request: String| {
+        stream
+            .write_all(&(request.len() as u32).to_be_bytes())
+            .unwrap();
+        stream.write_all(request.as_bytes()).unwrap();
+        assert_eq!(
+            stream.conn.negotiated_key_exchange_group().unwrap().name(),
+            NamedGroup::X25519MLKEM768
+        );
+        response(&mut stream)
+    };
+    assert_eq!(
+        roundtrip(held, body(&token, "alpha")),
+        json!({"ok":true,"result":[]})
+    );
+    assert_eq!(
+        roundtrip(available(), body(ADMIN, "alpha")),
+        error("unauthorized")
+    );
+    assert_eq!(
+        roundtrip(available(), body(&token, "beta")),
+        error("forbidden")
+    );
+    let minted = roundtrip(available(), json!({"account":"operator","project":"alpha","token":token,
+        "operation":{"op":"issue","id":"reader","role":"read","expires_unix_seconds":4102444700_u64}
+    }).to_string());
+    assert_eq!(minted["result"]["token"].as_str().unwrap().len(), 64);
+    assert!(manage(&["revoke", "operator"]).status.success());
+    assert_eq!(
+        roundtrip(available(), body(&token, "alpha")),
+        error("unauthorized")
+    );
+}

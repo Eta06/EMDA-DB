@@ -1,32 +1,38 @@
 //! Host-local control plane for delegated project API key management.
 
+use super::Admission;
 use super::{
     Config, CredentialConfig, CredentialScope, Role, config_error, decode_secret, keys, validate_id,
 };
+use crate::DeadlineSocket;
 use fs2::FileExt;
+use rustix::event::{PollFd, PollFlags, poll};
 use rustix::fs::{Mode, OFlags};
-use serde::Deserialize;
+use rustls::{ServerConfig, ServerConnection, StreamOwned};
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::ffi::OsString;
 use std::fs::{self, File, Permissions};
 use std::io::{self, Read, Write};
+use std::net::{SocketAddr, TcpListener, TcpStream};
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
-use std::path::Path;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use subtle::ConstantTimeEq;
 
 const MAX_REQUEST: usize = 64 * 1024;
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct IdentityFile {
     accounts: Vec<Account>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct Account {
     id: String,
@@ -35,7 +41,7 @@ struct Account {
     projects: HashMap<String, Grant>,
 }
 
-#[derive(Clone, Copy, Deserialize)]
+#[derive(Clone, Copy, Deserialize, Serialize)]
 #[serde(rename_all = "snake_case")]
 enum Grant {
     List,
@@ -82,24 +88,50 @@ enum Action {
     },
 }
 
-pub fn run(args: &[OsString]) -> Result<(), Box<dyn std::error::Error>> {
-    let [config, identities, policy, socket] = args else {
+struct Authority {
+    config: Config,
+    identities: PathBuf,
+    policy: PathBuf,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Gateway {
+    bind: SocketAddr,
+    tls_cert: PathBuf,
+    tls_key: PathBuf,
+    client_ca: PathBuf,
+    max_connections: usize,
+    timeout_ms: u64,
+}
+
+pub fn run(args: &[OsString], over_tls: bool) -> Result<(), Box<dyn std::error::Error>> {
+    let [config, identities, policy, endpoint] = args else {
         return Err(config_error(
-            "usage: emda-server key-api <config.json> <accounts.json> <host-policy.json> <socket>",
-        )
-        .into());
+            "usage: emda-server key-api|key-api-tls <config.json> <accounts.json> <host-policy.json> <socket-or-gateway-config>",
+        ).into());
     };
     let config: Config = crate::read_json_file(Path::new(config))?;
     if config.credentials_file.is_none() {
         return Err(config_error("key API requires configured live credentials").into());
     }
-    let policy = Path::new(policy);
-    // Reject invalid policies before creating a listening socket.
-    drop(keys::Policy::open(&config, policy)?);
-    let identities = Path::new(identities);
-    read_accounts(&config, identities)?;
+    let policy = PathBuf::from(policy);
+    drop(keys::Policy::open(&config, &policy)?);
+    let identities = PathBuf::from(identities);
+    read_accounts(&config, &identities)?;
+    let authority = Authority {
+        config,
+        identities,
+        policy,
+    };
 
-    let socket = Path::new(socket);
+    if over_tls {
+        return run_tls(authority, Path::new(endpoint));
+    }
+    run_unix(&authority, Path::new(endpoint))
+}
+
+fn run_unix(authority: &Authority, socket: &Path) -> Result<(), Box<dyn std::error::Error>> {
     let parent = socket
         .parent()
         .filter(|p| !p.as_os_str().is_empty())
@@ -138,7 +170,14 @@ pub fn run(args: &[OsString]) -> Result<(), Box<dyn std::error::Error>> {
     for stream in listener.incoming() {
         match stream {
             Ok(mut stream) => {
-                let _ = serve(&mut stream, &config, identities, policy);
+                let deadline = Instant::now() + Duration::from_secs(2);
+                let body = response_body(authority, deadline, |buf| {
+                    read_unix(&mut stream, buf, deadline)
+                });
+                if let Ok(body) = body {
+                    let _ = stream.set_write_timeout(Some(Duration::from_secs(1)));
+                    let _ = write_frame(&mut stream, &body);
+                }
             }
             Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
             Err(error) => return Err(error.into()),
@@ -150,8 +189,13 @@ pub fn run(args: &[OsString]) -> Result<(), Box<dyn std::error::Error>> {
 fn read_accounts(config: &Config, path: &Path) -> Result<IdentityFile, Box<dyn std::error::Error>> {
     keys::check_operator_file(&fs::symlink_metadata(path)?)?;
     let accounts: IdentityFile = crate::read_json_file(path)?;
+    validate_accounts(config, &accounts)?;
+    Ok(accounts)
+}
+
+fn validate_accounts(config: &Config, accounts: &IdentityFile) -> io::Result<()> {
     if accounts.accounts.len() > 128 {
-        return Err(config_error("too many management accounts").into());
+        return Err(config_error("too many management accounts"));
     }
     let mut ids = HashSet::new();
     let mut digests = HashSet::new();
@@ -168,60 +212,217 @@ fn read_accounts(config: &Config, path: &Path) -> Result<IdentityFile, Box<dyn s
                 .keys()
                 .all(|id| config.projects.iter().any(|p| p.id == *id))
         {
-            return Err(config_error("invalid management account configuration").into());
+            return Err(config_error("invalid management account configuration"));
         }
     }
-    Ok(accounts)
+    Ok(())
 }
 
-fn serve(
-    stream: &mut UnixStream,
-    config: &Config,
-    identities: &Path,
-    policy: &Path,
+pub fn manage_accounts(args: &[OsString]) -> Result<(), Box<dyn std::error::Error>> {
+    let [config, path, command, rest @ ..] = args else {
+        return Err(config_error("usage: emda-server key-accounts <config.json> <accounts.json> list|issue|rotate|revoke ...").into());
+    };
+    let config: Config = crate::read_json_file(Path::new(config))?;
+    let path = Path::new(path);
+    let operator = keys::OperatorFile::open(path, true)?;
+    let mut book = read_accounts(&config, path)?;
+    let token = match (command.to_str(), rest) {
+        (Some("list"), []) => {
+            book.accounts.sort_unstable_by(|left, right| left.id.cmp(&right.id));
+            let mut out = io::stdout().lock();
+            for account in book.accounts {
+                writeln!(out, "{}", json!({
+                    "id":account.id, "expires_unix_seconds":account.expires_unix_seconds, "projects":account.projects
+                }))?;
+            }
+            return Ok(());
+        }
+        (Some("issue"), [id, expiry, grants]) => {
+            let id = keys::identifier(id)?;
+            let expires_unix_seconds = keys::future_expiry(expiry)?;
+            if book.accounts.iter().any(|account| account.id == id) {
+                return Err(config_error("management account already exists").into());
+            }
+            let projects = crate::read_json_file(Path::new(grants))?;
+            let (token, token_sha256) = keys::generate_token()?;
+            book.accounts.push(Account { id: id.to_owned(), token_sha256, expires_unix_seconds, projects });
+            Some(token)
+        }
+        (Some("rotate"), [id, expiry]) => {
+            let id = keys::identifier(id)?;
+            let expires = keys::future_expiry(expiry)?;
+            let account = book.accounts.iter_mut().find(|account| account.id == id)
+                .ok_or_else(|| config_error("management account does not exist"))?;
+            let (token, digest) = keys::generate_token()?;
+            account.expires_unix_seconds = expires;
+            account.token_sha256 = digest;
+            Some(token)
+        }
+        (Some("revoke"), [id]) => {
+            let id = keys::identifier(id)?;
+            let index = book.accounts.iter().position(|account| account.id == id)
+                .ok_or_else(|| config_error("management account does not exist"))?;
+            book.accounts.remove(index);
+            None
+        }
+        _ => return Err(config_error("expected list, issue <id> <expiry> <grants.json>, rotate <id> <expiry>, or revoke <id>").into()),
+    };
+    validate_accounts(&config, &book)?;
+    operator.commit(&book)?;
+    if let Some(token) = token {
+        writeln!(io::stdout().lock(), "{token}")?;
+    }
+    Ok(())
+}
+
+fn run_tls(authority: Authority, path: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    let gateway: Gateway = crate::read_json_file(path)?;
+    if !(1..=128).contains(&gateway.max_connections)
+        || !(100..=60_000).contains(&gateway.timeout_ms)
+    {
+        return Err(config_error("invalid key API connection limits").into());
+    }
+    let parent = path.parent().unwrap_or_else(|| Path::new("."));
+    let tls = Arc::new(crate::load_server_tls(
+        &parent.join(gateway.tls_cert),
+        &parent.join(gateway.tls_key),
+        true,
+        Some(&parent.join(gateway.client_ca)),
+    )?);
+    let (signal, notify) = UnixStream::pair()?;
+    signal_hook::low_level::pipe::register(signal_hook::consts::SIGTERM, notify.try_clone()?)?;
+    signal_hook::low_level::pipe::register(signal_hook::consts::SIGINT, notify)?;
+    let listener = TcpListener::bind(gateway.bind)?;
+    listener.set_nonblocking(true)?;
+    crate::notify_ready()?;
+    println!("READY {}", listener.local_addr()?);
+    io::stdout().flush()?;
+
+    let authority = Arc::new(authority);
+    let admission = Arc::new(Admission::new(gateway.max_connections));
+    let result = loop {
+        let mut fds = [
+            PollFd::new(&signal, PollFlags::IN),
+            PollFd::new(&listener, PollFlags::IN),
+        ];
+        match poll(&mut fds, None) {
+            Ok(_) => {}
+            Err(rustix::io::Errno::INTR) => continue,
+            Err(error) => break Err(error.into()),
+        }
+        if !fds[0].revents().is_empty() {
+            break Ok(());
+        }
+        match listener.accept() {
+            Ok((socket, _)) => {
+                let Some(permit) = admission.enter() else {
+                    continue;
+                };
+                let authority = Arc::clone(&authority);
+                let tls = Arc::clone(&tls);
+                let deadline = Instant::now() + Duration::from_millis(gateway.timeout_ms);
+                if let Err(error) = std::thread::Builder::new()
+                    .name("emda-key-api".into())
+                    .spawn(move || {
+                        let _permit = permit;
+                        let _ = serve_tls(&authority, tls, socket, deadline);
+                    })
+                {
+                    eprintln!("emda-server could not start a key API handler: {error}");
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+            }
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    io::ErrorKind::Interrupted
+                        | io::ErrorKind::WouldBlock
+                        | io::ErrorKind::ConnectionAborted
+                        | io::ErrorKind::ConnectionReset
+                ) => {}
+            Err(error) => break Err(error.into()),
+        }
+    };
+    drop(listener);
+    while !admission.is_idle() {
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    result
+}
+
+fn serve_tls(
+    authority: &Authority,
+    tls: Arc<ServerConfig>,
+    socket: TcpStream,
+    deadline: Instant,
 ) -> io::Result<()> {
-    let deadline = Instant::now() + Duration::from_secs(2);
-    let response = match read_request(stream, deadline)? {
-        Some(request) => match execute(config, identities, policy, request) {
+    socket.set_nonblocking(false)?;
+    socket.set_nodelay(true)?;
+    let mut connection = ServerConnection::new(tls).map_err(io::Error::other)?;
+    connection.set_buffer_limit(Some(MAX_REQUEST));
+    let mut stream = StreamOwned::new(connection, DeadlineSocket { socket, deadline });
+    let body = response_body(authority, deadline, |buf| stream.read_exact(buf))?;
+    stream.sock.deadline = Instant::now() + Duration::from_secs(1);
+    write_frame(&mut stream, &body)?;
+    stream.conn.send_close_notify();
+    stream.flush()
+}
+
+fn write_frame(stream: &mut impl Write, body: &[u8]) -> io::Result<()> {
+    stream.write_all(&(body.len() as u32).to_be_bytes())?;
+    stream.write_all(body)?;
+    stream.flush()
+}
+
+fn read_unix(stream: &mut UnixStream, mut buf: &mut [u8], deadline: Instant) -> io::Result<()> {
+    while !buf.is_empty() {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() {
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        stream.set_read_timeout(Some(remaining))?;
+        let n = stream.read(buf)?;
+        if n == 0 {
+            return Err(io::ErrorKind::UnexpectedEof.into());
+        }
+        buf = &mut buf[n..];
+    }
+    Ok(())
+}
+
+fn response_body(
+    authority: &Authority,
+    deadline: Instant,
+    mut read: impl FnMut(&mut [u8]) -> io::Result<()>,
+) -> io::Result<Vec<u8>> {
+    let mut header = [0; 4];
+    read(&mut header)?;
+    let len = u32::from_be_bytes(header) as usize;
+    let request = if (1..=MAX_REQUEST).contains(&len) {
+        let mut body = vec![0; len];
+        read(&mut body)?;
+        serde_json::from_slice(&body).ok()
+    } else {
+        None
+    };
+    let response = match request {
+        Some(request) => match execute(
+            &authority.config,
+            &authority.identities,
+            &authority.policy,
+            request,
+            deadline,
+        ) {
             Ok(value) => json!({"ok":true,"result":value}),
             Err(code) => json!({"ok":false,"error":code}),
         },
         None => json!({"ok":false,"error":"invalid_request"}),
     };
-    let mut body = serde_json::to_vec(&response)?;
+    let body = serde_json::to_vec(&response)?;
     if body.len() > crate::MAX_CONFIG_BYTES as usize {
-        body = br#"{"ok":false,"error":"limit"}"#.to_vec();
+        return Ok(br#"{"ok":false,"error":"limit"}"#.to_vec());
     }
-    stream.set_write_timeout(Some(Duration::from_secs(1)))?;
-    stream.write_all(&(body.len() as u32).to_be_bytes())?;
-    stream.write_all(&body)
-}
-
-fn read_request(stream: &mut UnixStream, deadline: Instant) -> io::Result<Option<Request>> {
-    let mut read = |mut buf: &mut [u8]| -> io::Result<()> {
-        while !buf.is_empty() {
-            let remaining = deadline.saturating_duration_since(Instant::now());
-            if remaining.is_zero() {
-                return Err(io::ErrorKind::TimedOut.into());
-            }
-            stream.set_read_timeout(Some(remaining))?;
-            let n = stream.read(buf)?;
-            if n == 0 {
-                return Err(io::ErrorKind::UnexpectedEof.into());
-            }
-            buf = &mut buf[n..];
-        }
-        Ok(())
-    };
-    let mut header = [0; 4];
-    read(&mut header)?;
-    let len = u32::from_be_bytes(header) as usize;
-    if len == 0 || len > MAX_REQUEST {
-        return Ok(None);
-    }
-    let mut body = vec![0; len];
-    read(&mut body)?;
-    Ok(serde_json::from_slice(&body).ok())
+    Ok(body)
 }
 
 fn execute(
@@ -229,7 +430,11 @@ fn execute(
     identities: &Path,
     policy: &Path,
     request: Request,
+    deadline: Instant,
 ) -> Result<Value, &'static str> {
+    if Instant::now() >= deadline {
+        return Err("timeout");
+    }
     // Check the current identity snapshot on each request, including revocations.
     let accounts = read_accounts(config, identities).map_err(|_| "unavailable")?;
     let now = SystemTime::now()
@@ -248,6 +453,9 @@ fn execute(
         return Err("unauthorized");
     }
     let grant = *account.projects.get(&request.project).ok_or("forbidden")?;
+    if Instant::now() >= deadline {
+        return Err("timeout");
+    }
     let mut state = keys::Policy::try_open(config, policy).map_err(|_| "unavailable")?;
     if state.contains_digest(&account.token_sha256) {
         return Err("unauthorized");
@@ -323,6 +531,9 @@ fn execute(
             Value::Null
         }
     };
+    if Instant::now() >= deadline {
+        return Err("timeout");
+    }
     state.commit().map_err(|_| "outcome_unknown")?;
     Ok(result)
 }

@@ -27,22 +27,49 @@ struct Server {
     timeout: Duration,
 }
 
+fn load_server_tls(
+    certificate: &Path,
+    key: &Path,
+    require_hybrid: bool,
+    client_ca: Option<&Path>,
+) -> Result<ServerConfig, Box<dyn std::error::Error>> {
+    let certificates =
+        CertificateDer::pem_file_iter(certificate)?.collect::<Result<Vec<_>, _>>()?;
+    let key = PrivateKeyDer::from_pem_file(key)?;
+    let mut provider = aws_lc_rs::default_provider();
+    if require_hybrid {
+        provider.kx_groups = vec![aws_lc_rs::kx_group::X25519MLKEM768];
+        provider.cipher_suites = vec![aws_lc_rs::cipher_suite::TLS13_AES_256_GCM_SHA384];
+    }
+    let provider = Arc::new(provider);
+    let builder = ServerConfig::builder_with_provider(Arc::clone(&provider))
+        .with_protocol_versions(&[&rustls::version::TLS13])?;
+    let builder = if let Some(path) = client_ca {
+        let mut roots = rustls::RootCertStore::empty();
+        for certificate in CertificateDer::pem_file_iter(path)? {
+            roots.add(certificate?)?;
+        }
+        let verifier =
+            rustls::server::WebPkiClientVerifier::builder_with_provider(Arc::new(roots), provider)
+                .build()?;
+        builder.with_client_cert_verifier(verifier)
+    } else {
+        builder.with_no_client_auth()
+    };
+    let mut tls = builder.with_single_cert(certificates, key)?;
+    tls.session_storage = Arc::new(rustls::server::NoServerSessionStorage {});
+    tls.send_tls13_tickets = 0;
+    Ok(tls)
+}
+
 impl Server {
     fn open(config: &Config) -> Result<Self, Box<dyn std::error::Error>> {
-        let certificates =
-            CertificateDer::pem_file_iter(&config.tls_cert)?.collect::<Result<Vec<_>, _>>()?;
-        let key = PrivateKeyDer::from_pem_file(&config.tls_key)?;
-        let mut provider = aws_lc_rs::default_provider();
-        if config.require_hybrid_kex {
-            provider.kx_groups = vec![aws_lc_rs::kx_group::X25519MLKEM768];
-            provider.cipher_suites = vec![aws_lc_rs::cipher_suite::TLS13_AES_256_GCM_SHA384];
-        }
-        let mut tls = ServerConfig::builder_with_provider(Arc::new(provider))
-            .with_protocol_versions(&[&rustls::version::TLS13])?
-            .with_no_client_auth()
-            .with_single_cert(certificates, key)?;
-        tls.session_storage = Arc::new(rustls::server::NoServerSessionStorage {});
-        tls.send_tls13_tickets = 0;
+        let tls = load_server_tls(
+            &config.tls_cert,
+            &config.tls_key,
+            config.require_hybrid_kex,
+            None,
+        )?;
         Ok(Self {
             tls: Arc::new(tls),
             hosted: config.open_projects()?,
@@ -347,11 +374,17 @@ fn notify_ready() -> io::Result<()> {
 fn main() -> ExitCode {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
     if let [command, rest @ ..] = args.as_slice() {
-        if command == "keys" || command == "key-api" {
+        if command == "keys"
+            || command == "key-api"
+            || command == "key-api-tls"
+            || command == "key-accounts"
+        {
             let result = if command == "keys" {
                 project::keys::run(rest)
+            } else if command == "key-accounts" {
+                project::key_api::manage_accounts(rest)
             } else {
-                project::key_api::run(rest)
+                project::key_api::run(rest, command == "key-api-tls")
             };
             return match result {
                 Ok(()) => ExitCode::SUCCESS,

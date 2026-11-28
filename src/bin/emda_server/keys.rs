@@ -94,13 +94,62 @@ pub fn run(args: &[OsString]) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-pub(super) struct Policy<'a> {
-    config: &'a Config,
+pub(super) struct OperatorFile<'a> {
     path: &'a Path,
     parent: &'a Path,
     metadata: fs::Metadata,
-    file: CredentialFile,
     _lock: File,
+}
+
+impl<'a> OperatorFile<'a> {
+    pub(super) fn open(path: &'a Path, wait: bool) -> io::Result<Self> {
+        let parent = path
+            .parent()
+            .filter(|path| !path.as_os_str().is_empty())
+            .unwrap_or_else(|| Path::new("."));
+        let parent_metadata = fs::symlink_metadata(parent)?;
+        if !parent_metadata.is_dir()
+            || parent_metadata.uid() != rustix::process::geteuid().as_raw()
+            || parent_metadata.mode() & 0o022 != 0
+        {
+            return Err(config_error(
+                "credential directory must be operator-owned and not writable by others",
+            ));
+        }
+        let lock = File::from(rustix::fs::open(
+            parent.join(".emda-key-policy.lock"),
+            OFlags::CREATE | OFlags::RDWR | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
+            Mode::RUSR | Mode::WUSR,
+        )?);
+        check_operator_file(&lock.metadata()?)?;
+        if wait {
+            lock.lock_exclusive()?;
+        } else {
+            lock.try_lock_exclusive()?;
+        }
+
+        let metadata = fs::symlink_metadata(path)?;
+        check_operator_file(&metadata)?;
+        Ok(Self {
+            path,
+            parent,
+            metadata,
+            _lock: lock,
+        })
+    }
+
+    pub(super) fn commit(
+        self,
+        file: &impl serde::Serialize,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        publish(self.parent, self.path, &self.metadata, file)
+    }
+}
+
+pub(super) struct Policy<'a> {
+    config: &'a Config,
+    operator: OperatorFile<'a>,
+    file: CredentialFile,
 }
 
 impl<'a> Policy<'a> {
@@ -132,45 +181,16 @@ impl<'a> Policy<'a> {
                 config_error("live credentials and inline credentials cannot be combined").into(),
             );
         }
-        let parent = path
-            .parent()
-            .filter(|path| !path.as_os_str().is_empty())
-            .unwrap_or_else(|| Path::new("."));
-        let parent_metadata = fs::symlink_metadata(parent)?;
-        if !parent_metadata.is_dir()
-            || parent_metadata.uid() != rustix::process::geteuid().as_raw()
-            || parent_metadata.mode() & 0o022 != 0
-        {
-            return Err(config_error(
-                "credential directory must be operator-owned and not writable by others",
-            )
-            .into());
-        }
-        let lock = File::from(rustix::fs::open(
-            parent.join(".emda-key-policy.lock"),
-            OFlags::CREATE | OFlags::RDWR | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
-            Mode::RUSR | Mode::WUSR,
-        )?);
-        check_operator_file(&lock.metadata()?)?;
-        if wait {
-            lock.lock_exclusive()?;
-        } else {
-            lock.try_lock_exclusive()?;
-        }
-
-        let metadata = fs::symlink_metadata(path)?;
-        check_operator_file(&metadata)?;
-        let policy: CredentialFile = crate::read_json_file(path)?;
-        let configured = || config.projects.iter().map(|project| project.id.as_str());
-        validate_credential_file(&policy, configured())?;
-
+        let operator = OperatorFile::open(path, wait)?;
+        let file = crate::read_json_file(path)?;
+        validate_credential_file(
+            &file,
+            config.projects.iter().map(|project| project.id.as_str()),
+        )?;
         Ok(Self {
             config,
-            path,
-            parent,
-            metadata,
-            file: policy,
-            _lock: lock,
+            operator,
+            file,
         })
     }
 
@@ -199,11 +219,11 @@ impl<'a> Policy<'a> {
                 .iter()
                 .map(|project| project.id.as_str()),
         )?;
-        publish(self.parent, self.path, &self.metadata, &self.file)
+        self.operator.commit(&self.file)
     }
 }
 
-fn identifier(value: &OsString) -> io::Result<&str> {
+pub(super) fn identifier(value: &OsString) -> io::Result<&str> {
     let value = value
         .to_str()
         .ok_or_else(|| config_error("identifier must be UTF-8"))?;
@@ -211,7 +231,7 @@ fn identifier(value: &OsString) -> io::Result<&str> {
     Ok(value)
 }
 
-fn future_expiry(value: &OsString) -> Result<u64, Box<dyn std::error::Error>> {
+pub(super) fn future_expiry(value: &OsString) -> Result<u64, Box<dyn std::error::Error>> {
     let expiry = value
         .to_str()
         .ok_or_else(|| config_error("expiry must be Unix seconds"))?
@@ -246,7 +266,7 @@ fn publish(
     parent: &Path,
     path: &Path,
     metadata: &fs::Metadata,
-    policy: &CredentialFile,
+    policy: &impl serde::Serialize,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let bytes = serde_json::to_vec(policy)?;
     if bytes.len() > crate::MAX_CONFIG_BYTES as usize {

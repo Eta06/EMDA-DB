@@ -4,6 +4,10 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 ## [Unreleased]
 
+- Add an opt-in remote key management listener with mandatory client
+  certificates, account tokens, hybrid TLS 1.3 and connection admission.
+  Add operator provisioning, rotation and revocation for management accounts.
+
 - Add a host-local delegated key authority with separate management
   accounts and project grants, plus optional automatic policy detection.
 
