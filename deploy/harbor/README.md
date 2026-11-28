@@ -231,6 +231,67 @@ promtool check rules deploy/harbor/prometheus-alerts.yml
 promtool test rules deploy/harbor/prometheus-alerts.test.yml
 ```
 
+#### Deliver Harbor alerts to an operator receiver
+
+Configure Prometheus to forward firing and resolved alerts to your
+Alertmanager. For services on the same private operator host, a static
+Alertmanager target can use loopback:
+
+```yaml
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["127.0.0.1:9093"]
+```
+
+Route the Harbor alerts to the operator's HTTPS receiver. The following
+example is for a dedicated Alertmanager. On a shared Alertmanager, add
+the receiver to the existing route tree and match the Harbor scrape
+job. Store the webhook URL and bearer credential in separate private
+files readable by Alertmanager.
+
+```yaml
+route:
+  receiver: harbor-operators
+  group_by: [alertname, project]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+receivers:
+  - name: harbor-operators
+    webhook_configs:
+      - url_file: /etc/alertmanager/harbor-webhook.url
+        send_resolved: true
+        http_config:
+          authorization:
+            credentials_file: /etc/alertmanager/harbor-webhook.token
+```
+
+For a private CA, set `http_config.tls_config.ca_file` to its path.
+See the [Alertmanager configuration reference](https://prometheus.io/docs/alerting/latest/configuration/).
+
+Run the isolated [delivery drill](../../scripts/tests/harbor_alert_delivery.py)
+with a server build and the three monitoring binaries. It starts its
+own loopback daemons and temporary receiver. The real two-minute
+checkpoint alert must reach the authenticated receiver, retry after a
+503, and resolve after Harbor verifies and publishes a checkpoint.
+
+```sh
+python3 scripts/tests/harbor_alert_delivery.py target/debug/emda-server
+```
+
+Run the drill with the versions you intend to deploy. On Debian the
+binaries can be passed as `--alertmanager prometheus-alertmanager
+--node-exporter prometheus-node-exporter`. Validate delivery to the
+organization's actual receiver separately and record receipt of both
+states.
+
+The 2026-11-29 Linux ARM64 drill used Prometheus 2.53.3, Alertmanager
+0.28.1 and node exporter 1.9.0. The authenticated receiver accepted the
+retry 127.26 seconds after the drill began waiting for the alert and
+accepted the resolution 1.40 seconds after checkpoint retention. Both
+notifications carried the original alert fingerprint.
+
 To enable request-driven automatic failover, add this optional policy to
 the private fleet route configuration:
 
