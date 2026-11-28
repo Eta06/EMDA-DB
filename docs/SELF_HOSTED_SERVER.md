@@ -571,6 +571,43 @@ The server rejects checkpoint-based generations while cutover is pending.
 Keep ingress on the old layout and preserve the cutover marker on each
 replacement shard.
 
+### Freeze a source KV shard for its final checkpoint
+
+On a single-project KV worker, enable `"allow_kv_freeze": true` in
+the private replication configuration. Set `max_file_bytes` to at
+least 2048 and `max_scan_bytes` large enough to verify both source
+logs. Enable this only where access to the replication socket is
+controlled by operators authorized to stop writes. Fetch-only
+identities should use a forced command restricted to
+`replication-fetch`.
+
+Choose one nonzero random 32-byte ID for the migration and reuse it
+for every source shard and retry. Save each receipt on the control
+host:
+
+```sh
+emda-server replication-freeze /srv/emda/events/replication/export.sock \
+  "$transition_id_hex" > shard-000.freeze.json
+```
+
+The worker waits for admitted KV mutations, captures the paired data and
+SQL checkpoint, and durably records the transition and checkpoint digest
+before returning a receipt. It continues serving KV reads and replication.
+New KV puts and deletes return `write_frozen`. The freeze persists on
+restart, including a restart with the control command disabled.
+
+The receipt includes the checkpoint bytes and an archive-key
+authenticated binding to the project, layout, shard index and transition.
+Use its checkpoint with the existing follower archives for the final
+catch-up. Keep the archive key and source logs stable until the migration
+finishes. Retry a lost response with the same ID. The worker rejects a
+different ID or a changed checkpoint.
+
+The freeze covers workers that understand the marker. Disable older
+binaries, out-of-band writers and independently writable copies through
+the ownership authority. Use the retirement and activation procedure
+below to publish the new layout after the final catch-up.
+
 ### Activate a caught-up KV layout
 
 Use this procedure when the operator can exclusively open the sole

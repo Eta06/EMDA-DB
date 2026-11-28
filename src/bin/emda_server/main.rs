@@ -2,6 +2,7 @@
 
 mod encrypted_backup;
 mod harbor_ingress;
+mod kv_freeze;
 mod maintenance;
 mod project;
 mod protocol;
@@ -482,11 +483,16 @@ fn main() -> ExitCode {
         }
     }
     if let [command, rest @ ..] = args.as_slice() {
-        if command == "replication-fetch" {
-            return match replication::fetch(rest) {
+        if command == "replication-fetch" || command == "replication-freeze" {
+            let result = if command == "replication-freeze" {
+                replication::freeze(rest)
+            } else {
+                replication::fetch(rest)
+            };
+            return match result {
                 Ok(code) => code,
                 Err(error) => {
-                    eprintln!("emda-server replication-fetch: {error}");
+                    eprintln!("emda-server {}: {error}", command.to_string_lossy());
                     replication::fetch_failure_code(error.as_ref())
                 }
             };

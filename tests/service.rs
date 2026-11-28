@@ -142,6 +142,170 @@ impl Drop for Running {
     }
 }
 
+#[test]
+fn private_kv_freeze_preserves_the_final_checkpoint_across_worker_restart() {
+    use database_engine::Store;
+    use database_engine::kv_shard::FreezeReceipt;
+    use database_engine::remote::{
+        Client, ClientOptions, Error, Operation, ShardedKv, kv_shard_index,
+    };
+    use std::os::unix::fs::PermissionsExt;
+
+    let fixture = Fixture::new();
+    let root = fixture.dir.path();
+    let config_path = root.join("server.json");
+    let replication_config = root.join("replication.json");
+    let mut config: Value = serde_json::from_slice(&fs::read(&config_path).unwrap()).unwrap();
+    config["projects"].as_array_mut().unwrap().truncate(1);
+    config["projects"][0]["kv_shard"] = json!({"layout":"before", "index":0, "count":2});
+    fs::write(&config_path, config.to_string()).unwrap();
+    let key = [10; 32];
+    let key_path = root.join("archive.key");
+    fs::write(&key_path, key).unwrap();
+    fs::set_permissions(&key_path, fs::Permissions::from_mode(0o600)).unwrap();
+    let control = root.join("r");
+    fs::create_dir(&control).unwrap();
+    fs::set_permissions(&control, fs::Permissions::from_mode(0o700)).unwrap();
+    let socket = control.join("export.sock");
+    let marker = root.join("projects/alpha/kv-writes-frozen");
+    let binary = env!("CARGO_BIN_EXE_emda-server");
+    let start = |allow: bool, scan: u64| {
+        fs::write(
+            &replication_config,
+            json!({"directory": control, "archive_key": key_path, "max_file_bytes": 8192,
+                   "max_scan_bytes": scan, "timeout_ms": 3000, "allow_kv_freeze": allow})
+            .to_string(),
+        )
+        .unwrap();
+        Fixture::wait_ready(
+            Command::new(binary)
+                .arg("--replication")
+                .arg(&replication_config)
+                .arg(&config_path)
+                .stdout(Stdio::piped())
+                .spawn()
+                .unwrap(),
+        )
+    };
+    let make_client = |server: &Running| {
+        Client::new(
+            ClientOptions {
+                address: server.addr,
+                server_name: "localhost".into(),
+                project: "alpha".into(),
+                credential: "admin".into(),
+                token: ADMIN.into(),
+                timeout: Duration::from_secs(3),
+            },
+            fixture.tls.clone(),
+        )
+        .unwrap()
+    };
+    let route = |server: &Running| {
+        ShardedKv::new(
+            "before".into(),
+            vec![make_client(server), make_client(server)],
+        )
+        .unwrap()
+    };
+    let transition = "ab".repeat(32);
+    let freeze = |id: &str| {
+        Command::new(binary)
+            .arg("replication-freeze")
+            .arg(&socket)
+            .arg(id)
+            .output()
+            .unwrap()
+    };
+    let name = (0..)
+        .map(|n| format!("key-{n}"))
+        .find(|name| kv_shard_index(name, 2) == Some(0))
+        .unwrap();
+    let put = |value| Operation::kv_put(&name, &[value]).unwrap();
+    let get = Operation::KvGet { key: &name };
+
+    let server = start(false, 65_536);
+    assert!(!freeze(&transition).status.success());
+    assert!(!marker.exists());
+    route(&server).request(&put(1)).unwrap();
+    drop(server);
+
+    let server = start(true, 1);
+    let output = freeze(&transition);
+    assert!(!output.status.success());
+    assert!(output.stdout.is_empty());
+    assert!(!marker.exists());
+    route(&server).request(&put(2)).unwrap();
+    drop(server);
+
+    let server = start(true, 65_536);
+    let through_tls = route(&server);
+    through_tls.request(&put(3)).unwrap();
+    let output = freeze(&transition);
+    assert!(output.status.success(), "{output:?}");
+    let receipt: FreezeReceipt = serde_json::from_slice(&output.stdout).unwrap();
+    let final_checkpoint = Command::new(binary)
+        .arg("replication-fetch")
+        .arg(&socket)
+        .args(["checkpoint", "0", "4096"])
+        .output()
+        .unwrap();
+    assert!(final_checkpoint.status.success(), "{final_checkpoint:?}");
+    let final_checkpoint: [u8; 120] = final_checkpoint.stdout.try_into().unwrap();
+    receipt.verify(&final_checkpoint, &key).unwrap();
+    assert_eq!(receipt.body.project, "alpha");
+    assert_eq!(receipt.body.shard.index, 0);
+    assert_eq!(receipt.body.shard.layout, "before");
+    assert_eq!(receipt.body.transition, [0xab; 32]);
+    assert!(receipt.verify(&final_checkpoint, &[0; 32]).is_err());
+    assert!(receipt.verify(&[0; 120], &key).is_err());
+    assert_eq!(
+        fs::read(&marker).unwrap(),
+        [[0xab; 32], receipt.body.checkpoint_sha256].concat(),
+    );
+    let assert_frozen = |server: &Running| {
+        let shard = route(server);
+        for operation in [put(4), Operation::KvDelete { key: &name }] {
+            assert!(
+                matches!(shard.request(&operation), Err(Error::Server(code)) if code == "write_frozen")
+            );
+        }
+        assert_eq!(shard.request(&get).unwrap(), "03");
+        assert_eq!(
+            make_client(server)
+                .request(&Operation::ProjectStatus)
+                .unwrap()["kv_write_state"],
+            "frozen"
+        );
+    };
+    assert_frozen(&server);
+    assert!(!freeze(&"cd".repeat(32)).status.success());
+    drop(server);
+
+    let server = start(true, 65_536);
+    assert_frozen(&server);
+    let retry = freeze(&transition);
+    assert!(retry.status.success(), "{retry:?}");
+    assert_eq!(retry.stdout, output.stdout);
+    drop(server);
+
+    let server = fixture.start();
+    assert_frozen(&server);
+    drop(server);
+
+    // A tool or old binary with direct disk access can bypass the live gate.
+    // Even with the same transition, the current server cannot attest to
+    // different bytes after an offline edit.
+    Store::open(root.join("projects/alpha/data"))
+        .unwrap()
+        .put(format!("K{name}").as_bytes(), b"out of band")
+        .unwrap();
+    let _server = start(true, 65_536);
+    let altered = freeze(&transition);
+    assert!(!altered.status.success(), "{altered:?}");
+    assert!(altered.stdout.is_empty());
+}
+
 impl Fixture {
     fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();

@@ -14,10 +14,12 @@ const WITNESS: &[u8] = b"\0emda.kv-shard.v1";
 const PAGE_ENTRIES: usize = 64;
 
 mod catchup;
+mod freeze_proof;
 pub use catchup::{
     ReshardAdvance, ReshardCutoverSource, advance_checkpoints, cutover_checkpoints,
     require_servable,
 };
+pub use freeze_proof::{FreezeReceipt, FreezeReceiptBody};
 
 /// The immutable placement of one shard.
 #[derive(Clone, Deserialize, Serialize, PartialEq, Eq)]

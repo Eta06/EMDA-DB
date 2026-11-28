@@ -421,6 +421,7 @@ struct ProjectStorage {
     sql_log_bytes: u64,
     max_live_keys: usize,
     kv_shard: Option<KvShard>,
+    kv_writes: Option<crate::kv_freeze::Gate>,
     store_key: Option<zeroize::Zeroizing<[u8; 32]>>,
     volume: Option<VolumeGuard>,
     idle_timeout: Option<Duration>,
@@ -790,12 +791,18 @@ impl Config {
         let mut opened = HashMap::new();
         let waking = Arc::new(Admission::new(self.max_concurrent_wakes));
         for (spec, directory, volume) in layouts {
+            let kv_writes = spec
+                .kv_shard
+                .as_ref()
+                .map(|_| crate::kv_freeze::Gate::load(&directory))
+                .transpose()?;
             let mut storage = ProjectStorage {
                 directory,
                 data_log_bytes: spec.data_log_bytes,
                 sql_log_bytes: spec.sql_log_bytes,
                 max_live_keys: spec.max_live_keys_per_store,
                 kv_shard: spec.kv_shard.clone(),
+                kv_writes,
                 store_key: spec
                     .store_key_file
                     .as_deref()
@@ -1072,6 +1079,43 @@ impl Project {
         }
     }
 
+    pub fn is_kv_shard(&self) -> bool {
+        self.storage.kv_shard.is_some()
+    }
+
+    pub fn freeze_kv_writes(
+        &self,
+        transition: [u8; 32],
+        key: &[u8; 32],
+        max_scan_bytes: u64,
+        deadline: Instant,
+    ) -> io::Result<kv_shard::FreezeReceipt> {
+        let (Some(shard), Some(gate)) = (&self.storage.kv_shard, &self.storage.kv_writes) else {
+            return Err(io::Error::other("freeze requires a KV shard"));
+        };
+        let lease = self
+            .storage
+            .lease(deadline)
+            .map_err(|_| io::Error::other("KV shard could not open for final checkpoint"))?;
+        gate.freeze(transition, deadline, || {
+            let checkpoint = database_engine::capture_encrypted_project_checkpoint(
+                &lease.stores.data,
+                &lease.stores.sql,
+                key,
+                max_scan_bytes,
+            )?;
+            let receipt = kv_shard::FreezeReceipt::sign(
+                self.id.clone(),
+                shard.clone(),
+                transition,
+                &checkpoint,
+                key,
+            )?;
+            let digest = receipt.body.checkpoint_sha256;
+            Ok((receipt, digest))
+        })
+    }
+
     pub fn idle_timeout(&self) -> Option<Duration> {
         self.storage.idle_timeout
     }
@@ -1154,6 +1198,15 @@ impl Project {
                 return Err(Failure::WrongShard);
             }
         }
+        let _write_gate = if required == Role::Write {
+            self.storage
+                .kv_writes
+                .as_ref()
+                .map(|gate| gate.admit(deadline))
+                .transpose()?
+        } else {
+            None
+        };
         let lease = self.storage.lease(deadline)?;
         let db = DocumentDatabase::new(&lease.stores.data);
         db.transaction_detailed(
@@ -1194,6 +1247,9 @@ impl Project {
         });
         if let Some(shard) = &self.storage.kv_shard {
             result["kv_shard"] = json!(shard);
+        }
+        if let Some(gate) = &self.storage.kv_writes {
+            result["kv_write_state"] = json!(gate.state());
         }
         result
     }
@@ -1493,6 +1549,7 @@ mod tests {
             sql_log_bytes: 4096,
             max_live_keys: 32,
             kv_shard: None,
+            kv_writes: None,
             store_key: None,
             volume: None,
             idle_timeout: Some(Duration::from_millis(100)),

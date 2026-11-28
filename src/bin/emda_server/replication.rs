@@ -23,6 +23,8 @@ const MAX_FILE: u64 = 64 * 1024 * 1024;
 const IDLE: u8 = 0;
 const SEGMENT: u8 = 1;
 const ERROR: u8 = 2;
+const FREEZE: u8 = 3;
+const FREEZE_RECEIPT_CAP: u64 = 2048;
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -32,6 +34,8 @@ pub struct Config {
     max_file_bytes: u64,
     max_scan_bytes: u64,
     timeout_ms: u64,
+    #[serde(default)]
+    allow_kv_freeze: bool,
 }
 
 pub struct Listener {
@@ -113,6 +117,12 @@ impl Listener {
             || !(128..=MAX_FILE).contains(&config.max_file_bytes)
             || !(1..=1 << 30).contains(&config.max_scan_bytes)
             || !(100..=60_000).contains(&config.timeout_ms)
+            || (config.allow_kv_freeze
+                && (config.max_file_bytes < FREEZE_RECEIPT_CAP
+                    || !hosted
+                        .projects
+                        .values()
+                        .any(|project| project.is_kv_shard())))
         {
             return Err("invalid private replication configuration".into());
         }
@@ -216,7 +226,10 @@ fn serve(
     client.read_exact(&mut request)?;
     let version = &request[..8];
     let kind = request[8];
-    if (version != MAGIC && version != MAGIC_V1) || kind > 2 || (kind == 2 && version == MAGIC_V1) {
+    if (version != MAGIC && version != MAGIC_V1)
+        || kind > FREEZE
+        || (kind >= 2 && version == MAGIC_V1)
+    {
         return client.write_all(&[ERROR]);
     }
     let mut cap = config.max_file_bytes;
@@ -230,6 +243,26 @@ fn serve(
         cap = cap.min(requested);
     }
     let start = u64::from_be_bytes(request[9..].try_into().expect("fixed-size cursor"));
+    if kind == FREEZE {
+        if !config.allow_kv_freeze || start != 0 || cap < FREEZE_RECEIPT_CAP {
+            return client.write_all(&[ERROR]);
+        }
+        let mut transition = [0; 32];
+        client.read_exact(&mut transition)?;
+        return match project.freeze_kv_writes(
+            transition,
+            key,
+            config.max_scan_bytes,
+            client.deadline,
+        ) {
+            Ok(receipt) => {
+                let bytes = serde_json::to_vec(&receipt)?;
+                response_header(client, bytes.len() as u64)?;
+                client.write_all(&bytes)
+            }
+            Err(_) => client.write_all(&[ERROR]),
+        };
+    }
     if kind == 2 {
         if start != 0 {
             return client.write_all(&[ERROR]);
@@ -291,12 +324,36 @@ pub fn fetch(args: &[OsString]) -> Result<ExitCode, Box<dyn std::error::Error>> 
     if !(128..=MAX_FILE).contains(&cap) {
         return Err("invalid replication file cap".into());
     }
+    fetch_request(Path::new(path), store, start, cap, &[])
+}
+
+pub fn freeze(args: &[OsString]) -> Result<ExitCode, Box<dyn std::error::Error>> {
+    let [path, transition] = args else {
+        return Err("usage: emda-server replication-freeze <socket> <transition-id-hex>".into());
+    };
+    let transition = transition
+        .to_str()
+        .filter(|hex| hex.len() == 64)
+        .and_then(crate::protocol::from_hex)
+        .filter(|id| id.as_slice() != [0; 32])
+        .ok_or("expected a nonzero 32-byte hexadecimal transition ID")?;
+    fetch_request(Path::new(path), FREEZE, 0, FREEZE_RECEIPT_CAP, &transition)
+}
+
+fn fetch_request(
+    path: &Path,
+    store: u8,
+    start: u64,
+    cap: u64,
+    extra: &[u8],
+) -> Result<ExitCode, Box<dyn std::error::Error>> {
     let socket = UnixStream::connect(path)?;
     let mut stream = TransferSocket::new(socket, Duration::from_secs(65))?;
     stream.write_all(MAGIC)?;
     stream.write_all(&[store])?;
     stream.write_all(&start.to_be_bytes())?;
     stream.write_all(&cap.to_be_bytes())?;
+    stream.write_all(extra)?;
     let mut status = [0];
     stream.read_exact(&mut status)?;
     match status[0] {

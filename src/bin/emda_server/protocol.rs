@@ -75,6 +75,7 @@ pub enum Failure {
     NotFound,
     InvalidOperation,
     WrongShard,
+    WriteFrozen,
     Internal,
 }
 
@@ -95,6 +96,7 @@ impl Failure {
             Self::NotFound => "not_found",
             Self::InvalidOperation => "invalid_operation",
             Self::WrongShard => "wrong_shard",
+            Self::WriteFrozen => "write_frozen",
             Self::Internal => "internal",
         }
     }
