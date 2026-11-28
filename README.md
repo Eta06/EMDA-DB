@@ -104,7 +104,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
   live segments over SSH, and an authenticated live checkpoint gives both
   stores a shared restore point. The checkpoint catalog retains verified
   archive pairs and restores the latest retained point at or before a
-  requested time. Production failover and rolling upgrades are in development.
+  requested time. The private fleet router supports request-driven
+  failover with provider-confirmed fencing. Production topology
+  qualification and rolling upgrades are in development.
 - **Platforms and clients.** Rust, Node.js and Python clients share the service protocol. Windows support is planned. See the [SDK guide](sdk/README.md).
 
 ## Milestones
@@ -119,7 +121,7 @@ Progress on `main` on 2026-11-28, from [roadmap progress](docs/ROADMAP_PROGRESS.
 | 4 | Embedded SQL subset | 100% |
 | 5 | Secure service and project isolation | 100% |
 | 6 | Performance and scalability | 60% |
-| 7 | Replication and operations | 40% |
+| 7 | Replication and operations | 45% |
 | 8 | Broader features and tooling | 10% |
 
 Steps 1–3 cover all 419 items in their acceptance checklists. Steps 4 and

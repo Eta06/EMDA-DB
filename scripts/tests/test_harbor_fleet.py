@@ -6,11 +6,13 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest.mock import MagicMock, patch
 from pathlib import Path
 
 DEPLOY = Path(__file__).resolve().parents[2] / "deploy" / "harbor"
 sys.path.insert(0, str(DEPLOY))
 from fleet_lifecycle import FleetProject, LifecycleError
+from route import Route
 
 
 class FleetTest(unittest.TestCase):
@@ -68,6 +70,63 @@ class FleetTest(unittest.TestCase):
                          {"host": "10.0.0.3", "epoch": 2})
         self.controller().operate("sleep")
         self.assertFalse(self.active)
+
+    def test_router_fails_over_only_after_unreachable_owner_and_confirmed_fence(self):
+        settings = {"preferred_worker": "alpha", "port": 19999, "idle_seconds": None,
+                    "connection_seconds": 2, "ready_timeout_seconds": 2,
+                    "failover": {"workers": ["alpha", "beta"], "unreachable_seconds": 5}}
+        clock = 0
+        old_reachable = False
+
+        def sleep(seconds):
+            nonlocal clock
+            clock += seconds
+
+        route = Route(self.controller(), settings, lambda endpoint, _: endpoint[0] == "10.0.0.3",
+                      lambda: clock, sleep)
+
+        def tcp_connection(endpoint, **_):
+            self.assertEqual(endpoint, ("10.0.0.2", 19999))
+            if old_reachable:
+                return MagicMock()
+            raise ConnectionRefusedError
+
+        with patch("route.socket.create_connection", side_effect=tcp_connection):
+            with self.assertRaisesRegex(LifecycleError, "readiness expired"):
+                route.open_endpoint()
+            self.assertEqual(self.owner, "alpha")
+            sleep(6)
+            old_reachable = True
+            with self.assertRaisesRegex(LifecycleError, "readiness expired"):
+                route.open_endpoint()
+            self.assertNotIn(("claim", "beta", 2), self.calls)
+
+            old_reachable = False
+            sleep(6)
+            with self.assertRaisesRegex(LifecycleError, "readiness expired"):
+                route.open_endpoint()
+            sleep(6)
+            route.active = 1
+            with self.assertRaisesRegex(LifecycleError, "readiness expired"):
+                route.open_endpoint()
+            route.active = 0
+            self.assertNotIn(("claim", "beta", 2), self.calls)
+
+            sleep(6)
+            self.fence = False
+            with self.assertRaisesRegex(LifecycleError, "old writer still owns storage"):
+                route.open_endpoint()
+            self.assertIsNone(route.endpoint)
+            self.assertNotIn(("ensure", "beta", 2), self.calls)
+            self.assertEqual(self.controller().operate("status"),
+                             {"owner": "alpha", "target": "beta", "epoch": 2})
+
+            self.fence = True
+            restarted = Route(self.controller(), settings, route.healthy, lambda: clock, sleep)
+            self.assertEqual(restarted.open_endpoint(), ("10.0.0.3", 19999))
+            self.assertEqual(self.controller().operate("status"),
+                             {"owner": "beta", "target": None, "epoch": 2})
+            self.assertEqual(self.calls[-2:], [("claim", "beta", 2), ("ensure", "beta", 2)])
 
     def test_stale_provider_response_leaves_the_durable_intent_pending(self):
         project = self.controller(lambda *_: {"epoch": 0, "owner": "beta", "active": False})

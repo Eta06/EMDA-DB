@@ -57,6 +57,32 @@ fencing. The controller saves transfer intent before issuing a claim
 and retries the same epoch after a lost response. The controller
 privately probes the selected worker over authenticated TLS before routing.
 
+To enable request-driven automatic failover, add this optional policy to
+the private fleet route configuration:
+
+```json
+"failover": {
+  "workers": ["alpha", "beta"],
+  "unreachable_seconds": 15
+}
+```
+
+List the preferred worker and at least one eligible replacement. When a
+worker fails to start or pass its readiness probe, the router checks
+whether the confirmed owner still accepts TCP connections. Failover
+requires repeated connection failures for the same owner and epoch,
+spanning the configured interval, and no active routed connections. A
+worker whose TCP port is reachable can still be unready, for example if
+its TLS credentials need attention.
+
+The router records a transfer intent to the first eligible replacement
+and passes the claim to the provider for fencing. Requests remain
+unavailable while fencing is unconfirmed. An interrupted controller
+reconciles the recorded epoch on the next request. The replacement
+receives traffic after both the storage transfer and authenticated
+readiness succeed. The confirmed replacement remains the routed owner
+when the former owner becomes reachable again.
+
 The Raspberry Pi to AtlasServer test used a dedicated NBD test provider on
 RyzenServer. The restart regression terminates the controller after the
 provider records a claim and checks recovery of the same epoch.

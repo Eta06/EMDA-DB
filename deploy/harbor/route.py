@@ -68,6 +68,46 @@ class Route:
         self.last_request = now()
         self.endpoint = None
         self.retry_after = 0
+        self.unreachable = None
+
+    def wait_ready(self, worker):
+        host = str(ipaddress.IPv4Address(worker["host"]))
+        endpoint = host, self.settings["port"]
+        deadline = self.now() + self.settings["ready_timeout_seconds"]
+        while True:
+            left = deadline - self.now()
+            if left <= 0:
+                raise LifecycleError("Project worker readiness expired")
+            if self.healthy(endpoint, min(left, 3)):
+                return endpoint
+            self.pause(min(1, max(0, deadline - self.now())))
+
+    def recover_unreachable_owner(self):
+        policy = self.settings.get("failover")
+        if policy is None or self.active:
+            return None
+        state = self.project.operate("status")
+        owner = state["owner"]
+        if owner is None or state["target"] is not None or owner not in policy["workers"]:
+            self.unreachable = None
+            return None
+        try:
+            with socket.create_connection((self.project.workers[owner], self.settings["port"]),
+                                          timeout=3):
+                self.unreachable = None
+                return None
+        except OSError:
+            pass
+        identity = owner, state["epoch"]
+        now = self.now()
+        if self.unreachable is None or self.unreachable[0] != identity:
+            self.unreachable = identity, now
+            return None
+        if now - self.unreachable[1] < policy["unreachable_seconds"]:
+            return None
+        replacement = next(worker for worker in policy["workers"] if worker != owner)
+        self.unreachable = None
+        return self.project.operate("move", replacement)
 
     def open_endpoint(self):
         if self.endpoint is None:
@@ -75,18 +115,16 @@ class Route:
                 raise LifecycleError("Project worker is in readiness retry delay")
             self.last_request = self.now()
             try:
-                worker = self.project.operate("ensure", self.settings["preferred_worker"])
-                host = str(ipaddress.IPv4Address(worker["host"]))
-                endpoint = host, self.settings["port"]
-                deadline = self.now() + self.settings["ready_timeout_seconds"]
-                while True:
-                    left = deadline - self.now()
-                    if left <= 0:
-                        raise LifecycleError("Project worker readiness expired")
-                    if self.healthy(endpoint, min(left, 3)):
-                        self.endpoint = endpoint
-                        break
-                    self.pause(min(1, max(0, deadline - self.now())))
+                try:
+                    worker = self.project.operate("ensure", self.settings["preferred_worker"])
+                    endpoint = self.wait_ready(worker)
+                except (OSError, LifecycleError):
+                    replacement = self.recover_unreachable_owner()
+                    if replacement is None:
+                        raise
+                    endpoint = self.wait_ready(replacement)
+                self.endpoint = endpoint
+                self.unreachable = None
             except Exception:
                 self.retry_after = self.now() + 2
                 raise
@@ -215,7 +253,7 @@ def read_private(path, limit):
         return content
 
 
-def settings_from(path, workers):
+def settings_from(path, workers, fleet=False):
     settings = json.loads(read_private(path, 8192))
     required = {
         "preferred_worker", "port", "idle_seconds", "ready_timeout_seconds",
@@ -223,13 +261,25 @@ def settings_from(path, workers):
         "probe_credential",
     }
     if (not isinstance(settings, dict) or not required <= settings.keys()
-            or settings.keys() - required - {"ingress_gid"}):
+            or settings.keys() - required - {"ingress_gid", "failover"}):
         raise LifecycleError("Invalid route configuration fields")
     if "ingress_gid" in settings and (type(settings["ingress_gid"]) is not int
                                       or not 0 < settings["ingress_gid"] < (1 << 32) - 1):
         raise LifecycleError("Invalid route ingress group")
     if settings["preferred_worker"] not in workers:
         raise LifecycleError("Invalid route worker")
+    if "failover" in settings:
+        policy = settings["failover"]
+        if not fleet or not isinstance(policy, dict) or set(policy) != {"workers", "unreachable_seconds"}:
+            raise LifecycleError("Automatic failover requires a private fleet policy")
+        candidates = policy["workers"]
+        delay = policy["unreachable_seconds"]
+        if (not isinstance(candidates, list) or not 2 <= len(candidates) <= len(workers)
+                or any(not isinstance(worker, str) or worker not in workers for worker in candidates)
+                or len(set(candidates)) != len(candidates)
+                or settings["preferred_worker"] not in candidates
+                or type(delay) is not int or not 1 <= delay <= 3600):
+            raise LifecycleError("Invalid private fleet failover policy")
     for field in ("server_name", "ca_file", "probe_token_file", "probe_credential"):
         if not isinstance(settings[field], str) or not settings[field]:
             raise LifecycleError(f"Invalid route {field}")
@@ -372,7 +422,7 @@ def main():
             lock_key = config["volume"]
             limit = config["max_volume_gib"] * (1 << 30)
             workers = config["workers"]
-        run(config["project"], project, limit, lock_key, settings_from(args.route, workers),
+        run(config["project"], project, limit, lock_key, settings_from(args.route, workers, args.fleet),
             args.socket, args.lock_directory)
     except (OSError, ValueError, ImportError, LifecycleError):
         print("Harbor router could not start with the supplied configuration", file=sys.stderr)

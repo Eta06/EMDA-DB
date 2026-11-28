@@ -77,6 +77,17 @@ an unconfirmed fence, reopened the pending intent after controller
 reconstruction, then confirmed the next epoch before AtlasServer
 served the recovered project.
 
+The request-driven failover policy was also exercised with the Pi,
+AtlasServer and the disposable RyzenServer NBD export. The ingress
+route to the Pi was cut while a separate connection showed that the
+Pi could still commit. The router recorded a transfer intent after
+repeated connection failures. AtlasServer remained stopped until the
+provider disconnected the Pi's export. The stale writer then failed
+to commit, and AtlasServer recovered acknowledged KV, document and
+SQL writes through the same ingress and acknowledged a new write.
+The controlled interval from the cut through the confirmed replacement
+write was 30.56 seconds, including the deliberate fencing hold.
+
 The systemd router wakes a local project worker on demand, probes project
 readiness over hybrid TLS, and suspends idle workers after routed
 connections drain. One controller owns a project while routing is active.

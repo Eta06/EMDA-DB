@@ -1,4 +1,5 @@
 import socket
+import json
 import subprocess
 import sys
 import tempfile
@@ -11,7 +12,7 @@ from test_harbor_ebs_lifecycle import Provider
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "deploy" / "harbor"))
 from ebs_lifecycle import EbsProject, LifecycleError
-from route import Route, Server, SystemdProject, remove_stale_socket, validate_socket_directory
+from route import Route, Server, SystemdProject, remove_stale_socket, settings_from, validate_socket_directory
 
 
 class RoutingTest(unittest.TestCase):
@@ -85,6 +86,24 @@ class RoutingTest(unittest.TestCase):
         self.provider.clock += 100
         route.sleep_if_idle()
         self.assertEqual(self.provider.events, [("start-instances", "alpha")])
+
+    def test_failover_configuration_requires_distinct_private_fleet_workers(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "route.json"
+            settings = {"preferred_worker": "alpha", "port": 19999, "idle_seconds": None,
+                        "ready_timeout_seconds": 2, "max_connections": 4, "connection_seconds": 2,
+                        "server_name": "localhost", "ca_file": "test-ca",
+                        "probe_token_file": "token", "probe_credential": "operator",
+                        "failover": {"workers": ["alpha", "beta"], "unreachable_seconds": 5}}
+            path.touch(mode=0o600)
+            path.write_text(json.dumps(settings))
+            with self.assertRaisesRegex(LifecycleError, "private fleet policy"):
+                settings_from(path, ["alpha", "beta"])
+            self.assertEqual(settings_from(path, ["alpha", "beta"], fleet=True), settings)
+            settings["failover"]["workers"] = ["alpha", "alpha"]
+            path.write_text(json.dumps(settings))
+            with self.assertRaisesRegex(LifecycleError, "Invalid private fleet failover policy"):
+                settings_from(path, ["alpha", "beta"], fleet=True)
 
     def test_stale_socket_can_be_reused_without_removing_a_live_listener(self):
         with tempfile.TemporaryDirectory() as directory:
