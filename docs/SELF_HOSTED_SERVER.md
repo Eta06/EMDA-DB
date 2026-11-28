@@ -639,6 +639,40 @@ activating it. This recovers the stopped project's state at capture.
 In the AtlasServer-to-RyzenServer drill, a new worker reopened all 40
 KV values, one document and 40 SQL rows, then acknowledged a new write.
 
+### Ship encrypted log segments
+
+Start from a verified encrypted archive of a single witnessed store.
+Use its reported logical byte length as the cursor for an append-only
+source. Export sends records after that cursor and binds them to the
+SHA-256 digest of the exact preceding log. Transfer the segment over
+an authenticated operator channel and apply it against the follower's
+current archive.
+
+```sh
+emda-server encrypted-segment-export ./data ./next.delta ./archive.key \
+  "$verified_log_bytes" 16777216 268435456
+emda-server encrypted-segment-apply ./base.emda ./next.delta ./next.emda \
+  ./archive.key 134217728 536870912
+```
+
+The CLI export acquires the stopped ordinary store's lock. An embedded
+owner can call `Store::export_encrypted_log_segment` while the store is
+open. It holds the writer barrier through export. The receiver
+authenticates both inputs and publishes a new full archive only after
+the merged log verifies. An occupied name is preserved. After a lost
+response, verify the published archive and use its length as the next
+cursor. Confirmed application means the follower's archive was
+synchronized. The source acknowledges foreground writes independently.
+
+The transfer contains only the encrypted suffix. The leader currently
+replays its prefix to bind that suffix, and the follower rewrites a full
+archive. Segment shipping operates on one store and requires the same
+append-only lineage. A compaction or promotion that changes the source
+identity requires a new base archive. Streaming transport, coordinated
+multi-store replication and automated promotion are separate work.
+The AtlasServer-to-RyzenServer drill applied and restored a 249-byte
+segment containing one new write after a 3,935,637-byte base archive.
+
 ### Encrypt a standalone checkpoint
 
 To export an encrypted index checkpoint without a plaintext staging file,

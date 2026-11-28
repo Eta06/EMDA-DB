@@ -482,6 +482,8 @@ fn main() -> ExitCode {
             || command == "encrypted-restore-at"
             || command == "encrypted-project-backup"
             || command == "encrypted-project-restore"
+            || command == "encrypted-segment-export"
+            || command == "encrypted-segment-apply"
         {
             let result = if command == "keys" {
                 project::keys::run(rest)
@@ -493,6 +495,9 @@ fn main() -> ExitCode {
                 encrypted_backup::verify(rest)
             } else if command == "encrypted-restore-at" {
                 encrypted_backup::restore_at(rest)
+            } else if command == "encrypted-segment-export" || command == "encrypted-segment-apply"
+            {
+                encrypted_backup::segment(rest, command == "encrypted-segment-apply")
             } else if command == "encrypted-project-backup"
                 || command == "encrypted-project-restore"
             {

@@ -42,6 +42,8 @@ mod witness;
 
 #[cfg(feature = "encrypted-backup")]
 pub use backup::encrypted::project::{backup_encrypted_project, restore_encrypted_project};
+#[cfg(feature = "encrypted-backup")]
+pub use backup::encrypted::segment::apply_encrypted_log_segment;
 pub use backup::{FormatUpgradeLimits, FullLogBackupLimits, FullLogRestoreLimits};
 pub use cancellation::{CancellationToken, ControlledTransactionError};
 pub use checkpoint_store::{

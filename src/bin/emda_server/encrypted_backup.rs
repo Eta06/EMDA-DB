@@ -1,6 +1,6 @@
 use database_engine::{
-    FullLogBackupLimits, FullLogRestoreLimits, Store, backup_encrypted_project,
-    restore_encrypted_project,
+    FullLogBackupLimits, FullLogRestoreLimits, Store, apply_encrypted_log_segment,
+    backup_encrypted_project, restore_encrypted_project,
 };
 use rustix::fs::{Mode, OFlags};
 use std::ffi::{OsStr, OsString};
@@ -9,6 +9,31 @@ use std::io::{self, Read};
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use zeroize::Zeroizing;
+
+pub fn segment(args: &[OsString], apply: bool) -> Result<(), Box<dyn std::error::Error>> {
+    let [first, second, third, fourth, file_cap, scan_cap] = args else {
+        return Err(io::Error::other(
+            "usage: emda-server encrypted-segment-export <store> <segment> <archive-key> <start> <file-cap> <scan-cap>; encrypted-segment-apply <base-archive> <segment> <new-archive> <archive-key> <file-cap> <scan-cap>",
+        ).into());
+    };
+    let limits = FullLogBackupLimits {
+        max_file_bytes: Some(parse_bytes(file_cap)?),
+        max_log_scan_bytes: Some(parse_bytes(scan_cap)?),
+    };
+    if apply {
+        let key = load_key(Path::new(fourth))?;
+        apply_encrypted_log_segment(first, second, third, &key, limits)?;
+    } else {
+        let source = Path::new(first);
+        if !source.join("records.log").is_file() {
+            return Err(io::Error::other("segment source is missing its store log").into());
+        }
+        let key = load_key(Path::new(third))?;
+        let store = Store::open_with_limits(source, limits.max_log_scan_bytes, None)?;
+        store.export_encrypted_log_segment(parse_bytes(fourth)?, second, &key, limits)?;
+    }
+    Ok(())
+}
 
 pub fn project_archive(args: &[OsString], restore: bool) -> Result<(), Box<dyn std::error::Error>> {
     let [

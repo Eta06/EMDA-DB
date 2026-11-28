@@ -4,6 +4,103 @@ use database_engine::{FullLogBackupLimits, FullLogRestoreLimits, Store};
 use std::fs;
 
 #[test]
+fn encrypted_segments_resume_from_the_durable_archive_and_reject_a_wrong_base() {
+    use database_engine::{BatchOperation, apply_encrypted_log_segment};
+
+    let root = tempfile::tempdir().unwrap();
+    let source = Store::open(root.path().join("source")).unwrap();
+    let other = Store::open(root.path().join("other")).unwrap();
+    let base = root.path().join("base");
+    let wrong = root.path().join("wrong");
+    let delta = root.path().join("delta");
+    let next = root.path().join("next");
+    let latest = root.path().join("latest");
+    let key = [51; 32];
+    source.put(b"key1", &vec![123; 96 * 1024]).unwrap();
+    other.put(b"key1", &vec![24; 96 * 1024]).unwrap();
+    source
+        .backup_encrypted_detailed(&base, &key, Default::default())
+        .unwrap();
+    other
+        .backup_encrypted_detailed(&wrong, &key, Default::default())
+        .unwrap();
+    let boundary = Store::verify_encrypted_backup(&base, &key, u64::MAX).unwrap();
+    assert_eq!(
+        boundary,
+        Store::verify_encrypted_backup(&wrong, &key, u64::MAX).unwrap()
+    );
+    source
+        .write_batch(&[
+            BatchOperation::Put {
+                key: b"second",
+                value: b"acknowledged",
+            },
+            BatchOperation::Put {
+                key: b"partner",
+                value: b"also acknowledged",
+            },
+        ])
+        .unwrap();
+    let limits = FullLogBackupLimits {
+        max_file_bytes: Some(1 << 20),
+        max_log_scan_bytes: Some(1 << 20),
+    };
+    assert!(
+        source
+            .export_encrypted_log_segment(boundary - 1, &delta, &key, limits)
+            .is_err()
+    );
+    assert!(
+        source
+            .export_encrypted_log_segment(
+                boundary,
+                &delta,
+                &key,
+                FullLogBackupLimits {
+                    max_file_bytes: Some(1),
+                    ..limits
+                }
+            )
+            .is_err()
+    );
+    assert!(!delta.exists());
+    source
+        .export_encrypted_log_segment(boundary, &delta, &key, limits)
+        .unwrap();
+    assert!(fs::metadata(&delta).unwrap().len() < 1024);
+    assert!(apply_encrypted_log_segment(&wrong, &delta, &next, &key, limits).is_err());
+    let broken = root.path().join("broken");
+    let mut bytes = fs::read(&delta).unwrap();
+    bytes[64] ^= 1;
+    fs::write(&broken, bytes).unwrap();
+    assert!(apply_encrypted_log_segment(&base, &broken, &next, &key, limits).is_err());
+    assert!(!next.exists());
+    apply_encrypted_log_segment(&base, &delta, &next, &key, limits).unwrap();
+    assert!(apply_encrypted_log_segment(&next, &delta, &latest, &key, limits).is_err());
+    let next_boundary = Store::verify_encrypted_backup(&next, &key, u64::MAX).unwrap();
+    source.delete(b"key1").unwrap();
+    let second = root.path().join("second-delta");
+    source
+        .export_encrypted_log_segment(next_boundary, &second, &key, limits)
+        .unwrap();
+    apply_encrypted_log_segment(&next, &second, &latest, &key, limits).unwrap();
+    let destination = root.path().join("restored");
+    Store::restore_native_encrypted_detailed(&latest, &destination, &key, &key, Default::default())
+        .unwrap();
+    let replica =
+        Store::open_encrypted_with_limits(&destination, &key, Default::default()).unwrap();
+    assert_eq!(replica.get(b"key1").unwrap(), None);
+    assert_eq!(
+        replica.get(b"second").unwrap().as_deref(),
+        Some(b"acknowledged".as_slice())
+    );
+    assert_eq!(
+        replica.get(b"partner").unwrap().as_deref(),
+        Some(b"also acknowledged".as_slice())
+    );
+}
+
+#[test]
 fn project_archive_restores_both_stores_and_refuses_mixed_or_partial_publication() {
     use database_engine::{
         DocumentDatabase, SqlDatabase, SqlOutcome, SqlValue, backup_encrypted_project,

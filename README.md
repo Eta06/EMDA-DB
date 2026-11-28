@@ -99,8 +99,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 - **SQL expansion.** More join, subquery and migration forms and continued
   query performance work.
 - **Replication and operations.** Independent encrypted backup storage,
-  verification and whole-project restore are implemented. Replication,
-  production failover, and rolling upgrades are in development.
+  verification, whole-project restore and incremental encrypted log
+  shipping are implemented. Streaming replication, production failover
+  and rolling upgrades are in development.
 - **Platforms and clients.** Rust, Node.js and Python clients share the service protocol. Windows support is planned. See the [SDK guide](sdk/README.md).
 
 ## Milestones
@@ -115,7 +116,7 @@ Progress on `main` on 2026-11-28, from [roadmap progress](docs/ROADMAP_PROGRESS.
 | 4 | Embedded SQL subset | 100% |
 | 5 | Secure service and project isolation | 100% |
 | 6 | Performance and scalability | 60% |
-| 7 | Replication and operations | 20% |
+| 7 | Replication and operations | 30% |
 | 8 | Broader features and tooling | 10% |
 
 Steps 1–3 cover all 419 items in their acceptance checklists. Steps 4 and

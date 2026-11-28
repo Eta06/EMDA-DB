@@ -15,6 +15,7 @@ use std::path::Path;
 use zeroize::Zeroizing;
 
 pub(crate) mod project;
+pub(crate) mod segment;
 
 const MAGIC: &[u8; 8] = b"EMDAENC1";
 const HEADER: usize = 48;
@@ -256,15 +257,32 @@ fn create_in(
         limits.max_log_scan_bytes,
         "encrypted backup exceeds configured scan byte limit",
     )?;
+    let (mut stage, reader, info) = seal_archive(layout, parent, secret, |buffer, offset| {
+        log.read_bytes(buffer, offset)
+    })?;
+    Log::verify_io_digest(Box::new(reader), info.log_len, &info.digest)?;
+    tracker.begin_publication();
+    stage.publish(destination)?;
+    directory::sync_existing(parent)?;
+    stage.publication_synchronized();
+    Ok(())
+}
+
+fn seal_archive(
+    layout: Layout,
+    parent: &Path,
+    secret: &[u8; 32],
+    mut read: impl FnMut(&mut [u8], u64) -> io::Result<()>,
+) -> io::Result<(staging::Stage, EncryptedLog, BackupInfo)> {
     let key = layout.key(secret)?;
-    let (mut stage, mut file) = staging::Stage::file(parent)?;
+    let (stage, mut file) = staging::Stage::file(parent)?;
     file.write_all(&layout.header)?;
     layout.write_frame(&mut file, &key, 0, &mut [])?;
     let mut digest = Sha256::new();
     let mut buffer = Zeroizing::new(vec![0; CHUNK as usize]);
     for index in 0..layout.chunks {
         let payload = &mut buffer[..layout.chunk_len(index)];
-        log.read_bytes(payload, index * CHUNK)?;
+        read(payload, index * CHUNK)?;
         digest.update(&*payload);
         layout.write_frame(&mut file, &key, index + 1, payload)?;
     }
@@ -281,12 +299,7 @@ fn create_in(
             "encrypted backup differs from copied log",
         ));
     }
-    Log::verify_io_digest(Box::new(reader), info.log_len, &info.digest)?;
-    tracker.begin_publication();
-    stage.publish(destination)?;
-    directory::sync_existing(parent)?;
-    stage.publication_synchronized();
-    Ok(())
+    Ok((stage, reader, info))
 }
 
 pub(crate) fn verify(source: &Path, secret: &[u8; 32], max_log_bytes: u64) -> io::Result<u64> {
