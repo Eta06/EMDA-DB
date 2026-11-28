@@ -1,8 +1,13 @@
+import { createHash } from 'node:crypto';
 import { isIP } from 'node:net';
 import { checkServerIdentity, connect, createSecureContext } from 'node:tls';
 
 export const PROTOCOL_VERSION = 1;
 export const MAX_FRAME_BYTES = 256 * 1024;
+function validKvLayout(layout) {
+  return typeof layout === 'string' && layout.length >= 1 && layout.length <= 48
+    && !/[^a-z0-9-]/.test(layout);
+}
 
 export class ConnectError extends Error {
   name = 'ConnectError';
@@ -85,10 +90,13 @@ export class Client {
     });
   }
 
-  async request(operation) {
+  async request(operation, kvLayout) {
     const { host, port, serverName, project, credential, token, timeoutMs } = this.#options;
+    if (kvLayout !== undefined && !validKvLayout(kvLayout)) {
+      throw new TypeError('Invalid KV shard layout');
+    }
     const body = Buffer.from(JSON.stringify({
-      version: PROTOCOL_VERSION, project, credential, token, operation,
+      version: PROTOCOL_VERSION, project, credential, token, operation, kv_layout: kvLayout,
     }));
     if (body.length > MAX_FRAME_BYTES) {
       throw new RangeError('EMDA-DB request exceeds the frame limit');
@@ -169,8 +177,8 @@ export class Client {
     return this.request({ op: 'project_status' });
   }
 
-  async kvGet(key) {
-    const result = await this.request({ op: 'kv_get', key });
+  async kvGet(key, kvLayout) {
+    const result = await this.request({ op: 'kv_get', key }, kvLayout);
     if (result === null) return result;
     if (typeof result !== 'string' || result.length % 2 || !/^[0-9a-f]*$/.test(result)) {
       throw new ResponseUnknownError('Invalid EMDA-DB KV response');
@@ -178,14 +186,14 @@ export class Client {
     return Buffer.from(result, 'hex');
   }
 
-  kvPut(key, value) {
+  kvPut(key, value, kvLayout) {
     if (!(value instanceof Uint8Array)) throw new TypeError('KV value must be bytes');
     if (value.byteLength > MAX_FRAME_BYTES / 2) throw new RangeError('KV value exceeds the frame limit');
-    return this.request({ op: 'kv_put', key, value_hex: Buffer.from(value).toString('hex') });
+    return this.request({ op: 'kv_put', key, value_hex: Buffer.from(value).toString('hex') }, kvLayout);
   }
 
-  kvDelete(key) {
-    return this.request({ op: 'kv_delete', key });
+  kvDelete(key, kvLayout) {
+    return this.request({ op: 'kv_delete', key }, kvLayout);
   }
 
   documentCreate(collection, schema) {
@@ -211,5 +219,46 @@ export class Client {
   sql(statement, params = []) {
     if (!Array.isArray(params) || params.length > 256) throw new RangeError('Invalid SQL parameter list');
     return this.request({ op: 'sql', statement, params: params.map(encodeSqlValue) });
+  }
+}
+
+export class ShardedKv {
+  #layout;
+  #shards;
+
+  constructor(layout, shards) {
+    if (!validKvLayout(layout)) {
+      throw new TypeError('Invalid KV shard layout');
+    }
+    if (!Array.isArray(shards) || shards.length < 2 || shards.length > 256
+        || [...shards].some((client) => !(client instanceof Client))) {
+      throw new TypeError('Expected 2 to 256 clients in shard-index order');
+    }
+    this.#layout = layout;
+    this.#shards = [...shards];
+  }
+
+  #route(key) {
+    if (typeof key !== 'string' || !key.isWellFormed()) {
+      throw new TypeError('KV key must be a valid Unicode string');
+    }
+    const encoded = Buffer.from(key, 'utf8');
+    if (encoded.length < 1 || encoded.length > 1023) {
+      throw new RangeError('Invalid KV key length');
+    }
+    const prefix = createHash('sha256').update(encoded).digest().readBigUInt64BE();
+    return this.#shards[Number(prefix % BigInt(this.#shards.length))];
+  }
+
+  kvGet(key) {
+    return this.#route(key).kvGet(key, this.#layout);
+  }
+
+  kvPut(key, value) {
+    return this.#route(key).kvPut(key, value, this.#layout);
+  }
+
+  kvDelete(key) {
+    return this.#route(key).kvDelete(key, this.#layout);
   }
 }

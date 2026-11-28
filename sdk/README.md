@@ -62,6 +62,24 @@ result = db.sql("SELECT name FROM users WHERE id = ?", [123])
 The Python client accepts an IP address for `host` and verifies the
 certificate against `server_name`. KV reads return `bytes` or `None`.
 
+## Sharded KV
+
+Provision a [fixed KV layout](../docs/SELF_HOSTED_SERVER.md#fixed-layout-kv-shards)
+and construct one authenticated `Client` per shard. Pass the clients in
+zero-based shard-index order. Node.js and Python expose `ShardedKv` with
+the same KV methods and result types as `Client`:
+
+```python
+from emda_db import ShardedKv
+
+db = ShardedKv("events-v1", [shard0, shard1])
+db.kv_put("workers/current", b"ready")
+```
+
+Rust exposes `remote::ShardedKv::new(layout, clients)` and accepts KV
+operations with `request()`. All three SDKs compute the same owner from
+the UTF-8 key and send the same layout field.
+
 ## Failure handling and version checks
 
 The clients surface a connection error before transmission, a server error

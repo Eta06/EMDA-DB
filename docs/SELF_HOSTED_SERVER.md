@@ -418,6 +418,39 @@ commit expiry returns `timeout` if a response can be sent. If a write response
 is lost or reports `outcome_unknown`, reconcile with a read or application
 operation ID before repeating the write.
 
+## Fixed-layout KV shards
+
+Each shard is a separate project store with its own authentication,
+capacity limits, backup and placement. Provision one writable route for
+each shard index and use the same layout identifier and shard count on
+all projects in the logical KV database. Use a new identifier for a
+different layout. Add `kv_shard` to each project's server config:
+
+```json
+"kv_shard": {"layout": "events-v1", "index": 0, "count": 2}
+```
+
+Supported layouts have 2–256 shards with zero-based indices. Compute
+the owner from the first eight bytes of SHA-256 of the UTF-8 key,
+interpreted as an unsigned big-endian integer modulo the shard count.
+Put the layout identifier in the top-level `kv_layout` request field
+for each KV operation. The server checks both the identifier and the
+key's owner before opening a transaction. A missing or incorrect
+identifier or wrong owner yields `wrong_shard`. Admins can inspect the
+configured layout in `project_status` without waking a project.
+
+New layouts require empty project stores. The server records the layout
+in the data log before serving requests and checks it on reopen or wake.
+Backups that include that record preserve the layout binding. Each shard
+reserves one live-key slot for the record. Shard projects accept only
+KV and project status operations.
+
+The Rust, Node.js and Python SDKs provide `ShardedKv` for a client per
+shard in index order. An unavailable shard affects its own keys and
+never triggers a retry on a different shard. Durability and atomicity
+apply to the individual shard. Online rebalancing, cross-shard
+transactions and distributed document or SQL queries remain open.
+
 ## Admission and storage limits
 
 - The global connection cap covers unauthenticated handshakes and partial

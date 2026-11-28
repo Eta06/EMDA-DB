@@ -63,8 +63,29 @@ pub struct ProjectConfig {
     luks2_volume_uuid: Option<String>,
     store_key_file: Option<PathBuf>,
     max_live_keys_per_store: usize,
+    kv_shard: Option<KvShard>,
     #[serde(default)]
     credentials: Vec<CredentialConfig>,
+}
+
+#[derive(Clone, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+struct KvShard {
+    layout: String,
+    index: u16,
+    count: u16,
+}
+
+impl KvShard {
+    fn valid(&self) -> bool {
+        validate_id(&self.layout).is_ok()
+            && (2..=256).contains(&self.count)
+            && self.index < self.count
+    }
+
+    fn contains(&self, key: &str) -> bool {
+        database_engine::remote::kv_shard_index(key, self.count) == Some(self.index)
+    }
 }
 
 #[derive(Clone, Copy, Deserialize)]
@@ -418,6 +439,7 @@ struct ProjectStorage {
     data_log_bytes: u64,
     sql_log_bytes: u64,
     max_live_keys: usize,
+    kv_shard: Option<KvShard>,
     store_key: Option<zeroize::Zeroizing<[u8; 32]>>,
     volume: Option<VolumeGuard>,
     idle_timeout: Option<Duration>,
@@ -605,6 +627,8 @@ impl ProjectStorage {
             self.max_live_keys,
             self.store_key.as_deref(),
         )?;
+        check_wake_deadline(deadline)?;
+        validate_kv_shard(&data, &sql, self.kv_shard.as_ref())?;
         Ok(Arc::new(ProjectStores { data, sql }))
     }
 
@@ -753,6 +777,10 @@ impl Config {
                     .checked_add(spec.sql_log_bytes)
                     .is_none()
                 || !(1..=1_000_000).contains(&spec.max_live_keys_per_store)
+                || spec
+                    .kv_shard
+                    .as_ref()
+                    .is_some_and(|shard| !shard.valid() || spec.max_live_keys_per_store < 2)
             {
                 return Err(config_error("invalid or duplicate project configuration").into());
             }
@@ -782,6 +810,7 @@ impl Config {
                 data_log_bytes: spec.data_log_bytes,
                 sql_log_bytes: spec.sql_log_bytes,
                 max_live_keys: spec.max_live_keys_per_store,
+                kv_shard: spec.kv_shard.clone(),
                 store_key: spec
                     .store_key_file
                     .as_deref()
@@ -874,6 +903,34 @@ impl Config {
             }
         }
         Ok(layouts)
+    }
+}
+
+const KV_SHARD_WITNESS: &[u8] = b"\0emda.kv-shard.v1";
+
+fn validate_kv_shard(data: &Store, sql: &Store, expected: Option<&KvShard>) -> io::Result<()> {
+    match (data.get(KV_SHARD_WITNESS)?, expected) {
+        (None, None) => Ok(()),
+        (Some(witness), Some(expected)) => {
+            let found: KvShard = serde_json::from_slice(&witness)?;
+            if &found != expected {
+                return Err(config_error(
+                    "KV shard layout differs from the persisted layout",
+                ));
+            }
+            Ok(())
+        }
+        (Some(_), None) => Err(config_error(
+            "KV shard configuration is required for this store",
+        )),
+        (None, Some(expected)) => {
+            if !data.scan(None, None, 1)?.is_empty() || !sql.scan(None, None, 1)?.is_empty() {
+                return Err(config_error(
+                    "initial KV shard requires empty project stores",
+                ));
+            }
+            data.put(KV_SHARD_WITNESS, &serde_json::to_vec(expected)?)
+        }
     }
 }
 
@@ -1077,6 +1134,17 @@ impl Project {
             }
             return Ok(self.status());
         }
+        if request.kv_layout.is_some() && self.storage.kv_shard.is_none() {
+            return Err(Failure::WrongShard);
+        }
+        if self.storage.kv_shard.is_some()
+            && !matches!(
+                request.operation,
+                Operation::KvGet { .. } | Operation::KvPut { .. } | Operation::KvDelete { .. }
+            )
+        {
+            return Err(Failure::InvalidOperation);
+        }
         let Some(_permit) = self.admission.enter() else {
             self.counters.busy.fetch_add(1, Ordering::Relaxed);
             return Err(Failure::Busy);
@@ -1114,6 +1182,20 @@ impl Project {
         {
             return Err(Failure::Forbidden);
         }
+        if let Some(shard) = &self.storage.kv_shard {
+            let key = match &request.operation {
+                Operation::KvGet { key }
+                | Operation::KvPut { key, .. }
+                | Operation::KvDelete { key } => key,
+                _ => unreachable!("shard admission only allows KV operations"),
+            };
+            if !(1..=1023).contains(&key.len()) {
+                return Err(Failure::InvalidRequest);
+            }
+            if request.kv_layout.as_deref() != Some(shard.layout.as_str()) || !shard.contains(key) {
+                return Err(Failure::WrongShard);
+            }
+        }
         let lease = self.storage.lease(deadline)?;
         let db = DocumentDatabase::new(&lease.stores.data);
         db.transaction_detailed(
@@ -1137,7 +1219,7 @@ impl Project {
                 "burst": rate.policy.burst,
             })
         });
-        json!({
+        let mut result = json!({
             "storage": storage,
             "max_in_flight": self.admission.limit,
             "in_flight": self.admission.in_flight.load(Ordering::Relaxed),
@@ -1151,7 +1233,11 @@ impl Project {
                 "busy": self.counters.busy.load(Ordering::Relaxed),
                 "rate_limited": self.counters.rate_limited.load(Ordering::Relaxed),
             },
-        })
+        });
+        if let Some(shard) = &self.storage.kv_shard {
+            result["kv_shard"] = json!(shard);
+        }
+        result
     }
 
     fn authenticate(&self, id: &str, token: &str) -> Result<Arc<Credential>, Failure> {
@@ -1392,6 +1478,7 @@ mod tests {
             luks2_volume_uuid: None,
             store_key_file: None,
             max_live_keys_per_store: 128,
+            kv_shard: None,
             credentials: vec![credential(secret)],
         };
         let config = Config {
@@ -1413,6 +1500,7 @@ mod tests {
             project: id.into(),
             credential: "client".into(),
             token: protocol::hex(&[secret; 32]),
+            kv_layout: None,
             operation: Operation::KvGet { key: "x".into() },
         };
         let deadline = Instant::now() + std::time::Duration::from_secs(5);
@@ -1446,6 +1534,7 @@ mod tests {
             data_log_bytes: 4096,
             sql_log_bytes: 4096,
             max_live_keys: 32,
+            kv_shard: None,
             store_key: None,
             volume: None,
             idle_timeout: Some(Duration::from_millis(100)),

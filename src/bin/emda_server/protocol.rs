@@ -12,6 +12,7 @@ pub struct Request {
     pub project: String,
     pub credential: String,
     pub token: String,
+    pub kv_layout: Option<String>,
     pub operation: Operation,
 }
 
@@ -73,6 +74,7 @@ pub enum Failure {
     OutcomeUnknown,
     NotFound,
     InvalidOperation,
+    WrongShard,
     Internal,
 }
 
@@ -92,6 +94,7 @@ impl Failure {
             Self::OutcomeUnknown => "outcome_unknown",
             Self::NotFound => "not_found",
             Self::InvalidOperation => "invalid_operation",
+            Self::WrongShard => "wrong_shard",
             Self::Internal => "internal",
         }
     }

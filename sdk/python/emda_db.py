@@ -1,5 +1,6 @@
 """Client for the version 1 EMDA-DB service protocol over hybrid TLS."""
 
+import hashlib
 import ipaddress
 import json
 import math
@@ -14,6 +15,7 @@ MAX_FRAME_BYTES = 256 * 1024
 _GROUP = "X25519MLKEM768"
 _CIPHER = "TLS_AES_256_GCM_SHA384"
 _ERROR_CODE = re.compile(r"[a-z_]{1,48}")
+_KV_LAYOUT = re.compile(r"[a-z0-9-]{1,48}")
 
 
 class ConnectError(Exception):
@@ -101,15 +103,21 @@ class Client:
         self._token = token
         self._timeout = timeout
 
-    def request(self, operation):
+    def request(self, operation, *, kv_layout=None):
         """Execute an operation and return its decoded result. Never retries."""
-        body = json.dumps({
+        envelope = {
             "version": PROTOCOL_VERSION,
             "project": self._project,
             "credential": self._credential,
             "token": self._token,
             "operation": operation,
-        }, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
+        }
+        if kv_layout is not None:
+            if not isinstance(kv_layout, str) or not _KV_LAYOUT.fullmatch(kv_layout):
+                raise ValueError("Invalid KV shard layout")
+            envelope["kv_layout"] = kv_layout
+        body = json.dumps(envelope, ensure_ascii=False, allow_nan=False,
+                          separators=(",", ":")).encode("utf-8")
         if len(body) > MAX_FRAME_BYTES:
             raise ValueError("EMDA-DB request exceeds the frame limit")
         frame = struct.pack("!I", len(body)) + body
@@ -138,23 +146,23 @@ class Client:
     def project_status(self):
         return self.request({"op": "project_status"})
 
-    def kv_get(self, key):
-        result = self.request({"op": "kv_get", "key": key})
+    def kv_get(self, key, *, kv_layout=None):
+        result = self.request({"op": "kv_get", "key": key}, kv_layout=kv_layout)
         if result is None:
             return result
         if not isinstance(result, str) or not re.fullmatch(r"(?:[0-9a-f]{2})*", result):
             raise ResponseUnknownError("Invalid EMDA-DB KV response")
         return bytes.fromhex(result)
 
-    def kv_put(self, key, value):
+    def kv_put(self, key, value, *, kv_layout=None):
         if not isinstance(value, (bytes, bytearray)):
             raise TypeError("KV value must be bytes")
         if len(value) > MAX_FRAME_BYTES // 2:
             raise ValueError("KV value exceeds the frame limit")
-        return self.request({"op": "kv_put", "key": key, "value_hex": value.hex()})
+        return self.request({"op": "kv_put", "key": key, "value_hex": value.hex()}, kv_layout=kv_layout)
 
-    def kv_delete(self, key):
-        return self.request({"op": "kv_delete", "key": key})
+    def kv_delete(self, key, *, kv_layout=None):
+        return self.request({"op": "kv_delete", "key": key}, kv_layout=kv_layout)
 
     def document_create(self, collection, schema):
         return self.request({"op": "document_create", "collection": collection, "schema": schema})
@@ -179,3 +187,34 @@ class Client:
         for value in params:
             _validate_sql_value(value)
         return self.request({"op": "sql", "statement": statement, "params": params})
+
+
+class ShardedKv:
+    """Routes each KV operation to one client in immutable shard-index order."""
+
+    def __init__(self, layout, shards):
+        if not isinstance(layout, str) or not _KV_LAYOUT.fullmatch(layout):
+            raise ValueError("Invalid KV shard layout")
+        if (not isinstance(shards, (tuple, list)) or not 2 <= len(shards) <= 256
+                or any(not isinstance(shard, Client) for shard in shards)):
+            raise ValueError("Expected 2 to 256 clients in shard-index order")
+        self._layout = layout
+        self._shards = tuple(shards)
+
+    def _route(self, key):
+        if not isinstance(key, str):
+            raise TypeError("KV key must be a string")
+        encoded = key.encode("utf-8")
+        if not 1 <= len(encoded) <= 1023:
+            raise ValueError("Invalid KV key length")
+        index = int.from_bytes(hashlib.sha256(encoded).digest()[:8], "big") % len(self._shards)
+        return self._shards[index]
+
+    def kv_get(self, key):
+        return self._route(key).kv_get(key, kv_layout=self._layout)
+
+    def kv_put(self, key, value):
+        return self._route(key).kv_put(key, value, kv_layout=self._layout)
+
+    def kv_delete(self, key):
+        return self._route(key).kv_delete(key, kv_layout=self._layout)

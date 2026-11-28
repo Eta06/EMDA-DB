@@ -680,6 +680,46 @@ fn single_project_mode_rejects_multi_project_configuration_before_opening_stores
 }
 
 #[test]
+fn rust_client_routes_kv_to_distinct_shards() {
+    use database_engine::remote::{Client, ClientOptions, Operation, ShardedKv};
+    let left = Fixture::new();
+    let right = Fixture::new();
+    let start = |fixture: &Fixture, index| {
+        let config_file = fixture.dir.path().join("server.json");
+        let mut config: Value = serde_json::from_slice(&fs::read(&config_file).unwrap()).unwrap();
+        config["projects"][0]["kv_shard"] =
+            json!({"layout":"partition-1", "index":index, "count":2});
+        fs::write(config_file, config.to_string()).unwrap();
+        let server = fixture.start();
+        let client = Client::with_ca_pem(
+            ClientOptions {
+                address: server.addr,
+                server_name: "localhost".into(),
+                project: "alpha".into(),
+                credential: "admin".into(),
+                token: ADMIN.into(),
+                timeout: Duration::from_secs(3),
+            },
+            fixture.dir.path().join("cert.pem"),
+        )
+        .unwrap();
+        (server, client)
+    };
+    let (_left_server, left_client) = start(&left, 0);
+    let (_right_server, right_client) = start(&right, 1);
+    let client = ShardedKv::new("partition-1".into(), vec![left_client, right_client]).unwrap();
+    for (key, value) in [("alpha", 1), ("çığ", 2)] {
+        client
+            .request(&Operation::kv_put(key, &[value]).unwrap())
+            .unwrap();
+        assert_eq!(
+            client.request(&Operation::KvGet { key }).unwrap(),
+            format!("0{value}")
+        );
+    }
+}
+
+#[test]
 fn rust_client_verifies_the_peer_and_round_trips_all_data_models() {
     use database_engine::remote::{Client, ClientOptions, Error, Operation};
     use database_engine::{CollectionSchema, SqlValue};

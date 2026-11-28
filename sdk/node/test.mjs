@@ -8,7 +8,7 @@ import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { createServer } from 'node:tls';
 import { test } from 'node:test';
-import { Client, ConnectError, ResponseUnknownError, ServerError } from './index.js';
+import { Client, ConnectError, ResponseUnknownError, ServerError, ShardedKv } from './index.js';
 
 test('Node client exercises all service models over hybrid TLS', { timeout: 20_000 }, async (t) => {
   const directory = mkdtempSync(join(tmpdir(), 'emda-node-'));
@@ -42,16 +42,22 @@ extendedKeyUsage=serverAuth
     '-config', tlsConfig, '-keyout', key, '-out', cert,
   ], { stdio: 'ignore' });
   const token = '01'.repeat(32);
+  const project = (id, secret, kvShard) => ({
+    id, max_in_flight: 4, max_live_keys_per_store: 128,
+    data_log_bytes: 65536, sql_log_bytes: 65536, kv_shard: kvShard, credentials: [{
+      id: 'operator', role: 'admin', expires_unix_seconds: 4102444800,
+      token_sha256: createHash('sha256').update(Buffer.from(secret, 'hex')).digest('hex'),
+    }],
+  });
+  const shardTokens = ['02'.repeat(32), '03'.repeat(32)];
   const config = join(directory, 'server.json');
   writeFileSync(config, JSON.stringify({
     bind: '127.0.0.1:0', data_root: dataRoot, tls_cert: cert, tls_key: key,
-    max_connections: 8, timeout_ms: 3000, projects: [{
-      id: 'app', max_in_flight: 4, max_live_keys_per_store: 128,
-      data_log_bytes: 65536, sql_log_bytes: 65536, credentials: [{
-        id: 'operator', role: 'admin', expires_unix_seconds: 4102444800,
-        token_sha256: createHash('sha256').update(Buffer.from(token, 'hex')).digest('hex'),
-      }],
-    }],
+    max_connections: 8, timeout_ms: 3000, projects: [
+      project('app', token),
+      ...shardTokens.map((secret, index) => project(`part-${index}`, secret,
+        { layout: 'partition-1', index, count: 2 })),
+    ],
   }));
 
   process = spawn(resolve(globalThis.process.env.EMDA_SERVER ?? '../../target/debug/emda-server'),
@@ -72,6 +78,16 @@ extendedKeyUsage=serverAuth
   assert.equal((await client.projectStatus()).storage, 'open');
   assert.equal(await client.kvGet('key'), null);
   const bytes = Buffer.from([0, 1, 255]);
+  const shardClients = shardTokens.map((secret, index) =>
+    new Client({ ...options, project: `part-${index}`, token: secret }));
+  const sharded = new ShardedKv('partition-1', shardClients);
+  await sharded.kvPut('alpha', bytes);
+  await sharded.kvPut('çığ', Buffer.from('other'));
+  assert.deepEqual(await shardClients[0].kvGet('alpha', 'partition-1'), bytes);
+  assert.equal((await shardClients[1].kvGet('çığ', 'partition-1')).toString(), 'other');
+  await assert.rejects(shardClients[1].kvGet('alpha', 'partition-1'),
+    (error) => error instanceof ServerError && error.code === 'wrong_shard');
+  assert.throws(() => sharded.kvGet('\uD800'), TypeError);
   await client.kvPut('key', bytes);
   assert.deepEqual(await client.kvGet('key'), bytes);
   await client.kvDelete('key');

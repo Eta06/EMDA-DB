@@ -6,6 +6,7 @@ use rustls::pki_types::{CertificateDer, ServerName, pem::PemObject};
 use rustls::{ClientConfig, ClientConnection, RootCertStore, StreamOwned};
 use serde::Serialize;
 use serde_json::Value;
+use sha2::{Digest, Sha256};
 use std::fmt;
 use std::io::{self, Read, Write};
 use std::net::{SocketAddr, TcpStream};
@@ -222,12 +223,22 @@ impl Client {
 
     /// Sends one operation, returning its JSON result. No failures are retried.
     pub fn request(&self, operation: &Operation<'_>) -> Result<Value, Error> {
+        self.request_with_layout(operation, None)
+    }
+
+    fn request_with_layout(
+        &self,
+        operation: &Operation<'_>,
+        kv_layout: Option<&str>,
+    ) -> Result<Value, Error> {
         #[derive(Serialize)]
         struct Request<'a, 'b> {
             version: u16,
             project: &'a str,
             credential: &'a str,
             token: &'a str,
+            #[serde(skip_serializing_if = "Option::is_none")]
+            kv_layout: Option<&'a str>,
             operation: &'b Operation<'b>,
         }
         let mut body = Frame(Vec::new());
@@ -238,6 +249,7 @@ impl Client {
                 project: &self.options.project,
                 credential: &self.options.credential,
                 token: &self.options.token,
+                kv_layout,
                 operation,
             },
         )
@@ -262,6 +274,50 @@ impl Client {
         stream.flush().map_err(Error::ResponseUnknown)?;
         read_response(&mut stream)
     }
+}
+
+/// Routes KV operations to one client in immutable shard-index order.
+pub struct ShardedKv {
+    layout: String,
+    shards: Vec<Client>,
+}
+
+impl ShardedKv {
+    /// Creates a route for an already provisioned layout.
+    pub fn new(layout: String, shards: Vec<Client>) -> Result<Self, Error> {
+        if !(1..=48).contains(&layout.len())
+            || !layout
+                .bytes()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == b'-')
+            || !(2..=256).contains(&shards.len())
+        {
+            return Err(Error::InvalidInput("invalid KV shard layout"));
+        }
+        Ok(Self { layout, shards })
+    }
+
+    /// Executes a KV operation on its owning shard. Returns the normal protocol result.
+    pub fn request(&self, operation: &Operation<'_>) -> Result<Value, Error> {
+        let key = match operation {
+            Operation::KvGet { key }
+            | Operation::KvPut { key, .. }
+            | Operation::KvDelete { key } => key,
+            _ => return Err(Error::InvalidInput("shard route requires a KV operation")),
+        };
+        let index = kv_shard_index(key, self.shards.len() as u16)
+            .ok_or(Error::InvalidInput("invalid KV key length"))?;
+        self.shards[usize::from(index)].request_with_layout(operation, Some(&self.layout))
+    }
+}
+
+/// Computes the zero-based owner of a valid UTF-8 key in a fixed KV layout.
+pub fn kv_shard_index(key: &str, count: u16) -> Option<u16> {
+    if !(1..=1023).contains(&key.len()) || !(2..=256).contains(&count) {
+        return None;
+    }
+    let hash = Sha256::digest(key.as_bytes());
+    let prefix = u64::from_be_bytes(hash[..8].try_into().expect("SHA-256 prefix"));
+    Some((prefix % u64::from(count)) as u16)
 }
 
 fn read_response(stream: &mut impl Read) -> Result<Value, Error> {

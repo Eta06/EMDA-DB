@@ -1,6 +1,7 @@
 """Integration test against the Rust service with its default hybrid TLS policy."""
 
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
 import hashlib
 import json
 import os
@@ -16,7 +17,7 @@ import threading
 import time
 import unittest
 
-from emda_db import Client, ConnectError, ServerError
+from emda_db import Client, ConnectError, ServerError, ShardedKv
 
 
 def ready_port(server):
@@ -31,6 +32,89 @@ def ready_port(server):
 
 
 class ClientTest(unittest.TestCase):
+    def test_sharded_kv_survives_a_shard_loss_and_rejects_a_changed_layout(self):
+        default_binary = Path(__file__).resolve().parents[2] / "target/debug/emda-server"
+        binary = os.environ.get("EMDA_SERVER", default_binary)
+        with tempfile.TemporaryDirectory(prefix="emda-shard-") as scratch, ExitStack() as processes:
+            root = Path(scratch)
+            cert, key = root / "cert.pem", root / "key.pem"
+            subprocess.run([
+                "openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+                "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost",
+                "-addext", "basicConstraints=critical,CA:FALSE", "-keyout", key, "-out", cert,
+            ], check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            token = "01" * 32
+            layout = "partition-1"
+
+            def config(index, shard):
+                directory = root / str(index)
+                directory.mkdir(mode=0o700, exist_ok=True)
+                project = {
+                    "id": "app", "max_in_flight": 4, "max_live_keys_per_store": 128,
+                    "data_log_bytes": 65536, "sql_log_bytes": 65536,
+                    "credentials": [{"id": "operator", "role": "admin",
+                                     "expires_unix_seconds": 4102444800,
+                                     "token_sha256": hashlib.sha256(bytes.fromhex(token)).hexdigest()}],
+                }
+                if shard is not None:
+                    project["kv_shard"] = shard
+                path = root / f"server-{index}.json"
+                path.write_text(json.dumps({
+                    "bind": "127.0.0.1:0", "data_root": str(directory), "tls_cert": str(cert),
+                    "tls_key": str(key), "max_connections": 8, "timeout_ms": 3000, "projects": [project],
+                }))
+                return path
+
+            def stop(process):
+                if process.poll() is None:
+                    process.kill()
+                process.wait(timeout=5)
+                process.stdout.close()
+
+            def start(index):
+                shard = {"layout": layout, "index": index, "count": 2}
+                process = subprocess.Popen([binary, config(index, shard)], stdout=subprocess.PIPE, text=True)
+                processes.callback(stop, process)
+                client = Client(host="127.0.0.1", port=ready_port(process), server_name="localhost",
+                                project="app", credential="operator", token=token, ca_file=cert)
+                self.assertEqual(client.project_status()["kv_shard"], shard)
+                return process, client
+
+            first, alpha = start(0)
+            _, beta = start(1)
+            route = ShardedKv(layout, [alpha, beta])
+            route.kv_put("alpha", b"first")
+            route.kv_put("çığ", b"second")
+            self.assertEqual(alpha.kv_get("alpha", kv_layout=layout), b"first")
+            self.assertEqual(beta.kv_get("çığ", kv_layout=layout), b"second")
+            with self.assertRaisesRegex(ServerError, "^wrong_shard$"):
+                beta.kv_put("alpha", b"must never commit", kv_layout=layout)
+            with self.assertRaisesRegex(ServerError, "^wrong_shard$"):
+                alpha.kv_get("alpha", kv_layout="other-layout")
+            with self.assertRaisesRegex(ServerError, "^wrong_shard$"):
+                alpha.kv_get("alpha")
+            with self.assertRaisesRegex(ServerError, "^invalid_operation$"):
+                alpha.sql("SELECT 1")
+            first.kill()
+            first.wait(timeout=5)
+            with self.assertRaises(ConnectError):
+                route.kv_get("alpha")
+            route.kv_put("çığ", b"healthy")
+            self.assertEqual(route.kv_get("çığ"), b"healthy")
+
+            for shard in ({"layout": layout, "index": 1, "count": 2}, None):
+                stopped = subprocess.run([binary, config(0, shard)], capture_output=True,
+                                         text=True, timeout=5)
+                self.assertNotEqual(stopped.returncode, 0)
+                self.assertIn("KV shard", stopped.stderr)
+
+            _, recovered = start(0)
+            route = ShardedKv(layout, [recovered, beta])
+            self.assertEqual(route.kv_get("alpha"), b"first")
+            route.kv_delete("alpha")
+            self.assertIsNone(route.kv_get("alpha"))
+            self.assertEqual(route.kv_get("çığ"), b"healthy")
+
     def test_all_models_and_peer_checks(self):
         with tempfile.TemporaryDirectory(prefix="emda-python-") as scratch:
             root = Path(scratch)
