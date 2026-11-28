@@ -267,7 +267,7 @@ enum Role {
     Admin,
 }
 
-struct Credential {
+pub(crate) struct Credential {
     digest: [u8; 32],
     expires_unix_seconds: u64,
     role: Role,
@@ -275,7 +275,29 @@ struct Credential {
 }
 
 type ProjectCredentials = HashMap<String, Arc<Credential>>;
-type CredentialBook = HashMap<String, ProjectCredentials>;
+pub(crate) type CredentialBook = HashMap<String, ProjectCredentials>;
+
+pub(crate) fn authenticate<'a>(
+    book: &'a CredentialBook,
+    project: &str,
+    id: &str,
+    token: &str,
+) -> Result<&'a Arc<Credential>, Failure> {
+    let token = decode_secret(token).ok_or(Failure::Unauthorized)?;
+    let actual: [u8; 32] = Sha256::digest(token).into();
+    let credential = book
+        .get(project)
+        .and_then(|credentials| credentials.get(id))
+        .ok_or(Failure::Unauthorized)?;
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_err(|_| Failure::Internal)?
+        .as_secs();
+    if !bool::from(credential.digest.ct_eq(&actual)) || now >= credential.expires_unix_seconds {
+        return Err(Failure::Unauthorized);
+    }
+    Ok(credential)
+}
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
@@ -314,7 +336,7 @@ impl HostedProjects {
     }
 }
 
-fn load_credential_file<'a>(
+pub(crate) fn load_credential_file<'a>(
     path: &Path,
     project_ids: impl Iterator<Item = &'a str>,
 ) -> Result<CredentialBook, Box<dyn std::error::Error>> {
@@ -890,7 +912,7 @@ fn create_private_directory(path: &Path) -> io::Result<()> {
     ensure_private_directory(path)
 }
 
-fn validate_id(id: &str) -> io::Result<()> {
+pub(crate) fn validate_id(id: &str) -> io::Result<()> {
     if id.is_empty()
         || id.len() > 48
         || !id
@@ -1067,23 +1089,7 @@ impl Project {
     }
 
     fn authenticate(&self, id: &str, token: &str) -> Result<Arc<Credential>, Failure> {
-        let token = decode_secret(token).ok_or(Failure::Unauthorized)?;
-        let actual: [u8; 32] = Sha256::digest(token).into();
-        let credential = self
-            .credentials
-            .read()
-            .get(&self.id)
-            .and_then(|project| project.get(id))
-            .cloned()
-            .ok_or(Failure::Unauthorized)?;
-        let now = SystemTime::now()
-            .duration_since(UNIX_EPOCH)
-            .map_err(|_| Failure::Internal)?
-            .as_secs();
-        if !bool::from(credential.digest.ct_eq(&actual)) || now >= credential.expires_unix_seconds {
-            return Err(Failure::Unauthorized);
-        }
-        Ok(credential)
+        authenticate(&self.credentials.read(), &self.id, id, token).cloned()
     }
 
     fn sql(

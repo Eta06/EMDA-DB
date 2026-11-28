@@ -1,6 +1,7 @@
 //! TLS front end for the standalone EMDA-DB service.
 
 mod encrypted_backup;
+mod harbor_ingress;
 mod project;
 mod protocol;
 
@@ -14,6 +15,7 @@ use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
 use std::fs::File;
 use std::io::{self, Read, Write};
 use std::net::{TcpListener, TcpStream};
+use std::os::fd::AsFd;
 use std::os::unix::fs::MetadataExt;
 use std::os::unix::net::UnixStream;
 use std::path::Path;
@@ -23,9 +25,23 @@ use std::time::{Duration, Instant};
 
 struct Server {
     tls: Arc<ServerConfig>,
-    hosted: HostedProjects,
+    backend: Backend,
     connections: Arc<Admission>,
     timeout: Duration,
+}
+
+enum Backend {
+    Local(HostedProjects),
+    Harbor(harbor_ingress::Ingress),
+}
+
+fn tls_provider(require_hybrid: bool) -> rustls::crypto::CryptoProvider {
+    let mut provider = aws_lc_rs::default_provider();
+    if require_hybrid {
+        provider.kx_groups = vec![aws_lc_rs::kx_group::X25519MLKEM768];
+        provider.cipher_suites = vec![aws_lc_rs::cipher_suite::TLS13_AES_256_GCM_SHA384];
+    }
+    provider
 }
 
 fn load_server_tls(
@@ -37,12 +53,7 @@ fn load_server_tls(
     let certificates =
         CertificateDer::pem_file_iter(certificate)?.collect::<Result<Vec<_>, _>>()?;
     let key = PrivateKeyDer::from_pem_file(key)?;
-    let mut provider = aws_lc_rs::default_provider();
-    if require_hybrid {
-        provider.kx_groups = vec![aws_lc_rs::kx_group::X25519MLKEM768];
-        provider.cipher_suites = vec![aws_lc_rs::cipher_suite::TLS13_AES_256_GCM_SHA384];
-    }
-    let provider = Arc::new(provider);
+    let provider = Arc::new(tls_provider(require_hybrid));
     let builder = ServerConfig::builder_with_provider(Arc::clone(&provider))
         .with_protocol_versions(&[&rustls::version::TLS13])?;
     let builder = if let Some(path) = client_ca {
@@ -73,15 +84,17 @@ impl Server {
         )?;
         Ok(Self {
             tls: Arc::new(tls),
-            hosted: config.open_projects()?,
+            backend: Backend::Local(config.open_projects()?),
             connections: Arc::new(Admission::new(config.max_connections)),
             timeout: Duration::from_millis(config.timeout_ms),
         })
     }
 
     fn start_idle_reaper(self: &Arc<Self>) -> io::Result<()> {
-        let Some(shortest) = self
-            .hosted
+        let Backend::Local(hosted) = &self.backend else {
+            return Ok(());
+        };
+        let Some(shortest) = hosted
             .projects
             .values()
             .filter_map(Project::idle_timeout)
@@ -100,8 +113,10 @@ impl Server {
                         break;
                     };
                     let now = Instant::now();
-                    for project in server.hosted.projects.values() {
-                        project.reap_idle(now);
+                    if let Backend::Local(hosted) = &server.backend {
+                        for project in hosted.projects.values() {
+                            project.reap_idle(now);
+                        }
                     }
                 }
             })?;
@@ -131,54 +146,80 @@ impl Server {
             ServerConnection::new(Arc::clone(&self.tls)).map_err(io::Error::other)?;
         connection.set_buffer_limit(Some(protocol::MAX_FRAME));
         let mut stream = StreamOwned::new(connection, DeadlineSocket { socket, deadline });
-        let result = protocol::read_request(&mut stream)?.and_then(|request| {
-            if request.version != protocol::VERSION {
-                return Err(Failure::UnsupportedVersion);
+        match &self.backend {
+            Backend::Local(hosted) => {
+                let result = protocol::read_request(&mut stream)?.and_then(|request| {
+                    if request.version != protocol::VERSION {
+                        return Err(Failure::UnsupportedVersion);
+                    }
+                    let project = hosted
+                        .projects
+                        .get(&request.project)
+                        .ok_or(Failure::Unauthorized)?;
+                    project.execute(request, deadline)
+                });
+                // Allow a short response window for mutations completing at the deadline.
+                stream.sock.deadline = Instant::now() + Duration::from_secs(1);
+                protocol::write_response(&mut stream, result)?;
             }
-            let project = self
-                .hosted
-                .projects
-                .get(&request.project)
-                .ok_or(Failure::Unauthorized)?;
-            project.execute(request, deadline)
-        });
-        // A committed mutation may outlive the request deadline. Give its
-        // status one short write window without tying up the connection slot.
-        stream.sock.deadline = Instant::now() + Duration::from_secs(1);
-        protocol::write_response(&mut stream, result)?;
+            Backend::Harbor(ingress) => {
+                stream.sock.deadline = deadline.min(Instant::now() + Duration::from_secs(5));
+                let result = ingress
+                    .read_admitted(&mut stream)?
+                    .and_then(|request| request.forward(deadline));
+                stream.sock.deadline = Instant::now() + Duration::from_secs(1);
+                match result {
+                    Ok(body) => protocol::write_frame(&mut stream, &body)?,
+                    Err(error) => protocol::write_response(&mut stream, Err(error))?,
+                }
+            }
+        }
         stream.conn.send_close_notify();
         stream.flush()
     }
-}
 
-struct DeadlineSocket {
-    socket: TcpStream,
-    deadline: Instant,
-}
-
-impl DeadlineSocket {
-    fn remaining(&self) -> io::Result<Duration> {
-        let remaining = self.deadline.saturating_duration_since(Instant::now());
-        if remaining.is_zero() {
-            return Err(io::Error::new(
-                io::ErrorKind::TimedOut,
-                "connection deadline exceeded",
-            ));
+    fn reload_credentials(&self, path: &Path) -> Result<(), &'static str> {
+        match &self.backend {
+            Backend::Local(hosted) => hosted
+                .reload_credentials(path)
+                .map_err(|_| "rejected credential reload; previous policy retained"),
+            Backend::Harbor(ingress) => ingress
+                .reload_credentials(path)
+                .map_err(|_| "credential reload rejected; ingress access disabled"),
         }
-        Ok(remaining)
     }
 }
 
-impl Read for DeadlineSocket {
+struct DeadlineSocket<S> {
+    socket: S,
+    deadline: Instant,
+}
+
+fn remaining(deadline: Instant) -> io::Result<Duration> {
+    let remaining = deadline.saturating_duration_since(Instant::now());
+    if remaining.is_zero() {
+        return Err(io::Error::new(
+            io::ErrorKind::TimedOut,
+            "connection deadline exceeded",
+        ));
+    }
+    Ok(remaining)
+}
+
+impl<S: AsFd + Read> Read for DeadlineSocket<S> {
     fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
-        self.socket.set_read_timeout(Some(self.remaining()?))?;
+        use rustix::net::sockopt::{Timeout, set_socket_timeout};
+        let left = remaining(self.deadline)?.max(Duration::from_micros(1));
+        set_socket_timeout(&self.socket, Timeout::Recv, Some(left))?;
         self.socket.read(bytes)
     }
 }
 
-impl Write for DeadlineSocket {
+impl<S: AsFd + Write> Write for DeadlineSocket<S> {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        self.socket.set_write_timeout(Some(self.remaining()?))?;
+        use rustix::net::sockopt::{Timeout, set_socket_timeout};
+        let left = remaining(self.deadline)?.max(Duration::from_micros(1));
+        set_socket_timeout(&self.socket, Timeout::Send, Some(left))?;
         self.socket.write(bytes)
     }
 
@@ -214,11 +255,6 @@ fn read_json<T: serde::de::DeserializeOwned>(file: File) -> Result<T, Box<dyn st
 }
 
 fn run(path: &Path, single_project: bool) -> Result<(), Box<dyn std::error::Error>> {
-    let (signal, notify) = UnixStream::pair()?;
-    signal_hook::low_level::pipe::register(SIGTERM, notify.try_clone()?)?;
-    signal_hook::low_level::pipe::register(SIGINT, notify)?;
-    let (mut reload, notify_reload) = UnixStream::pair()?;
-    signal_hook::low_level::pipe::register(SIGHUP, notify_reload)?;
     let mut config: Config = read_json_file(path)?;
     if single_project {
         if config.projects.len() != 1 {
@@ -228,8 +264,44 @@ fn run(path: &Path, single_project: bool) -> Result<(), Box<dyn std::error::Erro
         config.tls_cert = parent.join(&config.tls_cert);
         config.tls_key = parent.join(&config.tls_key);
     }
-    let server = Arc::new(Server::open(&config)?);
-    let listener = TcpListener::bind(config.bind)?;
+    run_listener(
+        Server::open(&config)?,
+        config.bind,
+        config.credentials_file.as_deref(),
+        config.credentials_poll_ms.map(Duration::from_millis),
+    )
+}
+
+fn run_ingress(path: &Path) -> Result<(), Box<dyn std::error::Error>> {
+    let config: harbor_ingress::Config = read_json_file(path)?;
+    let tls = load_server_tls(&config.tls_cert, &config.tls_key, true, None)?;
+    let server = Server {
+        tls: Arc::new(tls),
+        backend: Backend::Harbor(config.open()?),
+        connections: Arc::new(Admission::new(config.max_connections)),
+        timeout: Duration::from_millis(config.timeout_ms),
+    };
+    run_listener(
+        server,
+        config.bind,
+        Some(&config.credentials_file),
+        Some(Duration::from_millis(config.credentials_poll_ms)),
+    )
+}
+
+fn run_listener(
+    server: Server,
+    bind: std::net::SocketAddr,
+    credentials_file: Option<&Path>,
+    poll_interval: Option<Duration>,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let (signal, notify) = UnixStream::pair()?;
+    signal_hook::low_level::pipe::register(SIGTERM, notify.try_clone()?)?;
+    signal_hook::low_level::pipe::register(SIGINT, notify)?;
+    let (mut reload, notify_reload) = UnixStream::pair()?;
+    signal_hook::low_level::pipe::register(SIGHUP, notify_reload)?;
+    let server = Arc::new(server);
+    let listener = TcpListener::bind(bind)?;
     listener.set_nonblocking(true)?;
     server.start_idle_reaper()?;
     notify_ready()?;
@@ -241,8 +313,8 @@ fn run(path: &Path, single_project: bool) -> Result<(), Box<dyn std::error::Erro
         &listener,
         &signal,
         &mut reload,
-        config.credentials_file.as_deref(),
-        config.credentials_poll_ms.map(Duration::from_millis),
+        credentials_file,
+        poll_interval,
     );
     drop(listener);
     // Keep owning the stores until every admitted request releases its slot,
@@ -291,11 +363,12 @@ fn accept_until_signal(
             let _ = reload.read(&mut bytes)?;
             match credentials_file {
                 None => eprintln!("emda-server ignored SIGHUP without a credentials file"),
-                Some(path) => match server.hosted.reload_credentials(path) {
+                Some(path) => match server.reload_credentials(path) {
                     Ok(()) => eprintln!("emda-server credential policy reloaded"),
-                    Err(_) => eprintln!(
-                        "emda-server rejected credential reload; previous policy retained"
-                    ),
+                    Err(message) => {
+                        seen_policy = None;
+                        eprintln!("emda-server {message}");
+                    }
                 },
             }
         }
@@ -303,23 +376,27 @@ fn accept_until_signal(
         {
             if Instant::now() >= due {
                 poll_due = Some(Instant::now() + interval);
-                if let Ok(meta) = std::fs::metadata(path) {
-                    let current = (
+                let current = std::fs::metadata(path).ok().map(|meta| {
+                    (
                         meta.dev(),
                         meta.ino(),
                         meta.len(),
                         meta.mtime(),
                         meta.mtime_nsec(),
-                    );
-                    if seen_policy != Some(current) {
-                        match server.hosted.reload_credentials(path) {
-                            Ok(()) => {
+                    )
+                });
+                let is_ingress = matches!(&server.backend, Backend::Harbor(_));
+                if seen_policy != Some(current) && (current.is_some() || is_ingress) {
+                    match server.reload_credentials(path) {
+                        Ok(()) => {
+                            seen_policy = Some(current);
+                            eprintln!("emda-server credential policy reloaded");
+                        }
+                        Err(message) => {
+                            if is_ingress {
                                 seen_policy = Some(current);
-                                eprintln!("emda-server credential policy reloaded");
                             }
-                            Err(_) => eprintln!(
-                                "emda-server rejected credential reload; previous policy retained"
-                            ),
+                            eprintln!("emda-server {message}");
                         }
                     }
                 }
@@ -378,6 +455,17 @@ fn notify_ready() -> io::Result<()> {
 
 fn main() -> ExitCode {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
+    if let [command, config] = args.as_slice() {
+        if command == "harbor-ingress" {
+            return match run_ingress(Path::new(config)) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(error) => {
+                    eprintln!("emda-server harbor-ingress: {error}");
+                    ExitCode::FAILURE
+                }
+            };
+        }
+    }
     if let [command, rest @ ..] = args.as_slice() {
         if command == "keys"
             || command == "key-api"
@@ -410,10 +498,10 @@ fn main() -> ExitCode {
     }
     let (config, single_project) = match args.as_slice() {
         [flag, config] if flag == "--single-project" => (config, true),
-        [config] if config != "--single-project" => (config, false),
+        [config] if config != "--single-project" && config != "harbor-ingress" => (config, false),
         _ => {
             eprintln!(
-                "usage: emda-server [--single-project] <config.json> or emda-server keys <config.json> <command> ..."
+                "usage: emda-server [--single-project] <config.json>, emda-server harbor-ingress <config.json>, or emda-server keys <config.json> <command> ..."
             );
             return ExitCode::FAILURE;
         }

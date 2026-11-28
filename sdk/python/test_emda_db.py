@@ -12,9 +12,21 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 
 from emda_db import Client, ConnectError, ServerError
+
+
+def ready_port(server):
+    with selectors.DefaultSelector() as selector:
+        selector.register(server.stdout, selectors.EVENT_READ)
+        if not selector.select(5):
+            raise AssertionError("server readiness timed out")
+        ready = server.stdout.readline().strip()
+    if not ready.startswith("READY 127.0.0.1:"):
+        raise AssertionError(f"unexpected startup response: {ready!r}")
+    return int(ready.rsplit(":", 1)[1])
 
 
 class ClientTest(unittest.TestCase):
@@ -53,13 +65,8 @@ class ClientTest(unittest.TestCase):
             binary = os.environ.get("EMDA_SERVER", default_binary)
             with subprocess.Popen([binary, config], stdout=subprocess.PIPE, text=True) as server:
                 try:
-                    with selectors.DefaultSelector() as selector:
-                        selector.register(server.stdout, selectors.EVENT_READ)
-                        self.assertTrue(selector.select(5), "server readiness timed out")
-                        ready = server.stdout.readline().strip()
-                    self.assertRegex(ready, r"^READY 127\.0\.0\.1:[0-9]+$")
                     options = {
-                        "host": "127.0.0.1", "port": int(ready.rsplit(":", 1)[1]),
+                        "host": "127.0.0.1", "port": ready_port(server),
                         "server_name": "localhost", "project": "app",
                         "credential": "operator", "ca_file": cert, "token": token,
                     }
@@ -87,7 +94,7 @@ class ClientTest(unittest.TestCase):
                         Client(**(options | {"token": "02" * 32})).project_status()
                     with self.assertRaises(ConnectError):
                         Client(**(options | {"server_name": "wrong.example"})).project_status()
-                    self.check_harbor_passthrough(root, options)
+                    self.check_harbor_ingress(root, binary, key, config, options)
                 finally:
                     server.terminate()
                     try:
@@ -96,7 +103,7 @@ class ClientTest(unittest.TestCase):
                         server.kill()
                         server.wait()
 
-    def check_harbor_passthrough(self, root, options):
+    def check_harbor_ingress(self, root, binary, key, worker_config, options):
         deploy = Path(__file__).resolve().parents[2] / "deploy" / "harbor"
         sys.path.insert(0, str(deploy))
         try:
@@ -104,10 +111,13 @@ class ClientTest(unittest.TestCase):
         finally:
             sys.path.remove(str(deploy))
 
+        wake_calls = []
+
         class Project:
             def operate(self, action, worker):
                 if action != "ensure" or worker != "test-worker":
                     raise AssertionError("unexpected worker action")
+                wake_calls.append(worker)
                 return {"host": options["host"]}
 
         def healthy(endpoint, timeout):
@@ -118,31 +128,109 @@ class ClientTest(unittest.TestCase):
             "preferred_worker": "test-worker", "port": options["port"], "max_connections": 2,
             "connection_seconds": 5, "ready_timeout_seconds": 5, "idle_seconds": None,
         }, healthy)
-        address = str(root / "route.sock")
-        context = ssl.create_default_context(cafile=options["ca_file"])
+        address = root / "route.sock"
+        credential_file = root / "credentials.json"
+        app = json.loads(worker_config.read_text())["projects"][0]["credentials"]
+        expired = {"id": "expired", "role": "admin", "expires_unix_seconds": 1,
+                   "token_sha256": hashlib.sha256(bytes.fromhex("03" * 32)).hexdigest()}
+        other = {"id": "other-admin", "role": "admin", "expires_unix_seconds": 4102444800,
+                 "token_sha256": hashlib.sha256(bytes.fromhex("04" * 32)).hexdigest()}
+        policy = {"projects": [{"id": "app", "credentials": app + [expired]},
+                               {"id": "other", "credentials": [other]}]}
+        credential_file.write_text(json.dumps(policy))
+        ingress_config = root / "ingress.json"
+        ingress_config.write_text(json.dumps({
+            "bind": "127.0.0.1:0", "tls_cert": str(options["ca_file"]), "tls_key": str(key),
+            "max_connections": 8, "timeout_ms": 3000, "credentials_poll_ms": 100,
+            "credentials_file": str(credential_file), "projects": [
+                {"id": project, "socket": str(path), "server_name": options["server_name"],
+                 "ca_file": str(options["ca_file"])}
+                for project, path in [("app", address), ("other", root / "offline.sock")]
+            ],
+        }))
+        with Server(str(address), route) as proxy, subprocess.Popen(
+            [binary, "harbor-ingress", ingress_config], stdout=subprocess.PIPE, text=True,
+        ) as ingress:
+            thread = threading.Thread(target=proxy.serve_forever)
+            thread.start()
+            try:
+                remote = options | {"port": ready_port(ingress)}
+                for overrides in [
+                    {"token": "02" * 32},
+                    {"credential": "expired", "token": "03" * 32},
+                    {"credential": "other-admin", "token": "04" * 32},
+                    {"project": "missing"},
+                ]:
+                    with self.assertRaisesRegex(ServerError, "^unauthorized$"):
+                        Client(**(remote | overrides)).project_status()
+                other_client = Client(**(remote | {"project": "other", "credential": "other-admin",
+                                                   "token": "04" * 32}))
+                with self.assertRaisesRegex(ServerError, "^unavailable$"):
+                    other_client.project_status()
+                self.assertEqual(wake_calls, [])
+                self.check_unknown_outcome(root / "offline.sock", other_client, options["ca_file"], key)
+                client = Client(**remote)
+                client.kv_put("routed", b"\xca\xfe")
+                self.assertEqual(client.kv_get("routed"), b"\xca\xfe")
+                self.assertEqual(wake_calls, ["test-worker"])
+                credential_file.unlink()
+                deadline = time.monotonic() + 3
+                while True:
+                    try:
+                        client.project_status()
+                    except ServerError as error:
+                        self.assertEqual(str(error), "unauthorized")
+                        break
+                    self.assertLess(time.monotonic(), deadline, "ingress did not disable the missing policy")
+                    time.sleep(0.05)
+                replacement = root / "credentials.next"
+                replacement.write_text(json.dumps(policy))
+                replacement.replace(credential_file)
+                deadline = time.monotonic() + 3
+                while True:
+                    try:
+                        self.assertEqual(client.kv_get("routed"), b"\xca\xfe")
+                        break
+                    except ServerError as error:
+                        self.assertEqual(str(error), "unauthorized")
+                    self.assertLess(time.monotonic(), deadline, "ingress did not reload the restored policy")
+                    time.sleep(0.05)
+            finally:
+                proxy.shutdown()
+                thread.join()
+                ingress.terminate()
+                ingress.wait(timeout=5)
+        self.assertEqual(Client(**options).kv_get("routed"), b"\xca\xfe")
+
+    def check_unknown_outcome(self, address, client, cert, key):
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
         context.minimum_version = context.maximum_version = ssl.TLSVersion.TLSv1_3
         context.set_groups("X25519MLKEM768")
         context.set_ciphersuites("TLS_AES_256_GCM_SHA384")
-        request = json.dumps({"version": 1, "project": options["project"],
-                              "credential": options["credential"], "token": options["token"],
-                              "operation": {"op": "kv_put", "key": "routed", "value_hex": "cafe"}}).encode()
-        with Server(address, route) as proxy:
-            proxy.timeout = 5
-            worker = threading.Thread(target=proxy.handle_request)
-            worker.start()
+        context.load_cert_chain(cert, key)
+        received = []
+        with socket.socket(socket.AF_UNIX) as listener:
+            listener.bind(str(address))
+            listener.listen()
+            listener.settimeout(5)
+
+            def drop_response():
+                with listener.accept()[0] as peer:
+                    peer.settimeout(3)
+                    with context.wrap_socket(peer, server_side=True) as tls, tls.makefile("rb") as frame:
+                        length, = struct.unpack("!I", frame.read(4))
+                        received.append(json.loads(frame.read(length)))
+
+            thread = threading.Thread(target=drop_response)
+            thread.start()
             try:
-                with socket.socket(socket.AF_UNIX) as connection:
-                    connection.settimeout(5)
-                    connection.connect(address)
-                    with context.wrap_socket(connection, server_hostname=options["server_name"]) as tls:
-                        tls.sendall(struct.pack("!I", len(request)) + request)
-                        with tls.makefile("rb") as response:
-                            (length,) = struct.unpack("!I", response.read(4))
-                            self.assertTrue(0 < length <= 262144)
-                            self.assertTrue(json.loads(response.read(length))["ok"])
+                with self.assertRaisesRegex(ServerError, "^outcome_unknown$"):
+                    client.kv_put("ambiguous", b"data")
             finally:
-                worker.join(6)
-        self.assertEqual(Client(**options).kv_get("routed"), b"\xca\xfe")
+                thread.join(6)
+            self.assertEqual([request["operation"] for request in received], [
+                {"op": "kv_put", "key": "ambiguous", "value_hex": "64617461"},
+            ])
 
 
 if __name__ == "__main__":

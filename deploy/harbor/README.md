@@ -68,12 +68,10 @@ It opens the route after an authenticated hybrid TLS status check confirms
 the worker has opened the project on a bounded volume. The client's TLS
 connection then passes through unchanged.
 
-Put the Unix socket in a private, controller-owned directory. Connect it
-to an ingress that authorizes the project before opening the socket.
-The worker still authenticates every database operation. Restrict access
-to the controller UID because opening the socket can incur a worker start.
-Use a dedicated admin credential for the readiness probe and keep its
-token in a private file. Use matching server names on that project's workers.
+Put the Unix socket in a controller-owned directory and authorize project
+access before opening it. Use a dedicated admin credential for the readiness
+probe and keep its token in a private file. Use matching server names on
+that project's workers.
 
 A route configuration file has mode 0600 and contains these fields.
 
@@ -103,3 +101,62 @@ A failed route closes the client connection so normal SDK error and
 unknown-outcome handling still applies. A live route uses the current
 owner. To move it to another machine, drain the router, run the existing
 `move` command, and restart the router with the new owner in service.
+
+## Authenticated ingress
+
+Build `emda-server` with the `server` Cargo feature. Start its ingress
+mode with `emda-server harbor-ingress /etc/emda/harbor/ingress.json`.
+Clients use the ordinary EMDA-DB SDKs, with the ingress address, DNS name
+and CA. The ingress checks the version, project, credential digest and
+expiry before opening a router socket. It then verifies the worker's
+certificate and name through the router and sends the original request.
+Both TLS legs require X25519MLKEM768 and AES-256-GCM. The worker checks the
+original credential and enforces its role and dataset grants on every
+operation. Configure the same project credentials at the ingress and
+workers. The routing probe credential may stay worker-only.
+
+```json
+{
+  "bind": "0.0.0.0:7443",
+  "tls_cert": "/etc/emda/harbor/ingress.pem",
+  "tls_key": "/etc/emda/harbor/ingress-key.pem",
+  "max_connections": 32,
+  "timeout_ms": 45000,
+  "credentials_file": "/etc/emda/harbor/credentials.json",
+  "credentials_poll_ms": 1000,
+  "projects": [
+    {
+      "id": "library",
+      "socket": "/run/emda-harbor/library/library.sock",
+      "router_uid": 991,
+      "server_name": "library.internal",
+      "ca_file": "/etc/emda/harbor/library-ca.pem"
+    }
+  ]
+}
+```
+
+Run the ingress under a separate Linux account from the controller. Set
+`router_uid` to the controller's actual numeric UID. Give the two accounts
+a dedicated socket access group and add its numeric GID as `ingress_gid`
+in the router JSON. Create the socket's parent directory with the
+controller as owner, that group, and mode `2710`. The router creates the
+socket with mode `0620` in group mode. Keep the controller's IAM credentials,
+volume locks, and probe tokens controller-only. The supplied
+`emda-harbor-ingress.service` expects user `emda-ingress` and
+supplementary group `emda-route`. Install it under `/etc/systemd/system`
+and replace the example UID and group with the deployment's values.
+For a local same-account fixture, omit `router_uid` and `ingress_gid`
+and use a mode `0700` socket directory.
+
+The ingress policy uses the same `{"projects":[...]}` credential file
+format as the worker. Publish each policy as an atomic file replacement.
+The ingress reloads it on SIGHUP or a detected change. A missing or invalid
+snapshot disables ingress authentication until a valid snapshot loads.
+Connection slots, deadlines and frames are bounded. Client handshake and
+credential submission have at most five seconds. Before the ingress sends
+an application request, an unavailable route or failed worker TLS check
+returns `unavailable`. A failure after sending starts can return
+`outcome_unknown`. The ingress never retries a request. Allow the SDK
+deadline to cover the ingress deadline and response window when possible.
+A worker start may continue after a client connection expires.

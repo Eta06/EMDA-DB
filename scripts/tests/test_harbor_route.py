@@ -9,7 +9,7 @@ from test_harbor_ebs_lifecycle import Provider
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "deploy" / "harbor"))
 from ebs_lifecycle import EbsProject, LifecycleError
-from route import Route, Server, remove_stale_socket
+from route import Route, Server, remove_stale_socket, validate_socket_directory
 
 
 class RoutingTest(unittest.TestCase):
@@ -99,3 +99,16 @@ class RoutingTest(unittest.TestCase):
             with self.assertRaisesRegex(LifecycleError, "not an owned socket"):
                 remove_stale_socket(path)
             self.assertEqual(path.read_text(), "preserve me")
+
+    def test_shared_socket_directory_requires_the_designated_group(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory)
+            validate_socket_directory(path, None)
+            path.chmod(0o2710)
+            group = path.stat().st_gid
+            validate_socket_directory(path, group)
+            with self.assertRaises(LifecycleError):
+                validate_socket_directory(path, group + 1)
+            path.chmod(0o2730)
+            with self.assertRaises(LifecycleError):
+                validate_socket_directory(path, group)

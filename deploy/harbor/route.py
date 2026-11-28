@@ -181,12 +181,17 @@ def read_private(path, limit):
 
 def settings_from(path, workers):
     settings = json.loads(read_private(path, 8192))
-    if not isinstance(settings, dict) or set(settings) != {
+    required = {
         "preferred_worker", "port", "idle_seconds", "ready_timeout_seconds",
         "max_connections", "connection_seconds", "server_name", "ca_file", "probe_token_file",
         "probe_credential",
-    }:
+    }
+    if (not isinstance(settings, dict) or not required <= settings.keys()
+            or settings.keys() - required - {"ingress_gid"}):
         raise LifecycleError("Invalid route configuration fields")
+    if "ingress_gid" in settings and (type(settings["ingress_gid"]) is not int
+                                      or not 0 < settings["ingress_gid"] < (1 << 32) - 1):
+        raise LifecycleError("Invalid route ingress group")
     if settings["preferred_worker"] not in workers:
         raise LifecycleError("Invalid route worker")
     for field in ("server_name", "ca_file", "probe_token_file", "probe_credential"):
@@ -223,6 +228,15 @@ def remove_stale_socket(path):
             raise LifecycleError("Router socket is already serving")
 
 
+def validate_socket_directory(parent, ingress_gid):
+    info = parent.lstat()
+    expected = 0o700 if ingress_gid is None else 0o2710
+    if (not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid()
+            or stat.S_IMODE(info.st_mode) != expected
+            or (ingress_gid is not None and info.st_gid != ingress_gid)):
+        raise LifecycleError("Router socket directory ownership or permissions are invalid")
+
+
 def run(config, settings, socket_path, lock_directory):
     from emda_db import Client, ConnectError, ResponseUnknownError, ServerError
 
@@ -242,10 +256,8 @@ def run(config, settings, socket_path, lock_directory):
                 and type(status.get("max_volume_bytes")) is int
                 and 0 < status["max_volume_bytes"] <= config["max_volume_gib"] * (1 << 30))
 
-    parent = socket_path.parent
-    info = parent.lstat()
-    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077:
-        raise LifecycleError("Router socket directory must be private and controller-owned")
+    ingress_gid = settings.get("ingress_gid")
+    validate_socket_directory(socket_path.parent, ingress_gid)
     stop = threading.Event()
     for sig in (signal.SIGTERM, signal.SIGINT):
         signal.signal(sig, lambda *_: stop.set())
@@ -263,6 +275,11 @@ def run(config, settings, socket_path, lock_directory):
         os.umask(0o077)
         remove_stale_socket(socket_path)
         with Server(str(socket_path), route) as server:
+            if ingress_gid is not None:
+                if socket_path.lstat().st_gid != ingress_gid:
+                    socket_path.unlink()
+                    raise LifecycleError("Router socket did not inherit the ingress group")
+                socket_path.chmod(0o620)
             server.timeout = 1
             reaper = threading.Thread(target=reap)
             reaper.start()

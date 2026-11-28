@@ -98,6 +98,14 @@ impl Failure {
 }
 
 pub fn read_request(stream: &mut impl Read) -> io::Result<Result<Request, Failure>> {
+    Ok(read_frame(stream)?.and_then(|body| parse_request(&body)))
+}
+
+pub fn parse_request(body: &[u8]) -> Result<Request, Failure> {
+    serde_json::from_slice(body).map_err(|_| Failure::InvalidRequest)
+}
+
+pub fn read_frame(stream: &mut impl Read) -> io::Result<Result<Vec<u8>, Failure>> {
     let mut header = [0; 4];
     stream.read_exact(&mut header)?;
     let len = u32::from_be_bytes(header) as usize;
@@ -106,7 +114,13 @@ pub fn read_request(stream: &mut impl Read) -> io::Result<Result<Request, Failur
     }
     let mut body = vec![0; len];
     stream.read_exact(&mut body)?;
-    Ok(serde_json::from_slice(&body).map_err(|_| Failure::InvalidRequest))
+    Ok(Ok(body))
+}
+
+pub fn write_frame(stream: &mut impl Write, body: &[u8]) -> io::Result<()> {
+    stream.write_all(&(body.len() as u32).to_be_bytes())?;
+    stream.write_all(body)?;
+    stream.flush()
 }
 
 pub fn write_response(stream: &mut impl Write, result: Result<Value, Failure>) -> io::Result<()> {
@@ -119,9 +133,7 @@ pub fn write_response(stream: &mut impl Write, result: Result<Value, Failure>) -
         body.0.clear();
         serde_json::to_writer(&mut body, &error_body(Failure::Limit))?;
     }
-    stream.write_all(&(body.0.len() as u32).to_be_bytes())?;
-    stream.write_all(&body.0)?;
-    stream.flush()
+    write_frame(stream, &body.0)
 }
 
 fn error_body(failure: Failure) -> Value {
