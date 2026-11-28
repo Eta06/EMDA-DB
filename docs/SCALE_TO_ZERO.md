@@ -98,6 +98,15 @@ neighboring project completed 85 requests without errors. The operation
 took 15.20 seconds. The old and new binary SHA-256 prefixes were
 `0c78fed3d219fa98` and `f269e398143b9d0f`.
 
+The quorum authority component keeps a duration-limited controller lease
+and a separate, durable placement in etcd. A placement write checks the
+controller term, lease ID and placement revision together. The lab uses
+three members on AtlasServer, RyzenServer and AydinServer with mutual
+TLS. It exercises leader loss, a controller handoff with a pending
+intent, rejection of the former controller's placement write and
+recovery after loss of the majority. The production path still needs
+router lease admission and an independently fenced storage provider.
+
 The systemd router wakes a local project worker on demand, probes project
 readiness over hybrid TLS, and suspends idle workers after routed
 connections drain. One controller owns a project while routing is active.
