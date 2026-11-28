@@ -74,6 +74,11 @@ duplicates and reject old epochs. A network failure alone cannot prove
 fencing. The controller saves transfer intent before issuing a claim
 and retries the same epoch after a lost response. The controller
 privately probes the selected worker over authenticated TLS before routing.
+The fleet controller and router emit single-line JSON operator audit events on
+`stderr` (`project`, `epoch`, `worker`, `action`, `result`) for durable
+transfer intents, confirmed or uncertain storage claims, and authenticated
+ready routes without recording secrets or provider output. The durable
+placement state remains authoritative if the logging sink is unavailable.
 
 To enable request-driven automatic failover, add this optional policy to
 the private fleet route configuration:

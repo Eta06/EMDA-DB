@@ -10,6 +10,7 @@ import socket
 import stat
 import subprocess
 import sys
+import threading
 import time
 
 from ebs_lifecycle import LifecycleError, lock_volume
@@ -77,16 +78,39 @@ def call_provider(program):
     return call
 
 
+_AUDIT_LOCK = threading.Lock()
+
+
+def emit_audit(project, epoch, worker, action, result):
+    line = json.dumps({
+        "action": action,
+        "epoch": epoch,
+        "project": project,
+        "result": result,
+        "worker": worker,
+    }, sort_keys=True)
+    with _AUDIT_LOCK:
+        try:
+            print(line, file=sys.stderr, flush=True)
+        except OSError:
+            # Operator log I/O cannot change a storage or routing decision.
+            pass
+
+
 class FleetProject:
     """Caller holds the project's lock for every operation, including routing."""
 
-    def __init__(self, config, directory, provider):
+    def __init__(self, config, directory, provider, audit=None):
         self.config = config
         self.workers = config["workers"]
         self.state = directory / f"fleet-{config['project']}.json"
         self.provider = provider
+        self.audit = audit
         check_authority_volume(config, directory)
         self.authority_device = directory.stat().st_dev if "max_authority_bytes" in config else None
+
+    def record(self, epoch, worker, action, result):
+        (self.audit or emit_audit)(self.config["project"], epoch, worker, action, result)
 
     def read(self):
         try:
@@ -161,6 +185,7 @@ class FleetProject:
             target = preferred
             state = {"epoch": state["epoch"] + 1, "owner": owner, "target": target}
             self.write(state)
+            self.record(state["epoch"], target, "transfer_intent", "recorded")
         if target is not None:
             if action == "move" and preferred != target:
                 raise LifecycleError("Reconcile the recorded transfer before changing destination")
@@ -172,16 +197,23 @@ class FleetProject:
         return {"host": self.workers[owner], "epoch": state["epoch"]}
 
     def confirm(self, action, state, worker, deadline):
-        remaining = deadline - time.monotonic()
-        if remaining <= 0:
-            raise LifecycleError("Fleet transition deadline expired")
-        payload = {"action": action, "project": self.config["project"], "worker": worker,
-                   "epoch": state["epoch"], "previous": state["owner"] if action == "claim" else None}
-        response = self.provider(payload, remaining)
-        if (not isinstance(response, dict) or set(response) != {"epoch", "owner", "active"}
-                or type(response["epoch"]) is not int or response["epoch"] != state["epoch"]
-                or response["owner"] != worker or response["active"] is not (action == "ensure")):
-            raise LifecycleError("Fleet provider reported ambiguous ownership")
+        try:
+            remaining = deadline - time.monotonic()
+            if remaining <= 0:
+                raise LifecycleError("Fleet transition deadline expired")
+            payload = {"action": action, "project": self.config["project"], "worker": worker,
+                       "epoch": state["epoch"], "previous": state["owner"] if action == "claim" else None}
+            response = self.provider(payload, remaining)
+            if (not isinstance(response, dict) or set(response) != {"epoch", "owner", "active"}
+                    or type(response["epoch"]) is not int or response["epoch"] != state["epoch"]
+                    or response["owner"] != worker or response["active"] is not (action == "ensure")):
+                raise LifecycleError("Fleet provider reported ambiguous ownership")
+        except Exception:
+            if action == "claim":
+                self.record(state["epoch"], worker, "claim", "uncertain")
+            raise
+        if action == "claim":
+            self.record(state["epoch"], worker, "claim", "confirmed")
 
 
 def request_routed_move(path, project, worker, timeout):

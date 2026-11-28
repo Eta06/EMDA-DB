@@ -1,3 +1,5 @@
+from contextlib import redirect_stderr
+import io
 import json
 import os
 import signal
@@ -235,3 +237,132 @@ class FleetTest(unittest.TestCase):
         self.assertEqual(json.loads(status), {"owner": None, "target": "beta", "epoch": 1})
         recovered = subprocess.check_output([*command, "move", "beta"], timeout=5)
         self.assertEqual(json.loads(recovered), {"host": "10.0.0.3", "epoch": 1})
+
+    def parse_audit_lines(self, stderr_text):
+        events = []
+        for line in stderr_text.splitlines():
+            if line.startswith("{"):
+                event = json.loads(line)
+                self.assertEqual(set(event), {"project", "epoch", "worker", "action", "result"})
+                events.append(event)
+        return events
+
+    def test_unavailable_audit_sink_does_not_interrupt_transfer(self):
+        sink = MagicMock()
+        sink.write.side_effect = OSError("audit sink unavailable")
+        project = self.controller()
+        with patch("fleet_lifecycle.sys.stderr", sink):
+            self.assertEqual(project.operate("ensure", "alpha")["epoch"], 1)
+            self.assertEqual(project.operate("move", "beta")["epoch"], 2)
+        self.assertEqual(project.operate("status"), {"epoch": 2, "owner": "beta", "target": None})
+
+    def test_audit_events_cover_fence_denial_same_epoch_retry_and_ready_routes(self):
+        settings = {"preferred_worker": "alpha", "port": 19999, "idle_seconds": None,
+                    "connection_seconds": 5, "ready_timeout_seconds": 2,
+                    "failover": {"workers": ["alpha", "beta"], "unreachable_seconds": 5}}
+        clock = 0
+
+        def sleep(seconds):
+            nonlocal clock
+            clock += seconds
+
+        stderr = io.StringIO()
+        route = Route(self.controller(), settings, lambda endpoint, _: endpoint[0] == "10.0.0.3",
+                      lambda: clock, sleep)
+        with redirect_stderr(stderr), patch("route.socket.create_connection", side_effect=ConnectionRefusedError):
+            with self.assertRaisesRegex(LifecycleError, "readiness expired"):
+                route.open_endpoint()
+            self.assertEqual(self.parse_audit_lines(stderr.getvalue()), [
+                {"project": "library", "epoch": 1, "worker": "alpha", "action": "transfer_intent", "result": "recorded"},
+                {"project": "library", "epoch": 1, "worker": "alpha", "action": "claim", "result": "confirmed"},
+            ])
+            stderr.seek(0)
+            stderr.truncate(0)
+            sleep(6)
+            self.fence = False
+            with self.assertRaisesRegex(LifecycleError, "old writer still owns storage"):
+                route.open_endpoint()
+            self.assertEqual(self.parse_audit_lines(stderr.getvalue()), [
+                {"project": "library", "epoch": 2, "worker": "beta", "action": "transfer_intent", "result": "recorded"},
+                {"project": "library", "epoch": 2, "worker": "beta", "action": "claim", "result": "uncertain"},
+            ])
+            self.assertNotIn("old writer still owns storage", stderr.getvalue())
+
+            stderr.seek(0)
+            stderr.truncate(0)
+            self.fence = True
+            restarted = Route(self.controller(), settings, route.healthy, lambda: clock, sleep)
+            self.assertEqual(restarted.open_endpoint(), ("10.0.0.3", 19999))
+            self.assertEqual(restarted.open_endpoint(), ("10.0.0.3", 19999))
+            self.assertEqual(self.parse_audit_lines(stderr.getvalue()), [
+                {"project": "library", "epoch": 2, "worker": "beta", "action": "claim", "result": "confirmed"},
+                {"project": "library", "epoch": 2, "worker": "beta", "action": "route", "result": "ready"},
+            ])
+
+        stderr.seek(0)
+        stderr.truncate(0)
+        ready_route = Route(self.controller(), settings, lambda *_: True)
+        with redirect_stderr(stderr):
+            self.assertEqual(ready_route.open_endpoint(), ("10.0.0.3", 19999))
+            self.drop_reply = True
+            with self.assertRaisesRegex(LifecycleError, "reply lost"):
+                ready_route.move("alpha")
+            self.drop_reply = False
+            self.assertEqual(ready_route.move("alpha"), {"owner": "alpha", "epoch": 3})
+        self.assertEqual(self.parse_audit_lines(stderr.getvalue()), [
+            {"project": "library", "epoch": 2, "worker": "beta", "action": "route", "result": "ready"},
+            {"project": "library", "epoch": 3, "worker": "alpha", "action": "transfer_intent", "result": "recorded"},
+            {"project": "library", "epoch": 3, "worker": "alpha", "action": "claim", "result": "uncertain"},
+            {"project": "library", "epoch": 3, "worker": "alpha", "action": "claim", "result": "confirmed"},
+            {"project": "library", "epoch": 3, "worker": "alpha", "action": "route", "result": "ready"},
+        ])
+        self.assertNotIn("reply lost", stderr.getvalue())
+
+    def test_cli_preserves_stdout_exit_and_hides_provider_output_on_fence_denial_and_retry(self):
+        deny = self.root / "deny"
+        provider = self.root / "provider"
+        provider.write_text(
+            f"#!{sys.executable}\n"
+            "import json, pathlib, sys\n"
+            f"deny = pathlib.Path({str(deny)!r})\n"
+            "request = json.load(sys.stdin)\n"
+            "if request['action'] == 'claim' and request['epoch'] == 2 and deny.exists():\n"
+            "    print('PROVIDER_STDOUT_SECRET_123')\n"
+            "    print('PROVIDER_STDERR_SECRET_456', file=sys.stderr)\n"
+            "    sys.exit(1)\n"
+            "print(json.dumps({'owner': request['worker'], 'epoch': request['epoch'],\n"
+            "                  'active': request['action'] == 'ensure'}))\n"
+        )
+        provider.chmod(0o700)
+        config = self.root / "project.json"
+        config.write_text(json.dumps(self.config | {
+            "provider": str(provider), "max_volume_bytes": 1 << 20, "timeout_seconds": 10,
+        }))
+        command = [sys.executable, str(DEPLOY / "fleet_lifecycle.py"), str(config), str(self.root)]
+
+        initial = subprocess.run([*command, "move", "alpha"], capture_output=True, text=True, timeout=5)
+        self.assertEqual(initial.returncode, 0)
+        self.assertEqual(json.loads(initial.stdout), {"epoch": 1, "host": "10.0.0.2"})
+
+        deny.touch()
+        denied = subprocess.run([*command, "move", "beta"], capture_output=True, text=True, timeout=5)
+        self.assertEqual(denied.returncode, 1)
+        self.assertEqual(denied.stdout, "")
+        self.assertIn("Fleet transition unavailable. Inspect the durable state before retrying.",
+                      denied.stderr)
+        self.assertNotIn("PROVIDER_STDOUT_SECRET_123", denied.stdout + denied.stderr)
+        self.assertNotIn("PROVIDER_STDERR_SECRET_456", denied.stdout + denied.stderr)
+        self.assertEqual(self.parse_audit_lines(denied.stderr), [
+            {"project": "library", "epoch": 2, "worker": "beta", "action": "transfer_intent", "result": "recorded"},
+            {"project": "library", "epoch": 2, "worker": "beta", "action": "claim", "result": "uncertain"},
+        ])
+
+        deny.unlink()
+        retried = subprocess.run([*command, "move", "beta"], capture_output=True, text=True, timeout=5)
+        self.assertEqual(retried.returncode, 0)
+        self.assertEqual(json.loads(retried.stdout), {"epoch": 2, "host": "10.0.0.3"})
+        self.assertNotIn("PROVIDER_STDOUT_SECRET_123", retried.stdout + retried.stderr)
+        self.assertNotIn("PROVIDER_STDERR_SECRET_456", retried.stdout + retried.stderr)
+        self.assertEqual(self.parse_audit_lines(retried.stderr), [
+            {"project": "library", "epoch": 2, "worker": "beta", "action": "claim", "result": "confirmed"},
+        ])

@@ -20,7 +20,9 @@ import threading
 import time
 
 from ebs_lifecycle import EbsProject, LifecycleError, aws_call, load_config, lock_volume
-from fleet_lifecycle import FleetProject, call_provider, check_authority_volume, load_config as load_fleet_config
+from fleet_lifecycle import (
+    FleetProject, call_provider, check_authority_volume, load_config as load_fleet_config,
+)
 
 
 class SystemdProject:
@@ -81,6 +83,9 @@ class Route:
             if left <= 0:
                 raise LifecycleError("Project worker readiness expired")
             if self.healthy(endpoint, min(left, 3)):
+                if isinstance(self.project, FleetProject):
+                    owner = next(name for name, address in self.project.workers.items() if address == host)
+                    self.project.record(worker["epoch"], owner, "route", "ready")
                 return endpoint
             self.pause(min(1, max(0, deadline - self.now())))
 
