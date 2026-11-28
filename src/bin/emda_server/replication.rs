@@ -1,9 +1,9 @@
 //! Private single-project export endpoint. Filesystem access controls the
 //! operator boundary; remote operators reach it over an SSH channel.
 
-use crate::{Backend, DeadlineSocket, Server, encrypted_backup};
+use crate::{Backend, Server, encrypted_backup, remaining};
 use database_engine::FullLogBackupLimits;
-use rustix::event::{PollFd, PollFlags, poll};
+use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::fs::{Mode, OFlags};
 use serde::Deserialize;
 use std::ffi::OsString;
@@ -37,6 +37,61 @@ pub struct Config {
 pub struct Listener {
     signal: Option<UnixStream>,
     task: Option<JoinHandle<()>>,
+}
+
+struct TransferSocket {
+    stream: UnixStream,
+    deadline: Instant,
+}
+
+impl TransferSocket {
+    fn new(stream: UnixStream, timeout: Duration) -> io::Result<Self> {
+        stream.set_nonblocking(true)?;
+        Ok(Self {
+            stream,
+            deadline: Instant::now() + timeout,
+        })
+    }
+
+    fn transfer<T>(
+        &mut self,
+        interest: PollFlags,
+        mut operation: impl FnMut(&mut UnixStream) -> io::Result<T>,
+    ) -> io::Result<T> {
+        loop {
+            let left = remaining(self.deadline)?;
+            match operation(&mut self.stream) {
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
+                result => return result,
+            }
+            let timeout = Timespec {
+                tv_sec: left.as_secs() as _,
+                tv_nsec: left.subsec_nanos().into(),
+            };
+            let mut fds = [PollFd::new(&self.stream, interest)];
+            match poll(&mut fds, Some(&timeout)) {
+                Ok(_) | Err(rustix::io::Errno::INTR) => {}
+                Err(error) => return Err(error.into()),
+            }
+        }
+    }
+}
+
+impl Read for TransferSocket {
+    fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
+        self.transfer(PollFlags::IN, |stream| stream.read(bytes))
+    }
+}
+
+impl Write for TransferSocket {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.transfer(PollFlags::OUT, |stream| stream.write(bytes))
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.stream.flush()
+    }
 }
 
 impl Drop for Listener {
@@ -114,11 +169,11 @@ impl Listener {
                         Ok(_) => {}
                     }
                     if let Ok((stream, _)) = listener.accept() {
-                        let mut socket = DeadlineSocket {
-                            socket: stream,
-                            deadline: Instant::now() + Duration::from_millis(config.timeout_ms),
-                        };
-                        let _ = serve(&mut socket, project, &artifact, &key, &config);
+                        if let Ok(mut socket) =
+                            TransferSocket::new(stream, Duration::from_millis(config.timeout_ms))
+                        {
+                            let _ = serve(&mut socket, project, &artifact, &key, &config);
+                        }
                     }
                 }
                 let _ = remove_expected(&socket_path, FileType::is_socket);
@@ -151,7 +206,7 @@ fn remove_expected(path: &Path, kind: fn(&FileType) -> bool) -> io::Result<()> {
 }
 
 fn serve(
-    client: &mut DeadlineSocket<UnixStream>,
+    client: &mut TransferSocket,
     project: &crate::project::Project,
     artifact: &Path,
     key: &[u8; 32],
@@ -218,10 +273,7 @@ pub fn fetch(args: &[OsString]) -> Result<ExitCode, Box<dyn std::error::Error>> 
         return Err("invalid replication file cap".into());
     }
     let socket = UnixStream::connect(path)?;
-    let mut stream = DeadlineSocket {
-        socket,
-        deadline: Instant::now() + Duration::from_secs(65),
-    };
+    let mut stream = TransferSocket::new(socket, Duration::from_secs(65))?;
     stream.write_all(MAGIC)?;
     stream.write_all(&[store])?;
     stream.write_all(&start.to_be_bytes())?;
@@ -238,8 +290,23 @@ pub fn fetch(args: &[OsString]) -> Result<ExitCode, Box<dyn std::error::Error>> 
                 return Err("replication segment exceeds file cap".into());
             }
             let mut out = io::stdout().lock();
-            if io::copy(&mut stream.take(size), &mut out)? != size {
-                return Err("replication segment was truncated".into());
+            let mut left = size;
+            let mut buffer = [0; 64 * 1024];
+            while left != 0 {
+                let count = left.min(buffer.len() as u64) as usize;
+                stream.read_exact(&mut buffer[..count]).map_err(|error| {
+                    io::Error::new(
+                        error.kind(),
+                        format!("receive replication segment: {error}"),
+                    )
+                })?;
+                out.write_all(&buffer[..count]).map_err(|error| {
+                    io::Error::new(
+                        error.kind(),
+                        format!("write replication segment to stdout: {error}"),
+                    )
+                })?;
+                left -= count as u64;
             }
             out.flush()?;
             Ok(ExitCode::SUCCESS)
