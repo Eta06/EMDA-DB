@@ -236,6 +236,41 @@ pub fn restore_encrypted_project_replica_at(
     })
 }
 
+/// Restores a retained checkpoint into a child of a private stage and returns
+/// the exact authenticated boundaries used for that restore.
+#[cfg(feature = "server")]
+pub(crate) fn restore_staged_checkpoint(
+    source: &Path,
+    stage: &staging::Stage,
+    child: &std::ffi::OsStr,
+    archive_key: &[u8; 32],
+    store_key: &[u8; 32],
+    limits: FullLogRestoreLimits,
+) -> io::Result<(std::path::PathBuf, [u64; 2], [u8; 32])> {
+    let destination = stage.child_path(child)?;
+    let manifest = read_manifest(source, archive_key)?;
+    let members = [
+        open_archive(&source.join("data.emda"), archive_key)?,
+        open_archive(&source.join("sql.emda"), archive_key)?,
+    ];
+    restore_members(
+        members,
+        Some(&manifest),
+        (&destination, stage.path()),
+        store_key,
+        limits,
+        &Tracker::default(),
+    )?;
+    Ok((
+        destination,
+        [
+            decode_info(&manifest, 0).log_len,
+            decode_info(&manifest, 1).log_len,
+        ],
+        Sha256::digest(manifest).into(),
+    ))
+}
+
 fn restore_project(
     source: &Path,
     checkpoint: Option<&Path>,

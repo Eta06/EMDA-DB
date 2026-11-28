@@ -107,12 +107,14 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
   requested time. The private fleet router supports request-driven
   failover with provider-confirmed fencing and planned cross-version
   handoff through a running ingress. Redundant production topology
-  qualification is in development.
+  qualification is in development. Retained checkpoints can seed a
+  replacement KV layout while the source shards serve requests. See the
+  [checkpoint-based resharding guide](docs/SELF_HOSTED_SERVER.md#prepare-a-kv-layout-from-live-source-checkpoints).
 - **Platforms and clients.** Rust, Node.js and Python clients share the service protocol. Windows support is planned. See the [SDK guide](sdk/README.md).
 
 ## Milestones
 
-Progress on `main` on 2026-11-28, from [roadmap progress](docs/ROADMAP_PROGRESS.md):
+Progress on `main` on 2026-11-29, from [roadmap progress](docs/ROADMAP_PROGRESS.md):
 
 | Step | Area | Progress |
 | --- | --- | ---: |

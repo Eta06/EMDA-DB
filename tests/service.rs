@@ -852,6 +852,171 @@ fn kv_reshard_publishes_a_verified_encrypted_layout_after_offline_copy() {
 }
 
 #[test]
+fn kv_reshard_checkpoints_preserves_exact_boundaries_of_live_sources() {
+    use database_engine::kv_shard::{self, KvShard};
+    use database_engine::remote::kv_shard_index;
+    use database_engine::{
+        Store, StoreRecoveryLimits, capture_encrypted_project_checkpoint,
+        encrypted_project_checkpoint_offsets,
+    };
+    use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+
+    let root = tempfile::tempdir().unwrap();
+    let root = root.path();
+    let live_key = [8; 32];
+    let target_key = [9; 32];
+    let target_key_path = root.join("target.key");
+    let write_key = |path: &Path, key| {
+        fs::write(path, key).unwrap();
+        fs::set_permissions(path, fs::Permissions::from_mode(0o600)).unwrap();
+    };
+    write_key(&target_key_path, target_key);
+    let open = |path: &Path, key: &[u8; 32]| {
+        Store::open_encrypted_with_limits(path, key, StoreRecoveryLimits::default()).unwrap()
+    };
+    let mut live = Vec::new();
+    let mut sources = Vec::new();
+    let mut boundaries = Vec::new();
+    for index in 0..2 {
+        let path = root.join(format!("live-{index}"));
+        let checkpoint = root.join(format!("checkpoint-{index}"));
+        for dir in [&path, &path.join("data"), &path.join("sql"), &checkpoint] {
+            fs::DirBuilder::new().mode(0o700).create(dir).unwrap();
+        }
+        let mut data = open(&path.join("data"), &live_key);
+        let mut sql = open(&path.join("sql"), &live_key);
+        kv_shard::bind(
+            &mut data,
+            &mut sql,
+            Some(&KvShard {
+                layout: "events-old".into(),
+                index,
+                count: 2,
+            }),
+        )
+        .unwrap();
+        let mut names = (0..)
+            .map(|n| format!("shard-{index}-event-{n}"))
+            .filter(|name| kv_shard_index(name, 2) == Some(index));
+        let name = names.next().unwrap();
+        let later = names.next().unwrap();
+        let raw = format!("K{name}");
+        let later_raw = format!("K{later}");
+        data.put(raw.as_bytes(), b"at checkpoint").unwrap();
+        let archive_key = [20 + index as u8; 32];
+        let archive_key_path = root.join(format!("archive-{index}.key"));
+        write_key(&archive_key_path, archive_key);
+        let manifest =
+            capture_encrypted_project_checkpoint(&data, &sql, &archive_key, 65_536).unwrap();
+        fs::write(checkpoint.join("manifest"), manifest).unwrap();
+        let [data_log_bytes, sql_log_bytes] =
+            encrypted_project_checkpoint_offsets(&checkpoint, &archive_key).unwrap();
+        boundaries.push(json!({
+            "index": index, "data_log_bytes": data_log_bytes, "sql_log_bytes": sql_log_bytes,
+            "manifest_sha256": format!("{:x}", Sha256::digest(manifest)),
+        }));
+        data.put(raw.as_bytes(), b"newer value").unwrap();
+        data.put(later_raw.as_bytes(), b"new key").unwrap();
+        data.backup_encrypted_detailed(
+            checkpoint.join("data.emda"),
+            &archive_key,
+            Default::default(),
+        )
+        .unwrap();
+        sql.backup_encrypted_detailed(
+            checkpoint.join("sql.emda"),
+            &archive_key,
+            Default::default(),
+        )
+        .unwrap();
+        sources.push(json!({
+            "checkpoint_directory": checkpoint,
+            "archive_key_file": archive_key_path,
+        }));
+        live.push((data, sql, name, later));
+    }
+    sources.reverse();
+    let plan = json!({
+        "sources": sources,
+        "options": {
+            "source_layout": "events-old", "destination_layout": "events-new",
+            "destination_shards": 3, "max_log_bytes_per_shard": 65_536,
+            "max_live_keys_per_shard": 128,
+        },
+        "destination_store_key_file": target_key_path,
+        "max_scan_bytes_per_store": 262_144,
+    });
+    let plan_path = root.join("plan.json");
+    let target = root.join("replacement");
+    let run = |plan: &Value| {
+        fs::write(&plan_path, plan.to_string()).unwrap();
+        Command::new(env!("CARGO_BIN_EXE_emda-server"))
+            .arg("kv-reshard-checkpoints")
+            .arg(&plan_path)
+            .arg(&target)
+            .output()
+            .unwrap()
+    };
+    let mut limited = plan.clone();
+    limited["max_scan_bytes_per_store"] = json!(1);
+    assert!(!run(&limited).status.success());
+    assert!(!target.exists());
+    let mut duplicate = plan.clone();
+    duplicate["sources"][0] = duplicate["sources"][1].clone();
+    assert!(!run(&duplicate).status.success());
+    assert!(!target.exists());
+
+    let manifest_path = root.join("checkpoint-0/manifest");
+    let manifest = fs::read(&manifest_path).unwrap();
+    let mut corrupt = manifest.clone();
+    *corrupt.last_mut().unwrap() ^= 1;
+    fs::write(&manifest_path, corrupt).unwrap();
+    let failed = run(&plan);
+    assert!(!failed.status.success());
+    assert!(String::from_utf8_lossy(&failed.stderr).contains("manifest authentication failed"));
+    assert!(!target.exists());
+    fs::write(&manifest_path, manifest).unwrap();
+
+    let result = run(&plan);
+    assert!(result.status.success(), "{result:?}");
+    assert_eq!(
+        serde_json::from_slice::<Value>(&result.stdout).unwrap(),
+        json!({"layout": "events-new", "shards": 3, "keys": 2}),
+    );
+    let proof: Value =
+        serde_json::from_slice(&fs::read(target.join("reshard-checkpoints.json")).unwrap())
+            .unwrap();
+    assert_eq!(
+        proof,
+        json!({
+            "version": 1, "source_layout": "events-old", "destination_layout": "events-new",
+            "destination_shards": 3, "sources": boundaries,
+        }),
+    );
+    for (data, _sql, name, later) in live {
+        let owner = kv_shard_index(&name, 3).unwrap();
+        let replacement = open(&target.join(format!("shard-{owner:03}/data")), &target_key);
+        let raw = format!("K{name}");
+        assert_eq!(
+            replacement.get(raw.as_bytes()).unwrap().unwrap(),
+            b"at checkpoint"
+        );
+        drop(replacement);
+        let owner = kv_shard_index(&later, 3).unwrap();
+        let replacement = open(&target.join(format!("shard-{owner:03}/data")), &target_key);
+        assert!(
+            replacement
+                .get(format!("K{later}").as_bytes())
+                .unwrap()
+                .is_none()
+        );
+        assert_eq!(data.get(raw.as_bytes()).unwrap().unwrap(), b"newer value");
+        data.put(raw.as_bytes(), b"still writable").unwrap();
+    }
+    assert!(!run(&plan).status.success());
+}
+
+#[test]
 fn rust_client_routes_kv_to_distinct_shards() {
     use database_engine::remote::{Client, ClientOptions, Operation, ShardedKv};
     let left = Fixture::new();

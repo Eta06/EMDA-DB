@@ -1,9 +1,12 @@
-//! Fixed KV layout binding and offline preparation of a replacement layout.
+//! Fixed KV layout binding and verified preparation of a replacement layout.
 
-use crate::{BatchOperation, Store, StoreRecoveryLimits, backup, staging::Stage};
+use crate::{
+    BatchOperation, FullLogRestoreLimits, Store, StoreRecoveryLimits, backup, staging::Stage,
+};
 use serde::{Deserialize, Serialize};
-use std::fs::{DirBuilder, File};
-use std::io;
+use std::ffi::OsStr;
+use std::fs::{DirBuilder, File, OpenOptions};
+use std::io::{self, Write};
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 
@@ -66,7 +69,7 @@ pub fn bind(data: &mut Store, sql: &mut Store, expected: Option<&KvShard>) -> io
     }
 }
 
-/// Resource and placement limits for offline KV redistribution.
+/// Resource and placement limits for KV redistribution.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ReshardOptions {
@@ -125,49 +128,43 @@ struct Source {
     shard: KvShard,
     store: Store,
     _sql: Store,
+    checkpoint: Option<CheckpointBoundary>,
 }
 
-fn ordered_sources(
-    stores: Vec<ReshardSource>,
+fn open_source(
+    directory: &Path,
+    key: Option<&[u8; 32]>,
+    count: usize,
     options: &ReshardOptions,
-    encrypt_destination: bool,
-) -> io::Result<Vec<Source>> {
-    let count = stores.len();
-    if !(2..=256).contains(&count) {
-        return Err(invalid("KV reshard requires a complete source layout"));
+) -> io::Result<Source> {
+    let data_path = directory.join("data");
+    let sql_path = directory.join("sql");
+    for path in [&data_path, &sql_path] {
+        if !std::fs::symlink_metadata(path.join("records.log"))?.is_file() {
+            return Err(invalid("KV reshard source log must be a regular file"));
+        }
     }
-    let mut sources = Vec::with_capacity(count);
-    for input in stores {
-        if input.key.is_some() && !encrypt_destination {
-            return Err(invalid(
-                "encrypted KV sources require an encrypted destination",
-            ));
-        }
-        let data_path = input.directory.join("data");
-        let sql_path = input.directory.join("sql");
-        for path in [&data_path, &sql_path] {
-            if !std::fs::symlink_metadata(path.join("records.log"))?.is_file() {
-                return Err(invalid("KV reshard source log must be a regular file"));
-            }
-        }
-        let store = options.open_store(&data_path, input.key.as_deref())?;
-        let sql = options.open_store(&sql_path, input.key.as_deref())?;
-        let shard = KvShard::read(&store)?
-            .filter(|shard| {
-                shard.valid()
-                    && shard.layout == options.source_layout
-                    && usize::from(shard.count) == count
-            })
-            .ok_or_else(|| invalid("KV reshard source layout does not match"))?;
-        if !sql.scan(None, None, 1)?.is_empty() {
-            return Err(invalid("KV shard SQL store must be empty"));
-        }
-        sources.push(Source {
-            shard,
-            store,
-            _sql: sql,
-        });
+    let store = options.open_store(&data_path, key)?;
+    let sql = options.open_store(&sql_path, key)?;
+    let shard = KvShard::read(&store)?
+        .filter(|shard| {
+            shard.valid()
+                && shard.layout == options.source_layout
+                && usize::from(shard.count) == count
+        })
+        .ok_or_else(|| invalid("KV reshard source layout does not match"))?;
+    if !sql.scan(None, None, 1)?.is_empty() {
+        return Err(invalid("KV shard SQL store must be empty"));
     }
+    Ok(Source {
+        shard,
+        store,
+        _sql: sql,
+        checkpoint: None,
+    })
+}
+
+fn order_sources(sources: &mut [Source]) -> io::Result<()> {
     sources.sort_unstable_by_key(|source| source.shard.index);
     if sources
         .iter()
@@ -178,8 +175,21 @@ fn ordered_sources(
             "KV reshard requires every source index exactly once",
         ));
     }
-    // Retain the SQL store locks until publication too.
-    Ok(sources)
+    Ok(())
+}
+
+/// A retained project checkpoint containing its manifest and both archives.
+pub struct ReshardCheckpoint {
+    pub directory: PathBuf,
+    pub archive_key: zeroize::Zeroizing<[u8; 32]>,
+}
+
+#[derive(Serialize)]
+struct CheckpointBoundary {
+    index: u16,
+    data_log_bytes: u64,
+    sql_log_bytes: u64,
+    manifest_sha256: String,
 }
 
 fn kv_key(raw: &[u8]) -> io::Result<Option<&str>> {
@@ -239,15 +249,102 @@ pub fn prepare(
     options: &ReshardOptions,
     destination_key: Option<&[u8; 32]>,
 ) -> io::Result<u64> {
+    let parent = validate_preparation(
+        stores.len(),
+        stores.iter().map(|source| source.directory.as_path()),
+        destination,
+        options,
+    )?;
+    let count = stores.len();
+    let mut sources = Vec::with_capacity(count);
+    for input in stores {
+        if input.key.is_some() && destination_key.is_none() {
+            return Err(invalid(
+                "encrypted KV sources require an encrypted destination",
+            ));
+        }
+        sources.push(open_source(
+            &input.directory,
+            input.key.as_deref(),
+            count,
+            options,
+        )?);
+    }
+    prepare_verified(sources, destination, parent, options, destination_key)
+}
+
+/// Prepares a replacement layout at independently captured source boundaries.
+/// The result requires catch-up and a fenced cutover before it can serve writes.
+pub fn prepare_checkpoints(
+    checkpoints: Vec<ReshardCheckpoint>,
+    destination: &Path,
+    options: &ReshardOptions,
+    destination_key: &[u8; 32],
+    max_scan_bytes_per_store: u64,
+) -> io::Result<u64> {
+    let count = checkpoints.len();
+    let parent = validate_preparation(
+        count,
+        checkpoints.iter().map(|source| source.directory.as_path()),
+        destination,
+        options,
+    )?;
+    let restored = Stage::directory(parent)?;
+    let limits = FullLogRestoreLimits {
+        max_log_bytes: Some(options.max_log_bytes_per_shard),
+        max_log_scan_bytes: Some(max_scan_bytes_per_store),
+    };
+    let mut sources = Vec::with_capacity(count);
+    for (index, checkpoint) in checkpoints.into_iter().enumerate() {
+        let (path, [data_log_bytes, sql_log_bytes], digest) =
+            backup::encrypted::project::restore_staged_checkpoint(
+                &checkpoint.directory,
+                &restored,
+                OsStr::new(&format!("source-{index:03}")),
+                &checkpoint.archive_key,
+                destination_key,
+                limits,
+            )?;
+        let mut source = open_source(&path, Some(destination_key), count, options)?;
+        source.checkpoint = Some(CheckpointBoundary {
+            index: source.shard.index,
+            data_log_bytes,
+            sql_log_bytes,
+            manifest_sha256: digest.iter().map(|byte| format!("{byte:02x}")).collect(),
+        });
+        sources.push(source);
+    }
+    prepare_verified(sources, destination, parent, options, Some(destination_key))
+}
+
+fn validate_preparation<'a, 'b>(
+    count: usize,
+    directories: impl Iterator<Item = &'b Path>,
+    destination: &'a Path,
+    options: &ReshardOptions,
+) -> io::Result<&'a Path> {
     options.validate()?;
+    if !(2..=256).contains(&count) {
+        return Err(invalid("KV reshard requires a complete source layout"));
+    }
     let parent = backup::available_parent_directory(destination)?;
     let resolved_parent = std::fs::canonicalize(parent)?;
-    for source in &stores {
-        if resolved_parent.starts_with(std::fs::canonicalize(&source.directory)?) {
-            return Err(invalid("KV reshard destination is inside a source project"));
+    for directory in directories {
+        if resolved_parent.starts_with(std::fs::canonicalize(directory)?) {
+            return Err(invalid("KV reshard destination is inside a source"));
         }
     }
-    let sources = ordered_sources(stores, options, destination_key.is_some())?;
+    Ok(parent)
+}
+
+fn prepare_verified(
+    mut sources: Vec<Source>,
+    destination: &Path,
+    parent: &Path,
+    options: &ReshardOptions,
+    destination_key: Option<&[u8; 32]>,
+) -> io::Result<u64> {
+    order_sources(&mut sources)?;
     let mut stage = Stage::directory(parent)?;
     let count = options.destination_shards;
     let mut targets = Vec::with_capacity(usize::from(count));
@@ -319,6 +416,28 @@ pub fn prepare(
     }
     if expected != verified {
         return Err(invalid("KV reshard destination is missing keys"));
+    }
+    let boundaries: Vec<_> = sources
+        .iter()
+        .filter_map(|source| source.checkpoint.as_ref())
+        .collect();
+    if !boundaries.is_empty() {
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(stage.path().join("reshard-checkpoints.json"))?;
+        serde_json::to_writer(
+            &mut file,
+            &serde_json::json!({
+                "version": 1,
+                "source_layout": options.source_layout,
+                "destination_layout": options.destination_layout,
+                "destination_shards": count,
+                "sources": boundaries,
+            }),
+        )?;
+        file.write_all(b"\n")?;
+        file.sync_all()?;
     }
     File::open(stage.path())?.sync_all()?;
     stage.publish(destination)?;

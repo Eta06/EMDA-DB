@@ -500,6 +500,7 @@ fn main() -> ExitCode {
             || command == "encrypted-checkpoint"
             || command == "project-maintenance"
             || command == "kv-reshard"
+            || command == "kv-reshard-checkpoints"
             || command == "encrypted-verify"
             || command == "encrypted-restore-at"
             || command == "encrypted-project-backup"
@@ -519,6 +520,8 @@ fn main() -> ExitCode {
                 maintenance::run(rest)
             } else if command == "kv-reshard" {
                 reshard::run(rest)
+            } else if command == "kv-reshard-checkpoints" {
+                reshard::run_checkpoints(rest)
             } else if command == "encrypted-verify" {
                 encrypted_backup::verify(rest)
             } else if command == "encrypted-project-checkpoint-info" {

@@ -493,6 +493,53 @@ directory sync, inspect the destination before retrying. Source
 ownership and acknowledged contents remain available for an operator
 rollback before the first new-layout write.
 
+### Prepare a KV layout from live-source checkpoints
+
+Use one retained checkpoint per source shard to assemble a replacement
+layout while the old workers keep serving. Each checkpoint directory
+contains `manifest`, `data.emda` and `sql.emda`. Pin the checkpoint
+directories against retention cleanup for the duration of the job. The
+plan uses the same `options` object as the offline command. Provide a
+destination store key, a verification budget per restored store, and
+replace the `sources` entries with checkpoint directories and archive
+keys:
+
+```json
+{
+  "sources": [
+    {"checkpoint_directory": "/srv/checkpoints/shard-000/01795905600000000000", "archive_key_file": "/etc/emda/archive-000.key"},
+    {"checkpoint_directory": "/srv/checkpoints/shard-001/01795905602000000000", "archive_key_file": "/etc/emda/archive-001.key"}
+  ],
+  "options": {
+    "source_layout": "events-v1",
+    "destination_layout": "events-v2",
+    "destination_shards": 3,
+    "max_log_bytes_per_shard": 536870912,
+    "max_live_keys_per_shard": 100000
+  },
+  "destination_store_key_file": "/etc/emda/events-new.key",
+  "max_scan_bytes_per_store": 4294967296
+}
+```
+
+```sh
+emda-server kv-reshard-checkpoints /etc/emda/events-checkpoints.json /srv/events-v2-base
+```
+
+The restore verifies both archives against each shard's authenticated
+boundaries, even when the archives contain writes newer than the
+checkpoint. Private temporary stores and the final shards are encrypted
+with the destination key. Budget space for both sets of stores.
+`reshard-checkpoints.json` is published with the verified shards and
+records the data and SQL offsets and SHA-256 of the authenticated
+manifest for each source index. Keep the original manifests to confirm
+the recorded boundaries.
+
+Treat the result as a base copy. Keep ingress on the old layout.
+The new layout can take traffic only after later writes have caught up
+and the old writers have been fenced. Use the offline procedure above
+for a supported cutover today.
+
 ## Admission and storage limits
 
 - The global connection cap covers unauthenticated handshakes and partial

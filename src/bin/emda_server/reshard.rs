@@ -1,6 +1,6 @@
-//! Offline operator command for preparing a new fixed KV layout.
+//! Operator commands for preparing a new fixed KV layout.
 
-use database_engine::kv_shard::{self, ReshardOptions, ReshardSource};
+use database_engine::kv_shard::{self, ReshardCheckpoint, ReshardOptions, ReshardSource};
 use serde::Deserialize;
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
@@ -18,6 +18,22 @@ struct Plan {
 struct Source {
     project_dir: PathBuf,
     store_key_file: Option<PathBuf>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CheckpointPlan {
+    sources: Vec<Checkpoint>,
+    options: ReshardOptions,
+    destination_store_key_file: PathBuf,
+    max_scan_bytes_per_store: u64,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Checkpoint {
+    checkpoint_directory: PathBuf,
+    archive_key_file: PathBuf,
 }
 
 pub fn run(args: &[OsString]) -> Result<(), Box<dyn std::error::Error>> {
@@ -56,13 +72,46 @@ pub fn run(args: &[OsString]) -> Result<(), Box<dyn std::error::Error>> {
         &plan.options,
         key.as_deref(),
     )?;
+    report(&plan.options, keys);
+    Ok(())
+}
+
+pub fn run_checkpoints(args: &[OsString]) -> Result<(), Box<dyn std::error::Error>> {
+    let [plan, destination] = args else {
+        return Err("usage: emda-server kv-reshard-checkpoints <plan.json> <destination>".into());
+    };
+    let plan: CheckpointPlan = super::read_json_file(Path::new(plan))?;
+    plan.options.validate()?;
+    if !(2..=256).contains(&plan.sources.len()) {
+        return Err("KV reshard requires 2 to 256 source checkpoints".into());
+    }
+    let key = super::encrypted_backup::load_key(&plan.destination_store_key_file)?;
+    let mut checkpoints = Vec::with_capacity(plan.sources.len());
+    for source in plan.sources {
+        super::project::ensure_private_directory(&source.checkpoint_directory)?;
+        checkpoints.push(ReshardCheckpoint {
+            directory: source.checkpoint_directory,
+            archive_key: super::encrypted_backup::load_key(&source.archive_key_file)?,
+        });
+    }
+    let keys = kv_shard::prepare_checkpoints(
+        checkpoints,
+        Path::new(destination),
+        &plan.options,
+        &key,
+        plan.max_scan_bytes_per_store,
+    )?;
+    report(&plan.options, keys);
+    Ok(())
+}
+
+fn report(options: &ReshardOptions, keys: u64) {
     println!(
         "{}",
         serde_json::json!({
-            "layout": plan.options.destination_layout,
-            "shards": plan.options.destination_shards,
+            "layout": options.destination_layout,
+            "shards": options.destination_shards,
             "keys": keys,
         })
     );
-    Ok(())
 }
