@@ -714,6 +714,16 @@ atomically. Keep the prepared generation and its intent on the
 original destination host through retries. After activation succeeds,
 start the new workers and switch ingress and clients to the new layout.
 
+The 2026-11-29 drill at `4c5b5a5c` moved a two-shard layout across
+macOS/APFS and a Raspberry Pi 5 with Linux/ext4 on NVMe into three
+encrypted macOS shards. Each source's encrypted follower applied an
+authenticated data segment from byte 247 to 447. The SQL boundaries
+remained unchanged. The destination staged the frozen checkpoints
+from the archives and refused activation while the Pi retirement
+receipt was missing. Both original worker configurations refused to
+restart after retirement. A TLS client verified four final values,
+two deleted keys and a new write that survived an activation retry.
+
 ## Admission and storage limits
 
 - The global connection cap covers unauthenticated handshakes and partial
