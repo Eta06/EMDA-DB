@@ -235,6 +235,9 @@ class FleetTest(unittest.TestCase):
                 controller.wait(timeout=5)
         status = subprocess.check_output([*command, "status"], timeout=5)
         self.assertEqual(json.loads(status), {"owner": None, "target": "beta", "epoch": 1})
+        metrics = subprocess.check_output([*command, "status", "--prometheus"], text=True, timeout=5)
+        self.assertIn('emda_harbor_placement_epoch{project="library"} 1\n', metrics)
+        self.assertIn('emda_harbor_placement_transfer_pending{project="library"} 1\n', metrics)
         recovered = subprocess.check_output([*command, "move", "beta"], timeout=5)
         self.assertEqual(json.loads(recovered), {"host": "10.0.0.3", "epoch": 1})
 

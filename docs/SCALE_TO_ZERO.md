@@ -200,6 +200,21 @@ the prior acknowledged writes, the absence of rejected writes, and a
 new flushed write. This exercise used one gateway host. Gateway-host
 failover still requires an independently verified host fence.
 
+In a cross-host gateway exercise, the Ryzen export and its NBD client
+stayed alive after the fixture disconnected its management tunnel.
+An independent Harbor term provider on AydinServer refused the
+transfer while fencing was withheld. The test fence then revoked the
+former gateway's dedicated CephX identity and blocklisted its sole
+storage session. The backend lost its first reply after persisting
+the new placement. A newer controller term confirmed epoch 2 without
+executing the fence twice. The old client returned `ESHUTDOWN` on its
+next write. The replacement export on AtlasServer read the prior
+acknowledged bytes, verified that the rejected write was absent and
+flushed a new write. The former gateway's host stayed powered on.
+This exercise used a test fence adapter and a dedicated gateway
+credential. Production gateway isolation and full host-loss
+qualification remain open.
+
 The manifest-driven rollout command exercised two local project routes
 through Harbor ingress. It moved the canary before the second project,
 then rolled both back in reverse order. In a cross-version run, workers

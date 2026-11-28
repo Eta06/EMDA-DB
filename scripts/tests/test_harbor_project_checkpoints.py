@@ -1,3 +1,4 @@
+import io
 import json
 import os
 from pathlib import Path
@@ -8,11 +9,33 @@ from unittest.mock import patch
 
 DEPLOY = Path(__file__).resolve().parents[2] / "deploy" / "harbor"
 sys.path.insert(0, str(DEPLOY))
+import project_checkpoints
 from project_checkpoints import Catalog
 from replica_follower import Follower, LifecycleError
 
 
 class ProjectCheckpointTests(unittest.TestCase):
+    def test_status_prometheus_keeps_nonready_exit_and_omits_unknown_samples(self):
+        with tempfile.TemporaryDirectory() as fixture:
+            root = Path(fixture)
+            args = ["project_checkpoints.py", str(root / "catalog"), "/bin/false",
+                    str(root / "key"), "100", "status", str(root / "data"), str(root / "sql"),
+                    "100", "60", "--prometheus", "library"]
+            for name in ("catalog", "data", "sql"):
+                (root / name).mkdir(mode=0o700)
+            response = {"status": "no_recovery_point", "latest_age_ns": None, "retained": 0,
+                        "available_bytes": 4096,
+                        "followers": {"data": {"confirmed_log_bytes": 5, "bytes_behind_target": None},
+                                      "sql": {"confirmed_log_bytes": 8, "bytes_behind_target": 2}}}
+            with (patch.object(Catalog, "status", return_value=response), patch("project_checkpoints.os.umask"),
+                  patch.object(sys, "argv", args), patch("sys.stdout", new_callable=io.StringIO) as output):
+                self.assertEqual(project_checkpoints.main(), 2)
+            text = output.getvalue()
+            self.assertIn('emda_harbor_recovery_state{project="library",state="no_recovery_point"} 1\n', text)
+            self.assertIn('emda_harbor_replica_bytes_behind_target{project="library",store="sql"} 2\n', text)
+            self.assertNotIn("emda_harbor_recovery_point_age_seconds", text)
+            self.assertNotIn('emda_harbor_replica_bytes_behind_target{project="library",store="data"}', text)
+
     def test_wait_verify_publish_select_and_prune(self):
         with tempfile.TemporaryDirectory() as fixture:
             root = Path(fixture)

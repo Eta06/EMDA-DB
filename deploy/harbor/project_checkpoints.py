@@ -12,6 +12,8 @@ import sys
 import time
 
 from ebs_lifecycle import LifecycleError, lock_volume
+from fleet_lifecycle import valid_id
+from operator_metrics import checkpoint_metrics
 from replica_follower import Follower, load_upstream, remote_fetch
 
 
@@ -210,6 +212,7 @@ def main():
     status.add_argument("file_cap", type=int)
     status.add_argument("max_age_seconds", type=int)
     status.add_argument("--verify", action="store_true")
+    status.add_argument("--prometheus", metavar="PROJECT", help="emit recovery status as Prometheus text")
     restore = actions.add_parser("restore")
     restore.add_argument("at_ns", type=int)
     restore.add_argument("destination", type=Path)
@@ -218,6 +221,8 @@ def main():
     args = parser.parse_args()
     if not 0 < args.scan_cap < 1 << 64 or not 1 <= args.timeout <= 3600:
         parser.error("invalid checkpoint scan or deadline")
+    if args.action == "status" and args.prometheus is not None and not valid_id(args.prometheus):
+        parser.error("invalid Prometheus project identifier")
     os.umask(0o077)
     try:
         catalog = Catalog(args.catalog, operator(args.binary, args.archive_key, args.timeout))
@@ -246,7 +251,10 @@ def main():
                 parser.error("invalid checkpoint time or restore limit")
             result = catalog.restore(args.at_ns, args.destination, args.store_key,
                                      args.log_cap, args.scan_cap)
-        print(json.dumps(result), flush=True)
+        if args.action == "status" and args.prometheus:
+            print(checkpoint_metrics(args.prometheus, result), flush=True)
+        else:
+            print(json.dumps(result), flush=True)
         if args.action == "status" and result["status"] != "ready":
             return 2
     except (LifecycleError, OSError, ValueError, subprocess.SubprocessError) as error:

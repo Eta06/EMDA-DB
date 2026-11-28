@@ -183,6 +183,16 @@ The route snapshot reports `standby`, `busy`, `draining`, `retry`,
 check in the current controller term. Use an authenticated data request
 when a fresh end-to-end check is needed.
 
+Add `--prometheus` to either fleet status command to collect placement
+epoch and pending transfers or route state, active connections and
+controller term. The checkpoint catalog's `status` command accepts
+`--prometheus PROJECT` and emits recovery state, checkpoint age,
+available bytes and per-store replication backlog. Unknown samples are
+omitted. A checkpoint status that is unhealthy still emits its samples
+and exits with status 2. Keep these metrics private to operators and
+alert on missing samples as well as reported degradation. Install the
+Harbor Python files together so the commands can load the formatter.
+
 To enable request-driven automatic failover, add this optional policy to
 the private fleet route configuration:
 

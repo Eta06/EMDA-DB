@@ -15,6 +15,7 @@ import time
 
 from ebs_lifecycle import LifecycleError, lock_volume
 from archive_receiver import check_volume
+from operator_metrics import fleet_metrics
 
 
 def load_config(path):
@@ -279,11 +280,14 @@ def main():
     parser.add_argument("worker", nargs="?")
     parser.add_argument("--router-control", type=Path)
     parser.add_argument("--control-timeout", type=int, default=120)
+    parser.add_argument("--prometheus", action="store_true", help="emit private status as Prometheus text")
     args = parser.parse_args()
     if args.router_control and not 1 <= args.control_timeout <= 900:
         parser.error("router control requires a valid deadline")
     if args.router_control and args.action == "status" and args.worker is not None:
         parser.error("route status does not accept a worker")
+    if args.prometheus and args.action != "status":
+        parser.error("Prometheus output requires status")
     try:
         config = load_config(args.config)
         check_authority_volume(config, args.directory)
@@ -293,16 +297,15 @@ def main():
             else:
                 result = request_routed_move(args.router_control, config["project"],
                                             args.worker, args.control_timeout)
-            print(json.dumps(result, sort_keys=True))
-            return 0
-        if "authority" in config:
+        elif "authority" in config:
             if args.action != "status":
                 raise LifecycleError("Quorum moves require the active router control socket")
-            print(json.dumps(fleet_project(config, args.directory).operate("status"), sort_keys=True))
-            return 0
-        with lock_volume(args.directory, f"fleet-{config['project']}"):
-            project = fleet_project(config, args.directory)
-            print(json.dumps(project.operate(args.action, args.worker), sort_keys=True))
+            result = fleet_project(config, args.directory).operate("status")
+        else:
+            with lock_volume(args.directory, f"fleet-{config['project']}"):
+                project = fleet_project(config, args.directory)
+                result = project.operate(args.action, args.worker)
+        print(fleet_metrics(config["project"], result) if args.prometheus else json.dumps(result, sort_keys=True))
     except (LifecycleError, OSError, ValueError):
         print("Fleet transition unavailable. Inspect the durable state before retrying.",
               file=sys.stderr)
