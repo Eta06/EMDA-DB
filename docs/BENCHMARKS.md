@@ -56,6 +56,25 @@ The [hosted cross-engine archive](../benchmarks/results/2026-11-24-hosted-compet
 preserves the raw artifacts from 206 workflow runs, indexed by commit and
 run ID.
 
+## Step 6 priority benchmark: pgrust
+
+- [ ] At the start of Step 6, pin [pgrust](https://github.com/malisper/pgrust)
+  and stock PostgreSQL versions and benchmark them alongside EMDA-DB.
+  The pgrust project reports a per-query maximum of 1,600× over published
+  PostgreSQL results for cold ClickBench queries on AWS Graviton4 with
+  its `pgrcolumnar` storage layout. Reproduce a representative supported
+  subset before using that result to inform EMDA-DB engineering.
+
+Use the same host, dataset, query semantics, concurrency and durability
+settings for paired runs. Measure stock PostgreSQL and pgrust row storage
+alongside EMDA-DB on indexed point reads, durable writes and mixed
+transactions. Use a separate analytical comparison for pgrust's row and
+columnar paths on shared scans, filters, joins and aggregates. Match cold
+and warm cache conditions, verify query results and report latency,
+throughput, CPU and peak memory with raw samples. Record CPU target and
+whether JIT was used. Profile batching, operator fusion and SIMD on
+applicable EMDA-DB workloads before selecting engine changes.
+
 ## Concurrent writable recovery gate
 
 The Linux CI gate starts four writer threads per mutation phase. Each
