@@ -159,9 +159,16 @@ A control session authenticated from the same host with an active
 identity. Ceph blocklisted the already-open writer, which returned
 `ConnectionShutdown` on its next write. The replacement recovered the
 acknowledged data and committed a new write with two storage hosts
-available. Harbor provider automation and fencing of other sessions
-that were already authenticated before revocation still require
-qualification.
+available.
+
+A second already-authenticated client on the old worker successfully
+wrote a disposable RADOS object after its CephX identity was removed
+and the primary writer's session was blocklisted. It returned
+`ConnectionShutdown` after Ceph blocklisted its own session. This
+demonstrates that removing the identity and fencing the lock holder
+leaves other established sessions able to reach storage. Harbor still
+needs a storage provider that revokes the former worker's entire
+project-scoped write path before confirming ownership.
 
 The manifest-driven rollout command exercised two local project routes
 through Harbor ingress. It moved the canary before the second project,
@@ -171,6 +178,16 @@ Both older workers reopened the KV, document and SQL records written
 after the upgrade. The untouched project served nine reads without
 error. This drill used local files. The earlier Pi-to-Atlas test
 exercised one cross-version transfer on distinct hosts.
+
+A two-project follow-up used distinct encrypted project volumes on
+RyzenServer and two versions of the worker on Raspberry Pi and
+AtlasServer. Harbor moved the canary first and waited for authenticated
+readiness before moving the second project. The two moves took 25.29
+seconds. Rolling both projects back in reverse order took 19.66 seconds.
+The older Pi workers reopened the KV, document and SQL data written by
+the newer Atlas workers and each acknowledged another write. Untouched
+projects behind the two ingress instances completed 298 and 297
+read probes without errors. This drill used a single NBD storage host.
 
 The systemd router wakes a local project worker on demand, probes project
 readiness over hybrid TLS, and suspends idle workers after routed
