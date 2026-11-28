@@ -34,16 +34,17 @@ keys. Bind each grant to the tenant, project, role and dataset scope. Define
 delegation, issuance, rotation and revocation with an audit record, and
 verify that a project owner cannot grant access in another tenant. SQL scopes
 cover direct joins with full read grants and a text predicate for scoped
-single-table reads. Writes to row-filtered tables and joins that use
-row-filtered inputs require a project-wide key. Managed user provisioning
-and deeper policy coverage remain open.
+single-table reads. Explicit scoped writes require a tenant column shared
+by every uniqueness key. Joins using row-filtered inputs require a
+project-wide key.
 
 The key authority uses separate management tokens and project grants for
 listing and managing scoped data keys. Its remote listener requires
 a trusted client certificate plus a local management token or a signed access
 token bound to an explicit issuer, audience, subject and client identity.
-The data service consumes the durable policy independently. Hosted identity
-provisioning and managed deployment remain open.
+The data service consumes the durable policy independently. The operator
+CLI provisions, updates and revokes federated grants. Hosted identity
+provider integration remains open.
 [Delegated key API](SELF_HOSTED_SERVER.md#delegated-key-management-api)
 
 ## Deployment boundaries
@@ -90,8 +91,8 @@ and [systemd resource controls](https://www.freedesktop.org/software/systemd/man
   [NIST FIPS 204](https://csrc.nist.gov/pubs/fips/204/final).
 - **At rest and in backups.** The server can require an operator-managed
   LUKS2 volume for each Linux project. This protects files on the locked
-  volume. Engine-native authenticated encryption of log, checkpoint and
-  backup data remains open. Plan per-project 256-bit keys, versioned
+  volume. Ordinary full-log backups support authenticated encryption in the engine.
+  Live log and checkpoint files still depend on volume encryption. Plan per-project 256-bit keys, versioned
   envelope encryption and independent key management. Test format upgrades,
   key rotation, encrypted restore, and fail-closed behavior with lost or
   wrong keys before making an engine encryption claim.

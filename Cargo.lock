@@ -120,6 +120,7 @@ dependencies = [
  "signal-hook",
  "subtle",
  "tempfile",
+ "zeroize",
 ]
 
 [[package]]

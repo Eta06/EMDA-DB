@@ -92,8 +92,13 @@ can still reveal whether a key or document existed. The key's role caps every gr
 on rows within allowed datasets. A direct SQL join requires read permission on
 every input table. A scoped standalone SELECT can enforce one exact text
 equality per table before aggregation, ordering and limits. NULL and unmatched
-rows are excluded. Row-filtered tables reject scoped writes and joins. CTEs,
-subqueries, schema changes and writes to tables with foreign-key relationships
+rows are excluded. Set `"allow_writes": true` on a row filter and grant
+the table `write` or `write_only` to permit scoped mutations. The filter
+column must be part of the primary key and every unique index. An INSERT
+checks every effective row before writing. UPDATE and DELETE apply the
+same filter as reads, and UPDATE preserves the filter column. Filtered
+table inputs in joins, CTEs, subqueries, schema changes and writes to
+tables with foreign-key relationships
 require project-wide credentials. Creating collections also requires a
 project-wide key.
 
@@ -243,6 +248,17 @@ emda-server key-accounts ./server.json ./accounts.json revoke automation
 Issue and rotate print the new token once. List prints grant metadata.
 Commands validate project names and replace the file durably. The authority
 reads account changes on subsequent requests without a restart.
+
+For a configured federation, use the same operator CLI to provision its
+subject grants. The JSON file contains `sub`, `client_id`,
+`expires_unix_seconds` and a `projects` map. Reapplying a grant replaces
+the projects and expiry for that subject and client pair.
+
+```sh
+emda-server key-accounts ./server.json ./accounts.json federated-list
+emda-server key-accounts ./server.json ./accounts.json federated-grant ./subject.json
+emda-server key-accounts ./server.json ./accounts.json federated-revoke service-subject harbor-client
+```
 
 ### Remote key gateway
 
@@ -472,6 +488,25 @@ The [encrypted volume drill](../scripts/tests/luks2_project_volume.sh) exercises
 startup refusal with the wrong UUID and with the volume absent. It checks
 that the raw backing image lacks the test plaintext, a wrong key fails,
 and the correct key reopens the written data.
+
+### Encrypted backups
+
+Stop or drain the project worker before running the CLI so it can acquire
+the ordinary store lock. Make a separate archive for each store. Use a
+private file containing a cryptographically random 32-byte key.
+
+```sh
+(umask 077 && openssl rand -out backup.key 32)
+emda-server encrypted-backup ./data ./data.emda-encrypted ./backup.key
+emda-server encrypted-restore ./data.emda-encrypted ./restored-data ./backup.key
+```
+
+An archive authenticates its entire log, including stored keys and history.
+Backup stages contain ciphertext. Restore writes a normal store to the
+chosen volume, so use a protected location and retain the backup key
+separately. These commands support ordinary full-log stores up to 1 TiB.
+The embedded `encrypted-backup` feature offers the same operations on
+`Store` with explicit byte ceilings and structured publication failures.
 
 ## Project sleep and wake
 

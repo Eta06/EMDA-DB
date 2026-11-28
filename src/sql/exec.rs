@@ -289,7 +289,7 @@ fn execute_statement_in_validated_tx(
         Statement::AlterTable(alter) => super::ddl::alter_in_tx(tx, alter, limits, cache),
         Statement::Explain(inner) => explain(tx, inner, params, limits, cache),
         Statement::Join(join) => super::join::execute_in_tx(tx, join, params, limits, cache),
-        Statement::Insert(insert) => exec_insert(tx, stmt.stmt_id, insert, params, limits, cache),
+        Statement::Insert(insert) => exec_insert(tx, stmt.stmt_id, insert, params, limits, cache, None),
         Statement::Select(select) => exec_select(
             tx,
             stmt.stmt_id,
@@ -1288,6 +1288,40 @@ fn encode_insert_pk_stack<'a>(
     }
 }
 
+pub(super) fn execute_filtered_insert_in_tx(
+    tx: &mut DocumentTransaction<'_, '_>,
+    stmt: &SqlStatement,
+    params: &[SqlValue],
+    limits: &SqlLimits,
+    cache: &SqlCache,
+    filter: (&str, &str),
+) -> Result<SqlOutcome, SqlError> {
+    let Statement::Insert(insert) = &stmt.inner else {
+        return Err(super::dataset_denied());
+    };
+    validate_params(stmt, params, limits)?;
+    exec_insert(
+        tx,
+        stmt.stmt_id,
+        insert,
+        params,
+        limits,
+        cache,
+        Some(filter),
+    )
+}
+
+fn enforce_insert_filter(
+    obj: &Map<String, Value>,
+    filter: Option<(&str, &str)>,
+) -> Result<(), SqlError> {
+    if filter.is_some_and(|(column, value)| obj.get(column).and_then(Value::as_str) != Some(value))
+    {
+        return Err(super::dataset_denied());
+    }
+    Ok(())
+}
+
 fn exec_insert(
     tx: &mut DocumentTransaction<'_, '_>,
     stmt_id: u64,
@@ -1295,6 +1329,7 @@ fn exec_insert(
     params: &[SqlValue],
     limits: &SqlLimits,
     cache: &SqlCache,
+    filter: Option<(&str, &str)>,
 ) -> Result<SqlOutcome, SqlError> {
     if stmt.rows.len() > limits.max_insert_rows {
         return Err(SqlError::Bounds(format!(
@@ -1350,6 +1385,7 @@ fn exec_insert(
                 obj.insert(col.name.clone(), json_val);
             }
         }
+        enforce_insert_filter(&obj, filter)?;
         let pk = pk_val
             .ok_or_else(|| SqlError::Constraint("PRIMARY KEY value cannot be NULL".into()))?;
         let mut i64_buf = [0u8; 18];
@@ -1405,6 +1441,7 @@ fn exec_insert(
                 obj.insert(col.name.clone(), json_val);
             }
         }
+        enforce_insert_filter(&obj, filter)?;
         let doc_id = if table.has_scalar_pk() {
             let pk = pk_val
                 .ok_or_else(|| SqlError::Constraint("PRIMARY KEY value cannot be NULL".into()))?;

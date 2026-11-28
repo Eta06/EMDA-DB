@@ -165,6 +165,8 @@ struct CredentialScope {
 struct SqlRowFilter {
     column: String,
     equals: String,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    allow_writes: bool,
 }
 
 impl CredentialScope {
@@ -185,9 +187,15 @@ impl CredentialScope {
             })
             || self.sql_row_filters.len() > 64
             || self.sql_row_filters.iter().any(|(table, filter)| {
-                !Self::permits(self.sql_tables.get(table), Role::Read)
-                    || !(1..=database_engine::sql::MAX_SQL_IDENTIFIER_BYTES)
-                        .contains(&filter.column.len())
+                !Self::permits(
+                    self.sql_tables.get(table),
+                    if filter.allow_writes {
+                        Role::Write
+                    } else {
+                        Role::Read
+                    },
+                ) || !(1..=database_engine::sql::MAX_SQL_IDENTIFIER_BYTES)
+                    .contains(&filter.column.len())
                     || filter.equals.len() > 4096
             })
         {
@@ -1082,12 +1090,13 @@ impl Project {
         let isolated_mutation =
             if let Some(scope) = credential.scope.as_ref().filter(|_| required != Role::Read) {
                 let table = statement.isolated_table().ok_or(Failure::Forbidden)?;
-                if scope.sql_row_filters.contains_key(table)
+                let filter = scope.sql_row_filters.get(table);
+                if filter.is_some_and(|filter| !filter.allow_writes)
                     || !CredentialScope::permits(scope.sql_tables.get(table), required)
                 {
                     return Err(Failure::Forbidden);
                 }
-                Some(table)
+                Some((table, filter))
             } else {
                 None
             };
@@ -1106,7 +1115,17 @@ impl Project {
         let db = SqlDatabase::with_limits(DocumentDatabase::new(&lease.stores.sql), limits)
             .map_err(sql_failure)?;
         let result = match (isolated_mutation, scoped_query) {
-            (Some(table), _) => db.execute_isolated_until(table, &statement, &params, deadline),
+            (Some((table, Some(filter))), _) => db.execute_filtered_mutation_until(
+                table,
+                &statement,
+                &params,
+                deadline,
+                &filter.column,
+                &filter.equals,
+            ),
+            (Some((table, None)), _) => {
+                db.execute_isolated_until(table, &statement, &params, deadline)
+            }
             (_, Some(query)) => db.execute_scoped_query_until(query, &params, deadline),
             (None, None) => {
                 db.transaction_until(deadline, |tx| tx.execute_prepared(&statement, &params))

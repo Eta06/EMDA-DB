@@ -8,7 +8,8 @@ publish = false
 
 [features]
 remote-client = ["dep:rustls"]
-server = ["remote-client", "dep:aws-lc-rs", "dep:base64", "dep:signal-hook", "dep:subtle", "rustix/event", "rustix/process"]
+server = ["remote-client", "encrypted-backup", "dep:base64", "dep:signal-hook", "dep:subtle", "rustix/event", "rustix/process"]
+encrypted-backup = ["dep:aws-lc-rs", "dep:zeroize"]
 
 [[bin]]
 name = "emda-server"
@@ -30,6 +31,7 @@ sha2 = "0.10"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
 tempfile = "3.20"
+zeroize = { version = "1.9", optional = true }
 
 # RustCrypto dispatches SHA-256 to the CPU extension when available.
 [target.'cfg(all(target_arch = "aarch64", target_endian = "little", any(target_os = "linux", target_os = "macos")))'.dependencies]

@@ -16,6 +16,9 @@ const HEADER_SIZE: u64 = 8;
 const FOOTER_SIZE: u64 = 48;
 const BUFFER_SIZE: usize = 64 * 1024;
 
+#[cfg(feature = "encrypted-backup")]
+pub(crate) mod encrypted;
+
 /// Inclusive limits for a full-log backup.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct FullLogBackupLimits {
@@ -330,13 +333,36 @@ fn restore_with_stage_hooks(
     destination: &Path,
     sync_parent: impl FnOnce(&Path) -> io::Result<()>,
     before_publish: impl FnOnce() -> io::Result<()>,
-    mut empty_hook: impl FnMut(EmptyRestorePoint) -> io::Result<()>,
-    mut witness_hook: impl FnMut(witness::CreationPoint) -> io::Result<()>,
-    mut stage_hook: impl FnMut(RebuildPoint) -> io::Result<()>,
+    empty_hook: impl FnMut(EmptyRestorePoint) -> io::Result<()>,
+    witness_hook: impl FnMut(witness::CreationPoint) -> io::Result<()>,
+    stage_hook: impl FnMut(RebuildPoint) -> io::Result<()>,
 ) -> io::Result<()> {
-    let parent = available_parent_directory(destination)?;
+    available_parent_directory(destination)?;
     let backup = crate::directory::open_regular_readonly(source, "backup is not a regular file")?;
     let info = read_frame(&backup)?;
+    restore_verified_source(
+        (&info, limits),
+        destination,
+        || verify_payload(&backup, &info),
+        sync_parent,
+        before_publish,
+        (empty_hook, witness_hook, stage_hook),
+    )
+}
+
+fn restore_verified_source(
+    (info, limits): (&BackupInfo, FullLogRestoreLimits),
+    destination: &Path,
+    verify: impl FnOnce() -> io::Result<Log>,
+    sync_parent: impl FnOnce(&Path) -> io::Result<()>,
+    before_publish: impl FnOnce() -> io::Result<()>,
+    (mut empty_hook, mut witness_hook, mut stage_hook): (
+        impl FnMut(EmptyRestorePoint) -> io::Result<()>,
+        impl FnMut(witness::CreationPoint) -> io::Result<()>,
+        impl FnMut(RebuildPoint) -> io::Result<()>,
+    ),
+) -> io::Result<()> {
+    let parent = available_parent_directory(destination)?;
     let restored_log_len = if info.log_len == 0 {
         witness::LOG_HEADER_SIZE as u64
     } else {
@@ -358,13 +384,13 @@ fn restore_with_stage_hooks(
         limits.max_log_scan_bytes,
         "full-log backup or restore exceeds configured scan byte limit",
     )?;
-    verify_payload(&backup, &info)?;
+    let backup = verify()?;
     // Build and verify a complete store in a private staging directory. Publish
     // it atomically without replacing a pre-existing destination.
     let mut staging = crate::staging::Stage::directory(parent)?;
     restore_into(
         &backup,
-        &info,
+        info,
         staging.path(),
         &mut empty_hook,
         &mut witness_hook,
@@ -580,7 +606,7 @@ fn upgrade_format_with_stage_hooks(
 }
 
 fn restore_into(
-    backup: &File,
+    backup: &Log,
     info: &BackupInfo,
     destination: &Path,
     empty_hook: &mut impl FnMut(EmptyRestorePoint) -> io::Result<()>,
@@ -596,7 +622,7 @@ fn restore_into(
     stage_hook(RebuildPoint::LogCreated)?;
     let digest = copy_data_with_hook(
         info.log_len,
-        |buffer, offset| FileExt::read_exact_at(backup, buffer, HEADER_SIZE + offset),
+        |buffer, offset| backup.read_bytes(buffer, offset),
         &mut log,
         || stage_hook(RebuildPoint::DataChunk),
     )?;
@@ -703,19 +729,19 @@ fn read_frame(file: &File) -> io::Result<BackupInfo> {
     Ok(BackupInfo { log_len, digest })
 }
 
-fn verify_payload(file: &File, info: &BackupInfo) -> io::Result<()> {
+fn verify_payload(file: &File, info: &BackupInfo) -> io::Result<Log> {
     let BackupInfo { log_len, digest } = *info;
     let reader = BackupLog {
         file: file.try_clone()?,
         log_len,
     };
-    Log::verify_io_digest(Box::new(reader), log_len, &digest)?;
+    let log = Log::verify_io_digest(Box::new(reader), log_len, &digest)?;
     if file.metadata()?.len() != HEADER_SIZE + log_len + FOOTER_SIZE {
         return Err(record::invalid_data(
             "backup length changed during verification",
         ));
     }
-    Ok(())
+    Ok(log)
 }
 
 /// A read-only view of the log inside a backup; recovery verifies each record.

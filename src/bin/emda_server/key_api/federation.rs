@@ -46,7 +46,7 @@ impl RsaKey {
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-struct SubjectGrant {
+pub(super) struct SubjectGrant {
     sub: String,
     client_id: String,
     expires_unix_seconds: u64,
@@ -94,6 +94,38 @@ fn valid_identifier(value: &str) -> bool {
 }
 
 impl Federation {
+    pub(super) fn subjects(&self) -> &[SubjectGrant] {
+        &self.subjects
+    }
+
+    pub(super) fn grant(&mut self, grant: SubjectGrant, now: u64) -> io::Result<()> {
+        if grant.expires_unix_seconds <= now {
+            return Err(config_error(
+                "federated management grant must expire in the future",
+            ));
+        }
+        if let Some(existing) = self
+            .subjects
+            .iter_mut()
+            .find(|subject| subject.sub == grant.sub && subject.client_id == grant.client_id)
+        {
+            *existing = grant;
+        } else {
+            self.subjects.push(grant);
+        }
+        Ok(())
+    }
+
+    pub(super) fn revoke(&mut self, sub: &str, client_id: &str) -> io::Result<()> {
+        let position = self
+            .subjects
+            .iter()
+            .position(|subject| subject.sub == sub && subject.client_id == client_id)
+            .ok_or_else(|| config_error("federated management grant does not exist"))?;
+        self.subjects.remove(position);
+        Ok(())
+    }
+
     pub(super) fn validate(&self, config: &Config) -> io::Result<()> {
         let valid_issuer = self.issuer.starts_with("https://")
             && self.issuer.len() > "https://".len()

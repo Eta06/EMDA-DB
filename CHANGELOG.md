@@ -4,6 +4,12 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 ## [Unreleased]
 
+- Add opt-in SQL row-filtered mutations and operator provisioning of
+  federated management grants.
+- Add authenticated AES-256-GCM full-log backups and restore.
+- Add an operator-controlled sleep, wake and move command for dedicated
+  Harbor EC2 workers with an encrypted gp3 volume.
+
 - Add Node.js and Python clients for KV, document and SQL operations over
   hybrid TLS. Exercise both clients against the Rust server in CI.
 - Accept signed federated management access tokens on the mTLS key gateway.

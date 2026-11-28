@@ -41,7 +41,7 @@ jobs:
       - name: Lint
         run: cargo +${{ matrix.toolchain }} clippy --all-targets --locked -- -D warnings
       - name: Test TLS service and project authorization
-        run: cargo +${{ matrix.toolchain }} test --locked --features server --bin emda-server --test service
+        run: cargo +${{ matrix.toolchain }} test --locked --features server --bin emda-server --test service --test encrypted_backup
       - name: Set up Node.js for the client integration test
         if: matrix.toolchain == 'stable'
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6

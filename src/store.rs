@@ -819,6 +819,22 @@ impl Store {
         })
     }
 
+    /// Writes a verified AES-256-GCM full-log archive with the supplied
+    /// 32-byte key. The destination stage contains ciphertext throughout.
+    #[cfg(feature = "encrypted-backup")]
+    pub fn backup_encrypted_detailed(
+        &self,
+        destination: impl AsRef<Path>,
+        key: &[u8; 32],
+        limits: crate::FullLogBackupLimits,
+    ) -> Result<(), crate::PublicationFailure> {
+        crate::publication_outcome::track(|tracker| {
+            self.backup_using(destination.as_ref(), |log, destination| {
+                backup::encrypted::create(log, destination, limits, key, tracker)
+            })
+        })
+    }
+
     fn backup_using(
         &self,
         destination: &Path,
@@ -988,6 +1004,20 @@ impl Store {
     ) -> Result<(), crate::PublicationFailure> {
         crate::publication_outcome::track(|tracker| {
             backup::restore_tracked(source.as_ref(), destination.as_ref(), limits, tracker)
+        })
+    }
+
+    /// Authenticates an encrypted backup and publishes a normal store at a
+    /// new path. Use a protected destination volume for plaintext data.
+    #[cfg(feature = "encrypted-backup")]
+    pub fn restore_encrypted_detailed(
+        source: impl AsRef<Path>,
+        destination: impl AsRef<Path>,
+        key: &[u8; 32],
+        limits: crate::FullLogRestoreLimits,
+    ) -> Result<(), crate::PublicationFailure> {
+        crate::publication_outcome::track(|tracker| {
+            backup::encrypted::restore(source.as_ref(), destination.as_ref(), limits, key, tracker)
         })
     }
 

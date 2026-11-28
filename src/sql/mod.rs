@@ -199,6 +199,43 @@ impl<'a> SqlDatabase<'a> {
         params: &[SqlValue],
         deadline: std::time::Instant,
     ) -> Result<SqlOutcome, SqlError> {
+        self.execute_isolated_with_filter_until(table, stmt, params, deadline, None)
+    }
+
+    /// Executes a local row mutation under an exact text equality policy.
+    ///
+    /// All uniqueness keys must include the policy column. Updates preserve
+    /// that column and inserts validate every effective value before writing.
+    pub fn execute_filtered_mutation_until(
+        &self,
+        table: &str,
+        stmt: &SqlStatement,
+        params: &[SqlValue],
+        deadline: std::time::Instant,
+        column: &str,
+        value: &str,
+    ) -> Result<SqlOutcome, SqlError> {
+        if stmt.kind() != SqlStatementKind::DataMutation || value.len() > self.limits.max_text_bytes
+        {
+            return Err(dataset_denied());
+        }
+        self.execute_isolated_with_filter_until(
+            table,
+            stmt,
+            params,
+            deadline,
+            Some((column, value)),
+        )
+    }
+
+    fn execute_isolated_with_filter_until(
+        &self,
+        table: &str,
+        stmt: &SqlStatement,
+        params: &[SqlValue],
+        deadline: std::time::Instant,
+        filter: Option<(&str, &str)>,
+    ) -> Result<SqlOutcome, SqlError> {
         if stmt.isolated_table() != Some(table) {
             return Err(dataset_denied());
         }
@@ -218,6 +255,41 @@ impl<'a> SqlDatabase<'a> {
                 {
                     return Err(dataset_denied());
                 }
+                let restricted;
+                let stmt = if let Some((column, value)) = filter {
+                    let position = definition
+                        .columns
+                        .iter()
+                        .position(|candidate| {
+                            candidate.name == column
+                                && matches!(candidate.col_type, value::SqlType::Text { .. })
+                        })
+                        .ok_or_else(dataset_denied)?;
+                    if !definition.primary_key_columns().any(|key| key == position)
+                        || definition
+                            .indexes
+                            .iter()
+                            .any(|index| index.unique && !index.columns.contains(&position))
+                    {
+                        return Err(dataset_denied());
+                    }
+                    if matches!(&stmt.inner, parser::Statement::Insert(_)) {
+                        return exec::execute_filtered_insert_in_tx(
+                            tx,
+                            stmt,
+                            params,
+                            &self.limits,
+                            &self.cache,
+                            (column, value),
+                        );
+                    }
+                    restricted = stmt
+                        .with_text_row_filter(column, value)
+                        .ok_or_else(dataset_denied)?;
+                    &restricted
+                } else {
+                    stmt
+                };
                 exec::execute_statement_in_tx(tx, stmt, params, &self.limits, &self.cache, false)
             },
         )

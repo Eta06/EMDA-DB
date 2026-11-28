@@ -44,8 +44,26 @@ from the authority while it retains disk access, then try to start the
 replacement. Confirm the replacement waits, fence the old host, verify stale
 writes fail and recover acknowledged operations on the new owner. Repeat
 with an authority or worker restart during transfer. Measure the duration
-of unavailability and the effect on neighboring projects. No provider
-is selected for Harbor yet.
+of unavailability and the effect on neighboring projects.
+
+The [EBS operator controller](../deploy/harbor/README.md) exercises the
+stop, detach, attach and boot sequence against a simulated provider.
+A software drill on two Debian hosts used a separate NBD endpoint for each
+owner. After the storage host stopped the old export and released its
+exclusive file lock, the replacement read the flushed block and wrote its
+own. The old connection refused writes and the old endpoint refused a
+new connection.
+
+A second drill mounted ext4 on an NBD device and ran the service on each
+host. Debian 12 hosted the export and the first worker. Debian 13 hosted
+the replacement and connected to a fresh Unix endpoint through SSH. The
+first worker acknowledged a KV write. The controller then killed only
+the old test export, waited for its file lock to release and opened the
+replacement export. The replacement recovered the acknowledged value and
+acknowledged a new write. The first worker reported `outcome_unknown` for
+a stale write attempt. The replacement saw no record from that attempt.
+The drill used a disposable 32 MiB backing image. Managed application
+routing and live EBS verification remain open.
 
 ## Correctness and resource requirements
 

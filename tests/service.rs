@@ -796,6 +796,98 @@ fn a_null_credential_scope_fails_closed_at_startup() {
 }
 
 #[test]
+fn sql_row_writes_validate_effective_insert_values_and_confine_mutations() {
+    let fixture = Fixture::new();
+    let path = fixture.dir.path().join("server.json");
+    let mut config: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    config["projects"][0]["credentials"][2]["scope"] = json!({
+        "sql_tables": {"items":"write", "global_items":"write", "global_codes":"write", "ingest":"write_only"},
+        "sql_row_filters": {
+            "items":{"column":"tenant","equals":"a","allow_writes":true},
+            "global_items":{"column":"tenant","equals":"a","allow_writes":true},
+            "global_codes":{"column":"tenant","equals":"a","allow_writes":true},
+            "ingest":{"column":"tenant","equals":"a","allow_writes":true}
+        }
+    });
+    fs::write(&path, config.to_string()).unwrap();
+    let server = fixture.start();
+    let sql = |admin: bool, statement, params: Value| {
+        let (identity, token) = if admin {
+            ("admin", ADMIN)
+        } else {
+            ("writer", WRITER)
+        };
+        fixture.send(
+            &server,
+            "alpha",
+            identity,
+            token,
+            json!({"op":"sql","statement":statement,"params":params}),
+        )
+    };
+    for statement in [
+        "CREATE TABLE items (tenant VARCHAR(16), id INT, qty INT DEFAULT 6, PRIMARY KEY (tenant, id), UNIQUE (tenant, qty))",
+        "CREATE TABLE global_items (id INT PRIMARY KEY, tenant VARCHAR(16))",
+        "CREATE TABLE global_codes (tenant VARCHAR(16), id INT UNIQUE, PRIMARY KEY (tenant, id))",
+        "CREATE TABLE ingest (tenant VARCHAR(16) PRIMARY KEY, qty INT)",
+        "INSERT INTO items VALUES ('a', 1, 4), ('b', 1, 4), ('b', 3, 6)",
+    ] {
+        let result = sql(true, statement, json!([]));
+        assert_eq!(result["ok"], true, "{statement}: {result}");
+    }
+    for statement in [
+        "INSERT INTO items VALUES ('a', 5, 5), ('b', 2, 9)",
+        "UPDATE items SET tenant = 'b' WHERE id = 1",
+        "INSERT INTO global_items VALUES (1, 'a')",
+        "INSERT INTO global_codes VALUES ('a', 1)",
+        "INSERT INTO ingest VALUES ('b', 4)",
+        "SELECT * FROM ingest",
+    ] {
+        assert_eq!(
+            sql(false, statement, json!([])),
+            error("forbidden"),
+            "{statement}"
+        );
+    }
+    assert_eq!(
+        sql(
+            false,
+            "INSERT INTO items (tenant, id) VALUES (?, ?)",
+            json!(["a", 2])
+        )["ok"],
+        true
+    );
+    assert_eq!(
+        sql(false, "INSERT INTO ingest VALUES (?, ?)", json!(["a", 4]))["ok"],
+        true
+    );
+    assert_eq!(
+        sql(
+            false,
+            "UPDATE items SET qty = ? WHERE tenant = 'b' OR id = 1",
+            json!([5])
+        )["result"]["rows"],
+        1
+    );
+    assert_eq!(
+        sql(
+            false,
+            "DELETE FROM items WHERE tenant = 'b' OR id = 2",
+            json!([])
+        )["result"]["rows"],
+        1
+    );
+    assert_eq!(
+        sql(
+            true,
+            "SELECT tenant, id, qty FROM items ORDER BY tenant, id",
+            json!([])
+        )["result"]["rows"],
+        json!([["a", 1, 5], ["b", 1, 4], ["b", 3, 6]])
+    );
+}
+
+#[test]
 fn sql_table_scopes_deny_indirect_table_reads_and_foreign_key_writes() {
     let fixture = Fixture::new();
     let path = fixture.dir.path().join("server.json");
@@ -1758,13 +1850,43 @@ fn remote_key_gateway_requires_client_certificate_and_management_grant() {
         error("unauthorized")
     );
     assert_eq!(roundtrip(available(), oauth("alpha", &jwt))["ok"], true);
-    let mut identities: Value = serde_json::from_slice(&fs::read(&accounts).unwrap()).unwrap();
-    identities["federation"]["subjects"] = json!([]);
-    let replacement = root.join("accounts-new.json");
-    fs::write(&replacement, identities.to_string()).unwrap();
-    fs::rename(&replacement, &accounts).unwrap();
+    let listed = manage(&["federated-list"]);
+    assert!(listed.status.success());
+    let mut subject: Value = serde_json::from_slice(&listed.stdout).unwrap();
+    assert_eq!(subject["sub"], "tenant-user");
+    assert_eq!(subject["client_id"], "emda-web");
+    assert!(
+        manage(&["federated-revoke", "tenant-user", "emda-web"])
+            .status
+            .success()
+    );
     assert_eq!(
         roundtrip(available(), oauth("alpha", &jwt)),
         error("unauthorized")
+    );
+    let subject_path = root.join("subject.json");
+    let subject_args = ["federated-grant", subject_path.to_str().unwrap()];
+    subject["projects"] = json!({"unknown":"list"});
+    fs::write(&subject_path, subject.to_string()).unwrap();
+    assert!(!manage(&subject_args).status.success());
+    assert_eq!(
+        roundtrip(available(), oauth("alpha", &jwt)),
+        error("unauthorized")
+    );
+    subject["projects"] = json!({"beta":"list"});
+    fs::write(&subject_path, subject.to_string()).unwrap();
+    assert!(manage(&subject_args).status.success());
+    assert_eq!(
+        roundtrip(available(), oauth("alpha", &jwt)),
+        error("forbidden")
+    );
+    assert_eq!(roundtrip(available(), oauth("beta", &jwt))["ok"], true);
+    subject["projects"] = json!({"alpha":"list"});
+    fs::write(&subject_path, subject.to_string()).unwrap();
+    assert!(manage(&subject_args).status.success());
+    assert_eq!(roundtrip(available(), oauth("alpha", &jwt))["ok"], true);
+    assert_eq!(
+        roundtrip(available(), oauth("beta", &jwt)),
+        error("forbidden")
     );
 }

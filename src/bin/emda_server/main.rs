@@ -1,5 +1,6 @@
 //! TLS front end for the standalone EMDA-DB service.
 
+mod encrypted_backup;
 mod project;
 mod protocol;
 
@@ -382,11 +383,15 @@ fn main() -> ExitCode {
             || command == "key-api"
             || command == "key-api-tls"
             || command == "key-accounts"
+            || command == "encrypted-backup"
+            || command == "encrypted-restore"
         {
             let result = if command == "keys" {
                 project::keys::run(rest)
             } else if command == "key-accounts" {
                 project::key_api::manage_accounts(rest)
+            } else if command == "encrypted-backup" || command == "encrypted-restore" {
+                encrypted_backup::run(rest, command == "encrypted-restore")
             } else {
                 project::key_api::run(rest, command == "key-api-tls")
             };

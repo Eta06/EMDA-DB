@@ -233,12 +233,48 @@ fn validate_accounts(config: &Config, accounts: &IdentityFile) -> io::Result<()>
 
 pub fn manage_accounts(args: &[OsString]) -> Result<(), Box<dyn std::error::Error>> {
     let [config, path, command, rest @ ..] = args else {
-        return Err(config_error("usage: emda-server key-accounts <config.json> <accounts.json> list|issue|rotate|revoke ...").into());
+        return Err(config_error(
+            "usage: emda-server key-accounts <config.json> <accounts.json> <command> ...",
+        )
+        .into());
     };
     let config: Config = crate::read_json_file(Path::new(config))?;
     let path = Path::new(path);
     let operator = keys::OperatorFile::open(path, true)?;
     let mut book = read_accounts(&config, path)?;
+    if command
+        .to_str()
+        .is_some_and(|command| command.starts_with("federated-"))
+    {
+        let federation = book
+            .federation
+            .as_mut()
+            .ok_or_else(|| config_error("management federation is not configured"))?;
+        match (command.to_str(), rest) {
+            (Some("federated-list"), []) => {
+                let mut out = io::stdout().lock();
+                for subject in federation.subjects() {
+                    writeln!(out, "{}", serde_json::to_string(subject)?)?;
+                }
+                return Ok(());
+            }
+            (Some("federated-grant"), [grant]) => {
+                let grant = crate::read_json_file(Path::new(grant))?;
+                let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
+                federation.grant(grant, now)?;
+            }
+            (Some("federated-revoke"), [sub, client]) => {
+                let sub = sub.to_str().ok_or_else(|| config_error("invalid UTF-8 subject"))?;
+                let client = client.to_str().ok_or_else(|| config_error("invalid UTF-8 client ID"))?;
+                federation.revoke(sub, client)?;
+            }
+            _ => return Err(config_error(
+                "expected federated-list, federated-grant <subject.json>, or federated-revoke <subject> <client-id>",
+            ).into()),
+        }
+        validate_accounts(&config, &book)?;
+        return operator.commit(&book);
+    }
     let token = match (command.to_str(), rest) {
         (Some("list"), []) => {
             book.accounts.sort_unstable_by(|left, right| left.id.cmp(&right.id));

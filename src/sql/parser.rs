@@ -38,15 +38,25 @@ impl SqlStatement {
 
     pub(crate) fn with_text_row_filter(&self, column: &str, value: &str) -> Option<Self> {
         let mut statement = self.clone();
-        let Statement::Select(select) = &mut statement.inner else {
-            return None;
+        let filter = match &mut statement.inner {
+            Statement::Select(select) => &mut select.filter,
+            Statement::Update(update)
+                if update
+                    .assignments
+                    .iter()
+                    .all(|assignment| assignment.column != column) =>
+            {
+                &mut update.filter
+            }
+            Statement::Delete(delete) => &mut delete.filter,
+            _ => return None,
         };
         let predicate = Expr::Compare {
             op: CompareOp::Eq,
             left: Box::new(Expr::Column(column.to_owned())),
             right: Box::new(Expr::Literal(LiteralValue::Text(value.to_owned()))),
         };
-        select.filter = Some(match select.filter.take() {
+        *filter = Some(match filter.take() {
             Some(existing) => Expr::And(vec![predicate, existing]),
             None => predicate,
         });
