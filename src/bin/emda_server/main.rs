@@ -486,7 +486,7 @@ fn main() -> ExitCode {
                 Ok(code) => code,
                 Err(error) => {
                     eprintln!("emda-server replication-fetch: {error}");
-                    ExitCode::FAILURE
+                    replication::fetch_failure_code(error.as_ref())
                 }
             };
         }
@@ -571,7 +571,7 @@ fn main() -> ExitCode {
         }
         _ => {
             eprintln!(
-                "usage: emda-server [--single-project] <config.json>, emda-server harbor-ingress <config.json>, or emda-server keys <config.json> <command> ..."
+                "usage: emda-server [--single-project | --replication <replication.json>] <config.json>, emda-server harbor-ingress <config.json>, or emda-server keys <config.json> <command> ..."
             );
             return ExitCode::FAILURE;
         }

@@ -131,6 +131,8 @@ fn private_replication_exports_acknowledged_live_writes() {
     assert!(final_end > next);
     assert_eq!(fetch("data", final_end, cap).status.code(), Some(3));
     assert_eq!(fetch("data", final_end + 1, cap).status.code(), Some(1));
+    drop(server);
+    assert_eq!(fetch("data", final_end, cap).status.code(), Some(75));
 }
 
 impl Drop for Running {

@@ -239,7 +239,7 @@ def remote_fetch(config, timeout):
                     status = source.wait(timeout=max(0, deadline - time.monotonic()))
                     if status == 3 and remaining == cap:
                         return False
-                    if status == 255:
+                    if status in (75, 255):
                         raise UpstreamUnavailable("SSH transport is unavailable")
                     if status != 0 or remaining == cap:
                         raise LifecycleError("Upstream did not provide a segment")

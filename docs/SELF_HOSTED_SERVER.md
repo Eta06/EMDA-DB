@@ -766,11 +766,12 @@ for the largest record or batch and set the scan cap to cover the
 verified prefix and each page. If either cap cannot admit the next
 record, the follower stops with its current archive and cursor intact.
 SSH pulls reuse a private temporary slot in the follower directory.
-The continuous follower retries SSH disconnects and timeouts from its
-confirmed cursor with a delay of up to 60 seconds. Archive validation
-failures stop the follower for operator inspection. In the cross-host
-drill, a simulated SSH disconnect left the cursor unchanged. The
-running follower reconnected and recovered the pending write.
+The continuous follower retries SSH disconnects, restarts of the leader
+worker and timeouts from its confirmed cursor with a delay of up to
+60 seconds. Archive validation failures stop the follower for operator
+inspection. In the cross-host drills, both a simulated SSH disconnect
+and a stopped leader left the cursor unchanged. The running follower
+reconnected and recovered the pending write in each case.
 With a 280-byte segment cap, AtlasServer shipped two acknowledged
 writes in two pages. RyzenServer advanced to cursor 3,934,723 and
 confirmed both writes in the restored archive.

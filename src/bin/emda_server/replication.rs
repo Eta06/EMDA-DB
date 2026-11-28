@@ -333,3 +333,18 @@ pub fn fetch(args: &[OsString]) -> Result<ExitCode, Box<dyn std::error::Error>> 
         _ => Err("replication source did not provide a segment".into()),
     }
 }
+
+pub fn fetch_failure_code(error: &(dyn std::error::Error + 'static)) -> ExitCode {
+    match error.downcast_ref::<io::Error>().map(io::Error::kind) {
+        Some(
+            io::ErrorKind::NotFound
+            | io::ErrorKind::ConnectionRefused
+            | io::ErrorKind::ConnectionReset
+            | io::ErrorKind::ConnectionAborted
+            | io::ErrorKind::BrokenPipe
+            | io::ErrorKind::UnexpectedEof
+            | io::ErrorKind::TimedOut,
+        ) => ExitCode::from(75),
+        _ => ExitCode::FAILURE,
+    }
+}
