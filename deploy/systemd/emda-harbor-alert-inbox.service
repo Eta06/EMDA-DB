@@ -1,0 +1,25 @@
+[Unit]
+Description=EMDA Harbor operator alert inbox
+After=network.target
+
+[Service]
+Type=exec
+DynamicUser=yes
+StateDirectory=emda-harbor-alert-inbox
+StateDirectoryMode=0700
+LoadCredential=cert.pem:/etc/emda/alert-inbox/cert.pem
+LoadCredential=key.pem:/etc/emda/alert-inbox/key.pem
+LoadCredential=token:/etc/emda/alert-inbox/token
+ExecStart=/usr/bin/python3 /opt/emda/harbor/alert_inbox.py /var/lib/emda-harbor-alert-inbox/inbox.sqlite3 ${CREDENTIALS_DIRECTORY}/cert.pem ${CREDENTIALS_DIRECTORY}/key.pem ${CREDENTIALS_DIRECTORY}/token --port 19443
+Restart=on-failure
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+RestrictAddressFamilies=AF_INET AF_UNIX
+UMask=0077
+TasksMax=16
+MemoryMax=96M
+
+[Install]
+WantedBy=multi-user.target

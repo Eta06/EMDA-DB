@@ -292,6 +292,29 @@ retry 127.26 seconds after the drill began waiting for the alert and
 accepted the resolution 1.40 seconds after checkpoint retention. Both
 notifications carried the original alert fingerprint.
 
+For a local operator inbox, install [the systemd unit](../systemd/emda-harbor-alert-inbox.service)
+and [receiver](alert_inbox.py) on the alert host. Provision the TLS
+certificate, key and URL-safe bearer token in the credential paths named
+by the unit. Point the Alertmanager webhook at
+`https://127.0.0.1:19443/notify` and trust the provisioned certificate.
+Keep the listener on loopback. The receiver commits a bounded group to
+its private inbox before acknowledging delivery. Duplicate deliveries
+of the same alert occurrence and state use the same row.
+
+```sh
+journalctl -u emda-harbor-alert-inbox.service
+```
+
+The durable SQLite inbox is at
+`/var/lib/emda-harbor-alert-inbox/inbox.sqlite3`. The journal reports
+accepted alerts and their firing or resolved state.
+
+On AydinServer, the dedicated receiver accepted a firing alert after
+127.46 seconds and a resolution 2.01 seconds after the controlled
+checkpoint metric returned to ready. The two events used the same
+fingerprint and survived restarting the inbox service. The acceptance
+run used a dedicated Prometheus and Alertmanager with test metrics.
+
 To enable request-driven automatic failover, add this optional policy to
 the private fleet route configuration:
 
