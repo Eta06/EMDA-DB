@@ -772,6 +772,10 @@ worker and timeouts from its confirmed cursor with a delay of up to
 inspection. In the cross-host drills, both a simulated SSH disconnect
 and a stopped leader left the cursor unchanged. The running follower
 reconnected and recovered the pending write in each case.
+The follower also recovered an acknowledged write after the AtlasServer
+worker restarted on the same storage with its binary upgraded from
+`563c33a9` to `b7242496`. That drill covered one source worker and one
+archive follower.
 With a 280-byte segment cap, AtlasServer shipped two acknowledged
 writes in two pages. RyzenServer advanced to cursor 3,934,723 and
 confirmed both writes in the restored archive.
