@@ -46,6 +46,67 @@ pub struct SqlDatabase<'a> {
     cache: exec::SqlCache,
 }
 
+/// An authorization decision for a physical table used by a scoped query.
+pub enum SqlQueryAccess<'a> {
+    Denied,
+    AllRows,
+    TextEquals { column: &'a str, value: &'a str },
+}
+
+/// A query with a table authorization decision, with no storage access yet.
+pub struct ScopedSqlQuery<'stmt, 'scope> {
+    statement: &'stmt SqlStatement,
+    row_filter: Option<(&'stmt str, &'scope str, &'scope str)>,
+}
+
+impl SqlStatement {
+    /// Authorizes a standalone SELECT or direct join before opening a store.
+    /// Every stored input of a join requires full read access. A standalone
+    /// SELECT can apply an equality predicate before grouping or limits.
+    pub fn authorize_query<'stmt, 'scope>(
+        &'stmt self,
+        access: impl Fn(&str) -> SqlQueryAccess<'scope>,
+    ) -> Result<ScopedSqlQuery<'stmt, 'scope>, SqlError> {
+        use parser::Statement;
+        let row_filter = match &self.inner {
+            Statement::Select(_) => {
+                let table = self.isolated_table().ok_or_else(dataset_denied)?;
+                match access(table) {
+                    SqlQueryAccess::Denied => return Err(dataset_denied()),
+                    SqlQueryAccess::AllRows => None,
+                    SqlQueryAccess::TextEquals { column, value }
+                        if !column.is_empty()
+                            && column.len() <= MAX_SQL_IDENTIFIER_BYTES
+                            && value.len() <= MAX_SQL_TEXT_BYTES =>
+                    {
+                        Some((table, column, value))
+                    }
+                    SqlQueryAccess::TextEquals { .. } => return Err(dataset_denied()),
+                }
+            }
+            Statement::Join(join)
+                if join.stored_tables().is_some_and(|mut tables| {
+                    tables.all(|table| matches!(access(table), SqlQueryAccess::AllRows))
+                }) =>
+            {
+                None
+            }
+            _ => return Err(dataset_denied()),
+        };
+        Ok(ScopedSqlQuery {
+            statement: self,
+            row_filter,
+        })
+    }
+}
+
+fn dataset_denied() -> SqlError {
+    SqlError::Io(std::io::Error::new(
+        std::io::ErrorKind::PermissionDenied,
+        "statement cannot be confined to the authorized SQL datasets",
+    ))
+}
+
 impl<'a> SqlDatabase<'a> {
     /// Creates a SQL view over `db` with [`SqlLimits::default()`].
     pub fn new(db: DocumentDatabase<'a>) -> Self {
@@ -138,14 +199,8 @@ impl<'a> SqlDatabase<'a> {
         params: &[SqlValue],
         deadline: std::time::Instant,
     ) -> Result<SqlOutcome, SqlError> {
-        let denied = || {
-            SqlError::Io(std::io::Error::new(
-                std::io::ErrorKind::PermissionDenied,
-                "statement cannot be confined to the authorized SQL dataset",
-            ))
-        };
         if stmt.isolated_table() != Some(table) {
-            return Err(denied());
+            return Err(dataset_denied());
         }
         exec::run_tx_until(
             &self.db,
@@ -161,8 +216,49 @@ impl<'a> SqlDatabase<'a> {
                             || !definition.referenced_by.is_empty()
                             || !definition.tuple_referenced_by.is_empty()))
                 {
-                    return Err(denied());
+                    return Err(dataset_denied());
                 }
+                exec::execute_statement_in_tx(tx, stmt, params, &self.limits, &self.cache, false)
+            },
+        )
+    }
+
+    /// Executes an authorized query. The catalog and optional row predicate
+    /// share a read-set transaction with the statement.
+    pub fn execute_scoped_query_until(
+        &self,
+        query: ScopedSqlQuery<'_, '_>,
+        params: &[SqlValue],
+        deadline: std::time::Instant,
+    ) -> Result<SqlOutcome, SqlError> {
+        let ScopedSqlQuery {
+            statement: stmt,
+            row_filter,
+        } = query;
+        if row_filter.is_some_and(|(_, _, value)| value.len() > self.limits.max_text_bytes) {
+            return Err(dataset_denied());
+        }
+        exec::run_tx_until(
+            &self.db,
+            crate::DocumentTransactionMode::ReadSet,
+            Some(deadline),
+            |tx| {
+                let restricted;
+                let stmt = if let Some((table, column, value)) = row_filter {
+                    let cached = catalog::load_table_cached(tx, table, self.cache.tables())?;
+                    if !cached.def.columns.iter().any(|candidate| {
+                        candidate.name == column
+                            && matches!(candidate.col_type, value::SqlType::Text { .. })
+                    }) {
+                        return Err(dataset_denied());
+                    }
+                    restricted = stmt
+                        .with_text_row_filter(column, value)
+                        .ok_or_else(dataset_denied)?;
+                    &restricted
+                } else {
+                    stmt
+                };
                 exec::execute_statement_in_tx(tx, stmt, params, &self.limits, &self.cache, false)
             },
         )

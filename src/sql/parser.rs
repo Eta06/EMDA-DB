@@ -36,6 +36,24 @@ impl SqlStatement {
         self.param_count
     }
 
+    pub(crate) fn with_text_row_filter(&self, column: &str, value: &str) -> Option<Self> {
+        let mut statement = self.clone();
+        let Statement::Select(select) = &mut statement.inner else {
+            return None;
+        };
+        let predicate = Expr::Compare {
+            op: CompareOp::Eq,
+            left: Box::new(Expr::Column(column.to_owned())),
+            right: Box::new(Expr::Literal(LiteralValue::Text(value.to_owned()))),
+        };
+        select.filter = Some(match select.filter.take() {
+            Some(existing) => Expr::And(vec![predicate, existing]),
+            None => predicate,
+        });
+        statement.stmt_id = NEXT_STMT_ID.fetch_add(1, Ordering::Relaxed);
+        Some(statement)
+    }
+
     /// Returns the sole dataset for a SELECT or row mutation with no subqueries.
     /// Row mutations also require a transaction-time foreign-key check before
     /// they can be isolated to this dataset.

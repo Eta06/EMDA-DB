@@ -4,6 +4,14 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 ## [Unreleased]
 
+- Add Node.js and Python clients for KV, document and SQL operations over
+  hybrid TLS. Exercise both clients against the Rust server in CI.
+- Accept signed federated management access tokens on the mTLS key gateway.
+- Authorize direct SQL joins against every input table and allow a text
+  equality row policy for scoped standalone reads.
+- Allow Linux projects to require the configured LUKS2 volume at startup
+  and on cold wake.
+
 - Add an opt-in remote key management listener with mandatory client
   certificates, account tokens, hybrid TLS 1.3 and connection admission.
   Add operator provisioning, rotation and revocation for management accounts.

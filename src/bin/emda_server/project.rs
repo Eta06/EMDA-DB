@@ -1,5 +1,5 @@
 use super::protocol::{self, Failure, Operation, Request};
-use database_engine::sql::SqlStatementKind;
+use database_engine::sql::{SqlQueryAccess, SqlStatementKind};
 use database_engine::{
     DocumentDatabase, DocumentTransaction, DocumentTransactionMode, SqlDatabase, SqlError,
     SqlLimits, Store, TransactionFailure, is_transaction_conflict,
@@ -60,6 +60,7 @@ pub struct ProjectConfig {
     data_log_bytes: u64,
     sql_log_bytes: u64,
     max_volume_bytes: Option<u64>,
+    luks2_volume_uuid: Option<String>,
     max_live_keys_per_store: usize,
     #[serde(default)]
     credentials: Vec<CredentialConfig>,
@@ -155,6 +156,15 @@ struct CredentialScope {
     document_collections: HashMap<String, DatasetAccess>,
     #[serde(default)]
     sql_tables: HashMap<String, DatasetAccess>,
+    #[serde(default, skip_serializing_if = "HashMap::is_empty")]
+    sql_row_filters: HashMap<String, SqlRowFilter>,
+}
+
+#[derive(Clone, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
+struct SqlRowFilter {
+    column: String,
+    equals: String,
 }
 
 impl CredentialScope {
@@ -172,6 +182,13 @@ impl CredentialScope {
                 .any(|name| !(1..=128).contains(&name.len()))
             || self.sql_tables.keys().any(|name| {
                 !(1..=database_engine::sql::MAX_SQL_IDENTIFIER_BYTES).contains(&name.len())
+            })
+            || self.sql_row_filters.len() > 64
+            || self.sql_row_filters.iter().any(|(table, filter)| {
+                !Self::permits(self.sql_tables.get(table), Role::Read)
+                    || !(1..=database_engine::sql::MAX_SQL_IDENTIFIER_BYTES)
+                        .contains(&filter.column.len())
+                    || filter.equals.len() > 4096
             })
         {
             return Err(config_error("invalid credential scope"));
@@ -208,6 +225,19 @@ impl CredentialScope {
             Some(DatasetAccess::Write) => required <= Role::Write,
             Some(DatasetAccess::WriteOnly) => required == Role::Write,
             None => false,
+        }
+    }
+
+    fn query_access(&self, table: &str) -> SqlQueryAccess<'_> {
+        if !Self::permits(self.sql_tables.get(table), Role::Read) {
+            return SqlQueryAccess::Denied;
+        }
+        match self.sql_row_filters.get(table) {
+            Some(filter) => SqlQueryAccess::TextEquals {
+                column: &filter.column,
+                value: &filter.equals,
+            },
+            None => SqlQueryAccess::AllRows,
         }
     }
 }
@@ -363,19 +393,30 @@ struct ProjectStorage {
     state: Mutex<StorageState>,
 }
 
-#[derive(Clone, Copy)]
 struct VolumeGuard {
     device: u64,
     max_bytes: u64,
+    luks2_uuid: Option<String>,
 }
 
 impl VolumeGuard {
-    fn verify(self, directory: &Path) -> io::Result<()> {
-        for path in [
-            directory.to_owned(),
-            directory.join("data"),
-            directory.join("sql"),
-        ] {
+    fn verify_device(&self, directory: &Path) -> io::Result<()> {
+        ensure_private_directory(directory)?;
+        if fs::metadata(directory)?.dev() != self.device {
+            return Err(config_error(
+                "project volume is missing or has changed device",
+            ));
+        }
+        verify_volume_capacity(directory, self.max_bytes)?;
+        if let Some(uuid) = &self.luks2_uuid {
+            verify_luks2_device(self.device, uuid)?;
+        }
+        Ok(())
+    }
+
+    fn verify(&self, directory: &Path) -> io::Result<()> {
+        self.verify_device(directory)?;
+        for path in [directory.join("data"), directory.join("sql")] {
             ensure_private_directory(&path)?;
             if fs::metadata(&path)?.dev() != self.device {
                 return Err(config_error(
@@ -383,8 +424,45 @@ impl VolumeGuard {
                 ));
             }
         }
-        verify_volume_capacity(directory, self.max_bytes)
+        Ok(())
     }
+}
+
+fn valid_luks2_uuid(uuid: &str) -> bool {
+    uuid.len() == 36
+        && uuid.bytes().enumerate().all(|(index, byte)| {
+            if matches!(index, 8 | 13 | 18 | 23) {
+                byte == b'-'
+            } else {
+                byte.is_ascii_hexdigit() && !byte.is_ascii_uppercase()
+            }
+        })
+}
+
+#[cfg(target_os = "linux")]
+fn verify_luks2_device(device: u64, uuid: &str) -> io::Result<()> {
+    let major = rustix::fs::major(device);
+    let minor = rustix::fs::minor(device);
+    let mapper_uuid = fs::read_to_string(format!("/sys/dev/block/{major}:{minor}/dm/uuid"))
+        .map_err(|_| config_error("project volume requires a visible LUKS2 mapper device"))?;
+    if !matches_luks2_mapper(&mapper_uuid, uuid) {
+        return Err(config_error("project volume does not match its LUKS2 UUID"));
+    }
+    Ok(())
+}
+
+#[cfg(any(test, target_os = "linux"))]
+fn matches_luks2_mapper(mapper_uuid: &str, uuid: &str) -> bool {
+    let prefix = format!("CRYPT-LUKS2-{}-", uuid.replace('-', ""));
+    mapper_uuid
+        .trim_end_matches('\n')
+        .strip_prefix(&prefix)
+        .is_some_and(|name| !name.is_empty())
+}
+
+#[cfg(not(target_os = "linux"))]
+fn verify_luks2_device(_device: u64, _uuid: &str) -> io::Result<()> {
+    Err(config_error("luks2_volume_uuid requires Linux"))
 }
 
 #[cfg(target_os = "linux")]
@@ -479,7 +557,7 @@ impl ProjectStorage {
         // Revalidate on every wake. Project files are never supplied by a request.
         ensure_private_directory(self.directory.parent().expect("project has a data root"))?;
         ensure_private_directory(&self.directory)?;
-        if let Some(volume) = self.volume {
+        if let Some(volume) = &self.volume {
             volume.verify(&self.directory)?;
         }
         let data = open_project_store(
@@ -599,6 +677,10 @@ impl Config {
                 || (self.credentials_file.is_some() && !spec.credentials.is_empty())
                 || (self.credentials_file.is_none() && spec.credentials.is_empty())
                 || spec.max_volume_bytes == Some(0)
+                || spec
+                    .luks2_volume_uuid
+                    .as_ref()
+                    .is_some_and(|uuid| spec.max_volume_bytes.is_none() || !valid_luks2_uuid(uuid))
                 || spec.data_log_bytes < 4096
                 || spec.sql_log_bytes < 4096
                 || spec
@@ -684,8 +766,13 @@ impl Config {
                         "bounded projects require a dedicated filesystem",
                     ));
                 }
-                verify_volume_capacity(&directory, max_bytes)?;
-                Some(VolumeGuard { device, max_bytes })
+                let volume = VolumeGuard {
+                    device,
+                    max_bytes,
+                    luks2_uuid: spec.luks2_volume_uuid.clone(),
+                };
+                volume.verify_device(&directory)?;
+                Some(volume)
             } else {
                 create_private_directory(&directory)?;
                 None
@@ -931,7 +1018,8 @@ impl Project {
             "request_rate": request_rate,
             "data_log_bytes": self.storage.data_log_bytes,
             "sql_log_bytes": self.storage.sql_log_bytes,
-            "max_volume_bytes": self.storage.volume.map(|volume| volume.max_bytes),
+            "max_volume_bytes": self.storage.volume.as_ref().map(|volume| volume.max_bytes),
+            "luks2_volume_required": self.storage.volume.as_ref().is_some_and(|volume| volume.luks2_uuid.is_some()),
             "requests": {
                 "admitted": self.counters.admitted.load(Ordering::Relaxed),
                 "busy": self.counters.busy.load(Ordering::Relaxed),
@@ -991,15 +1079,25 @@ impl Project {
         if credential.role < required {
             return Err(Failure::Forbidden);
         }
-        let table = if let Some(scope) = &credential.scope {
-            let table = statement.isolated_table().ok_or(Failure::Forbidden)?;
-            if !CredentialScope::permits(scope.sql_tables.get(table), required) {
-                return Err(Failure::Forbidden);
-            }
-            Some(table)
-        } else {
-            None
-        };
+        let isolated_mutation =
+            if let Some(scope) = credential.scope.as_ref().filter(|_| required != Role::Read) {
+                let table = statement.isolated_table().ok_or(Failure::Forbidden)?;
+                if scope.sql_row_filters.contains_key(table)
+                    || !CredentialScope::permits(scope.sql_tables.get(table), required)
+                {
+                    return Err(Failure::Forbidden);
+                }
+                Some(table)
+            } else {
+                None
+            };
+        let scoped_query = credential
+            .scope
+            .as_ref()
+            .filter(|_| required == Role::Read)
+            .map(|scope| statement.authorize_query(|table| scope.query_access(table)))
+            .transpose()
+            .map_err(sql_failure)?;
         let params = params
             .into_iter()
             .map(protocol::sql_value)
@@ -1007,9 +1105,12 @@ impl Project {
         let lease = self.storage.lease(deadline)?;
         let db = SqlDatabase::with_limits(DocumentDatabase::new(&lease.stores.sql), limits)
             .map_err(sql_failure)?;
-        let result = match table {
-            Some(table) => db.execute_isolated_until(table, &statement, &params, deadline),
-            None => db.transaction_until(deadline, |tx| tx.execute_prepared(&statement, &params)),
+        let result = match (isolated_mutation, scoped_query) {
+            (Some(table), _) => db.execute_isolated_until(table, &statement, &params, deadline),
+            (_, Some(query)) => db.execute_scoped_query_until(query, &params, deadline),
+            (None, None) => {
+                db.transaction_until(deadline, |tx| tx.execute_prepared(&statement, &params))
+            }
         }
         .map_err(sql_failure)?;
         protocol::sql_result(result)
@@ -1167,6 +1268,7 @@ mod tests {
             data_log_bytes: 4096,
             sql_log_bytes: 4096,
             max_volume_bytes: None,
+            luks2_volume_uuid: None,
             max_live_keys_per_store: 128,
             credentials: vec![credential(secret)],
         };
@@ -1271,5 +1373,25 @@ mod tests {
             storage.state.lock().lifecycle,
             Lifecycle::Closed { .. }
         ));
+    }
+
+    #[test]
+    fn luks2_binding_accepts_only_the_configured_mapper_identity() {
+        let uuid = "01234567-89ab-cdef-0123-456789abcdef";
+        assert!(valid_luks2_uuid(uuid));
+        assert!(!valid_luks2_uuid(&uuid.to_uppercase()));
+        assert!(!valid_luks2_uuid("0123456789abcdef0123456789abcdef"));
+        assert!(matches_luks2_mapper(
+            "CRYPT-LUKS2-0123456789abcdef0123456789abcdef-project-test\n",
+            uuid,
+        ));
+        for wrong in [
+            "CRYPT-LUKS1-0123456789abcdef0123456789abcdef-project-test",
+            "CRYPT-LUKS2-0123456789abcdef0123456789abcdef-",
+            "CRYPT-LUKS2-00000000000000000000000000000000-project-test",
+            "LVM-0123456789abcdef0123456789abcdef-project-test",
+        ] {
+            assert!(!matches_luks2_mapper(wrong, uuid));
+        }
     }
 }

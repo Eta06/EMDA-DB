@@ -77,7 +77,8 @@ applications and automation that only need particular keys or collections.
   "scope": {
     "kv_prefixes": {"public/": "read", "ingest/": "write_only", "ingest/audit/": "read"},
     "document_collections": {"catalog": "read", "events": "write"},
-    "sql_tables": {"products": "read", "measurements": "write"}
+    "sql_tables": {"products": "read", "measurements": "write"},
+    "sql_row_filters": {"products": {"column": "visibility", "equals": "public"}}
   }
 }
 ```
@@ -88,11 +89,13 @@ UTF-8 key bytes, and the longest matching prefix sets the KV permission.
 Collection names match exactly. A `write` grant includes reading, and
 `write_only` permits mutations and denies read requests. Mutation results
 can still reveal whether a key or document existed. The key's role caps every grant, so a `read` key cannot write. Scoped keys can operate
-on rows within allowed datasets. SQL scopes cover standalone SELECT, INSERT,
-UPDATE and DELETE on the named table. Joins, CTEs, subqueries, schema changes,
-and writes to tables with foreign-key relationships require project-wide
-credentials. The engine checks these restrictions in the same transaction
-as the statement. Creating collections also requires a project-wide key.
+on rows within allowed datasets. A direct SQL join requires read permission on
+every input table. A scoped standalone SELECT can enforce one exact text
+equality per table before aggregation, ordering and limits. NULL and unmatched
+rows are excluded. Row-filtered tables reject scoped writes and joins. CTEs,
+subqueries, schema changes and writes to tables with foreign-key relationships
+require project-wide credentials. Creating collections also requires a
+project-wide key.
 
 ### Live credential updates
 
@@ -263,7 +266,8 @@ emda-server key-api-tls ./server.json ./accounts.json ./credentials.json ./gatew
 ```
 
 TLS paths are relative to `gateway.json`. Clients need a certificate signed
-by the configured client CA and a valid management-account token. They must
+by the configured client CA and a management token or enabled federated
+access token. They must
 also verify the gateway's certificate and hostname. The gateway requires
 TLS 1.3 with `X25519MLKEM768` and AES-256-GCM. It disables early data and
 session resumption. Keep the client CA scoped to management callers.
@@ -272,7 +276,49 @@ Connections beyond the configured ceiling are closed before request
 processing. The deadline starts when the server accepts a connection.
 A filesystem operation already in progress can outlive it. SIGINT and
 SIGTERM close the listener and let admitted requests drain. Keep the
-authority off the data plane's service port. Hosted identity federation and managed deployment remain separate work.
+authority off the data plane's service port.
+
+#### Federated management tokens
+
+The TLS gateway accepts short-lived RS256 JWT access tokens issued for its
+configured audience. Add an optional `federation` object to `accounts.json`.
+The Unix gateway continues to use local account credentials.
+
+```json
+{
+  "accounts": [],
+  "federation": {
+    "issuer": "https://identity.example",
+    "audience": "emda-key-management",
+    "max_token_lifetime_seconds": 600,
+    "jwks": {
+      "keys": [
+        {"kid": "idp-2026-01", "kty": "RSA", "alg": "RS256", "use": "sig", "n": "<base64url RSA modulus>", "e": "AQAB"}
+      ]
+    },
+    "subjects": [
+      {"sub": "automation-123", "client_id": "harbor", "expires_unix_seconds": 1900000000, "projects": {"app": "manage_read"}}
+    ]
+  }
+}
+```
+
+Use the provider's public signing keys with the fields shown above. Publish
+replacements of the accounts file atomically to rotate keys or revoke grants.
+The gateway reads this file for each request. Omit `account` in the key API
+request and pass the JWT as `token`. The gateway validates the signature,
+`at+jwt` type, issuer, audience, expiry, issuance time, token ID, optional
+not-before time, and the local subject plus client binding. Newly issued data
+keys expire by the earlier of the token and grant deadlines. Removing a
+management grant takes effect for new requests. Revoke previously issued data
+keys separately if needed. Provider discovery and login are operated externally.
+[JWT access token profile](https://www.rfc-editor.org/rfc/rfc9068.html)
+
+## Language clients
+
+The Rust, Node.js and Python clients use the same versioned protocol for KV,
+documents and SQL. The [Node.js and Python SDK guide](../sdk/README.md) shows
+how to use them and run the integration tests.
 
 ## Rust client
 
@@ -410,6 +456,22 @@ disposable ext4 project volume using real requests, verifies writes still
 work in a neighboring project, and checks that starting without the
 required mount does not create a fallback log. The drill requires Linux
 loop mounts and passwordless sudo.
+
+### Require encrypted project storage
+
+On Linux, format a dedicated project volume as LUKS2, unlock it using your
+host's key management, then mount an ext4 filesystem directly from the mapper.
+Set `luks2_volume_uuid` to the lowercase UUID returned by `cryptsetup luksUUID`,
+alongside `max_volume_bytes`. The server checks the mapper identity at startup
+and on cold wake. Arrange for the mount to be available before starting the
+service. At-rest protection applies to files on the encrypted volume while
+it is locked. Use separate encryption for exports and backups stored elsewhere.
+Host administrators and the running server can read the unlocked filesystem.
+
+The [encrypted volume drill](../scripts/tests/luks2_project_volume.sh) exercises
+startup refusal with the wrong UUID and with the volume absent. It checks
+that the raw backing image lacks the test plaintext, a wrong key fails,
+and the correct key reopens the written data.
 
 ## Project sleep and wake
 

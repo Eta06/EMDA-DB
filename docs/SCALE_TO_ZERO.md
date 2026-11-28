@@ -27,6 +27,26 @@ their own resource costs.
 
 The state machine, timeouts, allowed cancellation, persistent state, and retry rules require a detailed implementation design. A process lock alone is not sufficient proof of distributed ownership: if multiple hosts can manage a project, fencing and storage ownership must prevent two workers from writing the same database simultaneously.
 
+### Multi-host ownership contract
+
+Persist each project's placement and ownership epoch in a durable authority.
+Serialize ownership changes for that project and carry the epoch through disk
+attachment, worker readiness and routing. A new owner can open the store only
+after the storage backend confirms that the previous host has lost write
+access. If the old host is unreachable, the project stays unavailable until
+the backend can confirm fencing. A drained worker acknowledges closure before
+planned ownership transfer.
+
+Use a block-storage provider with exclusive attachment and documented fencing
+semantics compatible with the engine's filesystem contract. Run the
+acceptance drill on two hosts sharing that provider. Partition the old host
+from the authority while it retains disk access, then try to start the
+replacement. Confirm the replacement waits, fence the old host, verify stale
+writes fail and recover acknowledged operations on the new owner. Repeat
+with an authority or worker restart during transfer. Measure the duration
+of unavailability and the effect on neighboring projects. No provider
+is selected for Harbor yet.
+
 ## Correctness and resource requirements
 
 - Follow the [storage and transaction contract](STORAGE_TRANSACTION_CONTRACT.md). Sleeping must not weaken durability, isolation, or recovery guarantees. In-flight writes with uncertain outcomes must not be retried as though they definitely failed.

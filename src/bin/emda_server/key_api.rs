@@ -24,12 +24,17 @@ use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use subtle::ConstantTimeEq;
 
+#[path = "key_api/federation.rs"]
+mod federation;
+
 const MAX_REQUEST: usize = 64 * 1024;
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 struct IdentityFile {
     accounts: Vec<Account>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    federation: Option<federation::Federation>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -62,7 +67,7 @@ impl Grant {
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Request {
-    account: String,
+    account: Option<String>,
     token: String,
     project: String,
     operation: Action,
@@ -171,7 +176,7 @@ fn run_unix(authority: &Authority, socket: &Path) -> Result<(), Box<dyn std::err
         match stream {
             Ok(mut stream) => {
                 let deadline = Instant::now() + Duration::from_secs(2);
-                let body = response_body(authority, deadline, |buf| {
+                let body = response_body(authority, deadline, false, |buf| {
                     read_unix(&mut stream, buf, deadline)
                 });
                 if let Ok(body) = body {
@@ -187,8 +192,13 @@ fn run_unix(authority: &Authority, socket: &Path) -> Result<(), Box<dyn std::err
 }
 
 fn read_accounts(config: &Config, path: &Path) -> Result<IdentityFile, Box<dyn std::error::Error>> {
-    keys::check_operator_file(&fs::symlink_metadata(path)?)?;
-    let accounts: IdentityFile = crate::read_json_file(path)?;
+    let file = File::from(rustix::fs::open(
+        path,
+        OFlags::RDONLY | OFlags::NONBLOCK | OFlags::CLOEXEC | OFlags::NOFOLLOW,
+        Mode::empty(),
+    )?);
+    keys::check_operator_file(&file.metadata()?)?;
+    let accounts: IdentityFile = crate::read_json(file)?;
     validate_accounts(config, &accounts)?;
     Ok(accounts)
 }
@@ -214,6 +224,9 @@ fn validate_accounts(config: &Config, accounts: &IdentityFile) -> io::Result<()>
         {
             return Err(config_error("invalid management account configuration"));
         }
+    }
+    if let Some(federation) = &accounts.federation {
+        federation.validate(config)?;
     }
     Ok(())
 }
@@ -361,7 +374,7 @@ fn serve_tls(
     let mut connection = ServerConnection::new(tls).map_err(io::Error::other)?;
     connection.set_buffer_limit(Some(MAX_REQUEST));
     let mut stream = StreamOwned::new(connection, DeadlineSocket { socket, deadline });
-    let body = response_body(authority, deadline, |buf| stream.read_exact(buf))?;
+    let body = response_body(authority, deadline, true, |buf| stream.read_exact(buf))?;
     stream.sock.deadline = Instant::now() + Duration::from_secs(1);
     write_frame(&mut stream, &body)?;
     stream.conn.send_close_notify();
@@ -393,6 +406,7 @@ fn read_unix(stream: &mut UnixStream, mut buf: &mut [u8], deadline: Instant) -> 
 fn response_body(
     authority: &Authority,
     deadline: Instant,
+    allow_federation: bool,
     mut read: impl FnMut(&mut [u8]) -> io::Result<()>,
 ) -> io::Result<Vec<u8>> {
     let mut header = [0; 4];
@@ -412,6 +426,7 @@ fn response_body(
             &authority.policy,
             request,
             deadline,
+            allow_federation,
         ) {
             Ok(value) => json!({"ok":true,"result":value}),
             Err(code) => json!({"ok":false,"error":code}),
@@ -431,6 +446,7 @@ fn execute(
     policy: &Path,
     request: Request,
     deadline: Instant,
+    allow_federation: bool,
 ) -> Result<Value, &'static str> {
     if Instant::now() >= deadline {
         return Err("timeout");
@@ -441,23 +457,37 @@ fn execute(
         .duration_since(UNIX_EPOCH)
         .map_err(|_| "unavailable")?
         .as_secs();
-    let token = decode_secret(&request.token).ok_or("unauthorized")?;
-    let actual: [u8; 32] = Sha256::digest(token).into();
-    let account = accounts
-        .accounts
-        .iter()
-        .find(|a| a.id == request.account)
-        .ok_or("unauthorized")?;
-    let expected = decode_secret(&account.token_sha256).ok_or("unauthorized")?;
-    if !bool::from(expected.ct_eq(&actual)) || now >= account.expires_unix_seconds {
-        return Err("unauthorized");
-    }
-    let grant = *account.projects.get(&request.project).ok_or("forbidden")?;
+    let (grant, expires, local_digest) = if let Some(id) = &request.account {
+        let token = decode_secret(&request.token).ok_or("unauthorized")?;
+        let actual: [u8; 32] = Sha256::digest(token).into();
+        let account = accounts
+            .accounts
+            .iter()
+            .find(|a| &a.id == id)
+            .ok_or("unauthorized")?;
+        let expected = decode_secret(&account.token_sha256).ok_or("unauthorized")?;
+        if !bool::from(expected.ct_eq(&actual)) || now >= account.expires_unix_seconds {
+            return Err("unauthorized");
+        }
+        (
+            *account.projects.get(&request.project).ok_or("forbidden")?,
+            account.expires_unix_seconds,
+            Some(account.token_sha256.as_str()),
+        )
+    } else {
+        let federation = accounts
+            .federation
+            .as_ref()
+            .filter(|_| allow_federation)
+            .ok_or("unauthorized")?;
+        let (grant, expires) = federation.authorize(&request.token, &request.project, now)?;
+        (grant, expires, None)
+    };
     if Instant::now() >= deadline {
         return Err("timeout");
     }
     let mut state = keys::Policy::try_open(config, policy).map_err(|_| "unavailable")?;
-    if state.contains_digest(&account.token_sha256) {
+    if local_digest.is_some_and(|digest| state.contains_digest(digest)) {
         return Err("unauthorized");
     }
     let credentials = state.project(&request.project).map_err(|_| "unavailable")?;
@@ -478,7 +508,7 @@ fn execute(
                 return Err("forbidden");
             }
             validate_id(&id).map_err(|_| "invalid_request")?;
-            if expires_unix_seconds <= now || expires_unix_seconds > account.expires_unix_seconds {
+            if expires_unix_seconds <= now || expires_unix_seconds > expires {
                 return Err("invalid_request");
             }
             if let Some(scope) = &scope {
@@ -511,7 +541,7 @@ fn execute(
             if !grant.allows(key.role) {
                 return Err("forbidden");
             }
-            if expires_unix_seconds <= now || expires_unix_seconds > account.expires_unix_seconds {
+            if expires_unix_seconds <= now || expires_unix_seconds > expires {
                 return Err("invalid_request");
             }
             let (token, digest) = keys::generate_token().map_err(|_| "unavailable")?;

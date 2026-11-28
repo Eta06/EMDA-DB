@@ -8,7 +8,7 @@ publish = false
 
 [features]
 remote-client = ["dep:rustls"]
-server = ["remote-client", "dep:signal-hook", "dep:subtle", "rustix/event", "rustix/process"]
+server = ["remote-client", "dep:aws-lc-rs", "dep:base64", "dep:signal-hook", "dep:subtle", "rustix/event", "rustix/process"]
 
 [[bin]]
 name = "emda-server"
@@ -16,6 +16,8 @@ path = "src/bin/emda_server/main.rs"
 required-features = ["server"]
 
 [dependencies]
+aws-lc-rs = { version = "1.19", default-features = false, optional = true }
+base64 = { version = "0.22", optional = true }
 crc32fast = "1.5"
 fs2 = "0.4"
 hmac = "0.12.1"

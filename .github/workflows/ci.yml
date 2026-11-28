@@ -42,6 +42,22 @@ jobs:
         run: cargo +${{ matrix.toolchain }} clippy --all-targets --locked -- -D warnings
       - name: Test TLS service and project authorization
         run: cargo +${{ matrix.toolchain }} test --locked --features server --bin emda-server --test service
+      - name: Set up Node.js for the client integration test
+        if: matrix.toolchain == 'stable'
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
+      - name: Set up uv for the Python client integration test
+        if: matrix.toolchain == 'stable'
+        uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9 # v7
+        with:
+          version: '0.13.9'
+          enable-cache: false
+      - name: Verify language clients against the TLS service
+        if: matrix.toolchain == 'stable'
+        run: |
+          (cd sdk/node && npm test)
+          (cd sdk/python && uv run --managed-python --no-project --python 3.15 python -m unittest -v)
       - name: Verify Linux project process isolation
         if: matrix.toolchain == 'stable'
         run: bash scripts/tests/systemd_project_isolation.sh target/debug/emda-server

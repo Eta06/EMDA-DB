@@ -148,7 +148,7 @@ pub fn from_hex(input: &str) -> Option<Vec<u8>> {
     input
         .as_bytes()
         .chunks_exact(2)
-        .map(|pair| Some(digit(pair[0])? << 4 | digit(pair[1])?))
+        .map(|pair| Some((digit(pair[0])? << 4) | digit(pair[1])?))
         .collect::<Option<Vec<_>>>()
         .filter(|_| input.len() % 2 == 0)
 }

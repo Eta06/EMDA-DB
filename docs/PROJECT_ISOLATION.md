@@ -32,15 +32,18 @@ service mounts the operator-owned live policy directory read-only.
 For Harbor, keep human membership and service identities separate from their
 keys. Bind each grant to the tenant, project, role and dataset scope. Define
 delegation, issuance, rotation and revocation with an audit record, and
-verify that a project owner cannot grant access in another tenant. Single-table SQL grants support scoped reads and mutations within
-these boundaries. Managed users, service-account key management, SQL policies
-spanning multiple tables and row-level policies remain future work.
+verify that a project owner cannot grant access in another tenant. SQL scopes
+cover direct joins with full read grants and a text predicate for scoped
+single-table reads. Writes to row-filtered tables and joins that use
+row-filtered inputs require a project-wide key. Managed user provisioning
+and deeper policy coverage remain open.
 
 The key authority uses separate management tokens and project grants for
 listing and managing scoped data keys. Its remote listener requires
-a trusted client certificate and a management token. The data service
-consumes the durable policy independently. Hosted identity provisioning and
-managed deployment remain to integrate.
+a trusted client certificate plus a local management token or a signed access
+token bound to an explicit issuer, audience, subject and client identity.
+The data service consumes the durable policy independently. Hosted identity
+provisioning and managed deployment remain open.
 [Delegated key API](SELF_HOSTED_SERVER.md#delegated-key-management-api)
 
 ## Deployment boundaries
@@ -85,10 +88,10 @@ and [systemd resource controls](https://www.freedesktop.org/software/systemd/man
   chain, TLS library and clients support the same profile. Plan dual support
   during migration and test downgrade, rotation and revocation behavior.
   [NIST FIPS 204](https://csrc.nist.gov/pubs/fips/204/final).
-- **At rest and in backups.** The server currently uses the existing log
-  and witness formats. At-rest confidentiality requires a separately
-  managed encrypted volume or future authenticated encryption of log,
-  checkpoint and backup data. Plan per-project 256-bit keys, versioned
+- **At rest and in backups.** The server can require an operator-managed
+  LUKS2 volume for each Linux project. This protects files on the locked
+  volume. Engine-native authenticated encryption of log, checkpoint and
+  backup data remains open. Plan per-project 256-bit keys, versioned
   envelope encryption and independent key management. Test format upgrades,
   key rotation, encrypted restore, and fail-closed behavior with lost or
   wrong keys before making an engine encryption claim.

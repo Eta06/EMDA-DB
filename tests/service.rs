@@ -454,6 +454,7 @@ fn only_authorized_operations_wake_projects_and_idle_stores_reopen() {
     let path = root.join("server.json");
     let mut config: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
     config["projects"][0]["idle_timeout_ms"] = 500.into();
+    config["projects"][0]["credentials"][1]["scope"] = json!({"sql_tables":{"visible":"read"}});
     config["projects"][1]["idle_timeout_ms"] = Value::Null;
     fs::write(&path, config.to_string()).unwrap();
 
@@ -480,6 +481,16 @@ fn only_authorized_operations_wake_projects_and_idle_stores_reopen() {
             "reader",
             READER,
             json!({"op":"sql","statement":"CREATE TABLE protected (id INT PRIMARY KEY)"})
+        ),
+        error("forbidden")
+    );
+    assert_eq!(
+        fixture.send(
+            &server,
+            "alpha",
+            "reader",
+            READER,
+            json!({"op":"sql","statement":"SELECT id FROM protected"})
         ),
         error("forbidden")
     );
@@ -790,7 +801,8 @@ fn sql_table_scopes_deny_indirect_table_reads_and_foreign_key_writes() {
     let path = fixture.dir.path().join("server.json");
     let mut config: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
     config["projects"][0]["credentials"][2]["scope"] = json!({
-        "sql_tables": {"catalog":"read", "measurements":"write", "ingest":"write_only"}
+        "sql_tables": {"catalog":"read", "measurements":"write", "ingest":"write_only", "sales":"write"},
+        "sql_row_filters": {"sales":{"column":"tenant","equals":"a"}}
     });
     fs::write(&path, config.to_string()).unwrap();
     let server = fixture.start();
@@ -808,10 +820,13 @@ fn sql_table_scopes_deny_indirect_table_reads_and_foreign_key_writes() {
         "CREATE TABLE measurements (id INT UNIQUE, recorded_at INT, PRIMARY KEY (recorded_at, id))",
         "CREATE TABLE ingest (id INT PRIMARY KEY)",
         "CREATE TABLE private (id INT PRIMARY KEY)",
+        "CREATE TABLE sales (id INT PRIMARY KEY, tenant VARCHAR(32), UNIQUE (tenant, id))",
         "INSERT INTO catalog VALUES (1)",
         "INSERT INTO private VALUES (1)",
+        "INSERT INTO sales VALUES (1, 'b'), (2, 'a'), (3, NULL), (4, 'a')",
     ] {
-        assert_eq!(sql("admin", ADMIN, statement)["ok"], true, "{statement}");
+        let result = sql("admin", ADMIN, statement);
+        assert_eq!(result["ok"], true, "{statement}: {result}");
     }
     assert_eq!(
         sql("writer", WRITER, "SELECT id FROM catalog")["result"]["rows"],
@@ -837,6 +852,24 @@ fn sql_table_scopes_deny_indirect_table_reads_and_foreign_key_writes() {
         sql("writer", WRITER, "INSERT INTO ingest VALUES (1)")["ok"],
         true
     );
+    for (statement, rows) in [
+        (
+            "SELECT c.id FROM catalog AS c JOIN measurements AS m ON c.id = m.id",
+            json!([[1]]),
+        ),
+        (
+            "SELECT id FROM sales WHERE tenant = 'b' OR id >= 0 ORDER BY id LIMIT 1",
+            json!([[2]]),
+        ),
+        ("SELECT id FROM sales WHERE id = 1", json!([])),
+        ("SELECT count(*) FROM sales", json!([[2]])),
+    ] {
+        assert_eq!(
+            sql("writer", WRITER, statement)["result"]["rows"],
+            rows,
+            "{statement}"
+        );
+    }
     for statement in [
         "SELECT * FROM ingest",
         "SELECT * FROM private",
@@ -844,6 +877,13 @@ fn sql_table_scopes_deny_indirect_table_reads_and_foreign_key_writes() {
         "SELECT (SELECT id FROM private) FROM catalog",
         "SELECT id FROM catalog WHERE id IN (SELECT id FROM private)",
         "SELECT catalog.id FROM catalog JOIN private ON catalog.id = private.id",
+        "SELECT catalog.id FROM catalog JOIN sales ON catalog.id = sales.id",
+        "SELECT c.id FROM (SELECT id FROM private) AS c JOIN catalog ON c.id = catalog.id",
+        "WITH c AS (SELECT id FROM private) SELECT c.id FROM c JOIN catalog ON c.id = catalog.id",
+        "SELECT id FROM sales WHERE id IN (SELECT id FROM catalog)",
+        "UPDATE sales SET tenant = 'b' WHERE id = 2",
+        "DELETE FROM sales WHERE id = 2",
+        "INSERT INTO sales VALUES (5, 'a')",
         "WITH leaked AS (SELECT id FROM private) SELECT id FROM leaked",
         "INSERT INTO measurements VALUES ((SELECT id FROM private), 0)",
         "UPDATE measurements SET recorded_at = (SELECT id FROM private)",
@@ -1400,7 +1440,9 @@ fn management_accounts_delegate_keys_without_crossing_project_boundaries() {
 
 #[test]
 fn remote_key_gateway_requires_client_certificate_and_management_grant() {
+    use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD as BASE64URL};
     use rustls::pki_types::PrivateKeyDer;
+    use std::time::{SystemTime, UNIX_EPOCH};
 
     let fixture = Fixture::new();
     let root = fixture.dir.path();
@@ -1494,6 +1536,38 @@ fn remote_key_gateway_requires_client_certificate_and_management_grant() {
         "-out",
         "client.pem",
     ]);
+    openssl(&[
+        "genpkey",
+        "-algorithm",
+        "RSA",
+        "-pkeyopt",
+        "rsa_keygen_bits:2048",
+        "-out",
+        "issuer.key",
+    ]);
+    let modulus = Command::new("openssl")
+        .current_dir(root)
+        .args(["rsa", "-in", "issuer.key", "-modulus", "-noout"])
+        .output()
+        .unwrap();
+    assert!(modulus.status.success());
+    let modulus = String::from_utf8(modulus.stdout).unwrap();
+    let modulus = modulus.trim().strip_prefix("Modulus=").unwrap();
+    let modulus: Vec<_> = (0..modulus.len())
+        .step_by(2)
+        .map(|offset| u8::from_str_radix(&modulus[offset..offset + 2], 16).unwrap())
+        .collect();
+    let mut identities: Value = serde_json::from_slice(&fs::read(&accounts).unwrap()).unwrap();
+    identities["federation"] = json!({
+        "issuer":"https://issuer.example",
+        "audience":"emda-management",
+        "max_token_lifetime_seconds":600,
+        "jwks":{"keys":[{"kid":"issuer-1","alg":"RS256","kty":"RSA","use":"sig",
+            "n":BASE64URL.encode(modulus),"e":"AQAB"}]},
+        "subjects":[{"sub":"tenant-user","client_id":"emda-web",
+            "expires_unix_seconds":4102444800_u64,"projects":{"alpha":"manage_read"}}]
+    });
+    fs::write(&accounts, identities.to_string()).unwrap();
     fs::write(
         &gateway,
         json!({
@@ -1600,9 +1674,97 @@ fn remote_key_gateway_requires_client_certificate_and_management_grant() {
         "operation":{"op":"issue","id":"reader","role":"read","expires_unix_seconds":4102444700_u64}
     }).to_string());
     assert_eq!(minted["result"]["token"].as_str().unwrap().len(), 64);
+
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .unwrap()
+        .as_secs();
+    let claims = json!({"iss":"https://issuer.example","aud":["emda-management"],
+        "sub":"tenant-user","client_id":"emda-web","jti":"token-1","iat":now,"exp":now+300});
+    let sign = |typ: &str, claims: &Value| {
+        let header = json!({"typ":typ,"alg":"RS256","kid":"issuer-1"});
+        let signed = format!(
+            "{}.{}",
+            BASE64URL.encode(header.to_string()),
+            BASE64URL.encode(claims.to_string())
+        );
+        fs::write(root.join("token-input"), &signed).unwrap();
+        let output = Command::new("openssl")
+            .current_dir(root)
+            .args(["dgst", "-sha256", "-sign", "issuer.key", "token-input"])
+            .output()
+            .unwrap();
+        assert!(output.status.success());
+        format!("{signed}.{}", BASE64URL.encode(output.stdout))
+    };
+    let oauth = |project: &str, token: &str| {
+        json!({"project":project,"token":token,"operation":{"op":"list"}}).to_string()
+    };
+    let jwt = sign("at+jwt", &claims);
+    assert!(send(&mut connect(false, false), oauth("alpha", &jwt)).is_err());
+    assert_eq!(roundtrip(available(), oauth("alpha", &jwt))["ok"], true);
+    assert_eq!(
+        roundtrip(available(), oauth("beta", &jwt)),
+        error("forbidden")
+    );
+    assert_eq!(
+        roundtrip(available(), oauth("alpha", &sign("JWT", &claims))),
+        error("unauthorized")
+    );
+    let (signed, signature) = jwt.rsplit_once('.').unwrap();
+    let mut signature = BASE64URL.decode(signature).unwrap();
+    signature[0] ^= 1;
+    let tampered = format!("{signed}.{}", BASE64URL.encode(signature));
+    assert_eq!(
+        roundtrip(available(), oauth("alpha", &tampered)),
+        error("unauthorized")
+    );
+    for (claim, invalid) in [
+        ("iss", json!("https://other.example")),
+        ("aud", json!("other")),
+        ("sub", json!("unknown")),
+        ("client_id", json!("other-client")),
+        ("exp", json!(now)),
+        ("nbf", json!(now + 600)),
+        ("exp", json!(now + 601)),
+    ] {
+        let mut bad = claims.clone();
+        bad[claim] = invalid;
+        assert_eq!(
+            roundtrip(available(), oauth("alpha", &sign("at+jwt", &bad))),
+            error("unauthorized"),
+            "{claim}"
+        );
+    }
+    let issue = |role: &str, expiry| {
+        json!({"project":"alpha","token":jwt,
+        "operation":{"op":"issue","id":"federated-reader","role":role,
+            "expires_unix_seconds":expiry}})
+        .to_string()
+    };
+    assert_eq!(
+        roundtrip(available(), issue("write", now + 120)),
+        error("forbidden")
+    );
+    assert_eq!(
+        roundtrip(available(), issue("read", now + 301)),
+        error("invalid_request")
+    );
+    assert_eq!(roundtrip(available(), issue("read", now + 120))["ok"], true);
+
     assert!(manage(&["revoke", "operator"]).status.success());
     assert_eq!(
         roundtrip(available(), body(&token, "alpha")),
+        error("unauthorized")
+    );
+    assert_eq!(roundtrip(available(), oauth("alpha", &jwt))["ok"], true);
+    let mut identities: Value = serde_json::from_slice(&fs::read(&accounts).unwrap()).unwrap();
+    identities["federation"]["subjects"] = json!([]);
+    let replacement = root.join("accounts-new.json");
+    fs::write(&replacement, identities.to_string()).unwrap();
+    fs::rename(&replacement, &accounts).unwrap();
+    assert_eq!(
+        roundtrip(available(), oauth("alpha", &jwt)),
         error("unauthorized")
     );
 }

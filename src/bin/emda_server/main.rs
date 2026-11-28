@@ -191,7 +191,6 @@ const MAX_CONFIG_BYTES: u64 = 1024 * 1024;
 fn read_json_file<T: serde::de::DeserializeOwned>(
     path: &Path,
 ) -> Result<T, Box<dyn std::error::Error>> {
-    let mut bytes = Vec::new();
     use rustix::fs::{Mode, OFlags};
     let file = File::from(rustix::fs::open(
         path,
@@ -201,6 +200,11 @@ fn read_json_file<T: serde::de::DeserializeOwned>(
     if !file.metadata()?.is_file() {
         return Err("configuration must be a regular file".into());
     }
+    read_json(file)
+}
+
+fn read_json<T: serde::de::DeserializeOwned>(file: File) -> Result<T, Box<dyn std::error::Error>> {
+    let mut bytes = Vec::new();
     file.take(MAX_CONFIG_BYTES + 1).read_to_end(&mut bytes)?;
     if bytes.len() as u64 > MAX_CONFIG_BYTES {
         return Err("configuration exceeds 1 MiB".into());

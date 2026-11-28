@@ -55,6 +55,13 @@ pub(crate) struct JoinSelect {
     cached_plan: RwLock<Option<Arc<JoinPlan>>>,
 }
 
+impl JoinSelect {
+    pub(crate) fn stored_tables(&self) -> Option<impl Iterator<Item = &str>> {
+        (self.source.is_none() && self.tables.iter().all(|table| table.query.is_none()))
+            .then(|| self.tables.iter().map(|table| table.name.as_str()))
+    }
+}
+
 impl Clone for JoinSelect {
     fn clone(&self) -> Self {
         Self {

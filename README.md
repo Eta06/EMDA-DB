@@ -95,7 +95,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
   serves authenticated SQL, document and key-value operations and can close
   idle project stores. The Linux systemd deployment adds per-project process
   isolation. Managed scale-to-zero, replication and failover are in development.
-- **Platforms and clients.** Windows and language SDKs are planned.
+- **Platforms and clients.** Rust, Node.js and Python clients share the service protocol. Windows support is planned. See the [SDK guide](sdk/README.md).
 
 ## Milestones
 

@@ -1,0 +1,109 @@
+import assert from 'node:assert/strict';
+import { execFileSync, spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { once } from 'node:events';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { createInterface } from 'node:readline';
+import { createServer } from 'node:tls';
+import { test } from 'node:test';
+import { Client, ConnectError, ResponseUnknownError, ServerError } from './index.js';
+
+test('Node client exercises all service models over hybrid TLS', { timeout: 20_000 }, async (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'emda-node-'));
+  let process;
+  t.after(async () => {
+    if (process && process.exitCode === null && process.signalCode === null) {
+      process.kill('SIGTERM');
+      await once(process, 'exit');
+    }
+    rmSync(directory, { recursive: true, force: true });
+  });
+  const dataRoot = join(directory, 'projects');
+  mkdirSync(dataRoot, { mode: 0o700 });
+  const cert = join(directory, 'cert.pem');
+  const key = join(directory, 'key.pem');
+  const tlsConfig = join(directory, 'tls.cnf');
+  writeFileSync(tlsConfig, `[req]
+distinguished_name=dn
+prompt=no
+x509_extensions=extensions
+[dn]
+CN=localhost
+[extensions]
+subjectAltName=DNS:localhost
+basicConstraints=critical,CA:FALSE
+keyUsage=critical,digitalSignature
+extendedKeyUsage=serverAuth
+`);
+  execFileSync('openssl', [
+    'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1',
+    '-config', tlsConfig, '-keyout', key, '-out', cert,
+  ], { stdio: 'ignore' });
+  const token = '01'.repeat(32);
+  const config = join(directory, 'server.json');
+  writeFileSync(config, JSON.stringify({
+    bind: '127.0.0.1:0', data_root: dataRoot, tls_cert: cert, tls_key: key,
+    max_connections: 8, timeout_ms: 3000, projects: [{
+      id: 'app', max_in_flight: 4, max_live_keys_per_store: 128,
+      data_log_bytes: 65536, sql_log_bytes: 65536, credentials: [{
+        id: 'operator', role: 'admin', expires_unix_seconds: 4102444800,
+        token_sha256: createHash('sha256').update(Buffer.from(token, 'hex')).digest('hex'),
+      }],
+    }],
+  }));
+
+  process = spawn(resolve(globalThis.process.env.EMDA_SERVER ?? '../../target/debug/emda-server'),
+    [config], { stdio: ['ignore', 'pipe', 'inherit'] });
+  const lines = createInterface({ input: process.stdout });
+  const [ready] = await Promise.race([
+    once(lines, 'line'),
+    once(process, 'exit').then(([status]) => { throw Error(`Server exited during startup (${status})`); }),
+  ]);
+  lines.close();
+  const match = /^READY 127\.0\.0\.1:(\d+)$/.exec(ready);
+  assert.ok(match);
+  const options = {
+    host: '127.0.0.1', port: Number(match[1]), serverName: 'localhost',
+    project: 'app', credential: 'operator', token, ca: readFileSync(cert),
+  };
+  const client = new Client(options);
+  assert.equal((await client.projectStatus()).storage, 'open');
+  assert.equal(await client.kvGet('key'), null);
+  const bytes = Buffer.from([0, 1, 255]);
+  await client.kvPut('key', bytes);
+  assert.deepEqual(await client.kvGet('key'), bytes);
+  await client.kvDelete('key');
+  assert.equal(await client.kvGet('key'), null);
+  await client.documentCreate('people', { fields: [] });
+  await client.documentInsert('people', '1', { name: 'Emir' });
+  assert.deepEqual(await client.documentGet('people', '1'), { name: 'Emir' });
+  await client.documentReplace('people', '1', { name: 'Pınar' });
+  assert.deepEqual(await client.documentGet('people', '1'), { name: 'Pınar' });
+  await client.documentDelete('people', '1');
+  assert.equal(await client.documentGet('people', '1'), null);
+  await client.sql('CREATE TABLE measurements (id INT PRIMARY KEY, reading INT)');
+  await client.sql('INSERT INTO measurements VALUES (?, ?), (?, ?)', [
+    1, 9223372036854775807n, 2, -9223372036854775808n,
+  ]);
+  assert.deepEqual((await client.sql('SELECT reading FROM measurements ORDER BY id')).rows,
+    [[9223372036854775807n], [-9223372036854775808n]]);
+  assert.throws(() => client.sql('SELECT ?', [Number.MAX_SAFE_INTEGER + 1]), RangeError);
+  await assert.rejects(new Client({ ...options, token: '02'.repeat(32) }).projectStatus(),
+    (error) => error instanceof ServerError && error.code === 'unauthorized');
+  await assert.rejects(new Client({ ...options, serverName: 'invalid.example' }).projectStatus(), ConnectError);
+
+  const partial = createServer({
+    cert: options.ca, key: readFileSync(key), minVersion: 'TLSv1.3',
+    ecdhCurve: 'X25519MLKEM768', ciphers: 'TLS_AES_256_GCM_SHA384',
+  }, (socket) => {
+    socket.on('error', () => socket.destroy());
+    socket.once('data', () => socket.end(Buffer.from([0, 0, 0, 8, 0x7b])));
+  });
+  partial.listen(0, '127.0.0.1');
+  await once(partial, 'listening');
+  t.after(() => new Promise((done) => partial.close(done)));
+  await assert.rejects(new Client({ ...options, port: partial.address().port }).projectStatus(),
+    ResponseUnknownError);
+});
