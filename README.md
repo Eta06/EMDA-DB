@@ -5,10 +5,9 @@
 [![Version 0.2.0, development](https://img.shields.io/badge/version-0.2.0%20development-orange.svg)](docs/VERSIONING.md)
 [![MSRV 1.85](https://img.shields.io/badge/rust-1.85%2B-informational.svg)](Cargo.toml)
 
-EMDA-DB is an embedded Rust database for **macOS and Linux**. One durable,
-transactional storage engine serves three interfaces inside your
-application: ordered byte keys, indexed JSON documents, and a documented
-SQL subset.
+EMDA-DB is a Rust database for **macOS and Linux**, available as an embedded
+library or a standalone network service. Its transactional engine supports
+ordered byte keys, indexed JSON documents, and a documented SQL subset.
 
 **Experimental development version.** There is no release yet. Build from
 source to try it; the Rust API and disk formats can change before a stable
@@ -86,15 +85,22 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
   backup and restore, checkpoint-backed stores, and retained storage with
   quota-aware rotation. The [storage contract](docs/STORAGE_TRANSACTION_CONTRACT.md)
   defines acknowledgement, uncertain outcomes and filesystem requirements.
+- **Self-hosted service.** [EMDA-DB Server](docs/SELF_HOSTED_SERVER.md) serves
+  authenticated KV, document and SQL requests over hybrid TLS. Linux
+  deployments support isolated project workers, request and disk limits,
+  scoped credentials, and bounded backup maintenance.
+- **Harbor.** The experimental [managed service](deploy/harbor/README.md)
+  gates project wake on authentication and routes to an isolated worker.
+  A private-fleet drill recovered acknowledged data after fencing the old
+  worker. Production high availability is in development.
 
 ## Being built now
 
-- **SQL expansion.** More join, subquery and migration forms, continued
-  query performance work, and server access.
-- **Service and operations.** The experimental [self-hosted server](docs/SELF_HOSTED_SERVER.md)
-  serves authenticated SQL, document and key-value operations and can close
-  idle project stores. The Linux systemd deployment adds per-project process
-  isolation. Managed scale-to-zero, replication and failover are in development.
+- **SQL expansion.** More join, subquery and migration forms and continued
+  query performance work.
+- **Replication and operations.** Independent encrypted backup storage,
+  verification and restore are implemented. Replication, production
+  failover, and rolling upgrades are in development.
 - **Platforms and clients.** Rust, Node.js and Python clients share the service protocol. Windows support is planned. See the [SDK guide](sdk/README.md).
 
 ## Milestones
@@ -103,27 +109,24 @@ Progress on `main` on 2026-11-28, from [roadmap progress](docs/ROADMAP_PROGRESS.
 
 | Step | Area | Progress |
 | --- | --- | ---: |
-| 1 | Correctness and foundations | 99% |
-| 2 | Durable storage and core operations | 99% |
-| 3 | Document model and queries | 99% |
+| 1 | Correctness and foundations | 100% |
+| 2 | Durable storage and core operations | 100% |
+| 3 | Document model and queries | 100% |
 | 4 | Embedded SQL subset | 100% |
-| 5 | Secure service and project isolation | ~99% |
+| 5 | Secure service and project isolation | 100% |
 | 6 | Performance and scalability | 60% |
 | 7 | Replication and operations | 20% |
 | 8 | Broader features and tooling | 10% |
 
-Steps 1–3 count checked items in their acceptance checklists: 415 of 419.
-Three open items wait on the network service of step 5, and one is the
-standing obligation to keep the storage contract current. Steps 4–8 score each roadmap
-milestone as delivered, partly tested or not started. The percentages
-track evidence against the [roadmap](docs/ROADMAP.md). They are not
-effort estimates or a statement of release readiness.
+Steps 1–3 cover all 419 items in their acceptance checklists. Steps 4 and
+5 cover the documented SQL subset and service exit criteria. Percentages
+describe evidence against the [roadmap](docs/ROADMAP.md). The storage
+contract remains a requirement for future changes.
 
 ## How it compares
 
-EMDA-DB is an embedded library, like SQLite, and unlike the PostgreSQL,
-MySQL, MariaDB, MongoDB and Redis servers. It is not wire- or
-dialect-compatible with any of them, and its SQL is a bounded subset. The
+EMDA-DB supports embedded and client–server deployment. The server uses
+the EMDA protocol, and SQL follows the documented subset. The
 [feature comparison](docs/FEATURE_COMPARISON.md) compares operations and
 deployment models, with sources.
 
@@ -163,10 +166,14 @@ historical document and byte-key baselines.
   recovered all 497 acknowledged atomic batches.
   [Power-cut test](benchmarks/results/2026-11-26-physical-power-cut/README.md)
 - **Off-host restore.** A backup made on macOS restored and verified on a
-  separate Linux host.
+  separate Linux host. A later encrypted restore from AtlasServer to
+  RyzenServer verified the destination's storage limit.
   [Restore test](benchmarks/results/2026-11-26-offhost-store-backup-restore/README.md)
+- **Harbor handoff.** AtlasServer recovered acknowledged KV, document and
+  SQL data after a Raspberry Pi worker lost write access to its disk.
+  [Fleet drill](docs/SCALE_TO_ZERO.md#multi-host-ownership-contract)
 
-These are single runs on one configuration each.
+Each drill covers its documented configuration and failure conditions.
 
 ## Project records
 
