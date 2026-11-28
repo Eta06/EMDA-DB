@@ -215,6 +215,19 @@ This exercise used a test fence adapter and a dedicated gateway
 credential. Production gateway isolation and full host-loss
 qualification remain open.
 
+A follow-up used the packaged systemd export inside a dedicated Linux
+VM with no host mounts. The gateway flushed data into the three-node
+Ceph pool. Harbor rejected the transfer while the independent power
+proof was unavailable. The external host-fencer then forced the VM
+off through its hypervisor, confirmed the stopped state, and revoked
+its CephX identity. The packaged retirement helper blocklisted the
+recorded session. After a lost claim reply, a higher controller term
+reconciled epoch 2 without repeating the power fence. AtlasServer
+reopened the acknowledged data and flushed a new write while the old
+VM remained stopped. This verifies full loss of the gateway VM.
+Deployment on physical gateways still requires qualification of the
+site's independent power controller.
+
 The manifest-driven rollout command exercised two local project routes
 through Harbor ingress. It moved the canary before the second project,
 then rolled both back in reverse order. In a cross-version run, workers

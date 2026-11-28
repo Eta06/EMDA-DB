@@ -15,6 +15,7 @@ import uuid
 from ebs_lifecycle import LifecycleError, lock_volume
 from fleet_lifecycle import valid_id
 from route import read_private
+from term_provider import backend_command, matches
 
 
 LIMIT = 8192
@@ -77,11 +78,11 @@ def sync_receipt(path, receipt):
         os.close(fd)
 
 
-def retire(directory, config, request, fence):
+def retire(directory, config, request, fence, power_off=None):
     validate_request(config, request)
     project, worker, epoch = (request[key] for key in ("project", "worker", "epoch"))
     instance = f"{project}.{worker}"
-    with lock_volume(directory, instance):
+    with lock_volume(directory, instance) as guard:
         fence.verify_image()
         receipt_path = directory / (instance + ".retirement")
         identity = {"fsid": config["fsid"], "image_id": config["image_id"], "epoch": epoch}
@@ -102,7 +103,12 @@ def retire(directory, config, request, fence):
         else:
             # A previous replacement may have returned before its directory sync.
             sync_receipt(receipt_path, None)
-        fence.stop(instance)
+        if power_off is None:
+            fence.stop(instance)
+        else:
+            proof = power_off({**request, "action": "power_off"}, guard)
+            if not matches(proof, epoch, worker) or proof["active"]:
+                raise LifecycleError("Independent gateway power fence was not confirmed")
         after = fence.watcher()
         address = receipt["address"]
         if after is not None and after != address:
@@ -172,16 +178,20 @@ def main():
     parser.add_argument("config", type=Path)
     parser.add_argument("directory", type=Path)
     parser.add_argument("--timeout", type=int, default=30)
+    parser.add_argument("--host-fencer", type=Path, help="independent gateway power fencing executable")
     args = parser.parse_args()
     if not 1 <= args.timeout <= 300:
         parser.error("invalid retirement timeout")
     deadline = time.monotonic() + args.timeout
 
-    def run(command):
+    def remaining():
         left = deadline - time.monotonic()
         if left <= 0:
             raise LifecycleError("Ceph retirement deadline expired")
-        result = subprocess.run(command, timeout=left, check=True, stdin=subprocess.DEVNULL,
+        return left
+
+    def run(command):
+        result = subprocess.run(command, timeout=remaining(), check=True, stdin=subprocess.DEVNULL,
                                 stdout=subprocess.PIPE, stderr=subprocess.DEVNULL)
         if len(result.stdout) > LIMIT:
             raise LifecycleError("Ceph retirement response exceeded its limit")
@@ -192,8 +202,15 @@ def main():
         incoming = sys.stdin.buffer.read(LIMIT + 1)
         if len(incoming) > LIMIT:
             raise LifecycleError("Ceph retirement request exceeds its limit")
-        print(json.dumps(retire(args.directory, config, json.loads(incoming), CephFence(config, run))),
-              flush=True)
+        power_off = None
+        if args.host_fencer:
+            fencer = backend_command(args.host_fencer)
+
+            def power_off(request, guard):
+                return fencer(request, remaining(), guard)
+
+        result = retire(args.directory, config, json.loads(incoming), CephFence(config, run), power_off)
+        print(json.dumps(result), flush=True)
     except (LifecycleError, OSError, ValueError, subprocess.SubprocessError):
         print("Ceph gateway retirement could not be confirmed.", file=sys.stderr)
         return 1

@@ -43,6 +43,24 @@ class CephGatewayFenceTest(unittest.TestCase):
         fence.stop.assert_called_once_with("library.alpha")
         fence.blocklist.assert_not_called()
 
+    def test_independent_power_fence_must_confirm_the_same_owner_and_epoch(self):
+        address = "127.0.0.41:0/53"
+        fence = Mock()
+        fence.watcher.side_effect = [address, None]
+        power_off = Mock(return_value={"epoch": 2, "owner": "alpha", "active": False})
+        with self.assertRaisesRegex(LifecycleError, "power fence was not confirmed"):
+            retire(self.directory, self.config, self.request, fence, power_off)
+        fence.stop.assert_not_called()
+        fence.blocklist.assert_not_called()
+        self.assertEqual(power_off.call_args.args[0], self.request | {"action": "power_off"})
+        self.assertIsInstance(power_off.call_args.args[1], int)
+
+        power_off.return_value = {"epoch": 1, "owner": "alpha", "active": False}
+        self.assertEqual(retire(self.directory, self.config, self.request, fence, power_off),
+                         power_off.return_value)
+        fence.stop.assert_not_called()
+        fence.blocklist.assert_called_once_with(address)
+
     def test_requires_safe_service_stop_policy(self):
         run = Mock(return_value=b"LoadState=loaded\nKillMode=process\nRestart=no\nSendSIGKILL=yes\n")
         with self.assertRaisesRegex(LifecycleError, "stop policy"):

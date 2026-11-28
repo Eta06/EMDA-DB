@@ -292,6 +292,24 @@ readiness deadlines for the chosen deployment. Gateway-host failover
 requires an independent fence for the unavailable host before another
 gateway can serve this image.
 
+For gateway-host failover, run the retirement helper on the independent
+storage control host and pass `--host-fencer /absolute/path/to/fencer`.
+The trusted executable receives the project, previous worker and epoch
+in a JSON request with action `power_off`. It must power off the
+previous gateway through an independently reachable management plane,
+verify the stopped state and keep it fenced until deliberate
+readmission. An already stopped and fenced gateway must be safe to
+confirm again. Use a dedicated gateway machine or VM for this operation
+so fencing one project cannot shut down unrelated projects.
+
+On confirmation, the executable returns the same `epoch`, the previous
+worker as `owner`, and `active: false`. An unverified power state must
+fail the operation. The helper persists the old
+Ceph session first and waits for the external confirmation before
+blocklisting it. The replacement storage claim remains gated until
+both actions succeed. A production host-fencer must be provisioned for
+the site's hypervisor or hardware management interface.
+
 ## Optional EC2/EBS controller
 
 The operator controller runs `status`, `sleep`, `wake` and `move` for a
