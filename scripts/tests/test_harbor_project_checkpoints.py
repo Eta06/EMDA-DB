@@ -52,6 +52,10 @@ class ProjectCheckpointTests(unittest.TestCase):
             catalog = Catalog(catalog_dir, call)
             with patch("project_checkpoints.time.time_ns", side_effect=[100, 200, 300]):
                 self.assertEqual(catalog.tick(followers, fetch, 2, 1000)["status"], "waiting")
+                with patch("project_checkpoints.time.time_ns", return_value=110):
+                    status = catalog.status(followers, 30)
+                self.assertEqual(status["status"], "no_recovery_point")
+                self.assertEqual(status["followers"]["sql"]["bytes_behind_target"], 3)
                 with self.assertRaisesRegex(LifecycleError, "No retained checkpoint"):
                     catalog.restore(100, root / "restore", root / "key", 100, 1000)
                 followers[1].publish(0, 8)
@@ -71,6 +75,19 @@ class ProjectCheckpointTests(unittest.TestCase):
                                  {"observed_at_ns": 200})
                 with self.assertRaisesRegex(LifecycleError, "No retained checkpoint"):
                     catalog.restore(199, root / "restore", root / "key", 100, 1000)
+
+            for now, expected in [(295, "clock_regressed"), (320, "ready"),
+                                  (321, "recovery_point_stale")]:
+                with patch("project_checkpoints.time.time_ns", return_value=now):
+                    status = catalog.status(followers, 20, scan_cap=1000)
+                self.assertEqual(status["status"], expected)
+                self.assertEqual(status["latest_age_ns"], now - 300)
+                self.assertEqual(status["retained"], 2)
+                self.assertEqual(status["followers"]["sql"]["bytes_behind_target"], 0)
+                self.assertEqual(commands[-1][0], "encrypted-project-checkpoint-verify")
+            verification_fails = True
+            with self.assertRaisesRegex(LifecycleError, "mismatched lineage"):
+                catalog.status(followers, 20, scan_cap=1000)
 
             for follower in followers:
                 follower.archive(0).unlink()

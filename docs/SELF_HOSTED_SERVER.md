@@ -861,6 +861,24 @@ point while the followers lagged. It then restored that point from
 later archives, excluded subsequent KV and SQL writes, retained two
 pairs, and rejected a request for the pruned point.
 
+Use the catalog's health check to alert on a missing or stale recovery
+point. The JSON includes checkpoint age, the pending checkpoint time,
+each follower's distance from the selected checkpoint, and free bytes on
+the catalog filesystem.
+
+```sh
+python3 deploy/harbor/project_checkpoints.py ./catalog ./emda-server \
+  ./archive.key 268435456 status ./data-replica ./sql-replica 67108864 300
+```
+
+Exit status 2 means the recovery point is missing, older than the
+configured age, or ahead of the receiver's clock. Exit status 1 means
+the check failed. Add `--verify` during a scheduled scrub to revalidate
+both archives for the latest retained point within the scan budget.
+Follower distance is measured against the pending checkpoint when one
+exists and against the latest retained point otherwise. A zero distance
+indicates that a follower reached that checkpoint.
+
 ### Encrypt a standalone checkpoint
 
 To export an encrypted index checkpoint without a plaintext staging file,
