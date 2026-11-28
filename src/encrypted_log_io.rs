@@ -11,6 +11,7 @@ use std::path::Path;
 use zeroize::Zeroizing;
 
 pub(crate) const MAGIC: &[u8; 8] = b"EMDALAE1";
+const CHECKPOINT_MAGIC: &[u8; 8] = b"EMDACPE1";
 const HEADER: usize = 40;
 const CHUNK: usize = 64 * 1024;
 const MAX_FRAMES: usize = 1_000_000;
@@ -79,21 +80,38 @@ impl EncryptedLogIo {
         master: &[u8; 32],
         max_log_bytes: Option<u64>,
     ) -> io::Result<(Self, aead::LessSafeKey)> {
-        let mut file = open_file(path, create, true)?;
+        let file = open_file(path, create, true)?;
+        Self::open_format(file, create, master, max_log_bytes, MAGIC)
+    }
+
+    pub(crate) fn checkpoint(file: File, create: bool, master: &[u8; 32]) -> io::Result<Self> {
+        Self::open_format(file, create, master, None, CHECKPOINT_MAGIC).map(|(file, _)| file)
+    }
+
+    fn open_format(
+        mut file: File,
+        create: bool,
+        master: &[u8; 32],
+        max_log_bytes: Option<u64>,
+        magic: &[u8; 8],
+    ) -> io::Result<(Self, aead::LessSafeKey)> {
         let mut header = [0; HEADER];
         if create {
-            header[..8].copy_from_slice(MAGIC);
+            header[..8].copy_from_slice(magic);
             rand::fill(&mut header[8..]).map_err(|_| crypto_error())?;
             file.write_all(&header)?;
         } else {
             FileExt::read_exact_at(&file, &mut header, 0)?;
-            if &header[..8] != MAGIC {
-                return Err(record::invalid_data(
-                    "encrypted store requires its own log format",
-                ));
+            if &header[..8] != magic {
+                return Err(record::invalid_data("unexpected encrypted file format"));
             }
         }
-        let key = derive_key(&header[8..], master, b"EMDA live log AES-GCM v1")?;
+        let context: &[u8] = if magic == MAGIC {
+            b"EMDA live log AES-GCM v1"
+        } else {
+            b"EMDA checkpoint AES-GCM v1"
+        };
+        let key = derive_key(&header[8..], master, context)?;
         let marker_key = derive_key(&header[8..], master, b"EMDA live marker AES-GCM v1")?;
         let length = file.metadata()?.len();
         let mut state = State {

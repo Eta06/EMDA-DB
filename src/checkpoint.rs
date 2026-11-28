@@ -11,6 +11,9 @@ use std::io::{self, BufReader, BufWriter, Read, Write};
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+#[cfg(feature = "encrypted-backup")]
+use crate::{encrypted_log_io::EncryptedLogIo, log_io::LogIo};
+
 const MAGIC: &[u8; 8] = b"EMDAIDX1";
 const HEADER_BYTES: u64 = 68;
 const DIGEST_BYTES: u64 = 32;
@@ -471,35 +474,8 @@ pub(crate) fn create_with_hooks(
     } = verified_log;
     let parent = backup::parent_directory(destination)?;
     let (mut staging, mut temp) = crate::staging::Stage::file(parent)?;
-    let checkpoint_digest: [u8; 32];
-    {
-        let mut out = BufWriter::new(&mut temp);
-        let mut digest = Sha256::new();
-        write_checked(&mut out, &mut digest, MAGIC)?;
-        write_checked(&mut out, &mut digest, &prefix.to_le_bytes())?;
-        let count =
-            u64::try_from(index.len()).map_err(|_| io::Error::other("index count overflow"))?;
-        write_checked(&mut out, &mut digest, &count.to_le_bytes())?;
-        let peak = u64::try_from(peak).map_err(|_| io::Error::other("index peak overflow"))?;
-        write_checked(&mut out, &mut digest, &peak.to_le_bytes())?;
-        write_checked(&mut out, &mut digest, &RECORD_CODEC_VERSION.to_le_bytes())?;
-        write_checked(&mut out, &mut digest, &log_digest)?;
-        for (key, location) in index {
-            record::validate_key(key)?;
-            let key_len =
-                u16::try_from(key.len()).map_err(|_| io::Error::other("index key too long"))?;
-            let value_len = u32::try_from(location.length)
-                .map_err(|_| io::Error::other("index value too large"))?;
-            write_checked(&mut out, &mut digest, &key_len.to_le_bytes())?;
-            write_checked(&mut out, &mut digest, key)?;
-            write_checked(&mut out, &mut digest, &location.offset.to_le_bytes())?;
-            write_checked(&mut out, &mut digest, &value_len.to_le_bytes())?;
-            write_checked(&mut out, &mut digest, &location.checksum.to_le_bytes())?;
-        }
-        checkpoint_digest = digest.finalize().into();
-        out.write_all(&checkpoint_digest)?;
-        out.flush()?;
-    }
+    let checkpoint_digest =
+        write_index(BufWriter::new(&mut temp), index, peak, prefix, log_digest)?;
     temp.sync_all()?;
     // Both the live index and the staged checkpoint are strictly ordered.
     // Compare entries in place and let readback finish all digest checks
@@ -539,6 +515,179 @@ pub(crate) fn create_with_hooks(
     })?;
     staging.publication_synchronized();
     Ok(checkpoint_digest)
+}
+
+fn write_index(
+    mut out: impl Write,
+    index: &BTreeMap<Vec<u8>, ValueLocation>,
+    peak: usize,
+    prefix: u64,
+    log_digest: [u8; 32],
+) -> io::Result<[u8; 32]> {
+    let mut digest = Sha256::new();
+    write_checked(&mut out, &mut digest, MAGIC)?;
+    write_checked(&mut out, &mut digest, &prefix.to_le_bytes())?;
+    let count = u64::try_from(index.len()).map_err(|_| io::Error::other("index count overflow"))?;
+    write_checked(&mut out, &mut digest, &count.to_le_bytes())?;
+    let peak = u64::try_from(peak).map_err(|_| io::Error::other("index peak overflow"))?;
+    write_checked(&mut out, &mut digest, &peak.to_le_bytes())?;
+    write_checked(&mut out, &mut digest, &RECORD_CODEC_VERSION.to_le_bytes())?;
+    write_checked(&mut out, &mut digest, &log_digest)?;
+    for (key, location) in index {
+        record::validate_key(key)?;
+        let key_len =
+            u16::try_from(key.len()).map_err(|_| io::Error::other("index key too long"))?;
+        let value_len = u32::try_from(location.length)
+            .map_err(|_| io::Error::other("index value too large"))?;
+        write_checked(&mut out, &mut digest, &key_len.to_le_bytes())?;
+        write_checked(&mut out, &mut digest, key)?;
+        write_checked(&mut out, &mut digest, &location.offset.to_le_bytes())?;
+        write_checked(&mut out, &mut digest, &value_len.to_le_bytes())?;
+        write_checked(&mut out, &mut digest, &location.checksum.to_le_bytes())?;
+    }
+    let checkpoint_digest: [u8; 32] = digest.finalize().into();
+    out.write_all(&checkpoint_digest)?;
+    out.flush()?;
+    Ok(checkpoint_digest)
+}
+
+#[cfg(feature = "encrypted-backup")]
+pub(crate) fn create_encrypted(
+    log: &Log,
+    index: &BTreeMap<Vec<u8>, ValueLocation>,
+    destination: &Path,
+    key: &[u8; 32],
+    tracker: &crate::publication_outcome::Tracker,
+) -> io::Result<[u8; 32]> {
+    if log.is_legacy() {
+        return Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "checkpoint requires a witnessed store",
+        ));
+    }
+    let (peak, verified_log) = log.verify_checkpoint_index(index)?;
+    let prefix = verified_log.length;
+    let parent = backup::available_parent_directory(destination)?;
+    let (mut stage, file) = crate::staging::Stage::file(parent)?;
+    let encrypted = EncryptedLogIo::checkpoint(file, true, key)?;
+    let digest = write_index(
+        BufWriter::with_capacity(CHUNK, EncryptedWriter(&encrypted)),
+        index,
+        peak,
+        prefix,
+        verified_log.digest,
+    )?;
+    encrypted.sync_data()?;
+    let mut expected = index.iter();
+    let verified = visit_index_reader(
+        encrypted_reader(&encrypted)?,
+        encrypted.len()?,
+        log.len()?,
+        prefix,
+        &digest,
+        IndexAdmission::default(),
+        |_, _, key, _, location| {
+            if expected.next().is_none_or(|(live_key, live_location)| {
+                live_key.as_slice() != key || *live_location != location
+            }) {
+                return Err(record::invalid_data("encrypted checkpoint index changed"));
+            }
+            Ok(())
+        },
+    )?;
+    if verified.prefix != prefix || verified.peak != peak || expected.next().is_some() {
+        return Err(record::invalid_data(
+            "encrypted checkpoint verification mismatch",
+        ));
+    }
+    verify_log_prefix(log, &verified)?;
+    check_checkpoint_length(log, prefix)?;
+    log.verify_witness()?;
+    tracker.begin_publication();
+    stage.publish(destination)?;
+    crate::directory::sync_existing(parent)?;
+    stage.publication_synchronized();
+    Ok(digest)
+}
+
+#[cfg(feature = "encrypted-backup")]
+pub(crate) fn load_encrypted(
+    path: &Path,
+    log: &Log,
+    witness_boundary: u64,
+    max_live_keys: Option<usize>,
+    digest: &[u8; 32],
+    key: &[u8; 32],
+) -> io::Result<Loaded> {
+    let encrypted = EncryptedLogIo::checkpoint(open_index_file(path)?, false, key)?;
+    let mut index = BTreeMap::new();
+    let verified = visit_index_reader(
+        encrypted_reader(&encrypted)?,
+        encrypted.len()?,
+        log.len()?,
+        witness_boundary,
+        digest,
+        IndexAdmission {
+            max_live_keys,
+            ..Default::default()
+        },
+        |_, _, key, _, location| {
+            index.insert(key.to_vec(), location);
+            Ok(())
+        },
+    )?;
+    let log_hasher = verify_log_prefix(log, &verified)?;
+    Ok(Loaded {
+        prefix: verified.prefix,
+        index,
+        peak: verified.peak,
+        log_hasher,
+    })
+}
+
+#[cfg(feature = "encrypted-backup")]
+struct EncryptedWriter<'a>(&'a EncryptedLogIo);
+
+#[cfg(feature = "encrypted-backup")]
+impl Write for EncryptedWriter<'_> {
+    fn write(&mut self, data: &[u8]) -> io::Result<usize> {
+        self.0.append_all(data)?;
+        Ok(data.len())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+#[cfg(feature = "encrypted-backup")]
+fn encrypted_reader(file: &EncryptedLogIo) -> io::Result<impl Read + '_> {
+    let length = file.len()?;
+    Ok(BufReader::with_capacity(
+        CHUNK,
+        EncryptedReader {
+            file,
+            length,
+            offset: 0,
+        },
+    ))
+}
+
+#[cfg(feature = "encrypted-backup")]
+struct EncryptedReader<'a> {
+    file: &'a EncryptedLogIo,
+    length: u64,
+    offset: u64,
+}
+
+#[cfg(feature = "encrypted-backup")]
+impl Read for EncryptedReader<'_> {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        let count = (self.length - self.offset).min(buffer.len() as u64) as usize;
+        self.file.read_exact_at(&mut buffer[..count], self.offset)?;
+        self.offset += count as u64;
+        Ok(count)
+    }
 }
 
 fn check_checkpoint_length(log: &Log, prefix: u64) -> io::Result<()> {
@@ -852,9 +1001,29 @@ pub(crate) fn visit_index_file(
     witness_boundary: u64,
     trusted_digest: &[u8; 32],
     admission: IndexAdmission<'_>,
-    mut visit: impl FnMut(u64, &[u8; 2], &[u8], &[u8; 16], ValueLocation) -> io::Result<()>,
+    visit: impl FnMut(u64, &[u8; 2], &[u8], &[u8; 16], ValueLocation) -> io::Result<()>,
 ) -> io::Result<VerifiedCheckpoint> {
     let length = file.metadata()?.len();
+    visit_index_reader(
+        PositionalReader::new(file, 0),
+        length,
+        log_length,
+        witness_boundary,
+        trusted_digest,
+        admission,
+        visit,
+    )
+}
+
+fn visit_index_reader(
+    source: impl Read,
+    length: u64,
+    log_length: u64,
+    witness_boundary: u64,
+    trusted_digest: &[u8; 32],
+    admission: IndexAdmission<'_>,
+    mut visit: impl FnMut(u64, &[u8; 2], &[u8], &[u8; 16], ValueLocation) -> io::Result<()>,
+) -> io::Result<VerifiedCheckpoint> {
     if admission.max_file_bytes.is_some_and(|max| length > max) {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -888,7 +1057,7 @@ pub(crate) fn visit_index_file(
             },
         ),
     )?;
-    let mut reader = BufReader::new(PositionalReader::new(file, 0).take(length));
+    let mut reader = BufReader::new(source.take(length));
     let mut digest = Sha256::new();
     let mut header = [0_u8; HEADER_BYTES as usize];
     read_checked(&mut reader, &mut digest, &mut header)?;

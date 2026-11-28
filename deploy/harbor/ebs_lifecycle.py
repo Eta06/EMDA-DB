@@ -66,7 +66,7 @@ class EbsProject:
             raise LifecycleError("Unexpected volume attachment")
         return attachment
 
-    def instance_state(self, worker):
+    def describe_instance(self, worker):
         reservations = self.request("describe-instances", "--instance-ids", worker)["Reservations"]
         instances = [instance for reservation in reservations for instance in reservation["Instances"]]
         if len(instances) != 1:
@@ -78,7 +78,10 @@ class EbsProject:
                 or instance["RootDeviceType"] != "ebs"
                 or instance["RootDeviceName"] == "/dev/sdf"):
             raise LifecycleError("Unexpected worker placement or root device")
-        return instance["State"]["Name"]
+        return instance
+
+    def instance_state(self, worker):
+        return self.describe_instance(worker)["State"]["Name"]
 
     def wait(self, read, done, allowed, label):
         while True:
@@ -117,11 +120,13 @@ class EbsProject:
             owner = attachment["InstanceId"] if attachment else None
             return {"owner": owner, "attachment": attachment["State"] if attachment else None,
                     "instance_state": self.instance_state(owner) if owner else None}
-        if action not in ("sleep", "wake", "move") or (
+        if action not in ("sleep", "wake", "move", "ensure") or (
                 action != "sleep" and worker not in self.config["workers"]):
             raise LifecycleError("Unknown action or project worker")
         mount = self.stable_attachment()
         owner = mount["InstanceId"] if mount else None
+        if action == "ensure" and owner is not None:
+            worker = owner
         if action == "sleep":
             if owner:
                 self.stop(owner)
@@ -161,7 +166,13 @@ class EbsProject:
         mount = self.describe_volume()
         if mount is None or mount["InstanceId"] != worker or mount["State"] != "attached":
             raise LifecycleError("Exclusive attachment could not be confirmed")
-        return {"owner": worker, "instance_state": "running"}
+        result = {"owner": worker, "instance_state": "running"}
+        if action == "ensure":
+            instance = self.describe_instance(worker)
+            if instance["State"]["Name"] != "running":
+                raise LifecycleError("Worker stopped before route validation")
+            result["host"] = instance["PrivateIpAddress"]
+        return result
 
 
 def load_config(path):
@@ -224,8 +235,11 @@ def lock_volume(directory, volume):
 def aws_call(region):
     def call(name, args, remaining):
         command = ["aws", "--no-cli-pager", "--region", region, "--output", "json", "ec2", name, *args]
-        result = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True,
-                                check=False, timeout=min(remaining, 30))
+        try:
+            result = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True,
+                                    check=False, timeout=min(remaining, 30))
+        except subprocess.TimeoutExpired as error:
+            raise LifecycleError(f"AWS {name} timed out. Inspect status before retrying.") from error
         if result.returncode:
             raise LifecycleError(f"AWS {name} failed. Inspect status before retrying.")
         return json.loads(result.stdout) if result.stdout.strip() else None

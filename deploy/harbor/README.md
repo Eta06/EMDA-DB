@@ -53,8 +53,53 @@ responses. The live EBS drill still needs a disposable project with two
 instances. On that fixture, write a unique record, move the project, wait
 for TLS readiness, verify the record on the replacement and confirm the
 old instance is stopped and detached. Repeat with interrupted controller
-calls and a guest that fails to shut down within the deadline. Automatic
-request-triggered routing and wake coordination remain open.
+calls and a guest that fails to shut down within the deadline. See the private routing entry point below.
 
 [AWS attachment reference](https://docs.aws.amazon.com/ebs/latest/userguide/ebs-attaching-volume.html)
 and [AWS detachment reference](https://docs.aws.amazon.com/ebs/latest/userguide/ebs-detaching-volume.html).
+
+## On-demand routing
+
+Run one router per project with Python 3.15 and the repository's Python SDK
+available on `PYTHONPATH`. The router holds the same exclusive volume lock
+as the lifecycle CLI. It wakes the attached owner on the first connection,
+or attaches to the configured preferred worker when the volume is free.
+It opens the route after an authenticated hybrid TLS status check confirms
+the worker has opened the project on a bounded volume. The client's TLS
+connection then passes through unchanged.
+
+Put the Unix socket in a private, controller-owned directory. Connect it
+to an ingress that authorizes the project before opening the socket.
+The worker still authenticates every database operation. Restrict access
+to the controller UID because opening the socket can incur a worker start.
+Use a dedicated admin credential for the readiness probe and keep its
+token in a private file. Use matching server names on that project's workers.
+
+A route configuration file has mode 0600 and contains these fields.
+
+```json
+{
+  "preferred_worker": "i-0123456789abcdef0",
+  "port": 7443,
+  "idle_seconds": 300,
+  "ready_timeout_seconds": 30,
+  "max_connections": 16,
+  "connection_seconds": 30,
+  "server_name": "library.internal",
+  "ca_file": "/etc/emda/library-ca.pem",
+  "probe_token_file": "/etc/emda/library-probe.token",
+  "probe_credential": "routing-probe"
+}
+```
+
+```sh
+PYTHONPATH=./sdk/python python3.15 deploy/harbor/route.py \
+  ./project.json ./route.json ./private/library.sock ./harbor-locks
+```
+
+Set `idle_seconds` to `null` to keep the worker running after its first
+wake. The idle timer waits for all admitted connections to finish.
+A failed route closes the client connection so normal SDK error and
+unknown-outcome handling still applies. A live route uses the current
+owner. To move it to another machine, drain the router, run the existing
+`move` command, and restart the router with the new owner in service.

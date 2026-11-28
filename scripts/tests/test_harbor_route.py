@@ -1,0 +1,101 @@
+import socket
+import sys
+import tempfile
+import threading
+import unittest
+from pathlib import Path
+
+from test_harbor_ebs_lifecycle import Provider
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "deploy" / "harbor"))
+from ebs_lifecycle import EbsProject, LifecycleError
+from route import Route, Server, remove_stale_socket
+
+
+class RoutingTest(unittest.TestCase):
+    def setUp(self):
+        self.provider = Provider()
+        self.provider.workers["alpha"] = "stopped"
+
+    def route(self, port, healthy, idle_seconds=5):
+        provider = self.provider
+        project = EbsProject(
+            {"project": "library", "volume": "volume", "workers": ["alpha", "beta"],
+             "zone": "zone", "timeout_seconds": 10, "max_volume_gib": 5},
+            provider.call, lambda: provider.clock, provider.pause,
+        )
+        settings = {"preferred_worker": "beta", "port": port, "max_connections": 2,
+                    "idle_seconds": idle_seconds, "connection_seconds": 2,
+                    "ready_timeout_seconds": 2}
+        return Route(project, settings, healthy, lambda: provider.clock, provider.pause)
+
+    def test_broker_wakes_existing_owner_and_relays_both_directions(self):
+        with tempfile.TemporaryDirectory() as directory, socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            listener.listen()
+            listener.settimeout(4)
+            probe_results = iter([False, True])
+            route = self.route(listener.getsockname()[1], lambda *_: next(probe_results))
+            address = str(Path(directory) / "route.sock")
+            with Server(address, route) as server:
+                server.timeout = 4
+                serving = threading.Thread(target=server.handle_request)
+                serving.start()
+                try:
+                    with socket.socket(socket.AF_UNIX) as client:
+                        client.settimeout(4)
+                        client.connect(address)
+                        client.sendall(b"probe")
+                        client.shutdown(socket.SHUT_WR)
+                        with listener.accept()[0] as worker:
+                            worker.settimeout(4)
+                            self.assertEqual(worker.recv(5), b"probe")
+                            self.assertEqual(worker.recv(1), b"")
+                            # In-flight work pins the worker despite the idle deadline.
+                            self.provider.clock += 6
+                            route.sleep_if_idle()
+                            self.assertEqual(self.provider.events, [("start-instances", "alpha")])
+                            worker.sendall(b"ready")
+                        self.assertEqual(client.recv(5), b"ready")
+                        self.assertEqual(client.recv(1), b"")
+                finally:
+                    serving.join(5)
+            self.provider.clock += 6
+            route.sleep_if_idle()
+            self.assertEqual(self.provider.events,
+                             [("start-instances", "alpha"), ("stop-instances", "alpha")])
+
+    def test_unready_worker_never_gets_a_route_and_retries_are_bounded(self):
+        route = self.route(12345, lambda *_: False)
+        with self.assertRaisesRegex(LifecycleError, "readiness expired"):
+            with route.connect():
+                self.fail("unready worker received a connection")
+        with self.assertRaisesRegex(LifecycleError, "retry delay"):
+            with route.connect():
+                self.fail("unexpected route during retry delay")
+        self.assertIsNone(route.endpoint)
+        self.assertEqual(route.active, 0)
+        self.assertEqual(self.provider.events, [("start-instances", "alpha")])
+
+    def test_always_on_leaves_the_worker_running(self):
+        route = self.route(12345, lambda *_: True, idle_seconds=None)
+        route.open_endpoint()
+        self.provider.clock += 100
+        route.sleep_if_idle()
+        self.assertEqual(self.provider.events, [("start-instances", "alpha")])
+
+    def test_stale_socket_can_be_reused_without_removing_a_live_listener(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "route.sock"
+            with socket.socket(socket.AF_UNIX) as listener:
+                listener.bind(str(path))
+                listener.listen()
+                with self.assertRaisesRegex(LifecycleError, "already serving"):
+                    remove_stale_socket(path)
+                self.assertTrue(path.exists())
+            remove_stale_socket(path)
+            self.assertFalse(path.exists())
+            path.write_text("preserve me")
+            with self.assertRaisesRegex(LifecycleError, "not an owned socket"):
+                remove_stale_socket(path)
+            self.assertEqual(path.read_text(), "preserve me")

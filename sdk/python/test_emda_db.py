@@ -5,8 +5,13 @@ import json
 import os
 from pathlib import Path
 import selectors
+import socket
+import ssl
+import struct
 import subprocess
+import sys
 import tempfile
+import threading
 import unittest
 
 from emda_db import Client, ConnectError, ServerError
@@ -82,6 +87,7 @@ class ClientTest(unittest.TestCase):
                         Client(**(options | {"token": "02" * 32})).project_status()
                     with self.assertRaises(ConnectError):
                         Client(**(options | {"server_name": "wrong.example"})).project_status()
+                    self.check_harbor_passthrough(root, options)
                 finally:
                     server.terminate()
                     try:
@@ -89,6 +95,54 @@ class ClientTest(unittest.TestCase):
                     except subprocess.TimeoutExpired:
                         server.kill()
                         server.wait()
+
+    def check_harbor_passthrough(self, root, options):
+        deploy = Path(__file__).resolve().parents[2] / "deploy" / "harbor"
+        sys.path.insert(0, str(deploy))
+        try:
+            from route import Route, Server
+        finally:
+            sys.path.remove(str(deploy))
+
+        class Project:
+            def operate(self, action, worker):
+                if action != "ensure" or worker != "test-worker":
+                    raise AssertionError("unexpected worker action")
+                return {"host": options["host"]}
+
+        def healthy(endpoint, timeout):
+            self.assertEqual(endpoint, (options["host"], options["port"]))
+            return Client(**(options | {"timeout": timeout})).project_status()["storage"] == "open"
+
+        route = Route(Project(), {
+            "preferred_worker": "test-worker", "port": options["port"], "max_connections": 2,
+            "connection_seconds": 5, "ready_timeout_seconds": 5, "idle_seconds": None,
+        }, healthy)
+        address = str(root / "route.sock")
+        context = ssl.create_default_context(cafile=options["ca_file"])
+        context.minimum_version = context.maximum_version = ssl.TLSVersion.TLSv1_3
+        context.set_groups("X25519MLKEM768")
+        context.set_ciphersuites("TLS_AES_256_GCM_SHA384")
+        request = json.dumps({"version": 1, "project": options["project"],
+                              "credential": options["credential"], "token": options["token"],
+                              "operation": {"op": "kv_put", "key": "routed", "value_hex": "cafe"}}).encode()
+        with Server(address, route) as proxy:
+            proxy.timeout = 5
+            worker = threading.Thread(target=proxy.handle_request)
+            worker.start()
+            try:
+                with socket.socket(socket.AF_UNIX) as connection:
+                    connection.settimeout(5)
+                    connection.connect(address)
+                    with context.wrap_socket(connection, server_hostname=options["server_name"]) as tls:
+                        tls.sendall(struct.pack("!I", len(request)) + request)
+                        with tls.makefile("rb") as response:
+                            (length,) = struct.unpack("!I", response.read(4))
+                            self.assertTrue(0 < length <= 262144)
+                            self.assertTrue(json.loads(response.read(length))["ok"])
+            finally:
+                worker.join(6)
+        self.assertEqual(Client(**options).kv_get("routed"), b"\xca\xfe")
 
 
 if __name__ == "__main__":

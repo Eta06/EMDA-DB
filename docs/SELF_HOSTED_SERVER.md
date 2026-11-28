@@ -503,9 +503,8 @@ new encrypted store directories first. Existing plaintext stores fail
 to open under this option. A corrupt encrypted frame or witness causes
 the store to fail closed. Use authenticated backup and restore for
 migration or key rotation. Native encrypted stores allow up to one
-million physical frames and use logical log quotas. For standalone
-checkpoint, compaction and other maintenance formats, use the standard
-stores on an encrypted volume.
+million physical frames and use logical log quotas. Use encrypted standalone checkpoints with the ordinary store API below.
+Managed checkpoint and compaction formats can run on the encrypted volume.
 
 ### Encrypted backups
 
@@ -531,6 +530,23 @@ to the backup command. To restore directly into a new native encrypted
 store, add `--store-key-file destination-store.key` to the restore command.
 Archive and live store keys can be independent. The native restore stage
 contains ciphertext throughout.
+
+### Encrypt a standalone checkpoint
+
+To export an encrypted index checkpoint without a plaintext staging file,
+stop the worker and run the operator command. Supply the live key option
+for an encrypted source.
+
+```sh
+emda-server encrypted-checkpoint ./data ./index.encrypted ./checkpoint.key --store-key-file ./store.key
+```
+
+The command prints the trusted digest. Keep it separately from the checkpoint
+and provide it, the checkpoint key and the optional store key to
+`Store::open_with_encrypted_checkpoint`. The opener verifies the index and
+its binding to the witnessed log before replaying the later records.
+Keep the matching log available. The checkpoint contains index keys and
+locations, while an encrypted backup contains the data itself.
 
 ## Project sleep and wake
 

@@ -62,8 +62,11 @@ the old test export, waited for its file lock to release and opened the
 replacement export. The replacement recovered the acknowledged value and
 acknowledged a new write. The first worker reported `outcome_unknown` for
 a stale write attempt. The replacement saw no record from that attempt.
-The drill used a disposable 32 MiB backing image. Managed application
-routing and live EBS verification remain open.
+The drill used a disposable 32 MiB backing image. The private Harbor router
+now wakes workers on demand, probes project readiness over hybrid TLS,
+and suspends idle workers after routed connections drain. One controller
+owns a project while routing is active. Live EBS qualification and
+deployment of the authenticated ingress remain open.
 
 ## Correctness and resource requirements
 

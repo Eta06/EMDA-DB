@@ -169,6 +169,12 @@ fn operator_commands_require_private_key_file_and_restore_an_actual_store() {
     fs::set_permissions(&key, fs::Permissions::from_mode(0o600)).unwrap();
     let backed_up = run("encrypted-backup", &source, &archive);
     assert!(backed_up.status.success(), "{:?}", backed_up);
+    let checkpoint = root.path().join("archive.checkpoint");
+    let exported = run("encrypted-checkpoint", &source, &checkpoint);
+    assert!(exported.status.success(), "{exported:?}");
+    let digest = String::from_utf8(exported.stdout).unwrap();
+    assert_eq!(digest.trim().len(), 64);
+    assert!(fs::read(&checkpoint).unwrap().starts_with(b"EMDACPE1"));
     let restored = run("encrypted-restore", &archive, &destination);
     assert!(restored.status.success(), "{:?}", restored);
     assert_eq!(
@@ -317,4 +323,70 @@ fn native_encrypted_acknowledgement_survives_process_kill() {
         reopened.get(b"written-before-kill").unwrap(),
         Some(vec![29; 160_000])
     );
+}
+
+#[test]
+fn encrypted_checkpoints_hide_keys_and_recover_a_witnessed_suffix() {
+    let root = tempfile::tempdir().unwrap();
+    let checkpoint_key = [67; 32];
+    let live_key = [17; 32];
+    for native in [false, true] {
+        let dir = root.path().join(if native { "native" } else { "ordinary" });
+        let checkpoint = root.path().join(if native {
+            "native.checkpoint"
+        } else {
+            "ordinary.checkpoint"
+        });
+        let store = if native {
+            Store::open_encrypted_with_limits(&dir, &live_key, Default::default()).unwrap()
+        } else {
+            Store::open(&dir).unwrap()
+        };
+        for n in 0..230 {
+            let key = format!("confidential-index-{n:03}-{}", "a".repeat(300));
+            store.put(key.as_bytes(), b"initial").unwrap();
+        }
+        store.put(b"deleted-after-checkpoint", b"initial").unwrap();
+        let digest = store
+            .checkpoint_encrypted_detailed(&checkpoint, &checkpoint_key)
+            .unwrap();
+        assert!(
+            store
+                .checkpoint_encrypted_detailed(&checkpoint, &checkpoint_key)
+                .is_err()
+        );
+        store.delete(b"deleted-after-checkpoint").unwrap();
+        store.put(b"written-after-checkpoint", b"new").unwrap();
+        drop(store);
+
+        let encrypted = std::fs::read(&checkpoint).unwrap();
+        let marker = b"confidential-index";
+        assert!(!encrypted.windows(marker.len()).any(|part| part == marker));
+        if !native {
+            assert!(Store::open_with_checkpoint(&dir, &checkpoint, &digest).is_err());
+        }
+        let key = native.then_some(&live_key);
+        let open = |digest: &[u8; 32], index_key: &[u8; 32]| {
+            Store::open_with_encrypted_checkpoint(&dir, &checkpoint, digest, index_key, key)
+        };
+        assert!(open(&digest, &[1; 32]).is_err());
+        assert!(open(&[0; 32], &checkpoint_key).is_err());
+        let reopened = open(&digest, &checkpoint_key).unwrap();
+        assert_eq!(
+            reopened.get(b"written-after-checkpoint").unwrap(),
+            Some(b"new".to_vec())
+        );
+        assert_eq!(reopened.get(b"deleted-after-checkpoint").unwrap(), None);
+        let key = format!("confidential-index-229-{}", "a".repeat(300));
+        assert_eq!(
+            reopened.get(key.as_bytes()).unwrap(),
+            Some(b"initial".to_vec())
+        );
+        drop(reopened);
+        let mut changed = encrypted;
+        let last = changed.len() - 1;
+        changed[last] ^= 1;
+        std::fs::write(&checkpoint, changed).unwrap();
+        assert!(open(&digest, &checkpoint_key).is_err());
+    }
 }

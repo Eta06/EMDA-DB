@@ -1,21 +1,21 @@
 use database_engine::{FullLogBackupLimits, FullLogRestoreLimits, Store};
 use rustix::fs::{Mode, OFlags};
-use std::ffi::OsString;
+use std::ffi::{OsStr, OsString};
 use std::fs::File;
 use std::io::{self, Read};
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use zeroize::Zeroizing;
 
-pub fn run(args: &[OsString], restore: bool) -> Result<(), Box<dyn std::error::Error>> {
+pub fn run(args: &[OsString], command: &OsStr) -> Result<(), Box<dyn std::error::Error>> {
     let (source, destination, key_path, store_key_path) = match args {
         [source, destination, key] => (source, destination, key, None),
         [source, destination, key, flag, store_key] if flag == "--store-key-file" =>
             (source, destination, key, Some(store_key)),
-        _ => return Err(io::Error::other("usage: emda-server encrypted-backup|encrypted-restore <source> <destination> <key-file> [--store-key-file <file>]").into()),
+        _ => return Err(io::Error::other("usage: emda-server encrypted-backup|encrypted-restore|encrypted-checkpoint <source> <destination> <key-file> [--store-key-file <file>]").into()),
     };
     let key = load_key(Path::new(key_path))?;
-    if restore {
+    if command == "encrypted-restore" {
         if let Some(path) = store_key_path {
             let store_key = load_key(Path::new(path))?;
             Store::restore_native_encrypted_detailed(
@@ -44,7 +44,12 @@ pub fn run(args: &[OsString], restore: bool) -> Result<(), Box<dyn std::error::E
             }
             None => Store::open(source)?,
         };
-        store.backup_encrypted_detailed(destination, &key, FullLogBackupLimits::default())?;
+        if command == "encrypted-checkpoint" {
+            let digest = store.checkpoint_encrypted_detailed(destination, &key)?;
+            println!("{}", crate::protocol::hex(&digest));
+        } else {
+            store.backup_encrypted_detailed(destination, &key, FullLogBackupLimits::default())?;
+        }
     }
     Ok(())
 }

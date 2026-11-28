@@ -312,7 +312,7 @@ impl Store {
             ));
         }
         let store = Self::open_using(path.as_ref(), |path, initialize| {
-            Log::open_encrypted(path, initialize, limits, key)
+            Log::open_encrypted(path, initialize, limits, key, None)
         })?;
         Self::set_open_limits(
             store,
@@ -320,6 +320,33 @@ impl Store {
             limits.max_live_keys,
             limits.max_live_key_bytes,
         )
+    }
+
+    /// Opens an existing ordinary store using a verified encrypted checkpoint.
+    /// Supply its separate digest and key, plus the live log key if applicable.
+    #[cfg(feature = "encrypted-backup")]
+    pub fn open_with_encrypted_checkpoint(
+        path: impl AsRef<Path>,
+        checkpoint: impl AsRef<Path>,
+        digest: &[u8; 32],
+        checkpoint_key: &[u8; 32],
+        store_key: Option<&[u8; 32]>,
+    ) -> io::Result<Self> {
+        let path = path.as_ref();
+        std::fs::metadata(path.join("records.log"))?;
+        Self::open_using(path, |path, initialize| {
+            let checkpoint = crate::log::CheckpointSource::Encrypted(
+                checkpoint.as_ref(),
+                digest,
+                checkpoint_key,
+            );
+            match store_key {
+                Some(key) => {
+                    Log::open_encrypted(path, false, Default::default(), key, Some(checkpoint))
+                }
+                None => Log::open_with_checkpoint_source(path, initialize, checkpoint, None, None),
+            }
+        })
     }
 
     /// Opens with the same limits as [`Self::open_with_recovery_limits`] and
@@ -960,6 +987,30 @@ impl Store {
         create: impl FnOnce(&Log, &BTreeMap<Vec<u8>, ValueLocation>, &Path) -> io::Result<[u8; 32]>,
     ) -> io::Result<[u8; 32]> {
         self.log.require_plaintext_source()?;
+        self.checkpoint_with_writer(destination, max_scan_bytes, create)
+    }
+
+    /// Creates a verified encrypted checkpoint with an independent key.
+    /// Keep the returned checkpoint digest in separately trusted metadata.
+    #[cfg(feature = "encrypted-backup")]
+    pub fn checkpoint_encrypted_detailed(
+        &self,
+        destination: impl AsRef<Path>,
+        key: &[u8; 32],
+    ) -> Result<[u8; 32], crate::PublicationFailure> {
+        crate::publication_outcome::track(|tracker| {
+            self.checkpoint_with_writer(destination.as_ref(), None, |log, index, path| {
+                crate::checkpoint::create_encrypted(log, index, path, key, tracker)
+            })
+        })
+    }
+
+    fn checkpoint_with_writer(
+        &self,
+        destination: &Path,
+        max_scan_bytes: Option<u64>,
+        create: impl FnOnce(&Log, &BTreeMap<Vec<u8>, ValueLocation>, &Path) -> io::Result<[u8; 32]>,
+    ) -> io::Result<[u8; 32]> {
         let _writer = self
             .writes
             .write()

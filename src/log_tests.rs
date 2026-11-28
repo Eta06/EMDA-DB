@@ -54,7 +54,7 @@ fn replayed_tail_adoption_rejects_changes_after_validation() {
             Some(boundary),
             metadata,
             (StoreRecoveryLimits::default(), None),
-            checkpoint,
+            checkpoint.map(|(path, digest)| CheckpointSource::Plain(path, digest)),
         )
         .unwrap();
         assert!(index.contains_key(&b"tail"[..]));

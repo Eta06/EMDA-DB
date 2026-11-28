@@ -258,6 +258,12 @@ struct ReplayedEnd {
     adoption: Option<checkpoint::VerifiedLog>,
 }
 
+pub(crate) enum CheckpointSource<'a> {
+    Plain(&'a Path, &'a [u8; 32]),
+    #[cfg(feature = "encrypted-backup")]
+    Encrypted(&'a Path, &'a [u8; 32], &'a [u8; 32]),
+}
+
 pub(crate) struct Log {
     file: Box<dyn LogIo>,
     log_id: Option<LogId>,
@@ -400,6 +406,7 @@ impl Log {
         may_initialize: bool,
         limits: StoreRecoveryLimits,
         master: &[u8; 32],
+        checkpoint: Option<CheckpointSource<'_>>,
     ) -> io::Result<(Self, BTreeMap<Vec<u8>, ValueLocation>)> {
         use crate::encrypted_log_io::{EncryptedLogIo, EncryptedMarker};
         use crate::witness::WitnessIo;
@@ -439,7 +446,7 @@ impl Log {
             Some(boundary),
             false,
             (limits, None),
-            None,
+            checkpoint,
         )?;
         log.adopt_replayed_tail(Some(boundary), validated_end, || Ok(()), None)?;
         Ok((log, index))
@@ -651,6 +658,22 @@ impl Log {
         max_live_keys: Option<usize>,
         max_log_bytes: Option<u64>,
     ) -> io::Result<(Self, BTreeMap<Vec<u8>, ValueLocation>)> {
+        Self::open_with_checkpoint_source(
+            path,
+            may_initialize,
+            CheckpointSource::Plain(checkpoint, trusted_digest),
+            max_live_keys,
+            max_log_bytes,
+        )
+    }
+
+    pub(crate) fn open_with_checkpoint_source(
+        path: &Path,
+        may_initialize: bool,
+        checkpoint: CheckpointSource<'_>,
+        max_live_keys: Option<usize>,
+        max_log_bytes: Option<u64>,
+    ) -> io::Result<(Self, BTreeMap<Vec<u8>, ValueLocation>)> {
         Self::open_configured(
             path,
             may_initialize,
@@ -662,7 +685,7 @@ impl Log {
                 },
                 None,
             ),
-            Some((checkpoint, trusted_digest)),
+            Some(checkpoint),
             (|_| Ok(()), || Ok(()), None),
         )
     }
@@ -686,7 +709,7 @@ impl Log {
         path: &Path,
         may_initialize: bool,
         (limits, max_log_scan_bytes): (StoreRecoveryLimits, Option<u64>),
-        checkpoint: Option<(&Path, &[u8; 32])>,
+        checkpoint: Option<CheckpointSource<'_>>,
         (mut initialization_hook, before_adoption, adoption_tracker): (
             impl FnMut(InitializationPoint) -> io::Result<()>,
             impl FnOnce() -> io::Result<()>,
@@ -961,7 +984,7 @@ impl Log {
         boundary: Option<u64>,
         metadata: bool,
         (limits, max_log_scan_bytes): (StoreRecoveryLimits, Option<u64>),
-        checkpoint: Option<(&Path, &[u8; 32])>,
+        checkpoint: Option<CheckpointSource<'_>>,
     ) -> io::Result<(Self, BTreeMap<Vec<u8>, ValueLocation>, ReplayedEnd)> {
         let ordered_barrier_sync =
             compute_ordered_barrier_sync(file.as_ref(), metadata, witness.as_ref());
@@ -973,7 +996,7 @@ impl Log {
             anchor: None,
             ordered_barrier_sync,
         };
-        let start = if let Some((path, trusted_digest)) = checkpoint {
+        let start = if let Some(checkpoint) = checkpoint {
             if limits.max_live_key_bytes.is_some() {
                 return Err(io::Error::new(
                     io::ErrorKind::Unsupported,
@@ -986,13 +1009,20 @@ impl Log {
                     "checkpoint requires a witnessed store",
                 )
             })?;
-            Some(checkpoint::load(
-                path,
-                &log,
-                witnessed,
-                limits.max_live_keys,
-                trusted_digest,
-            )?)
+            Some(match checkpoint {
+                CheckpointSource::Plain(path, digest) => {
+                    checkpoint::load(path, &log, witnessed, limits.max_live_keys, digest)?
+                }
+                #[cfg(feature = "encrypted-backup")]
+                CheckpointSource::Encrypted(path, digest, key) => checkpoint::load_encrypted(
+                    path,
+                    &log,
+                    witnessed,
+                    limits.max_live_keys,
+                    digest,
+                    key,
+                )?,
+            })
         } else {
             None
         };

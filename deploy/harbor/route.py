@@ -1,0 +1,295 @@
+#!/usr/bin/env python3
+"""Private, bounded TLS passthrough for one Harbor project."""
+
+import argparse
+from contextlib import contextmanager
+import errno
+import ipaddress
+import json
+import os
+from pathlib import Path
+import selectors
+import signal
+import socket
+import socketserver
+import stat
+import sys
+import threading
+import time
+
+from ebs_lifecycle import EbsProject, LifecycleError, aws_call, load_config, lock_volume
+
+
+class Route:
+    def __init__(self, project, settings, healthy, now=time.monotonic, pause=time.sleep):
+        self.project = project
+        self.settings = settings
+        self.healthy = healthy
+        self.now = now
+        self.pause = pause
+        self.lock = threading.Lock()
+        self.active = 0
+        self.last_request = now()
+        self.endpoint = None
+        self.retry_after = 0
+
+    def open_endpoint(self):
+        if self.endpoint is None:
+            if self.now() < self.retry_after:
+                raise LifecycleError("Project worker is in readiness retry delay")
+            self.last_request = self.now()
+            try:
+                worker = self.project.operate("ensure", self.settings["preferred_worker"])
+                host = str(ipaddress.IPv4Address(worker["host"]))
+                endpoint = host, self.settings["port"]
+                deadline = self.now() + self.settings["ready_timeout_seconds"]
+                while True:
+                    left = deadline - self.now()
+                    if left <= 0:
+                        raise LifecycleError("Project worker readiness expired")
+                    if self.healthy(endpoint, min(left, 3)):
+                        self.endpoint = endpoint
+                        break
+                    self.pause(min(1, max(0, deadline - self.now())))
+            except Exception:
+                self.retry_after = self.now() + 2
+                raise
+            finally:
+                self.last_request = self.now()
+        return self.endpoint
+
+    @contextmanager
+    def connect(self):
+        if not self.lock.acquire(timeout=self.settings["connection_seconds"]):
+            raise LifecycleError("Timed out waiting for a project route")
+        try:
+            endpoint = self.open_endpoint()
+            self.active += 1
+        finally:
+            self.lock.release()
+        try:
+            try:
+                upstream = socket.create_connection(endpoint, timeout=3)
+            except OSError:
+                # Only failure to connect invalidates the route. Client
+                # disconnects must not trigger repeated cloud control requests.
+                with self.lock:
+                    if self.endpoint is endpoint:
+                        self.endpoint = None
+                raise
+            with upstream:
+                yield upstream
+        finally:
+            with self.lock:
+                self.active -= 1
+                self.last_request = self.now()
+
+    def sleep_if_idle(self):
+        interval = self.settings["idle_seconds"]
+        if interval is None or not self.lock.acquire(blocking=False):
+            return
+        try:
+            if self.active or self.now() - self.last_request < interval:
+                return
+            self.endpoint = None
+            try:
+                # Reconcile even after restart or an unsuccessful readiness probe.
+                self.project.operate("sleep")
+            finally:
+                self.last_request = self.now()
+        finally:
+            self.lock.release()
+
+
+def relay(client, upstream, timeout):
+    peers = {client: upstream, upstream: client}
+    deadline = time.monotonic() + timeout
+    with selectors.DefaultSelector() as selector:
+        for peer in peers:
+            selector.register(peer, selectors.EVENT_READ)
+        while peers:
+            left = deadline - time.monotonic()
+            if left <= 0:
+                return
+            for selected, _ in selector.select(left):
+                source = selected.fileobj
+                target = peers[source]
+                payload = source.recv(32768)
+                if not payload:
+                    del peers[source]
+                    selector.unregister(source)
+                    try:
+                        target.shutdown(socket.SHUT_WR)
+                    except OSError as error:
+                        if error.errno not in (errno.ENOTCONN, errno.EPIPE):
+                            raise
+                else:
+                    target.settimeout(max(0.001, deadline - time.monotonic()))
+                    target.sendall(payload)
+
+
+class Server(socketserver.ThreadingMixIn, socketserver.UnixStreamServer):
+    def __init__(self, address, route):
+        self.route = route
+        limit = route.settings["max_connections"]
+        self.request_queue_size = limit
+        self.slots = threading.BoundedSemaphore(limit)
+        super().__init__(address, Handler)
+
+    def process_request(self, request, address):
+        if not self.slots.acquire(blocking=False):
+            self.shutdown_request(request)
+            return
+        try:
+            super().process_request(request, address)
+        except BaseException:
+            self.slots.release()
+            raise
+
+    def process_request_thread(self, request, address):
+        try:
+            super().process_request_thread(request, address)
+        finally:
+            self.slots.release()
+
+
+class Handler(socketserver.BaseRequestHandler):
+    def handle(self):
+        route = self.server.route
+        try:
+            with route.connect() as upstream:
+                relay(self.request, upstream, route.settings["connection_seconds"])
+        except (BrokenPipeError, ConnectionResetError):
+            pass
+        except (OSError, LifecycleError, ValueError, KeyError, TypeError):
+            # Avoid logging payloads, credentials or provider responses.
+            print("Harbor connection could not be routed or completed", file=sys.stderr)
+
+
+def read_private(path, limit):
+    fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    with os.fdopen(fd, "rb") as file:
+        info = os.fstat(file.fileno())
+        if (not stat.S_ISREG(info.st_mode) or info.st_uid != os.geteuid()
+                or info.st_mode & 0o077 or info.st_nlink != 1):
+            raise LifecycleError("Expected a private controller-owned file")
+        content = file.read(limit + 1)
+        if len(content) > limit:
+            raise LifecycleError("Controller file exceeds its size limit")
+        return content
+
+
+def settings_from(path, workers):
+    settings = json.loads(read_private(path, 8192))
+    if not isinstance(settings, dict) or set(settings) != {
+        "preferred_worker", "port", "idle_seconds", "ready_timeout_seconds",
+        "max_connections", "connection_seconds", "server_name", "ca_file", "probe_token_file",
+        "probe_credential",
+    }:
+        raise LifecycleError("Invalid route configuration fields")
+    if settings["preferred_worker"] not in workers:
+        raise LifecycleError("Invalid route worker")
+    for field in ("server_name", "ca_file", "probe_token_file", "probe_credential"):
+        if not isinstance(settings[field], str) or not settings[field]:
+            raise LifecycleError(f"Invalid route {field}")
+    for field, maximum in (("port", 65535), ("ready_timeout_seconds", 300),
+                           ("max_connections", 64), ("connection_seconds", 300),
+                           ("idle_seconds", 86400)):
+        value = settings[field]
+        if field == "idle_seconds" and value is None:
+            continue
+        if type(value) is not int or not 1 <= value <= maximum:
+            raise LifecycleError(f"Invalid route {field}")
+    return settings
+
+
+def remove_stale_socket(path):
+    try:
+        before = path.lstat()
+    except FileNotFoundError:
+        return
+    if not stat.S_ISSOCK(before.st_mode) or before.st_uid != os.geteuid():
+        raise LifecycleError("Router path is not an owned socket")
+    with socket.socket(socket.AF_UNIX) as probe:
+        probe.settimeout(1)
+        try:
+            probe.connect(str(path))
+        except ConnectionRefusedError:
+            current = path.lstat()
+            if (before.st_dev, before.st_ino) != (current.st_dev, current.st_ino):
+                raise LifecycleError("Router socket changed during validation")
+            path.unlink()
+        else:
+            raise LifecycleError("Router socket is already serving")
+
+
+def run(config, settings, socket_path, lock_directory):
+    from emda_db import Client, ConnectError, ResponseUnknownError, ServerError
+
+    token = read_private(Path(settings["probe_token_file"]), 128).decode("ascii").strip()
+    if len(token) != 64 or any(char not in "0123456789abcdefABCDEF" for char in token):
+        raise LifecycleError("Invalid probe token")
+
+    def healthy(endpoint, timeout):
+        client = Client(host=endpoint[0], port=endpoint[1], server_name=settings["server_name"],
+                        project=config["project"], credential=settings["probe_credential"],
+                        token=token, ca_file=settings["ca_file"], timeout=timeout)
+        try:
+            status = client.project_status()
+        except (ConnectError, ResponseUnknownError, ServerError):
+            return False
+        return (isinstance(status, dict) and status.get("storage") == "open"
+                and type(status.get("max_volume_bytes")) is int
+                and 0 < status["max_volume_bytes"] <= config["max_volume_gib"] * (1 << 30))
+
+    parent = socket_path.parent
+    info = parent.lstat()
+    if not stat.S_ISDIR(info.st_mode) or info.st_uid != os.geteuid() or info.st_mode & 0o077:
+        raise LifecycleError("Router socket directory must be private and controller-owned")
+    stop = threading.Event()
+    for sig in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(sig, lambda *_: stop.set())
+    project = EbsProject(config, aws_call(config["region"]))
+    route = Route(project, settings, healthy)
+
+    def reap():
+        while not stop.wait(1):
+            try:
+                route.sleep_if_idle()
+            except (OSError, LifecycleError, ValueError, KeyError, TypeError):
+                print("Harbor idle transition could not be confirmed", file=sys.stderr)
+
+    with lock_volume(lock_directory, config["volume"]):
+        os.umask(0o077)
+        remove_stale_socket(socket_path)
+        with Server(str(socket_path), route) as server:
+            server.timeout = 1
+            reaper = threading.Thread(target=reap)
+            reaper.start()
+            try:
+                while not stop.is_set():
+                    server.handle_request()
+            finally:
+                stop.set()
+                reaper.join()
+                socket_path.unlink()
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("project", type=Path)
+    parser.add_argument("route", type=Path)
+    parser.add_argument("socket", type=Path)
+    parser.add_argument("lock_directory", type=Path)
+    args = parser.parse_args()
+    try:
+        config = load_config(args.project)
+        run(config, settings_from(args.route, config["workers"]), args.socket, args.lock_directory)
+    except (OSError, ValueError, ImportError, LifecycleError):
+        print("Harbor router could not start with the supplied configuration", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

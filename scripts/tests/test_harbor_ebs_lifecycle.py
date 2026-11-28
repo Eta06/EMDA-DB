@@ -38,7 +38,7 @@ class Provider:
             return {"Reservations": [{"Instances": [
                 {"InstanceId": worker, "Placement": {"AvailabilityZone": "zone"},
                  "Tags": tags, "RootDeviceType": "ebs", "RootDeviceName": "/dev/sda1",
-                 "State": {"Name": self.workers[worker]}}
+                 "PrivateIpAddress": "127.0.0.1", "State": {"Name": self.workers[worker]}}
             ]}]}
         self.events.append((name, worker))
         if name == "stop-instances":

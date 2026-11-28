@@ -4,6 +4,9 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 ## [Unreleased]
 
+- Route trusted Harbor connections on demand and suspend idle workers.
+- Add encrypted standalone checkpoints with witnessed suffix recovery.
+
 - Add opt-in authenticated encryption for ordinary live store logs and commit
   witnesses, plus native encrypted restore under a separate destination key.
 
