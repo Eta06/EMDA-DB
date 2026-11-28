@@ -143,9 +143,24 @@ per host. The replicated pool used three copies and required two
 available copies for I/O. After stopping AydinServer's monitor and
 OSD, RyzenServer exported the input bytes from an existing RBD image
 and imported a new image. AtlasServer exported the new image and
-matched its bytes. Both imports and exports used the RBD client. The
-Harbor provider integration and stale writer revocation on RBD remain
-to be tested together.
+matched its bytes. Both imports and exports used the RBD client.
+
+A second three-host drill used a live librbd client on RyzenServer
+holding an exclusive lock. Ceph blocklisted the old client session, and
+the AtlasServer client acquired the lock and flushed a new write. The
+old process was still running and its next write failed with
+`ConnectionShutdown`. AtlasServer verified the old acknowledged data,
+the absence of the rejected write and its own acknowledged data. The
+Harbor provider still needs to automate and qualify that revocation,
+including attempts to reconnect from the former worker.
+
+The manifest-driven rollout command exercised two local project routes
+through actual Harbor ingress. It moved the canary before the second
+project, then rolled both back in reverse order. Both projects recovered
+their original and post-move writes, and the untouched project served
+eight reads without error. This drill used one version of the worker
+binary and local files. The earlier Pi-to-Atlas test separately exercised
+different worker versions on distinct hosts.
 
 The systemd router wakes a local project worker on demand, probes project
 readiness over hybrid TLS, and suspends idle workers after routed

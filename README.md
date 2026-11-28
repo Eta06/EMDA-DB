@@ -122,7 +122,7 @@ Progress on `main` on 2026-11-28, from [roadmap progress](docs/ROADMAP_PROGRESS.
 | 4 | Embedded SQL subset | 100% |
 | 5 | Secure service and project isolation | 100% |
 | 6 | Performance and scalability | 60% |
-| 7 | Replication and operations | 70% |
+| 7 | Replication and operations | 75% |
 | 8 | Broader features and tooling | 10% |
 
 Steps 1–3 cover all 419 items in their acceptance checklists. Steps 4 and

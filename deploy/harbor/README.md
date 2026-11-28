@@ -52,6 +52,29 @@ Retry an interrupted control request with the same target. It reconciles
 the durable intent if the original response was lost. The offline
 `move` command can still be used after stopping the project router.
 
+To stage a version handoff across projects, list the canary first in a
+rollout manifest. Each entry identifies the destination worker and the
+active router's private control socket.
+
+```json
+[
+  {"project":"canary","worker":"beta","control":"/run/harbor/canary/control.sock"},
+  {"project":"library","worker":"beta","control":"/run/harbor/library/control.sock"}
+]
+```
+
+```sh
+python3 deploy/harbor/fleet_rollout.py rollout.json --control-timeout 120
+```
+
+The command emits one JSON receipt per attempted project and waits for
+authenticated readiness before moving the next project. An unconfirmed
+move stops the sequence and returns a nonzero exit status. Inspect that
+project's durable placement before retrying. Retry with the same
+destination to reconcile an interrupted move. For a planned rollback,
+use a separate manifest pointing at the prior workers after verifying
+that they can open the current storage format.
+
 ```json
 {
   "project":"library",
