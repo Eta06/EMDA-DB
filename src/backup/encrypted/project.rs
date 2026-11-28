@@ -1,0 +1,189 @@
+use super::{
+    BackupInfo, EncryptedLog, FullLogBackupLimits, FullLogRestoreLimits, create_in,
+    restore_native_reader,
+};
+use crate::publication_outcome::{self, PublicationFailure, Tracker};
+use crate::{Store, StoreRecoveryLimits, directory, record, staging};
+use hmac::{Hmac, Mac};
+use sha2::Sha256;
+use std::fs::OpenOptions;
+use std::io::{self, Read, Write};
+use std::path::Path;
+
+const MEMBERS: [&str; 2] = ["data", "sql"];
+const MAGIC: &[u8; 8] = b"EMDAPRJ1";
+const HEADER_BYTES: usize = 88;
+const MANIFEST_BYTES: usize = HEADER_BYTES + 32;
+
+/// Captures a stopped project's data and SQL stores under both exclusive
+/// locks. Limits apply independently to each member. The archive directory
+/// is published only after both archives and their authenticated manifest.
+pub fn backup_encrypted_project(
+    source: impl AsRef<Path>,
+    destination: impl AsRef<Path>,
+    archive_key: &[u8; 32],
+    source_store_key: Option<&[u8; 32]>,
+    limits: FullLogBackupLimits,
+) -> Result<(), PublicationFailure> {
+    publication_outcome::track(|tracker| {
+        let source = source.as_ref();
+        let destination = destination.as_ref();
+        let parent = super::available_parent_directory(destination)?;
+        let max_log_bytes = [
+            limits.max_file_bytes,
+            limits.max_log_scan_bytes.map(|bytes| bytes / 2),
+        ]
+        .into_iter()
+        .flatten()
+        .min();
+        let open_store = |name| {
+            let path = source.join(name);
+            if !path.symlink_metadata()?.is_dir()
+                || !path.join("records.log").symlink_metadata()?.is_file()
+            {
+                return Err(io::Error::other("expected an existing project store"));
+            }
+            match source_store_key {
+                Some(key) => Store::open_encrypted_with_limits(
+                    path,
+                    key,
+                    StoreRecoveryLimits {
+                        max_log_bytes,
+                        ..Default::default()
+                    },
+                ),
+                None => Store::open_with_limits(path, max_log_bytes, None),
+            }
+        };
+        let stores = [open_store(MEMBERS[0])?, open_store(MEMBERS[1])?];
+        let mut stage = staging::Stage::directory(parent)?;
+        let manifest_path = stage.path().join("manifest");
+        let mut manifest = [0; MANIFEST_BYTES];
+        manifest[..8].copy_from_slice(MAGIC);
+        for (index, (member, store)) in MEMBERS.into_iter().zip(&stores).enumerate() {
+            let archive = stage.path().join(format!("{member}.emda"));
+            publication_outcome::track(|child| {
+                store.backup_using(&archive, |log, archive| {
+                    create_in(log, archive, stage.path(), limits, archive_key, child)
+                })
+            })
+            .map_err(io::Error::other)?;
+            let (_, info) = open_archive(&archive, archive_key)?;
+            encode_info(&mut manifest, index, &info);
+        }
+        let mut mac = manifest_mac(archive_key);
+        mac.update(&manifest[..HEADER_BYTES]);
+        manifest[HEADER_BYTES..].copy_from_slice(&mac.finalize().into_bytes());
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(manifest_path)?;
+        file.write_all(&manifest)?;
+        file.sync_all()?;
+        publish(&mut stage, destination, parent, tracker)
+    })
+}
+
+/// Authenticates the project manifest and both member archives, then
+/// publishes both native encrypted stores together at an absent path.
+/// Limits apply independently to each member.
+pub fn restore_encrypted_project(
+    source: impl AsRef<Path>,
+    destination: impl AsRef<Path>,
+    archive_key: &[u8; 32],
+    store_key: &[u8; 32],
+    limits: FullLogRestoreLimits,
+) -> Result<(), PublicationFailure> {
+    publication_outcome::track(|tracker| {
+        let source = source.as_ref();
+        let destination = destination.as_ref();
+        let parent = super::available_parent_directory(destination)?;
+        let manifest = read_manifest(source, archive_key)?;
+        let open_member = |index: usize| {
+            let archive = source.join(format!("{}.emda", MEMBERS[index]));
+            let (reader, info) = open_archive(&archive, archive_key)?;
+            let mut observed = [0; MANIFEST_BYTES];
+            encode_info(&mut observed, index, &info);
+            let range = info_range(index);
+            if observed[range.clone()] != manifest[range] {
+                return Err(record::invalid_data(
+                    "project archive member does not match the manifest",
+                ));
+            }
+            Ok((reader, info))
+        };
+        let members = [open_member(0)?, open_member(1)?];
+        let mut stage = staging::Stage::directory(parent)?;
+        for (name, member) in MEMBERS.into_iter().zip(members) {
+            publication_outcome::track(|child| {
+                restore_native_reader(
+                    member,
+                    (&stage.path().join(name), stage.path()),
+                    limits,
+                    store_key,
+                    None,
+                    child,
+                )
+            })
+            .map_err(io::Error::other)?;
+        }
+        publish(&mut stage, destination, parent, tracker)
+    })
+}
+
+fn open_archive(path: &Path, key: &[u8; 32]) -> io::Result<(EncryptedLog, BackupInfo)> {
+    let file =
+        directory::open_regular_readonly(path, "project archive member is not a regular file")?;
+    EncryptedLog::open(file, key)
+}
+
+fn info_range(index: usize) -> std::ops::Range<usize> {
+    let start = 8 + 40 * index;
+    start..start + 40
+}
+
+fn encode_info(manifest: &mut [u8; MANIFEST_BYTES], index: usize, info: &BackupInfo) {
+    let entry = &mut manifest[info_range(index)];
+    entry[..8].copy_from_slice(&info.log_len.to_le_bytes());
+    entry[8..].copy_from_slice(&info.digest);
+}
+
+fn manifest_mac(key: &[u8; 32]) -> Hmac<Sha256> {
+    let mut mac = Hmac::<Sha256>::new_from_slice(key).expect("fixed HMAC key length");
+    mac.update(b"EMDA project archive manifest v1");
+    mac
+}
+
+fn read_manifest(source: &Path, key: &[u8; 32]) -> io::Result<[u8; MANIFEST_BYTES]> {
+    let mut file = directory::open_regular_readonly(
+        &source.join("manifest"),
+        "project manifest is not a regular file",
+    )?;
+    let mut manifest = [0; MANIFEST_BYTES];
+    file.read_exact(&mut manifest)?;
+    let mut extra = [0; 1];
+    if &manifest[..8] != MAGIC || file.read(&mut extra)? != 0 {
+        return Err(record::invalid_data(
+            "unrecognized project archive manifest",
+        ));
+    }
+    let mut mac = manifest_mac(key);
+    mac.update(&manifest[..HEADER_BYTES]);
+    mac.verify_slice(&manifest[HEADER_BYTES..])
+        .map_err(|_| record::invalid_data("project archive manifest authentication failed"))?;
+    Ok(manifest)
+}
+
+fn publish(
+    stage: &mut staging::Stage,
+    destination: &Path,
+    parent: &Path,
+    tracker: &Tracker,
+) -> io::Result<()> {
+    directory::sync_existing(stage.path())?;
+    tracker.begin_publication();
+    stage.publish(destination)?;
+    directory::sync_existing(parent)?;
+    stage.publication_synchronized();
+    Ok(())
+}

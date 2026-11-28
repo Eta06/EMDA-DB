@@ -14,6 +14,8 @@ use std::io::{self, Write};
 use std::path::Path;
 use zeroize::Zeroizing;
 
+pub(crate) mod project;
+
 const MAGIC: &[u8; 8] = b"EMDAENC1";
 const HEADER: usize = 48;
 const TAG: usize = 16;
@@ -227,6 +229,17 @@ pub(crate) fn create(
     tracker: &Tracker,
 ) -> io::Result<()> {
     let parent = available_parent_directory(destination)?;
+    create_in(log, destination, parent, limits, secret, tracker)
+}
+
+fn create_in(
+    log: &Log,
+    destination: &Path,
+    parent: &Path,
+    limits: FullLogBackupLimits,
+    secret: &[u8; 32],
+    tracker: &Tracker,
+) -> io::Result<()> {
     log.verify_witness()?;
     let layout = Layout::create(log.len()?)?;
     if limits
@@ -322,7 +335,24 @@ pub(crate) fn restore_native(
 ) -> io::Result<()> {
     let parent = available_parent_directory(destination)?;
     let file = directory::open_regular_readonly(source, "encrypted backup is not a regular file")?;
-    let (reader, info) = EncryptedLog::open(file, archive_key)?;
+    restore_native_reader(
+        EncryptedLog::open(file, archive_key)?,
+        (destination, parent),
+        limits,
+        store_key,
+        end,
+        tracker,
+    )
+}
+
+fn restore_native_reader(
+    (reader, info): (EncryptedLog, BackupInfo),
+    (destination, parent): (&Path, &Path),
+    limits: FullLogRestoreLimits,
+    store_key: &[u8; 32],
+    end: Option<u64>,
+    tracker: &Tracker,
+) -> io::Result<()> {
     let mut magic = [0; 8];
     if info.log_len >= magic.len() as u64 {
         reader.read_exact_at(&mut magic, 0)?;

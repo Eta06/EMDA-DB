@@ -480,6 +480,8 @@ fn main() -> ExitCode {
             || command == "project-maintenance"
             || command == "encrypted-verify"
             || command == "encrypted-restore-at"
+            || command == "encrypted-project-backup"
+            || command == "encrypted-project-restore"
         {
             let result = if command == "keys" {
                 project::keys::run(rest)
@@ -491,6 +493,10 @@ fn main() -> ExitCode {
                 encrypted_backup::verify(rest)
             } else if command == "encrypted-restore-at" {
                 encrypted_backup::restore_at(rest)
+            } else if command == "encrypted-project-backup"
+                || command == "encrypted-project-restore"
+            {
+                encrypted_backup::project_archive(rest, command == "encrypted-project-restore")
             } else if command == "encrypted-backup"
                 || command == "encrypted-restore"
                 || command == "encrypted-checkpoint"

@@ -4,6 +4,77 @@ use database_engine::{FullLogBackupLimits, FullLogRestoreLimits, Store};
 use std::fs;
 
 #[test]
+fn project_archive_restores_both_stores_and_refuses_mixed_or_partial_publication() {
+    use database_engine::{
+        DocumentDatabase, SqlDatabase, SqlOutcome, SqlValue, backup_encrypted_project,
+        restore_encrypted_project,
+    };
+    use serde_json::json;
+
+    let root = tempfile::tempdir().unwrap();
+    let source = root.path().join("project");
+    let archive = root.path().join("archive");
+    let restored = root.path().join("restored");
+    fs::create_dir(&source).unwrap();
+    let key = [73; 32];
+    let store_key = [74; 32];
+    let data = Store::open(source.join("data")).unwrap();
+    data.put(b"kv", b"value").unwrap();
+    let docs = DocumentDatabase::new(&data);
+    docs.create_collection("people", Default::default())
+        .unwrap();
+    docs.insert("people", "ada", &json!({"name":"Ada"}))
+        .unwrap();
+    drop(data);
+    let sql = Store::open(source.join("sql")).unwrap();
+    let db = SqlDatabase::new(DocumentDatabase::new(&sql));
+    db.execute("CREATE TABLE sample (id INT PRIMARY KEY, n INT)", &[])
+        .unwrap();
+    db.execute("INSERT INTO sample VALUES (1, 42)", &[])
+        .unwrap();
+    assert!(backup_encrypted_project(&source, &archive, &key, None, Default::default()).is_err());
+    assert!(!archive.exists());
+    drop(sql);
+    backup_encrypted_project(&source, &archive, &key, None, Default::default()).unwrap();
+
+    let restore =
+        |key| restore_encrypted_project(&archive, &restored, key, &store_key, Default::default());
+    assert!(restore(&[0; 32]).is_err());
+    let sql_archive = archive.join("sql.emda");
+    let original_sql = fs::read(&sql_archive).unwrap();
+    fs::copy(archive.join("data.emda"), &sql_archive).unwrap();
+    assert!(restore(&key).is_err());
+    let mut corrupted = original_sql.clone();
+    corrupted[65] ^= 1;
+    fs::write(&sql_archive, corrupted).unwrap();
+    assert!(restore(&key).is_err());
+    assert!(!restored.exists());
+    fs::write(&sql_archive, original_sql).unwrap();
+    restore(&key).unwrap();
+    assert!(restore(&key).is_err());
+    let data =
+        Store::open_encrypted_with_limits(restored.join("data"), &store_key, Default::default())
+            .unwrap();
+    let sql =
+        Store::open_encrypted_with_limits(restored.join("sql"), &store_key, Default::default())
+            .unwrap();
+    assert_eq!(
+        data.get(b"kv").unwrap().as_deref(),
+        Some(b"value".as_slice())
+    );
+    assert_eq!(
+        DocumentDatabase::new(&data).get("people", "ada").unwrap(),
+        Some(json!({"name":"Ada"}))
+    );
+    let outcome = SqlDatabase::new(DocumentDatabase::new(&sql))
+        .execute("SELECT n FROM sample", &[])
+        .unwrap();
+    assert!(
+        matches!(outcome, SqlOutcome::Rows { rows, .. } if rows == vec![vec![SqlValue::Integer(42)]])
+    );
+}
+
+#[test]
 fn encrypted_backup_round_trip_and_authentication_cover_multiple_frames() {
     let root = tempfile::tempdir().unwrap();
     let source = root.path().join("source");

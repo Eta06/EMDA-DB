@@ -99,8 +99,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 - **SQL expansion.** More join, subquery and migration forms and continued
   query performance work.
 - **Replication and operations.** Independent encrypted backup storage,
-  verification and restore are implemented. Replication, production
-  failover, and rolling upgrades are in development.
+  verification and whole-project restore are implemented. Replication,
+  production failover, and rolling upgrades are in development.
 - **Platforms and clients.** Rust, Node.js and Python clients share the service protocol. Windows support is planned. See the [SDK guide](sdk/README.md).
 
 ## Milestones

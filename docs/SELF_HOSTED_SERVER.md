@@ -610,6 +610,35 @@ passes over the selected prefix. The operator selects the cutoff for
 one store. Coordinated recovery across KV/document and SQL stores,
 wall-clock selection and live replication remain separate work.
 
+### Back up and restore an entire project
+
+Stop the worker before taking an archive. Pass the directory containing
+its `data/` and `sql/` stores. The backup holds both store locks and
+publishes a directory containing `data.emda`, `sql.emda` and an
+authenticated manifest that binds each archive to its role.
+
+```sh
+emda-server encrypted-project-backup ./projects/library ./library.archive \
+  ./archive.key 67108864 134217728
+emda-server encrypted-project-restore ./library.archive ./library.recovered \
+  ./archive.key 67108864 201326592 --store-key-file ./new-store.key
+```
+
+Append `--store-key-file ./live-store.key` to the backup command for
+native encrypted source stores. The two numeric arguments are logical
+byte caps per member. Backup caps the archive file and archive scan;
+restore caps the result log and restore scan. Opening a source store
+may also replay its capped log before archiving. Provision enough
+space for both member outputs and filesystem metadata.
+
+Transfer the complete archive directory over an authenticated operator
+channel. Restore validates the pair and stages both stores before
+publishing them together. Each recovered store uses a fresh log
+identity. Inspect the staged result through a separate worker before
+activating it. This recovers the stopped project's state at capture.
+In the AtlasServer-to-RyzenServer drill, a new worker reopened all 40
+KV values, one document and 40 SQL rows, then acknowledged a new write.
+
 ### Encrypt a standalone checkpoint
 
 To export an encrypted index checkpoint without a plaintext staging file,

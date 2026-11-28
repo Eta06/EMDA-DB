@@ -1,4 +1,7 @@
-use database_engine::{FullLogBackupLimits, FullLogRestoreLimits, Store};
+use database_engine::{
+    FullLogBackupLimits, FullLogRestoreLimits, Store, backup_encrypted_project,
+    restore_encrypted_project,
+};
 use rustix::fs::{Mode, OFlags};
 use std::ffi::{OsStr, OsString};
 use std::fs::File;
@@ -6,6 +9,54 @@ use std::io::{self, Read};
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use zeroize::Zeroizing;
+
+pub fn project_archive(args: &[OsString], restore: bool) -> Result<(), Box<dyn std::error::Error>> {
+    let [
+        source,
+        destination,
+        archive_key,
+        max_bytes,
+        max_scan,
+        rest @ ..,
+    ] = args
+    else {
+        return Err(io::Error::other(
+            "usage: emda-server encrypted-project-backup|encrypted-project-restore <source> <destination> <archive-key> <max-bytes-per-store> <max-scan-per-store> [--store-key-file <file>]",
+        ).into());
+    };
+    let archive_key = load_key(Path::new(archive_key))?;
+    let maximum = Some(parse_bytes(max_bytes)?);
+    let scan = Some(parse_bytes(max_scan)?);
+    let store_key = match rest {
+        [flag, key] if flag == "--store-key-file" => Some(load_key(Path::new(key))?),
+        [] if !restore => None,
+        _ => return Err(io::Error::other("expected --store-key-file and a key path").into()),
+    };
+    if let (true, Some(store_key)) = (restore, store_key.as_deref()) {
+        restore_encrypted_project(
+            source,
+            destination,
+            &archive_key,
+            store_key,
+            FullLogRestoreLimits {
+                max_log_bytes: maximum,
+                max_log_scan_bytes: scan,
+            },
+        )?;
+    } else {
+        backup_encrypted_project(
+            source,
+            destination,
+            &archive_key,
+            store_key.as_deref(),
+            FullLogBackupLimits {
+                max_file_bytes: maximum,
+                max_log_scan_bytes: scan,
+            },
+        )?;
+    }
+    Ok(())
+}
 
 pub fn verify(args: &[OsString]) -> Result<(), Box<dyn std::error::Error>> {
     let [source, key, max_log_bytes] = args else {

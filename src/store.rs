@@ -891,7 +891,7 @@ impl Store {
         })
     }
 
-    fn backup_using(
+    pub(crate) fn backup_using(
         &self,
         destination: &Path,
         create: impl FnOnce(&Log, &Path) -> io::Result<()>,
