@@ -110,6 +110,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
   qualification is in development. Retained checkpoints can seed a
   replacement KV layout while the source shards serve requests. Verified
   checkpoint suffixes can catch that layout up to a later restore point.
+  Operators with exclusive access to the authoritative stores can
+  retire the old shards and activate the replacement after draining writes.
   See the [checkpoint-based resharding guide](docs/SELF_HOSTED_SERVER.md#prepare-a-kv-layout-from-live-source-checkpoints).
 - **Platforms and clients.** Rust, Node.js and Python clients share the service protocol. Windows support is planned. See the [SDK guide](sdk/README.md).
 

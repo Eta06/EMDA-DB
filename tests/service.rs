@@ -852,9 +852,9 @@ fn kv_reshard_publishes_a_verified_encrypted_layout_after_offline_copy() {
 }
 
 #[test]
-fn kv_reshard_checkpoints_catches_up_to_authenticated_live_boundaries() {
+fn kv_reshard_checkpoints_catches_up_and_fences_sources_before_cutover() {
     use database_engine::kv_shard::{self, KvShard};
-    use database_engine::remote::kv_shard_index;
+    use database_engine::remote::{Client, ClientOptions, Operation, ShardedKv, kv_shard_index};
     use database_engine::{
         BatchOperation, Store, StoreRecoveryLimits, capture_encrypted_project_checkpoint,
         encrypted_project_checkpoint_offsets,
@@ -863,20 +863,24 @@ fn kv_reshard_checkpoints_catches_up_to_authenticated_live_boundaries() {
 
     let root = tempfile::tempdir().unwrap();
     let root = root.path();
+    fs::set_permissions(root, fs::Permissions::from_mode(0o700)).unwrap();
     let live_key = [8; 32];
     let target_key = [9; 32];
     let target_key_path = root.join("target.key");
+    let live_key_path = root.join("live.key");
     let write_key = |path: &Path, key| {
         fs::write(path, key).unwrap();
         fs::set_permissions(path, fs::Permissions::from_mode(0o600)).unwrap();
     };
     write_key(&target_key_path, target_key);
+    write_key(&live_key_path, live_key);
     let open = |path: &Path, key: &[u8; 32]| {
         Store::open_encrypted_with_limits(path, key, StoreRecoveryLimits::default()).unwrap()
     };
     let mut live = Vec::new();
     let mut sources = Vec::new();
     let mut advances = Vec::new();
+    let mut cutover_sources = Vec::new();
     let mut boundaries = Vec::new();
     let mut head_boundaries = Vec::new();
     for index in 0..2 {
@@ -974,6 +978,10 @@ fn kv_reshard_checkpoints_catches_up_to_authenticated_live_boundaries() {
             "index": index,
             "base_checkpoint_directory": checkpoint,
             "checkpoint_directory": head,
+            "archive_key_file": archive_key_path,
+        }));
+        cutover_sources.push(json!({
+            "index": index, "project_dir": path, "store_key_file": live_key_path,
             "archive_key_file": archive_key_path,
         }));
         live.push((data, sql, name, later, removed));
@@ -1133,6 +1141,143 @@ fn kv_reshard_checkpoints_catches_up_to_authenticated_live_boundaries() {
         "{failed:?}"
     );
     assert!(!rejected.exists());
+
+    let mut cutover = json!({
+        "prepared_layout_directory": next, "sources": cutover_sources,
+        "options": plan["options"], "destination_store_key_file": target_key_path,
+    });
+    let run_cutover = |plan: &Value, path: &Path| {
+        fs::write(&plan_path, plan.to_string()).unwrap();
+        Command::new(env!("CARGO_BIN_EXE_emda-server"))
+            .arg("kv-reshard-cutover")
+            .arg(&plan_path)
+            .arg(path)
+            .output()
+            .unwrap()
+    };
+    let serving = root.join("serving");
+    let failed = run_cutover(&cutover, &serving);
+    assert!(!failed.status.success(), "{failed:?}");
+    assert!(!serving.exists());
+
+    let mut final_advance = same;
+    let mut keys = Vec::new();
+    for (index, (data, sql, name, later, removed)) in live.into_iter().enumerate() {
+        let head = root.join(format!("final-{index}"));
+        fs::DirBuilder::new().mode(0o700).create(&head).unwrap();
+        let archive_key = [20 + index as u8; 32];
+        let manifest =
+            capture_encrypted_project_checkpoint(&data, &sql, &archive_key, 65_536).unwrap();
+        fs::write(head.join("manifest"), manifest).unwrap();
+        for (member, store) in [("data", &data), ("sql", &sql)] {
+            store
+                .backup_encrypted_detailed(
+                    head.join(format!("{member}.emda")),
+                    &archive_key,
+                    Default::default(),
+                )
+                .unwrap();
+        }
+        final_advance["sources"][1 - index]["checkpoint_directory"] = json!(head);
+        keys.push((name, later, removed));
+    }
+    let failed = run_cutover(&cutover, &serving);
+    assert!(!failed.status.success(), "{failed:?}");
+    assert!(
+        String::from_utf8_lossy(&failed.stderr).contains("final acknowledged source"),
+        "{failed:?}"
+    );
+    assert!(!serving.exists());
+
+    let final_layout = root.join("final-layout");
+    let result = run_advance(&final_advance, &final_layout);
+    assert!(result.status.success(), "{result:?}");
+    cutover["prepared_layout_directory"] = json!(final_layout);
+    let result = run_cutover(&cutover, &serving);
+    assert!(result.status.success(), "{result:?}");
+    assert_eq!(
+        serde_json::from_slice::<Value>(&result.stdout).unwrap(),
+        json!({"layout":"events-new", "shards":3, "status":"cutover"})
+    );
+    assert!(run_cutover(&cutover, &serving).status.success());
+    let other_path = root.join("another-serving-layout");
+    assert!(!run_cutover(&cutover, &other_path).status.success());
+    assert!(!other_path.exists());
+
+    let token = |index: u16| [ADMIN, READER, WRITER][usize::from(index)];
+    let project = |id: String, layout: &str, index: u16, count: u16, key: &Path| {
+        json!({
+            "id": id, "data_log_bytes": 65536, "sql_log_bytes": 65536, "max_live_keys_per_store": 128,
+            "max_in_flight": 1, "store_key_file": key,
+            "kv_shard": { "layout": layout, "index": index, "count": count },
+            "credentials": [credential("admin", token(index), "admin", u64::MAX)],
+        })
+    };
+    config["data_root"] = json!(root);
+    config["projects"] = json!([project("live-0".into(), "events-old", 0, 2, &live_key_path)]);
+    fs::write(&config_path, config.to_string()).unwrap();
+    let failed = Command::new(env!("CARGO_BIN_EXE_emda-server"))
+        .arg(&config_path)
+        .output()
+        .unwrap();
+    assert!(!failed.status.success(), "{failed:?}");
+    assert!(
+        String::from_utf8_lossy(&failed.stderr).contains("retired_by"),
+        "{failed:?}"
+    );
+
+    config["data_root"] = json!(serving);
+    config["projects"] = json!(
+        (0..3)
+            .map(|index| {
+                project(
+                    format!("shard-{index:03}"),
+                    "events-new",
+                    index,
+                    3,
+                    &target_key_path,
+                )
+            })
+            .collect::<Vec<_>>()
+    );
+    fs::write(&config_path, config.to_string()).unwrap();
+    let server = fixture.start();
+    let clients = (0..3)
+        .map(|index| {
+            Client::with_ca_pem(
+                ClientOptions {
+                    address: server.addr,
+                    server_name: "localhost".into(),
+                    project: format!("shard-{index:03}"),
+                    credential: "admin".into(),
+                    token: token(index).into(),
+                    timeout: Duration::from_secs(3),
+                },
+                fixture.dir.path().join("cert.pem"),
+            )
+            .unwrap()
+        })
+        .collect();
+    let route = ShardedKv::new("events-new".into(), clients).unwrap();
+    let get = |key: &str| route.request(&Operation::KvGet { key }).unwrap();
+    let expected_hex = |bytes: &[u8]| {
+        bytes
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>()
+    };
+    for (name, later, removed) in &keys {
+        for (name, value) in [(name, b"still writable".as_slice()), (later, b"new key")] {
+            assert_eq!(get(name), expected_hex(value));
+        }
+        assert!(get(removed).is_null());
+    }
+    let name = &keys[0].0;
+    route
+        .request(&Operation::kv_put(name, &[0xab, 0xcd]).unwrap())
+        .unwrap();
+    assert!(run_cutover(&cutover, &serving).status.success());
+    assert_eq!(get(name), "abcd");
 }
 
 #[test]

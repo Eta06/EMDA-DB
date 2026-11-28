@@ -1,7 +1,7 @@
 //! Operator commands for preparing a new fixed KV layout.
 
 use database_engine::kv_shard::{
-    self, ReshardAdvance, ReshardCheckpoint, ReshardOptions, ReshardSource,
+    self, ReshardAdvance, ReshardCheckpoint, ReshardCutoverSource, ReshardOptions, ReshardSource,
 };
 use serde::Deserialize;
 use std::ffi::OsString;
@@ -57,6 +57,24 @@ struct Advance {
     archive_key_file: PathBuf,
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CutoverPlan {
+    prepared_layout_directory: PathBuf,
+    sources: Vec<CutoverSource>,
+    options: ReshardOptions,
+    destination_store_key_file: PathBuf,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct CutoverSource {
+    index: u16,
+    project_dir: PathBuf,
+    store_key_file: Option<PathBuf>,
+    archive_key_file: PathBuf,
+}
+
 pub fn run(args: &[OsString]) -> Result<(), Box<dyn std::error::Error>> {
     let [plan, destination] = args else {
         return Err("usage: emda-server kv-reshard <plan.json> <destination>".into());
@@ -73,10 +91,7 @@ pub fn run(args: &[OsString]) -> Result<(), Box<dyn std::error::Error>> {
         .transpose()?;
     let mut sources = Vec::with_capacity(plan.sources.len());
     for source in plan.sources {
-        super::project::ensure_private_directory(&source.project_dir)?;
-        for store in ["data", "sql"] {
-            super::project::validate_project_store(&source.project_dir.join(store))?;
-        }
+        validate_shard(&source.project_dir)?;
         let key = source
             .store_key_file
             .as_deref()
@@ -149,10 +164,7 @@ pub fn run_advance(args: &[OsString]) -> Result<(), Box<dyn std::error::Error>> 
     super::project::ensure_private_directory(&plan.base_layout_directory)?;
     for index in 0..plan.options.destination_shards {
         let shard = plan.base_layout_directory.join(format!("shard-{index:03}"));
-        super::project::ensure_private_directory(&shard)?;
-        for store in ["data", "sql"] {
-            super::project::validate_project_store(&shard.join(store))?;
-        }
+        validate_shard(&shard)?;
     }
     let key = super::encrypted_backup::load_key(&plan.destination_store_key_file)?;
     let mut advances = Vec::with_capacity(plan.sources.len());
@@ -182,5 +194,63 @@ pub fn run_advance(args: &[OsString]) -> Result<(), Box<dyn std::error::Error>> 
             "changes": changes,
         })
     );
+    Ok(())
+}
+
+pub fn run_cutover(args: &[OsString]) -> Result<(), Box<dyn std::error::Error>> {
+    let [plan, destination] = args else {
+        return Err("usage: emda-server kv-reshard-cutover <plan.json> <destination>".into());
+    };
+    let plan: CutoverPlan = super::read_json_file(Path::new(plan))?;
+    plan.options.validate()?;
+    if !(2..=256).contains(&plan.sources.len()) {
+        return Err("KV cutover requires 2 to 256 authoritative source projects".into());
+    }
+    super::project::ensure_private_directory(&plan.prepared_layout_directory)?;
+    for index in 0..plan.options.destination_shards {
+        validate_shard(
+            &plan
+                .prepared_layout_directory
+                .join(format!("shard-{index:03}")),
+        )?;
+    }
+    let key = super::encrypted_backup::load_key(&plan.destination_store_key_file)?;
+    let mut sources = Vec::with_capacity(plan.sources.len());
+    for source in plan.sources {
+        validate_shard(&source.project_dir)?;
+        sources.push(ReshardCutoverSource {
+            index: source.index,
+            directory: source.project_dir,
+            store_key: source
+                .store_key_file
+                .as_deref()
+                .map(super::encrypted_backup::load_key)
+                .transpose()?,
+            archive_key: super::encrypted_backup::load_key(&source.archive_key_file)?,
+        });
+    }
+    kv_shard::cutover_checkpoints(
+        &plan.prepared_layout_directory,
+        sources,
+        Path::new(destination),
+        &plan.options,
+        &key,
+    )?;
+    println!(
+        "{}",
+        serde_json::json!({
+            "layout": plan.options.destination_layout,
+            "shards": plan.options.destination_shards,
+            "status": "cutover",
+        })
+    );
+    Ok(())
+}
+
+fn validate_shard(directory: &Path) -> std::io::Result<()> {
+    super::project::ensure_private_directory(directory)?;
+    for store in ["data", "sql"] {
+        super::project::validate_project_store(&directory.join(store))?;
+    }
     Ok(())
 }

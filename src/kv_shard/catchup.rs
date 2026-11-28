@@ -15,6 +15,9 @@ use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 use zeroize::Zeroizing;
 
+mod cutover;
+pub use cutover::{ReshardCutoverSource, cutover_checkpoints};
+
 const PROOF_FILE: &str = "reshard-checkpoints.json";
 const FENCE_MARKER: &str = "reshard-cutover-pending";
 const MAX_PROOF_BYTES: u64 = 128 * 1024;
@@ -131,50 +134,32 @@ fn read_proof(directory: &Path, key: &[u8; 32]) -> io::Result<Proof> {
     Ok(sealed.proof)
 }
 
-/// Builds a new generation from a sealed base and a complete set of
-/// authenticated advances. The existing generation is held under store
-/// locks and left available for a retry. Cutover requires fencing separately.
-pub fn advance_checkpoints(
-    base: &Path,
-    mut advances: Vec<ReshardAdvance>,
-    destination: &Path,
+fn read_plan_proof(
+    directory: &Path,
     options: &ReshardOptions,
+    source_count: usize,
     key: &[u8; 32],
-    max_scan_bytes_per_store: u64,
-) -> io::Result<u64> {
-    let parent = validate_preparation(
-        advances.len(),
-        std::iter::once(base).chain(advances.iter().flat_map(|source| {
-            [
-                source.base_directory.as_path(),
-                source.head_directory.as_path(),
-            ]
-        })),
-        destination,
-        options,
-    )?;
-    let proof = read_proof(base, key)?;
-    let old_count = advances.len() as u16;
+) -> io::Result<Proof> {
+    let proof = read_proof(directory, key)?;
     if proof.version != 2
         || proof.source_layout != options.source_layout
         || proof.destination_layout != options.destination_layout
         || proof.destination_shards != options.destination_shards
-        || proof.sources.len() != advances.len()
+        || proof.sources.len() != source_count
         || proof.target_sha256.len() != usize::from(options.destination_shards)
     {
         return Err(invalid("KV reshard base proof does not match the plan"));
     }
-    advances.sort_unstable_by_key(|advance| advance.index);
-    for (index, (advance, boundary)) in advances.iter().zip(&proof.sources).enumerate() {
-        if usize::from(advance.index) != index || advance.index != boundary.index {
-            return Err(invalid(
-                "KV reshard catch-up requires every source index exactly once",
-            ));
-        }
-    }
+    Ok(proof)
+}
 
-    let stage = crate::staging::Stage::directory(parent)?;
-    let targets = make_targets(&stage, options, Some(key))?;
+fn copy_sealed_targets(
+    base: &Path,
+    proof: &Proof,
+    targets: &[Destination],
+    options: &ReshardOptions,
+    key: &[u8; 32],
+) -> io::Result<Vec<(Store, Store)>> {
     let mut base_locks = Vec::with_capacity(targets.len());
     for (target, digest) in targets.iter().zip(&proof.target_sha256) {
         let index = target.shard.index;
@@ -198,6 +183,70 @@ pub fn advance_checkpoints(
         })?;
         base_locks.push((data, sql));
     }
+    Ok(base_locks)
+}
+
+fn seal_targets(
+    targets: Vec<Destination>,
+    options: &ReshardOptions,
+    key: &[u8; 32],
+) -> io::Result<Vec<String>> {
+    let mut digests = Vec::with_capacity(targets.len());
+    for Destination { shard, path, store } in targets {
+        store.close_private_store()?;
+        let (data, sql) = open_shard_stores(&path, Some(key), options)?;
+        if KvShard::read(&data)?.as_ref() != Some(&shard) {
+            return Err(invalid(
+                "KV reshard destination has an invalid placement witness",
+            ));
+        }
+        digests.push(shard_proof(
+            &data,
+            &sql,
+            key,
+            options.max_log_bytes_per_shard,
+        )?);
+        sync_target(&path, data, sql)?;
+    }
+    Ok(digests)
+}
+
+/// Builds a new generation from a sealed base and a complete set of
+/// authenticated advances. The existing generation is held under store
+/// locks and left available for a retry. Cutover requires fencing separately.
+pub fn advance_checkpoints(
+    base: &Path,
+    mut advances: Vec<ReshardAdvance>,
+    destination: &Path,
+    options: &ReshardOptions,
+    key: &[u8; 32],
+    max_scan_bytes_per_store: u64,
+) -> io::Result<u64> {
+    let parent = validate_preparation(
+        advances.len(),
+        std::iter::once(base).chain(advances.iter().flat_map(|source| {
+            [
+                source.base_directory.as_path(),
+                source.head_directory.as_path(),
+            ]
+        })),
+        destination,
+        options,
+    )?;
+    let proof = read_plan_proof(base, options, advances.len(), key)?;
+    let old_count = advances.len() as u16;
+    advances.sort_unstable_by_key(|advance| advance.index);
+    for (index, (advance, boundary)) in advances.iter().zip(&proof.sources).enumerate() {
+        if usize::from(advance.index) != index || advance.index != boundary.index {
+            return Err(invalid(
+                "KV reshard catch-up requires every source index exactly once",
+            ));
+        }
+    }
+
+    let stage = crate::staging::Stage::directory(parent)?;
+    let targets = make_targets(&stage, options, Some(key))?;
+    let base_locks = copy_sealed_targets(base, &proof, &targets, options, key)?;
 
     let limits = FullLogRestoreLimits {
         max_log_bytes: Some(options.max_log_bytes_per_shard),
@@ -252,23 +301,7 @@ pub fn advance_checkpoints(
         });
     }
 
-    let mut digests = Vec::with_capacity(targets.len());
-    for Destination { shard, path, store } in targets {
-        store.close_private_store()?;
-        let (data, sql) = open_shard_stores(&path, Some(key), options)?;
-        if KvShard::read(&data)?.as_ref() != Some(&shard) {
-            return Err(invalid(
-                "KV reshard destination has an invalid placement witness",
-            ));
-        }
-        digests.push(shard_proof(
-            &data,
-            &sql,
-            key,
-            options.max_log_bytes_per_shard,
-        )?);
-        sync_target(&path, data, sql)?;
-    }
+    let digests = seal_targets(targets, options, key)?;
     write_proof(stage.path(), options, boundaries, digests, key)?;
     publish_reshard(stage, destination, parent)?;
     drop(base_locks);

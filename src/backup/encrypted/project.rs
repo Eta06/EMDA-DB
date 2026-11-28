@@ -141,6 +141,14 @@ pub fn capture_encrypted_project_checkpoint(
     max_scan_bytes: u64,
 ) -> io::Result<[u8; MANIFEST_BYTES]> {
     let members = Store::capture_replication_pair(data, sql)?;
+    sign_checkpoint_members(members, archive_key, max_scan_bytes)
+}
+
+pub(crate) fn sign_checkpoint_members(
+    members: [(&crate::log::Log, u64); 2],
+    archive_key: &[u8; 32],
+    max_scan_bytes: u64,
+) -> io::Result<[u8; MANIFEST_BYTES]> {
     super::check_scan_limit(
         members[0].1.checked_add(members[1].1),
         Some(max_scan_bytes),

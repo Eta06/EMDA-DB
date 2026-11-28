@@ -569,8 +569,56 @@ the suffix. Budget space for both generations.
 
 The server rejects checkpoint-based generations while cutover is pending.
 Keep ingress on the old layout and preserve the cutover marker on each
-replacement shard. Use the offline procedure above for supported
-cutover today.
+replacement shard.
+
+### Activate a caught-up KV layout
+
+Use this procedure when the operator can exclusively open the sole
+authoritative store directories for the complete old layout. Drain old
+ingress and old workers, stop automatic restarts and prevent alternate
+copies from becoming writable. Capture final checkpoints after writes
+have drained. For a stopped worker, use
+[encrypted-project-backup](#back-up-and-restore-an-entire-project) with that
+shard's existing archive key to produce the final manifest and both
+archives. Run catch-up through those final points and keep the old
+workers stopped throughout activation and any retries.
+
+The activation plan uses the same `options` and
+`destination_store_key_file` as the catch-up plan. Set
+`prepared_layout_directory` to the sealed final generation. Each
+`sources` entry identifies one stopped source shard:
+
+```json
+{
+  "index": 0,
+  "project_dir": "/srv/events/shard-000",
+  "store_key_file": "/etc/emda/events-old.key",
+  "archive_key_file": "/etc/emda/archive-000.key"
+}
+```
+
+Omit `store_key_file` for an unencrypted source. Reserve room for one
+small retirement record in every source log. The operator also needs
+disk space for a private copy of the sealed layout.
+
+```sh
+emda-server kv-reshard-cutover /etc/emda/events-cutover.json /srv/events-v2
+```
+
+The command verifies exact final log lengths and authenticated history
+under all source locks, including the SQL logs. It records a durable
+retirement witness in each original data log before atomically
+publishing the replacement. The original worker configuration
+cannot reopen a retired shard. Start the new workers and switch
+ingress and clients to the new layout only after the command succeeds.
+
+If the command is interrupted, retain the original generation, plan
+and destination path. Retry with that same plan and path. A retry
+recognizes retirement records already written and a matching published
+receipt. Old data remains on disk for recovery. Restoring an old
+backup as a writer requires a separate recovery decision under the same
+ownership authority. Hosts using independent writable replicas still
+require a distributed storage fence before this procedure can be used.
 
 ## Admission and storage limits
 
