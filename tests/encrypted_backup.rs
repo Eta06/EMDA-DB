@@ -104,7 +104,7 @@ fn encrypted_segments_resume_from_the_durable_archive_and_reject_a_wrong_base() 
 fn project_archive_restores_both_stores_and_refuses_mixed_or_partial_publication() {
     use database_engine::{
         DocumentDatabase, SqlDatabase, SqlOutcome, SqlValue, backup_encrypted_project,
-        restore_encrypted_project,
+        restore_encrypted_project, restore_encrypted_project_at,
     };
     use serde_json::json;
 
@@ -163,6 +163,76 @@ fn project_archive_restores_both_stores_and_refuses_mixed_or_partial_publication
         DocumentDatabase::new(&data).get("people", "ada").unwrap(),
         Some(json!({"name":"Ada"}))
     );
+    let outcome = SqlDatabase::new(DocumentDatabase::new(&sql))
+        .execute("SELECT n FROM sample", &[])
+        .unwrap();
+    assert!(
+        matches!(outcome, SqlOutcome::Rows { rows, .. } if rows == vec![vec![SqlValue::Integer(42)]])
+    );
+
+    let later = root.path().join("later");
+    Store::open(source.join("data"))
+        .unwrap()
+        .put(b"kv", b"later")
+        .unwrap();
+    let sql = Store::open(source.join("sql")).unwrap();
+    SqlDatabase::new(DocumentDatabase::new(&sql))
+        .execute("UPDATE sample SET n = 99 WHERE id = 1", &[])
+        .unwrap();
+    drop(sql);
+    backup_encrypted_project(&source, &later, &key, None, Default::default()).unwrap();
+
+    let recovered_at = root.path().join("recovered-at");
+    let restore_at = |checkpoint| {
+        restore_encrypted_project_at(
+            &later,
+            checkpoint,
+            &recovered_at,
+            &key,
+            &store_key,
+            Default::default(),
+        )
+    };
+    fs::rename(source.join("sql"), source.join("original-sql")).unwrap();
+    drop(Store::open(source.join("sql")).unwrap());
+    let wrong = root.path().join("wrong");
+    backup_encrypted_project(&source, &wrong, &key, None, Default::default()).unwrap();
+    assert!(restore_at(&wrong).is_err());
+    assert!(!recovered_at.exists());
+    use std::os::unix::fs::PermissionsExt;
+    use std::process::Command;
+    let archive_key_path = root.path().join("archive-key");
+    let store_key_path = root.path().join("store-key");
+    for (path, key) in [(&archive_key_path, key), (&store_key_path, store_key)] {
+        fs::write(path, key).unwrap();
+        fs::set_permissions(path, fs::Permissions::from_mode(0o600)).unwrap();
+    }
+    let result = Command::new(env!("CARGO_BIN_EXE_emda-server"))
+        .arg("encrypted-project-restore-at")
+        .args([
+            &later,
+            &archive,
+            &recovered_at,
+            &archive_key_path,
+            &store_key_path,
+        ])
+        .args(["1048576", "1048576"])
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "{result:?}");
+    let data = Store::open_encrypted_with_limits(
+        recovered_at.join("data"),
+        &store_key,
+        Default::default(),
+    )
+    .unwrap();
+    assert_eq!(
+        data.get(b"kv").unwrap().as_deref(),
+        Some(b"value".as_slice())
+    );
+    let sql =
+        Store::open_encrypted_with_limits(recovered_at.join("sql"), &store_key, Default::default())
+            .unwrap();
     let outcome = SqlDatabase::new(DocumentDatabase::new(&sql))
         .execute("SELECT n FROM sample", &[])
         .unwrap();

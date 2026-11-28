@@ -99,7 +99,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 - **SQL expansion.** More join, subquery and migration forms and continued
   query performance work.
 - **Replication and operations.** Independent encrypted backup storage,
-  verification, whole-project restore and incremental encrypted log
+  verification, paired project checkpoint restore and incremental encrypted log
   shipping are implemented. A resumable archive follower can pull bounded
   live segments for one store over SSH. Coordinated replication, production
   failover and rolling upgrades are in development.

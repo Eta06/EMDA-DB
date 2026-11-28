@@ -607,8 +607,8 @@ The command authenticates and validates the entire later archive,
 then restores the selected prefix to a fresh native encrypted store.
 The scan budget counts the entire archive's logical log plus three
 passes over the selected prefix. The operator selects the cutoff for
-one store. Coordinated recovery across KV/document and SQL stores
-and wall-clock selection remain open.
+one store. For a paired project cutoff, use the authenticated
+project manifest described below. Wall-clock selection remains open.
 
 ### Back up and restore an entire project
 
@@ -638,6 +638,21 @@ identity. Inspect the staged result through a separate worker before
 activating it. This recovers the stopped project's state at capture.
 In the AtlasServer-to-RyzenServer drill, a new worker reopened all 40
 KV values, one document and 40 SQL rows, then acknowledged a new write.
+
+To recover both stores to an earlier capture, keep that capture's
+project manifest and a later complete project archive from the same
+append-only logs. Use the same archive key for both captures.
+
+```sh
+emda-server encrypted-project-restore-at ./library.later ./library.earlier \
+  ./library.recovered ./archive.key ./new-store.key 67108864 268435456
+```
+
+The earlier path needs only the authenticated manifest. Recovery
+validates both later archives and checks that each recorded cutoff
+matches the digest and record boundary of its corresponding log
+prefix. Both stores publish together. If either prefix differs,
+the destination stays absent.
 
 ### Ship encrypted log segments
 

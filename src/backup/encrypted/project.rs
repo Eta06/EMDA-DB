@@ -1,5 +1,5 @@
 use super::{
-    BackupInfo, EncryptedLog, FullLogBackupLimits, FullLogRestoreLimits, create_in,
+    BackupInfo, EncryptedLog, FullLogBackupLimits, FullLogRestoreLimits, RestorePoint, create_in,
     restore_native_reader,
 };
 use crate::publication_outcome::{self, PublicationFailure, Tracker};
@@ -94,11 +94,51 @@ pub fn restore_encrypted_project(
     store_key: &[u8; 32],
     limits: FullLogRestoreLimits,
 ) -> Result<(), PublicationFailure> {
+    restore_project(
+        source.as_ref(),
+        None,
+        destination.as_ref(),
+        archive_key,
+        store_key,
+        limits,
+    )
+}
+
+/// Restores both members to the paired boundaries of an earlier authenticated
+/// project manifest. Both later archives must contain the exact earlier
+/// prefixes. The two native stores are published as one directory.
+pub fn restore_encrypted_project_at(
+    source: impl AsRef<Path>,
+    checkpoint: impl AsRef<Path>,
+    destination: impl AsRef<Path>,
+    archive_key: &[u8; 32],
+    store_key: &[u8; 32],
+    limits: FullLogRestoreLimits,
+) -> Result<(), PublicationFailure> {
+    restore_project(
+        source.as_ref(),
+        Some(checkpoint.as_ref()),
+        destination.as_ref(),
+        archive_key,
+        store_key,
+        limits,
+    )
+}
+
+fn restore_project(
+    source: &Path,
+    checkpoint: Option<&Path>,
+    destination: &Path,
+    archive_key: &[u8; 32],
+    store_key: &[u8; 32],
+    limits: FullLogRestoreLimits,
+) -> Result<(), PublicationFailure> {
     publication_outcome::track(|tracker| {
-        let source = source.as_ref();
-        let destination = destination.as_ref();
         let parent = super::available_parent_directory(destination)?;
         let manifest = read_manifest(source, archive_key)?;
+        let checkpoint = checkpoint
+            .map(|path| read_manifest(path, archive_key))
+            .transpose()?;
         let open_member = |index: usize| {
             let archive = source.join(format!("{}.emda", MEMBERS[index]));
             let (reader, info) = open_archive(&archive, archive_key)?;
@@ -114,14 +154,23 @@ pub fn restore_encrypted_project(
         };
         let members = [open_member(0)?, open_member(1)?];
         let mut stage = staging::Stage::directory(parent)?;
-        for (name, member) in MEMBERS.into_iter().zip(members) {
+        for (index, (name, member)) in MEMBERS.into_iter().zip(members).enumerate() {
+            let point = checkpoint.as_ref().map(|checkpoint| {
+                let entry = &checkpoint[info_range(index)];
+                RestorePoint {
+                    log_len: u64::from_le_bytes(
+                        entry[..8].try_into().expect("manifest length field"),
+                    ),
+                    digest: Some(entry[8..].try_into().expect("manifest digest field")),
+                }
+            });
             publication_outcome::track(|child| {
                 restore_native_reader(
                     member,
                     (&stage.path().join(name), stage.path()),
                     limits,
                     store_key,
-                    None,
+                    point,
                     child,
                 )
             })

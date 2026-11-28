@@ -353,9 +353,17 @@ pub(crate) fn restore_native(
         (destination, parent),
         limits,
         store_key,
-        end,
+        end.map(|log_len| RestorePoint {
+            log_len,
+            digest: None,
+        }),
         tracker,
     )
+}
+
+struct RestorePoint {
+    log_len: u64,
+    digest: Option<[u8; 32]>,
 }
 
 fn restore_native_reader(
@@ -363,7 +371,7 @@ fn restore_native_reader(
     (destination, parent): (&Path, &Path),
     limits: FullLogRestoreLimits,
     store_key: &[u8; 32],
-    end: Option<u64>,
+    point: Option<RestorePoint>,
     tracker: &Tracker,
 ) -> io::Result<()> {
     let mut magic = [0; 8];
@@ -372,13 +380,16 @@ fn restore_native_reader(
     }
     let legacy = &magic != crate::witness::LOG_MAGIC && &magic != crate::metadata_witness::MAGIC;
     let header_size = crate::witness::LOG_HEADER_SIZE as u64;
-    if end.is_some_and(|end| legacy || end < header_size || end > info.log_len) {
+    if point
+        .as_ref()
+        .is_some_and(|point| legacy || point.log_len < header_size || point.log_len > info.log_len)
+    {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
             "restore point requires a boundary within a witnessed archive",
         ));
     }
-    let source_len = end.unwrap_or(info.log_len);
+    let source_len = point.as_ref().map_or(info.log_len, |point| point.log_len);
     let restored_len = source_len + if legacy { header_size } else { 0 };
     if limits
         .max_log_bytes
@@ -389,7 +400,7 @@ fn restore_native_reader(
             "restored log exceeds configured limit",
         ));
     }
-    let verification_passes = if end.is_some() { 2 } else { 1 };
+    let verification_passes = if point.is_some() { 2 } else { 1 };
     check_scan_limit(
         source_len
             .checked_mul(verification_passes)
@@ -399,11 +410,18 @@ fn restore_native_reader(
         "native encrypted restore exceeds configured scan byte limit",
     )?;
     let source = Log::verify_io_digest(Box::new(reader), info.log_len, &info.digest)?;
-    let digest = match end {
-        Some(end) => {
+    let digest = match point {
+        Some(point) => {
             let mut digest = Sha256::new();
-            source.visit_records_with_digest(0, end, end, &mut digest, |_, _| Ok(()))?;
-            digest.finalize().into()
+            source
+                .visit_records_with_digest(0, source_len, source_len, &mut digest, |_, _| Ok(()))?;
+            let digest: [u8; 32] = digest.finalize().into();
+            if point.digest.is_some_and(|expected| expected != digest) {
+                return Err(record::invalid_data(
+                    "restore point is not a prefix of the source",
+                ));
+            }
+            digest
         }
         None => info.digest,
     };

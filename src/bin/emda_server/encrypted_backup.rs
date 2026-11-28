@@ -1,6 +1,6 @@
 use database_engine::{
     FullLogBackupLimits, FullLogRestoreLimits, Store, apply_encrypted_log_segment_with_report,
-    backup_encrypted_project, restore_encrypted_project,
+    backup_encrypted_project, restore_encrypted_project, restore_encrypted_project_at,
 };
 use rustix::fs::{Mode, OFlags};
 use std::ffi::{OsStr, OsString};
@@ -94,6 +94,37 @@ pub fn verify(args: &[OsString]) -> Result<(), Box<dyn std::error::Error>> {
     let key = load_key(Path::new(key))?;
     let log_bytes = Store::verify_encrypted_backup(source, &key, parse_bytes(max_log_bytes)?)?;
     println!("{}", serde_json::json!({ "verified_log_bytes": log_bytes }));
+    Ok(())
+}
+
+pub fn project_restore_at(args: &[OsString]) -> Result<(), Box<dyn std::error::Error>> {
+    let [
+        source,
+        checkpoint,
+        destination,
+        archive_key,
+        store_key,
+        max_bytes,
+        max_scan,
+    ] = args
+    else {
+        return Err(io::Error::other(
+            "usage: emda-server encrypted-project-restore-at <later-project-archive> <earlier-project-archive> <destination> <archive-key> <store-key> <max-bytes-per-store> <max-scan-per-store>",
+        ).into());
+    };
+    let archive_key = load_key(Path::new(archive_key))?;
+    let store_key = load_key(Path::new(store_key))?;
+    restore_encrypted_project_at(
+        source,
+        checkpoint,
+        destination,
+        &archive_key,
+        &store_key,
+        FullLogRestoreLimits {
+            max_log_bytes: Some(parse_bytes(max_bytes)?),
+            max_log_scan_bytes: Some(parse_bytes(max_scan)?),
+        },
+    )?;
     Ok(())
 }
 

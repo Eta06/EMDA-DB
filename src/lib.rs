@@ -41,7 +41,9 @@ mod transaction_outcome;
 mod witness;
 
 #[cfg(feature = "encrypted-backup")]
-pub use backup::encrypted::project::{backup_encrypted_project, restore_encrypted_project};
+pub use backup::encrypted::project::{
+    backup_encrypted_project, restore_encrypted_project, restore_encrypted_project_at,
+};
 #[cfg(feature = "encrypted-backup")]
 pub use backup::encrypted::segment::{
     apply_encrypted_log_segment, apply_encrypted_log_segment_with_report,
