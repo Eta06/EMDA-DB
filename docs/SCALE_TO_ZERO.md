@@ -150,9 +150,18 @@ holding an exclusive lock. Ceph blocklisted the old client session, and
 the AtlasServer client acquired the lock and flushed a new write. The
 old process was still running and its next write failed with
 `ConnectionShutdown`. AtlasServer verified the old acknowledged data,
-the absence of the rejected write and its own acknowledged data. The
-Harbor provider still needs to automate and qualify that revocation,
-including attempts to reconnect from the former worker.
+the absence of the rejected write and its own acknowledged data.
+
+In a follow-up drill with AydinServer's monitor and OSD stopped, the old
+worker's dedicated CephX identity authenticated immediately before
+revocation. A fresh session using the removed identity then timed out.
+A control session authenticated from the same host with an active
+identity. Ceph blocklisted the already-open writer, which returned
+`ConnectionShutdown` on its next write. The replacement recovered the
+acknowledged data and committed a new write with two storage hosts
+available. Harbor provider automation and fencing of other sessions
+that were already authenticated before revocation still require
+qualification.
 
 The manifest-driven rollout command exercised two local project routes
 through Harbor ingress. It moved the canary before the second project,
