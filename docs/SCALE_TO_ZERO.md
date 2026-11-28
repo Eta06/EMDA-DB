@@ -98,6 +98,13 @@ neighboring project completed 85 requests without errors. The operation
 took 15.20 seconds. The old and new binary SHA-256 prefixes were
 `0c78fed3d219fa98` and `f269e398143b9d0f`.
 
+A follow-up repeated the handoff and wrote KV, document and SQL data
+with the newer binary. The same control socket then moved the project
+back to the Pi at epoch 3. The older binary read the new data in all
+three models and acknowledged another write through the same ingress.
+The neighboring project was reachable after rollback. The rollback took
+10.32 seconds in this single-project drill.
+
 The quorum authority component keeps a duration-limited controller lease
 and a separate, durable placement in etcd. A placement write checks the
 controller term, lease ID and placement revision together. The lab uses
@@ -128,8 +135,17 @@ acknowledged KV values, document and SQL row through Harbor ingress.
 AtlasServer then acknowledged a new write. The provider rejected a
 same-epoch stop carrying the former controller's term. The interval from
 the dropped reply to the verified replacement write was 29.17 seconds.
-This drill used one storage host. A redundant block backend and its
-behavior under storage-node loss still need qualification.
+This drill used one storage host.
+
+A separate Ceph RBD drill used Ceph 18.2.8 containers on AtlasServer,
+RyzenServer and AydinServer, with one monitor and one BlueStore OSD
+per host. The replicated pool used three copies and required two
+available copies for I/O. After stopping AydinServer's monitor and
+OSD, RyzenServer exported the input bytes from an existing RBD image
+and imported a new image. AtlasServer exported the new image and
+matched its bytes. Both imports and exports used the RBD client. The
+Harbor provider integration and stale writer revocation on RBD remain
+to be tested together.
 
 The systemd router wakes a local project worker on demand, probes project
 readiness over hybrid TLS, and suspends idle workers after routed
