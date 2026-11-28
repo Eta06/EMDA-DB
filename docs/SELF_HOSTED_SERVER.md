@@ -583,6 +583,12 @@ place. The backup host does not need the decryption key to receive an
 archive. Keep it in an independent operator-controlled location and
 use `encrypted-restore` to authenticate and reopen the backup.
 
+To verify an archive without writing a restore, run
+`emda-server encrypted-verify <archive> <key-file> <max-log-bytes>`
+on a verifier with access to the key. The command authenticates frames
+and validates the complete log, then reports its verified logical size.
+Use a restore drill to also verify the target filesystem and runtime.
+
 ### Encrypt a standalone checkpoint
 
 To export an encrypted index checkpoint without a plaintext staging file,

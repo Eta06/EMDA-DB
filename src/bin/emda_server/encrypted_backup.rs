@@ -7,6 +7,19 @@ use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use zeroize::Zeroizing;
 
+pub fn verify(args: &[OsString]) -> Result<(), Box<dyn std::error::Error>> {
+    let [source, key, max_log_bytes] = args else {
+        return Err(io::Error::other(
+            "usage: emda-server encrypted-verify <archive> <key-file> <max-log-bytes>",
+        )
+        .into());
+    };
+    let key = load_key(Path::new(key))?;
+    let log_bytes = Store::verify_encrypted_backup(source, &key, parse_bytes(max_log_bytes)?)?;
+    println!("{}", serde_json::json!({ "verified_log_bytes": log_bytes }));
+    Ok(())
+}
+
 pub fn run(args: &[OsString], command: &OsStr) -> Result<(), Box<dyn std::error::Error>> {
     let [source, destination, key_path, options @ ..] = args else {
         return Err(io::Error::other("usage: emda-server encrypted-backup|encrypted-restore|encrypted-checkpoint <source> <destination> <key-file> [--store-key-file <file>] [--max-file-bytes <bytes> | --max-log-bytes <bytes>] [--max-log-scan-bytes <bytes>]").into());

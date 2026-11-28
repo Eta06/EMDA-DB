@@ -276,6 +276,18 @@ pub(crate) fn create(
     Ok(())
 }
 
+pub(crate) fn verify(source: &Path, secret: &[u8; 32], max_log_bytes: u64) -> io::Result<u64> {
+    let file = directory::open_regular_readonly(source, "encrypted backup is not a regular file")?;
+    let (reader, info) = EncryptedLog::open(file, secret)?;
+    check_scan_limit(
+        Some(info.log_len),
+        Some(max_log_bytes),
+        "encrypted backup exceeds configured verification byte limit",
+    )?;
+    Log::verify_io_digest(Box::new(reader), info.log_len, &info.digest)?;
+    Ok(info.log_len)
+}
+
 pub(crate) fn restore(
     source: &Path,
     destination: &Path,

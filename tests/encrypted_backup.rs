@@ -67,6 +67,12 @@ fn encrypted_backup_round_trip_and_authentication_cover_multiple_frames() {
     assert_eq!(fs::read(&archive).unwrap(), bytes);
 
     let log_bytes = fs::metadata(source.join("records.log")).unwrap().len();
+    assert_eq!(
+        Store::verify_encrypted_backup(&archive, &key, log_bytes).unwrap(),
+        log_bytes
+    );
+    assert!(Store::verify_encrypted_backup(&archive, &key, log_bytes - 1).is_err());
+    assert!(Store::verify_encrypted_backup(&archive, &[0; 32], log_bytes).is_err());
     assert!(
         Store::restore_encrypted_detailed(
             &archive,
@@ -117,6 +123,7 @@ fn encrypted_backup_round_trip_and_authentication_cover_multiple_frames() {
         let mut changed = bytes.clone();
         changed[offset] ^= 1;
         fs::write(&corrupt, changed).unwrap();
+        assert!(Store::verify_encrypted_backup(&corrupt, &key, log_bytes).is_err());
         assert!(
             Store::restore_encrypted_detailed(&corrupt, &rejected, &key, Default::default())
                 .is_err()
@@ -188,6 +195,19 @@ fn operator_commands_require_private_key_file_and_restore_an_actual_store() {
         &["--max-file-bytes", "65536"],
     );
     assert!(backed_up.status.success(), "{:?}", backed_up);
+    let verified = Command::new(env!("CARGO_BIN_EXE_emda-server"))
+        .arg("encrypted-verify")
+        .arg(&archive)
+        .arg(&key)
+        .arg("65536")
+        .output()
+        .unwrap();
+    assert!(verified.status.success(), "{verified:?}");
+    let report: serde_json::Value = serde_json::from_slice(&verified.stdout).unwrap();
+    assert_eq!(
+        report["verified_log_bytes"].as_u64(),
+        Some(fs::metadata(source.join("records.log")).unwrap().len())
+    );
     let checkpoint = root.path().join("archive.checkpoint");
     let exported = run("encrypted-checkpoint", &source, &checkpoint, &[]);
     assert!(exported.status.success(), "{exported:?}");

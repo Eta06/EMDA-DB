@@ -1088,6 +1088,17 @@ impl Store {
         })
     }
 
+    /// Authenticates every frame and verifies the log and digest without
+    /// creating a restore. Returns the verified logical log length.
+    #[cfg(feature = "encrypted-backup")]
+    pub fn verify_encrypted_backup(
+        source: impl AsRef<Path>,
+        key: &[u8; 32],
+        max_log_bytes: u64,
+    ) -> io::Result<u64> {
+        backup::encrypted::verify(source.as_ref(), key, max_log_bytes)
+    }
+
     /// Authenticates an encrypted backup and publishes a normal store at a
     /// new path. Use a protected destination volume for plaintext data.
     #[cfg(feature = "encrypted-backup")]

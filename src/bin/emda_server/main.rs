@@ -478,6 +478,7 @@ fn main() -> ExitCode {
             || command == "encrypted-restore"
             || command == "encrypted-checkpoint"
             || command == "project-maintenance"
+            || command == "encrypted-verify"
         {
             let result = if command == "keys" {
                 project::keys::run(rest)
@@ -485,6 +486,8 @@ fn main() -> ExitCode {
                 project::key_api::manage_accounts(rest)
             } else if command == "project-maintenance" {
                 maintenance::run(rest)
+            } else if command == "encrypted-verify" {
+                encrypted_backup::verify(rest)
             } else if command == "encrypted-backup"
                 || command == "encrypted-restore"
                 || command == "encrypted-checkpoint"
