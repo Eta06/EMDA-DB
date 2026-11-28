@@ -17,7 +17,8 @@ use std::sync::Arc;
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-const MAGIC: &[u8; 8] = b"EMDAREP1";
+const MAGIC_V1: &[u8; 8] = b"EMDAREP1";
+const MAGIC: &[u8; 8] = b"EMDAREP2";
 const MAX_FILE: u64 = 64 * 1024 * 1024;
 const IDLE: u8 = 0;
 const SEGMENT: u8 = 1;
@@ -158,8 +159,19 @@ fn serve(
 ) -> io::Result<()> {
     let mut request = [0; 17];
     client.read_exact(&mut request)?;
-    if &request[..8] != MAGIC || request[8] > 1 {
+    let version = &request[..8];
+    if (version != MAGIC && version != MAGIC_V1) || request[8] > 1 {
         return client.write_all(&[ERROR]);
+    }
+    let mut cap = config.max_file_bytes;
+    if version == MAGIC {
+        let mut bytes = [0; 8];
+        client.read_exact(&mut bytes)?;
+        let requested = u64::from_be_bytes(bytes);
+        if !(128..=MAX_FILE).contains(&requested) {
+            return client.write_all(&[ERROR]);
+        }
+        cap = cap.min(requested);
     }
     let start = u64::from_be_bytes(request[9..].try_into().expect("fixed-size cursor"));
     remove_expected(artifact, FileType::is_file)?;
@@ -169,7 +181,7 @@ fn serve(
         artifact,
         key,
         FullLogBackupLimits {
-            max_file_bytes: Some(config.max_file_bytes),
+            max_file_bytes: Some(cap),
             max_log_scan_bytes: Some(config.max_scan_bytes),
         },
     );
@@ -213,6 +225,7 @@ pub fn fetch(args: &[OsString]) -> Result<ExitCode, Box<dyn std::error::Error>> 
     stream.write_all(MAGIC)?;
     stream.write_all(&[store])?;
     stream.write_all(&start.to_be_bytes())?;
+    stream.write_all(&cap.to_be_bytes())?;
     let mut status = [0];
     stream.read_exact(&mut status)?;
     match status[0] {

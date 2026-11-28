@@ -745,10 +745,18 @@ the follower reported idle at the seed cursor, pulled a new acknowledged
 write over SSH with a pinned host key, advanced its durable cursor from
 3,934,549 to 3,934,635, and restored the write from the resulting archive.
 
-Choose file and scan caps that cover the expected
-lag. A lag beyond the configured cap requires a new verified base
-or a higher operator-approved cap. Coordinated project cursors,
-automatic promotion and transport failover remain open.
+The leader pages through a backlog at complete-record boundaries,
+using the smaller of its file cap and the follower's. Allow room
+for the largest record or batch and set the scan cap to cover the
+verified prefix and each page. If either cap cannot admit the next
+record, the follower stops with its current archive and cursor intact.
+SSH pulls reuse a private temporary slot in the follower directory.
+With a 280-byte segment cap, AtlasServer shipped two acknowledged
+writes in two pages. RyzenServer advanced to cursor 3,934,723 and
+confirmed both writes in the restored archive.
+
+Coordinated project cursors, automatic promotion and transport failover
+remain open.
 
 ### Encrypt a standalone checkpoint
 

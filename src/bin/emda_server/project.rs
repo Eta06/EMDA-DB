@@ -1034,7 +1034,7 @@ impl Project {
             }
         };
         let store = if sql { &stores.sql } else { &stores.data };
-        store.try_export_encrypted_log_segment(start, path, key, limits)
+        store.try_export_encrypted_log_page(start, path, key, limits)
     }
 
     pub fn idle_timeout(&self) -> Option<Duration> {

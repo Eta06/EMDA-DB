@@ -13,6 +13,12 @@ use zeroize::Zeroizing;
 const MAGIC: &[u8; 8] = b"EMDADEL1";
 const META: u64 = 48;
 
+#[derive(Clone, Copy)]
+enum SegmentExtent {
+    EntireSuffix,
+    BoundedPage,
+}
+
 impl Store {
     /// Exports the witnessed records after an earlier archive's logical end.
     /// The segment pins the preceding log's digest. Success acknowledges the
@@ -41,7 +47,33 @@ impl Store {
         key: &[u8; 32],
         limits: FullLogBackupLimits,
     ) -> Result<Option<()>, PublicationFailure> {
-        self.export_segment_after_capture(start, destination.as_ref(), key, limits, || {})
+        self.export_segment_after_capture(
+            start,
+            destination.as_ref(),
+            key,
+            limits,
+            SegmentExtent::EntireSuffix,
+            || {},
+        )
+    }
+
+    /// Emits a complete-record prefix of the pending suffix within the
+    /// configured capacities. An up-to-date cursor returns `None`.
+    pub fn try_export_encrypted_log_page(
+        &self,
+        start: u64,
+        destination: impl AsRef<Path>,
+        key: &[u8; 32],
+        limits: FullLogBackupLimits,
+    ) -> Result<Option<()>, PublicationFailure> {
+        self.export_segment_after_capture(
+            start,
+            destination.as_ref(),
+            key,
+            limits,
+            SegmentExtent::BoundedPage,
+            || {},
+        )
     }
 
     fn export_segment_after_capture(
@@ -50,6 +82,7 @@ impl Store {
         destination: &Path,
         archive_key: &[u8; 32],
         limits: FullLogBackupLimits,
+        extent: SegmentExtent,
         captured: impl FnOnce(),
     ) -> Result<Option<()>, PublicationFailure> {
         publication_outcome::track(|tracker| {
@@ -64,6 +97,10 @@ impl Store {
             if start == end {
                 return Ok(None);
             }
+            let end = match extent {
+                SegmentExtent::EntireSuffix => end,
+                SegmentExtent::BoundedPage => bounded_end(log, start, end, limits)?,
+            };
             let bytes = end - start;
             let layout = Layout::create(
                 bytes
@@ -105,6 +142,57 @@ impl Store {
             Ok(Some(()))
         })
     }
+}
+
+fn bounded_end(log: &Log, start: u64, end: u64, limits: FullLogBackupLimits) -> io::Result<u64> {
+    let framing = (super::HEADER + super::TAG + super::FOOTER) as u64;
+    let tag = super::TAG as u64;
+    let frame = super::CHUNK + tag;
+    let available = limits
+        .max_file_bytes
+        .unwrap_or(u64::MAX)
+        .saturating_sub(framing);
+    let payload = (available / frame) * super::CHUNK + (available % frame).saturating_sub(tag);
+    let file_bytes = payload.min(super::MAX_LOG_LEN).saturating_sub(META);
+    let scan_available = limits
+        .max_log_scan_bytes
+        .unwrap_or(u64::MAX)
+        .saturating_sub(start)
+        .saturating_sub(META);
+    if end - start <= file_bytes.min(scan_available / 3) {
+        return Ok(end);
+    }
+
+    // Charge an additional pass for boundary discovery. Each fitting header
+    // is smaller than its corresponding record. Leave room for a lookahead
+    // header when the next record would cross the capacity.
+    let header_len = record::HEADER_SIZE as u64;
+    let capacity = file_bytes.min(scan_available.saturating_sub(header_len) / 4);
+    let mut next = start;
+    while next < end && capacity - (next - start) >= header_len {
+        if end - next < header_len {
+            return Err(record::invalid_data(
+                "incomplete synchronized record header",
+            ));
+        }
+        let mut header = [0; record::HEADER_SIZE];
+        log.read_bytes(&mut header, next)?;
+        let record_len = record::Header::parse(&header)?.record_len();
+        if record_len > end - next {
+            return Err(record::invalid_data("incomplete synchronized record"));
+        }
+        if record_len > capacity - (next - start) {
+            break;
+        }
+        next += record_len;
+    }
+    if next == start {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "replication page cannot fit the next log record",
+        ));
+    }
+    Ok(next)
 }
 
 /// Applies a segment to the exact authenticated base archive and publishes
@@ -248,11 +336,18 @@ mod tests {
             store.put(b"captured", b"two").unwrap();
             let delta = fixture.join("delta");
             store
-                .export_segment_after_capture(start, &delta, &key, limits, || {
-                    // Deliberately write synchronously. This would deadlock if
-                    // capture retained the exclusive writer barrier.
-                    store.put(b"later", b"three").unwrap();
-                })
+                .export_segment_after_capture(
+                    start,
+                    &delta,
+                    &key,
+                    limits,
+                    SegmentExtent::EntireSuffix,
+                    || {
+                        // Deliberately write synchronously. This would deadlock if
+                        // capture retained the exclusive writer barrier.
+                        store.put(b"later", b"three").unwrap();
+                    },
+                )
                 .unwrap();
             let archive = fixture.join("archive");
             apply_encrypted_log_segment(&base, &delta, &archive, &key, limits).unwrap();

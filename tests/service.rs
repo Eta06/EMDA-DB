@@ -78,37 +78,54 @@ fn private_replication_exports_acknowledged_live_writes() {
         fs::symlink_metadata(&socket).unwrap().permissions().mode() & 0o777,
         0o600
     );
-    let fetch = |start: u64| {
+    let fetch = |start: u64, cap: u64| {
         Command::new(binary)
             .arg("replication-fetch")
             .arg(&socket)
             .arg("data")
             .arg(start.to_string())
-            .arg("16384")
+            .arg(cap.to_string())
             .output()
             .unwrap()
     };
-    assert_eq!(fetch(boundary).status.code(), Some(3));
-    assert_eq!(
-        fixture.send(
-            &server,
-            "alpha",
-            "admin",
-            ADMIN,
-            json!({"op":"kv_put","key":"replicated","value_hex":"cafe"})
-        )["ok"],
-        true
-    );
-    let output = fetch(boundary);
+    assert_eq!(fetch(boundary, 230).status.code(), Some(3));
+    let put = |name: &str| {
+        assert_eq!(
+            fixture.send(
+                &server,
+                "alpha",
+                "admin",
+                ADMIN,
+                json!({"op":"kv_put","key":name,"value_hex":"cafe"})
+            )["ok"],
+            true
+        );
+    };
+    put("replicated");
+    let single = fetch(boundary, 16384);
+    assert!(single.status.success(), "{single:?}");
+    let cap = single.stdout.len() as u64;
+    put("second-key");
+    assert_eq!(fetch(boundary, cap - 1).status.code(), Some(1));
+    let output = fetch(boundary, cap);
     assert!(output.status.success(), "{output:?}");
+    assert_eq!(output.stdout.len() as u64, cap);
     let segment = root.join("segment");
     fs::write(&segment, output.stdout).unwrap();
     let applied = root.join("applied");
     apply_encrypted_log_segment(&base, &segment, &applied, &key, Default::default()).unwrap();
     let next = Store::verify_encrypted_backup(&applied, &key, 4096).unwrap();
     assert!(next > boundary);
-    assert_eq!(fetch(next).status.code(), Some(3));
-    assert_eq!(fetch(next + 1).status.code(), Some(1));
+    let output = fetch(next, cap);
+    assert!(output.status.success(), "{output:?}");
+    fs::write(&segment, output.stdout).unwrap();
+    let final_archive = root.join("final");
+    apply_encrypted_log_segment(&applied, &segment, &final_archive, &key, Default::default())
+        .unwrap();
+    let final_end = Store::verify_encrypted_backup(&final_archive, &key, 4096).unwrap();
+    assert!(final_end > next);
+    assert_eq!(fetch(final_end, cap).status.code(), Some(3));
+    assert_eq!(fetch(final_end + 1, cap).status.code(), Some(1));
 }
 
 impl Drop for Running {

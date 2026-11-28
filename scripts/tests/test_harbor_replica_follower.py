@@ -62,6 +62,25 @@ class FollowerTests(unittest.TestCase):
             self.assertEqual(reopen().advance(), {"slot": 0, "end": 45})
             self.assertEqual(calls.count("encrypted-verify"), 1)
 
+            def fetch(start, destination, cap, guard):
+                self.assertEqual(start, 45)
+                self.assertEqual(cap, 100)
+                self.assertFalse(destination.exists())
+                os.fstat(guard)
+                destination.write_text("5")
+                return True
+
+            remote = Follower(root, inbox, call, 100, 1000, fetch=fetch)
+            crashed = True
+            with self.assertRaises(LifecycleError):
+                remote.advance()
+            self.assertEqual(remote.status(), {"slot": 0, "end": 45})
+            crashed = False
+            self.assertEqual(remote.advance(), {"slot": 1, "end": 50})
+            self.assertFalse((root / ".upstream.segment").exists())
+            self.assertFalse((inbox / "segment-45.emda").exists())
+            self.assertTrue((inbox / "segment-42.emda").exists())
+
     def test_child_pins_replica_lock_after_parent_is_killed(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

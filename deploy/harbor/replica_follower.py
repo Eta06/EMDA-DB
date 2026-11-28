@@ -134,11 +134,17 @@ class Follower:
         with lock_volume(self.root, "follower") as guard:
             current = self.read_cursor()
             segment = self.inbox / f"segment-{current['end']}.emda"
+            pulled = False
             try:
                 meta = segment.lstat()
             except FileNotFoundError:
-                if self.fetch is None or not self.fetch(current["end"], segment, self.file_cap, guard):
+                if self.fetch is None:
                     return None
+                segment = self.root / ".upstream.segment"
+                segment.unlink(missing_ok=True)
+                if not self.fetch(current["end"], segment, self.file_cap, guard):
+                    return None
+                pulled = True
                 meta = segment.lstat()
             if not stat.S_ISREG(meta.st_mode) or not 0 < meta.st_size <= self.file_cap:
                 raise LifecycleError("Invalid segment file")
@@ -150,6 +156,8 @@ class Follower:
                                          guard=guard))
             if end <= current["end"]:
                 raise LifecycleError("Segment did not advance the follower")
+            if pulled:
+                segment.unlink()
             return self.publish(slot, end)
 
 
@@ -196,10 +204,6 @@ def remote_fetch(config, timeout):
 
     def fetch(start, destination, cap, guard):
         cap = min(cap, 64 << 20)
-        with lock_volume(destination.parent, "upstream"):
-            return receive(start, destination, cap, guard)
-
-    def receive(start, destination, cap, guard):
         command = shlex.join([config["binary"], "replication-fetch", config["socket"],
                               config["store"], str(start), str(cap)])
         stage = destination.parent / ".upstream.pull"
