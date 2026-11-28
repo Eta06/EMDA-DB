@@ -153,6 +153,21 @@ pub fn project_restore_at(
     Ok(())
 }
 
+pub fn project_checkpoint_info(args: &[OsString]) -> Result<(), Box<dyn std::error::Error>> {
+    let [checkpoint, archive_key] = args else {
+        return Err(io::Error::other(
+            "usage: emda-server encrypted-project-checkpoint-info <checkpoint-directory> <archive-key>",
+        ).into());
+    };
+    let key = load_key(Path::new(archive_key))?;
+    let [data, sql] = database_engine::encrypted_project_checkpoint_offsets(checkpoint, &key)?;
+    println!(
+        "{}",
+        serde_json::json!({ "data_log_bytes": data, "sql_log_bytes": sql })
+    );
+    Ok(())
+}
+
 pub fn restore_at(args: &[OsString]) -> Result<(), Box<dyn std::error::Error>> {
     let [
         source,

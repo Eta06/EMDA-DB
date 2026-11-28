@@ -15,6 +15,19 @@ const MAGIC: &[u8; 8] = b"EMDAPRJ1";
 const HEADER_BYTES: usize = 88;
 const MANIFEST_BYTES: usize = HEADER_BYTES + 32;
 
+/// Authenticates a checkpoint manifest and reports its data and SQL
+/// boundaries. This does not verify any follower archive.
+pub fn encrypted_project_checkpoint_offsets(
+    checkpoint: impl AsRef<Path>,
+    archive_key: &[u8; 32],
+) -> io::Result<[u64; 2]> {
+    let manifest = read_manifest(checkpoint.as_ref(), archive_key)?;
+    Ok([
+        decode_info(&manifest, 0).log_len,
+        decode_info(&manifest, 1).log_len,
+    ])
+}
+
 /// Captures a stopped project's data and SQL stores under both exclusive
 /// locks. Limits apply independently to each member. The archive directory
 /// is published only after both archives and their authenticated manifest.
@@ -237,10 +250,10 @@ fn restore_members(
     let mut stage = staging::Stage::directory(parent)?;
     for (index, (name, member)) in MEMBERS.into_iter().zip(members).enumerate() {
         let point = checkpoint.map(|checkpoint| {
-            let entry = &checkpoint[info_range(index)];
+            let info = decode_info(checkpoint, index);
             RestorePoint {
-                log_len: u64::from_le_bytes(entry[..8].try_into().expect("manifest length field")),
-                digest: Some(entry[8..].try_into().expect("manifest digest field")),
+                log_len: info.log_len,
+                digest: Some(info.digest),
             }
         });
         publication_outcome::track(|child| {
@@ -273,6 +286,14 @@ fn encode_info(manifest: &mut [u8; MANIFEST_BYTES], index: usize, info: &BackupI
     let entry = &mut manifest[info_range(index)];
     entry[..8].copy_from_slice(&info.log_len.to_le_bytes());
     entry[8..].copy_from_slice(&info.digest);
+}
+
+fn decode_info(manifest: &[u8; MANIFEST_BYTES], index: usize) -> BackupInfo {
+    let entry = &manifest[info_range(index)];
+    BackupInfo {
+        log_len: u64::from_le_bytes(entry[..8].try_into().expect("manifest length field")),
+        digest: entry[8..].try_into().expect("manifest digest field"),
+    }
 }
 
 fn manifest_mac(key: &[u8; 32]) -> Hmac<Sha256> {

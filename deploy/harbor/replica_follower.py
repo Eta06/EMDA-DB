@@ -16,6 +16,10 @@ from ebs_lifecycle import LifecycleError, lock_volume
 from archive_receiver import check_volume
 
 
+class UpstreamUnavailable(LifecycleError):
+    pass
+
+
 class Follower:
     def __init__(self, root, inbox, call, file_cap, scan_cap, volume_cap=None, fetch=None):
         self.root = root
@@ -224,7 +228,7 @@ def remote_fetch(config, timeout):
                         while True:
                             left = deadline - time.monotonic()
                             if left <= 0 or not ready.select(left):
-                                raise LifecycleError("Timed out fetching replica segment")
+                                raise UpstreamUnavailable("Timed out fetching replica segment")
                             data = os.read(source.stdout.fileno(), min(128 * 1024, remaining + 1))
                             if not data:
                                 break
@@ -235,6 +239,8 @@ def remote_fetch(config, timeout):
                     status = source.wait(timeout=max(0, deadline - time.monotonic()))
                     if status == 3 and remaining == cap:
                         return False
+                    if status == 255:
+                        raise UpstreamUnavailable("SSH transport is unavailable")
                     if status != 0 or remaining == cap:
                         raise LifecycleError("Upstream did not provide a segment")
                     output.flush()
@@ -251,12 +257,38 @@ def remote_fetch(config, timeout):
             finally:
                 os.close(parent)
             return True
+        except subprocess.TimeoutExpired as error:
+            raise UpstreamUnavailable("Timed out waiting for replica transport") from error
         except subprocess.SubprocessError as error:
             raise LifecycleError("Upstream segment transfer failed") from error
         finally:
             stage.unlink(missing_ok=True)
 
     return fetch
+
+
+def follow(follower, interval):
+    retry = max(interval, 1)
+    unavailable = False
+    while True:
+        try:
+            cursor = follower.advance()
+        except UpstreamUnavailable:
+            if not unavailable:
+                print("Follower lost upstream SSH access and will retry from its confirmed cursor.",
+                      file=sys.stderr, flush=True)
+            unavailable = True
+            time.sleep(retry)
+            retry = min(2 * retry, 60)
+            continue
+        if unavailable:
+            print("Follower reconnected to its upstream.", file=sys.stderr, flush=True)
+        unavailable = False
+        retry = max(interval, 1)
+        if cursor is None:
+            time.sleep(interval)
+        else:
+            print(json.dumps(cursor), flush=True)
 
 
 def main():
@@ -294,15 +326,12 @@ def main():
             print(json.dumps(follower.initialize(args.seed)), flush=True)
         elif args.action == "status":
             print(json.dumps(follower.status()), flush=True)
+        elif args.action == "advance":
+            cursor = follower.advance()
+            if cursor is not None:
+                print(json.dumps(cursor), flush=True)
         else:
-            while True:
-                cursor = follower.advance()
-                if cursor is not None:
-                    print(json.dumps(cursor), flush=True)
-                if args.action == "advance":
-                    break
-                if cursor is None:
-                    time.sleep(args.interval)
+            follow(follower, args.interval)
     except (LifecycleError, OSError, ValueError):
         print("Follower stopped without confirming a new cursor. Inspect the current archive.",
               file=sys.stderr)

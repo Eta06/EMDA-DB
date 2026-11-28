@@ -6,15 +6,30 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 DEPLOY = Path(__file__).resolve().parents[2] / "deploy" / "harbor"
 sys.path.insert(0, str(DEPLOY))
 from ebs_lifecycle import lock_volume
-from replica_follower import Follower, LifecycleError
+from replica_follower import Follower, LifecycleError, UpstreamUnavailable, follow
 
 
 class FollowerTests(unittest.TestCase):
+    def test_follow_retries_transport_but_stops_on_integrity_failure(self):
+        replica = Mock()
+        replica.advance.side_effect = [
+            UpstreamUnavailable("disconnected"),
+            UpstreamUnavailable("still disconnected"),
+            {"slot": 1, "end": 80},
+            UpstreamUnavailable("disconnected again"),
+            LifecycleError("invalid segment"),
+        ]
+        with (patch("replica_follower.time.sleep") as sleep,
+              patch("builtins.print"),
+              self.assertRaisesRegex(LifecycleError, "invalid segment")):
+            follow(replica, 0.25)
+        self.assertEqual([entry.args for entry in sleep.call_args_list], [(1,), (2,), (1,)])
+
     def test_failed_apply_leaves_current_archive_and_retry_advances_once(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)

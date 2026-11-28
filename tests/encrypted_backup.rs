@@ -223,6 +223,20 @@ fn project_archive_restores_both_stores_and_refuses_mixed_or_partial_publication
         fs::set_permissions(path, fs::Permissions::from_mode(0o600)).unwrap();
     }
     let result = Command::new(env!("CARGO_BIN_EXE_emda-server"))
+        .arg("encrypted-project-checkpoint-info")
+        .args([&live_checkpoint, &archive_key_path])
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "{result:?}");
+    let info: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+    for (member, field) in [("data", "data_log_bytes"), ("sql", "sql_log_bytes")] {
+        assert_eq!(
+            info[field].as_u64().unwrap(),
+            Store::verify_encrypted_backup(archive.join(format!("{member}.emda")), &key, 1 << 20)
+                .unwrap(),
+        );
+    }
+    let result = Command::new(env!("CARGO_BIN_EXE_emda-server"))
         .arg("encrypted-project-restore-at")
         .args([
             &later,

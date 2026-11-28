@@ -766,6 +766,11 @@ for the largest record or batch and set the scan cap to cover the
 verified prefix and each page. If either cap cannot admit the next
 record, the follower stops with its current archive and cursor intact.
 SSH pulls reuse a private temporary slot in the follower directory.
+The continuous follower retries SSH disconnects and timeouts from its
+confirmed cursor with a delay of up to 60 seconds. Archive validation
+failures stop the follower for operator inspection. In the cross-host
+drill, a simulated SSH disconnect left the cursor unchanged. The
+running follower reconnected and recovered the pending write.
 With a 280-byte segment cap, AtlasServer shipped two acknowledged
 writes in two pages. RyzenServer advanced to cursor 3,934,723 and
 confirmed both writes in the restored archive.
@@ -794,9 +799,11 @@ leader's scan cap. Transfer the checkpoint over the same pinned SSH
 channel used for the log segments. Confirm capture succeeded before
 using the manifest.
 
-Let each follower reach the checkpoint, then pause the followers and
-get each confirmed slot with its `status` command. Pass those two
-archives and the checkpoint directory to the restore command:
+Use `emda-server encrypted-project-checkpoint-info ./checkpoint ./archive.key`
+to read the authenticated data and SQL offsets. Once each follower's
+`status` reports an end at or beyond its offset, pause the followers
+and get their confirmed slots. Pass those two archives and the
+checkpoint directory to the restore command:
 
 ```sh
 emda-server encrypted-project-replica-restore-at ./data-replica/archive-0.emda \
