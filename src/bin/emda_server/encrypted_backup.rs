@@ -8,12 +8,50 @@ use std::path::Path;
 use zeroize::Zeroizing;
 
 pub fn run(args: &[OsString], command: &OsStr) -> Result<(), Box<dyn std::error::Error>> {
-    let (source, destination, key_path, store_key_path) = match args {
-        [source, destination, key] => (source, destination, key, None),
-        [source, destination, key, flag, store_key] if flag == "--store-key-file" =>
-            (source, destination, key, Some(store_key)),
-        _ => return Err(io::Error::other("usage: emda-server encrypted-backup|encrypted-restore|encrypted-checkpoint <source> <destination> <key-file> [--store-key-file <file>]").into()),
+    let [source, destination, key_path, options @ ..] = args else {
+        return Err(io::Error::other("usage: emda-server encrypted-backup|encrypted-restore|encrypted-checkpoint <source> <destination> <key-file> [--store-key-file <file>] [--max-file-bytes <bytes> | --max-log-bytes <bytes>] [--max-log-scan-bytes <bytes>]").into());
     };
+    let mut store_key_path = None;
+    let mut backup_limits = FullLogBackupLimits::default();
+    let mut restore_limits = FullLogRestoreLimits::default();
+    let mut pairs = options.chunks_exact(2);
+    for pair in &mut pairs {
+        let [option, value] = pair else {
+            unreachable!()
+        };
+        match option.to_str() {
+            Some("--store-key-file") if store_key_path.is_none() => store_key_path = Some(value),
+            Some("--max-file-bytes")
+                if command == "encrypted-backup" && backup_limits.max_file_bytes.is_none() =>
+            {
+                backup_limits.max_file_bytes = Some(parse_bytes(value)?);
+            }
+            Some("--max-log-bytes")
+                if command == "encrypted-restore" && restore_limits.max_log_bytes.is_none() =>
+            {
+                restore_limits.max_log_bytes = Some(parse_bytes(value)?);
+            }
+            Some("--max-log-scan-bytes")
+                if command == "encrypted-backup" && backup_limits.max_log_scan_bytes.is_none() =>
+            {
+                backup_limits.max_log_scan_bytes = Some(parse_bytes(value)?);
+            }
+            Some("--max-log-scan-bytes")
+                if command == "encrypted-restore"
+                    && restore_limits.max_log_scan_bytes.is_none() =>
+            {
+                restore_limits.max_log_scan_bytes = Some(parse_bytes(value)?);
+            }
+            _ => {
+                return Err(
+                    io::Error::other("unknown, repeated or inapplicable backup option").into(),
+                );
+            }
+        }
+    }
+    if !pairs.remainder().is_empty() {
+        return Err(io::Error::other("missing backup option value").into());
+    }
     let key = load_key(Path::new(key_path))?;
     if command == "encrypted-restore" {
         if let Some(path) = store_key_path {
@@ -23,15 +61,10 @@ pub fn run(args: &[OsString], command: &OsStr) -> Result<(), Box<dyn std::error:
                 destination,
                 &key,
                 &store_key,
-                FullLogRestoreLimits::default(),
+                restore_limits,
             )?;
         } else {
-            Store::restore_encrypted_detailed(
-                source,
-                destination,
-                &key,
-                FullLogRestoreLimits::default(),
-            )?;
+            Store::restore_encrypted_detailed(source, destination, &key, restore_limits)?;
         }
     } else {
         if !Path::new(source).join("records.log").is_file() {
@@ -48,10 +81,18 @@ pub fn run(args: &[OsString], command: &OsStr) -> Result<(), Box<dyn std::error:
             let digest = store.checkpoint_encrypted_detailed(destination, &key)?;
             println!("{}", crate::protocol::hex(&digest));
         } else {
-            store.backup_encrypted_detailed(destination, &key, FullLogBackupLimits::default())?;
+            store.backup_encrypted_detailed(destination, &key, backup_limits)?;
         }
     }
     Ok(())
+}
+
+fn parse_bytes(value: &OsStr) -> io::Result<u64> {
+    value
+        .to_str()
+        .filter(|text| text.bytes().all(|b| b.is_ascii_digit()))
+        .and_then(|text| text.parse().ok())
+        .ok_or_else(|| io::Error::other("byte limit must be an unsigned decimal integer"))
 }
 
 pub(crate) fn load_key(path: &Path) -> io::Result<Zeroizing<[u8; 32]>> {

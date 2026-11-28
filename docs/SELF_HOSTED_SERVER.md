@@ -524,6 +524,11 @@ chosen volume, so use a protected location and retain the backup key
 separately. These commands support ordinary full-log stores up to 1 TiB.
 The embedded `encrypted-backup` feature offers the same operations on
 `Store` with explicit byte ceilings and structured publication failures.
+Set `--max-file-bytes` on backup to bound archive length, and
+`--max-log-bytes` on restore to bound the logical output log. Both
+commands accept `--max-log-scan-bytes` to bound the logical bytes scanned
+by the archive operation. An over-budget operation fails before publishing
+the destination. Set a filesystem quota for physical allocation.
 
 For a native encrypted source, add `--store-key-file source-store.key`
 to the backup command. To restore directly into a new native encrypted

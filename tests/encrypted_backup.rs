@@ -155,27 +155,59 @@ fn operator_commands_require_private_key_file_and_restore_an_actual_store() {
     drop(store);
     fs::write(&key, [62_u8; 32]).unwrap();
     fs::set_permissions(&key, fs::Permissions::from_mode(0o644)).unwrap();
-    let run = |action, source: &std::path::Path, destination: &std::path::Path| {
-        Command::new(env!("CARGO_BIN_EXE_emda-server"))
-            .arg(action)
-            .arg(source)
-            .arg(destination)
-            .arg(&key)
-            .output()
-            .unwrap()
-    };
-    assert!(!run("encrypted-backup", &source, &archive).status.success());
+    let run =
+        |action, source: &std::path::Path, destination: &std::path::Path, options: &[&str]| {
+            Command::new(env!("CARGO_BIN_EXE_emda-server"))
+                .arg(action)
+                .arg(source)
+                .arg(destination)
+                .arg(&key)
+                .args(options)
+                .output()
+                .unwrap()
+        };
+    assert!(
+        !run("encrypted-backup", &source, &archive, &[])
+            .status
+            .success()
+    );
     assert!(!archive.exists());
     fs::set_permissions(&key, fs::Permissions::from_mode(0o600)).unwrap();
-    let backed_up = run("encrypted-backup", &source, &archive);
+    for options in [["--max-file-bytes", "1"], ["--max-log-scan-bytes", "1"]] {
+        assert!(
+            !run("encrypted-backup", &source, &archive, &options)
+                .status
+                .success()
+        );
+        assert!(!archive.exists());
+    }
+    let backed_up = run(
+        "encrypted-backup",
+        &source,
+        &archive,
+        &["--max-file-bytes", "65536"],
+    );
     assert!(backed_up.status.success(), "{:?}", backed_up);
     let checkpoint = root.path().join("archive.checkpoint");
-    let exported = run("encrypted-checkpoint", &source, &checkpoint);
+    let exported = run("encrypted-checkpoint", &source, &checkpoint, &[]);
     assert!(exported.status.success(), "{exported:?}");
     let digest = String::from_utf8(exported.stdout).unwrap();
     assert_eq!(digest.trim().len(), 64);
     assert!(fs::read(&checkpoint).unwrap().starts_with(b"EMDACPE1"));
-    let restored = run("encrypted-restore", &archive, &destination);
+    for options in [["--max-log-bytes", "1"], ["--max-log-scan-bytes", "1"]] {
+        assert!(
+            !run("encrypted-restore", &archive, &destination, &options)
+                .status
+                .success()
+        );
+        assert!(!destination.exists());
+    }
+    let restored = run(
+        "encrypted-restore",
+        &archive,
+        &destination,
+        &["--max-log-bytes", "65536"],
+    );
     assert!(restored.status.success(), "{:?}", restored);
     assert_eq!(
         Store::open(&destination).unwrap().get(b"probe").unwrap(),
