@@ -607,8 +607,8 @@ The command authenticates and validates the entire later archive,
 then restores the selected prefix to a fresh native encrypted store.
 The scan budget counts the entire archive's logical log plus three
 passes over the selected prefix. The operator selects the cutoff for
-one store. Coordinated recovery across KV/document and SQL stores,
-wall-clock selection and live replication remain separate work.
+one store. Coordinated recovery across KV/document and SQL stores
+and wall-clock selection remain open.
 
 ### Back up and restore an entire project
 
@@ -670,8 +670,8 @@ The transfer contains only the encrypted suffix. The leader currently
 replays its prefix to bind that suffix, and the follower rewrites a full
 archive. Segment shipping operates on one store and requires the same
 append-only lineage. A compaction or promotion that changes the source
-identity requires a new base archive. Streaming transport, coordinated
-multi-store replication and automated promotion are separate work.
+identity requires a new base archive. Coordinated multi-store
+replication and automated promotion remain open.
 The AtlasServer-to-RyzenServer drill applied and restored a 249-byte
 segment containing one new write after a 3,935,637-byte base archive.
 
@@ -698,8 +698,57 @@ confirms the new slot was validated and synchronized. A restart uses
 the confirmed slot and may retry work on the other slot. The child
 process holds the follower lock until it exits, including after its
 parent is terminated. The confirmed archive remains available to
-offline restore. Production integration still needs automatic live
-export, transport, coordinated project cursors and promotion.
+offline restore.
+
+For automatic pulls, start the single-project worker with a private
+export socket. The socket and spool parent must already exist with
+mode 0700 under the worker UID. Put that directory on a bounded
+project filesystem. Create this replication configuration on the
+leader:
+
+```json
+{
+  "directory": "/srv/emda/library/replication",
+  "archive_key": "/srv/emda/library/archive.key",
+  "max_file_bytes": 16777216,
+  "max_scan_bytes": 268435456,
+  "timeout_ms": 10000
+}
+```
+
+```sh
+emda-server --replication ./replication.json ./server.json
+```
+
+On the follower, pass `--upstream ./upstream.json` to `advance` or
+`follow`. The upstream file names the SSH identity or host alias, the
+absolute paths to the leader binary and socket, and the store.
+
+```json
+{
+  "host": "emda-library-leader",
+  "binary": "/usr/local/bin/emda-server",
+  "socket": "/srv/emda/library/replication/export.sock",
+  "store": "data"
+}
+```
+
+Provision the leader host key in the follower's SSH trust store.
+Give the SSH identity access to only that project's export socket
+and restrict it to the fixed fetch command. The archive key is kept
+on both machines in private files. The follower pulls from its
+durable cursor and verifies the segment before advancing. The
+private export socket has one handler and closes during a graceful
+worker shutdown. A dormant worker is reported as idle and is not
+woken by polling. In a separate live AtlasServer-to-RyzenServer drill,
+the follower reported idle at the seed cursor, pulled a new acknowledged
+write over SSH with a pinned host key, advanced its durable cursor from
+3,934,549 to 3,934,635, and restored the write from the resulting archive.
+
+Choose file and scan caps that cover the expected
+lag. A lag beyond the configured cap requires a new verified base
+or a higher operator-approved cap. Coordinated project cursors,
+automatic promotion and transport failover remain open.
 
 ### Encrypt a standalone checkpoint
 

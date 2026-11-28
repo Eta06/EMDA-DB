@@ -5,6 +5,7 @@ mod harbor_ingress;
 mod maintenance;
 mod project;
 mod protocol;
+mod replication;
 
 use project::{Admission, Config, HostedProjects, Project};
 use protocol::Failure;
@@ -257,7 +258,11 @@ fn read_json<T: serde::de::DeserializeOwned>(file: File) -> Result<T, Box<dyn st
     Ok(serde_json::from_slice(&bytes)?)
 }
 
-fn run(path: &Path, single_project: bool) -> Result<(), Box<dyn std::error::Error>> {
+fn run(
+    path: &Path,
+    single_project: bool,
+    replication: Option<replication::Config>,
+) -> Result<(), Box<dyn std::error::Error>> {
     let mut config: Config = read_json_file(path)?;
     if single_project {
         if config.projects.len() != 1 {
@@ -272,6 +277,7 @@ fn run(path: &Path, single_project: bool) -> Result<(), Box<dyn std::error::Erro
         config.bind,
         config.credentials_file.as_deref(),
         config.credentials_poll_ms.map(Duration::from_millis),
+        replication,
     )
 }
 
@@ -289,6 +295,7 @@ fn run_ingress(path: &Path) -> Result<(), Box<dyn std::error::Error>> {
         config.bind,
         Some(&config.credentials_file),
         Some(Duration::from_millis(config.credentials_poll_ms)),
+        None,
     )
 }
 
@@ -297,6 +304,7 @@ fn run_listener(
     bind: std::net::SocketAddr,
     credentials_file: Option<&Path>,
     poll_interval: Option<Duration>,
+    replication: Option<replication::Config>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let (signal, notify) = UnixStream::pair()?;
     signal_hook::low_level::pipe::register(SIGTERM, notify.try_clone()?)?;
@@ -306,6 +314,9 @@ fn run_listener(
     let server = Arc::new(server);
     let listener = TcpListener::bind(bind)?;
     listener.set_nonblocking(true)?;
+    let _replication = replication
+        .map(|config| replication::Listener::start(Arc::clone(&server), config))
+        .transpose()?;
     server.start_idle_reaper()?;
     notify_ready()?;
     println!("READY {}", listener.local_addr()?);
@@ -470,6 +481,15 @@ fn main() -> ExitCode {
         }
     }
     if let [command, rest @ ..] = args.as_slice() {
+        if command == "replication-fetch" {
+            return match replication::fetch(rest) {
+                Ok(code) => code,
+                Err(error) => {
+                    eprintln!("emda-server replication-fetch: {error}");
+                    ExitCode::FAILURE
+                }
+            };
+        }
         if command == "keys"
             || command == "key-api"
             || command == "key-api-tls"
@@ -519,9 +539,24 @@ fn main() -> ExitCode {
             };
         }
     }
-    let (config, single_project) = match args.as_slice() {
-        [flag, config] if flag == "--single-project" => (config, true),
-        [config] if config != "--single-project" && config != "harbor-ingress" => (config, false),
+    let (config, single_project, replication) = match args.as_slice() {
+        [flag, config] if flag == "--single-project" => (config, true, None),
+        [flag, replication, config] if flag == "--replication" => {
+            match read_json_file(Path::new(replication)) {
+                Ok(replication) => (config, true, Some(replication)),
+                Err(error) => {
+                    eprintln!("emda-server replication configuration: {error}");
+                    return ExitCode::FAILURE;
+                }
+            }
+        }
+        [config]
+            if config != "--single-project"
+                && config != "harbor-ingress"
+                && config != "--replication" =>
+        {
+            (config, false, None)
+        }
         _ => {
             eprintln!(
                 "usage: emda-server [--single-project] <config.json>, emda-server harbor-ingress <config.json>, or emda-server keys <config.json> <command> ..."
@@ -529,7 +564,7 @@ fn main() -> ExitCode {
             return ExitCode::FAILURE;
         }
     };
-    match run(Path::new(config), single_project) {
+    match run(Path::new(config), single_project, replication) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("emda-server startup or listener failure: {error}");

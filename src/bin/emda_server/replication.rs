@@ -1,0 +1,236 @@
+//! Private single-project export endpoint. Filesystem access controls the
+//! operator boundary; remote operators reach it over an SSH channel.
+
+use crate::{Backend, DeadlineSocket, Server, encrypted_backup};
+use database_engine::FullLogBackupLimits;
+use rustix::event::{PollFd, PollFlags, poll};
+use rustix::fs::{Mode, OFlags};
+use serde::Deserialize;
+use std::ffi::OsString;
+use std::fs::{self, DirBuilder, File, FileType};
+use std::io::{self, Read, Write};
+use std::os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt, PermissionsExt};
+use std::os::unix::net::{UnixListener, UnixStream};
+use std::path::{Path, PathBuf};
+use std::process::ExitCode;
+use std::sync::Arc;
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
+
+const MAGIC: &[u8; 8] = b"EMDAREP1";
+const MAX_FILE: u64 = 64 * 1024 * 1024;
+const IDLE: u8 = 0;
+const SEGMENT: u8 = 1;
+const ERROR: u8 = 2;
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Config {
+    directory: PathBuf,
+    archive_key: PathBuf,
+    max_file_bytes: u64,
+    max_scan_bytes: u64,
+    timeout_ms: u64,
+}
+
+pub struct Listener {
+    signal: Option<UnixStream>,
+    task: Option<JoinHandle<()>>,
+}
+
+impl Drop for Listener {
+    fn drop(&mut self) {
+        drop(self.signal.take());
+        if let Some(task) = self.task.take() {
+            let _ = task.join();
+        }
+    }
+}
+
+impl Listener {
+    pub fn start(server: Arc<Server>, config: Config) -> Result<Self, Box<dyn std::error::Error>> {
+        let Backend::Local(hosted) = &server.backend else {
+            return Err("replication requires a local project".into());
+        };
+        if hosted.projects.len() != 1
+            || !config.directory.is_absolute()
+            || !(128..=MAX_FILE).contains(&config.max_file_bytes)
+            || !(1..=1 << 30).contains(&config.max_scan_bytes)
+            || !(100..=60_000).contains(&config.timeout_ms)
+        {
+            return Err("invalid private replication configuration".into());
+        }
+        ensure_private(&config.directory, FileType::is_dir)?;
+        let lock_path = config.directory.join("endpoint.lock");
+        let lock = File::from(rustix::fs::open(
+            &lock_path,
+            OFlags::CREATE | OFlags::RDWR | OFlags::NONBLOCK | OFlags::NOFOLLOW | OFlags::CLOEXEC,
+            Mode::RUSR | Mode::WUSR,
+        )?);
+        let lock_info = lock.metadata()?;
+        if !lock_info.is_file() || lock_info.nlink() != 1 || !private(&lock_info) {
+            return Err("invalid replication endpoint lock".into());
+        }
+        fs2::FileExt::try_lock_exclusive(&lock)?;
+        let key = encrypted_backup::load_key(&config.archive_key)?;
+        let work = config.directory.join("replication-work");
+        match DirBuilder::new().mode(0o700).create(&work) {
+            Ok(()) => File::open(&config.directory)?.sync_all()?,
+            Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {}
+            Err(error) => return Err(error.into()),
+        }
+        ensure_private(&work, FileType::is_dir)?;
+        let artifact = work.join("segment.emda");
+        remove_expected(&artifact, FileType::is_file)?;
+        database_engine::cleanup_abandoned_staging(&work)?;
+        let socket_path = config.directory.join("export.sock");
+        remove_expected(&socket_path, FileType::is_socket)?;
+        let (signal, shutdown) = UnixStream::pair()?;
+        let listener = UnixListener::bind(&socket_path)?;
+        listener.set_nonblocking(true)?;
+        fs::set_permissions(&socket_path, fs::Permissions::from_mode(0o600))?;
+        let task = thread::Builder::new()
+            .name("emda-replication".into())
+            .spawn(move || {
+                let _lock = lock;
+                let Backend::Local(hosted) = &server.backend else {
+                    return;
+                };
+                let project = hosted
+                    .projects
+                    .values()
+                    .next()
+                    .expect("one replication project");
+                let mut fds = [
+                    PollFd::new(&shutdown, PollFlags::IN),
+                    PollFd::new(&listener, PollFlags::IN),
+                ];
+                loop {
+                    match poll(&mut fds, None) {
+                        Err(rustix::io::Errno::INTR) => continue,
+                        Err(_) => break,
+                        Ok(_) if !fds[0].revents().is_empty() => break,
+                        Ok(_) => {}
+                    }
+                    if let Ok((stream, _)) = listener.accept() {
+                        let mut socket = DeadlineSocket {
+                            socket: stream,
+                            deadline: Instant::now() + Duration::from_millis(config.timeout_ms),
+                        };
+                        let _ = serve(&mut socket, project, &artifact, &key, &config);
+                    }
+                }
+                let _ = remove_expected(&socket_path, FileType::is_socket);
+            })?;
+        Ok(Self {
+            signal: Some(signal),
+            task: Some(task),
+        })
+    }
+}
+
+fn private(info: &fs::Metadata) -> bool {
+    info.uid() == rustix::process::geteuid().as_raw() && info.mode() & 0o077 == 0
+}
+
+fn ensure_private(path: &Path, kind: fn(&FileType) -> bool) -> io::Result<()> {
+    let info = path.symlink_metadata()?;
+    if !kind(&info.file_type()) || !private(&info) {
+        return Err(io::Error::other("expected private replication path"));
+    }
+    Ok(())
+}
+
+fn remove_expected(path: &Path, kind: fn(&FileType) -> bool) -> io::Result<()> {
+    match ensure_private(path, kind) {
+        Ok(()) => fs::remove_file(path),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
+        Err(error) => Err(error),
+    }
+}
+
+fn serve(
+    client: &mut DeadlineSocket<UnixStream>,
+    project: &crate::project::Project,
+    artifact: &Path,
+    key: &[u8; 32],
+    config: &Config,
+) -> io::Result<()> {
+    let mut request = [0; 17];
+    client.read_exact(&mut request)?;
+    if &request[..8] != MAGIC || request[8] > 1 {
+        return client.write_all(&[ERROR]);
+    }
+    let start = u64::from_be_bytes(request[9..].try_into().expect("fixed-size cursor"));
+    remove_expected(artifact, FileType::is_file)?;
+    let result = project.export_replication(
+        request[8] == 1,
+        start,
+        artifact,
+        key,
+        FullLogBackupLimits {
+            max_file_bytes: Some(config.max_file_bytes),
+            max_log_scan_bytes: Some(config.max_scan_bytes),
+        },
+    );
+    match result {
+        Ok(None) => client.write_all(&[IDLE]),
+        Err(_) => client.write_all(&[ERROR]),
+        Ok(Some(())) => {
+            let mut file = File::open(artifact)?;
+            let size = file.metadata()?.len();
+            // The descriptor pins the bytes after the spool name is removed.
+            fs::remove_file(artifact)?;
+            client.write_all(&[SEGMENT])?;
+            client.write_all(&size.to_be_bytes())?;
+            io::copy(&mut file, client)?;
+            Ok(())
+        }
+    }
+}
+
+pub fn fetch(args: &[OsString]) -> Result<ExitCode, Box<dyn std::error::Error>> {
+    let [path, store, start, cap] = args else {
+        return Err(
+            "usage: emda-server replication-fetch <socket> <data|sql> <start> <file-cap>".into(),
+        );
+    };
+    let store = match store.to_str() {
+        Some("data") => 0,
+        Some("sql") => 1,
+        _ => return Err("invalid replication store".into()),
+    };
+    let start: u64 = start.to_str().ok_or("invalid cursor")?.parse()?;
+    let cap: u64 = cap.to_str().ok_or("invalid file cap")?.parse()?;
+    if !(128..=MAX_FILE).contains(&cap) {
+        return Err("invalid replication file cap".into());
+    }
+    let socket = UnixStream::connect(path)?;
+    let mut stream = DeadlineSocket {
+        socket,
+        deadline: Instant::now() + Duration::from_secs(65),
+    };
+    stream.write_all(MAGIC)?;
+    stream.write_all(&[store])?;
+    stream.write_all(&start.to_be_bytes())?;
+    let mut status = [0];
+    stream.read_exact(&mut status)?;
+    match status[0] {
+        IDLE => Ok(ExitCode::from(3)),
+        SEGMENT => {
+            let mut size = [0; 8];
+            stream.read_exact(&mut size)?;
+            let size = u64::from_be_bytes(size);
+            if size == 0 || size > cap {
+                return Err("replication segment exceeds file cap".into());
+            }
+            let mut out = io::stdout().lock();
+            if io::copy(&mut stream.take(size), &mut out)? != size {
+                return Err("replication segment was truncated".into());
+            }
+            out.flush()?;
+            Ok(ExitCode::SUCCESS)
+        }
+        _ => Err("replication source did not provide a segment".into()),
+    }
+}

@@ -29,6 +29,88 @@ struct Running {
     addr: SocketAddr,
 }
 
+#[test]
+fn private_replication_exports_acknowledged_live_writes() {
+    use database_engine::{Store, apply_encrypted_log_segment};
+    use std::os::unix::fs::PermissionsExt;
+    let fixture = Fixture::new();
+    let root = fixture.dir.path();
+    let config_path = root.join("server.json");
+    let mut config: Value = serde_json::from_slice(&fs::read(&config_path).unwrap()).unwrap();
+    config["projects"].as_array_mut().unwrap().truncate(1);
+    fs::write(&config_path, config.to_string()).unwrap();
+    drop(fixture.start());
+    let base = root.join("base");
+    let key = [45; 32];
+    Store::open(root.join("projects/alpha/data"))
+        .unwrap()
+        .backup_encrypted_detailed(&base, &key, Default::default())
+        .unwrap();
+    let boundary = Store::verify_encrypted_backup(&base, &key, 4096).unwrap();
+    let key_path = root.join("archive.key");
+    fs::write(&key_path, key).unwrap();
+    fs::set_permissions(&key_path, fs::Permissions::from_mode(0o600)).unwrap();
+    let socket_dir = root.join("r");
+    fs::create_dir(&socket_dir).unwrap();
+    fs::set_permissions(&socket_dir, fs::Permissions::from_mode(0o700)).unwrap();
+    let replica_config = root.join("replication.json");
+    fs::write(
+        &replica_config,
+        json!({
+            "directory": socket_dir, "archive_key": key_path, "max_file_bytes": 16384,
+            "max_scan_bytes": 131072, "timeout_ms": 3000,
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let binary = env!("CARGO_BIN_EXE_emda-server");
+    let server = Fixture::wait_ready(
+        Command::new(binary)
+            .arg("--replication")
+            .arg(&replica_config)
+            .arg(&config_path)
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+    let socket = socket_dir.join("export.sock");
+    assert_eq!(
+        fs::symlink_metadata(&socket).unwrap().permissions().mode() & 0o777,
+        0o600
+    );
+    let fetch = |start: u64| {
+        Command::new(binary)
+            .arg("replication-fetch")
+            .arg(&socket)
+            .arg("data")
+            .arg(start.to_string())
+            .arg("16384")
+            .output()
+            .unwrap()
+    };
+    assert_eq!(fetch(boundary).status.code(), Some(3));
+    assert_eq!(
+        fixture.send(
+            &server,
+            "alpha",
+            "admin",
+            ADMIN,
+            json!({"op":"kv_put","key":"replicated","value_hex":"cafe"})
+        )["ok"],
+        true
+    );
+    let output = fetch(boundary);
+    assert!(output.status.success(), "{output:?}");
+    let segment = root.join("segment");
+    fs::write(&segment, output.stdout).unwrap();
+    let applied = root.join("applied");
+    apply_encrypted_log_segment(&base, &segment, &applied, &key, Default::default()).unwrap();
+    let next = Store::verify_encrypted_backup(&applied, &key, 4096).unwrap();
+    assert!(next > boundary);
+    assert_eq!(fetch(next).status.code(), Some(3));
+    assert_eq!(fetch(next + 1).status.code(), Some(1));
+}
+
 impl Drop for Running {
     fn drop(&mut self) {
         let _ = self.child.kill();

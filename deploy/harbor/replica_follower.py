@@ -4,6 +4,9 @@ import argparse
 import json
 import os
 from pathlib import Path
+import re
+import selectors
+import shlex
 import stat
 import subprocess
 import sys
@@ -14,7 +17,7 @@ from archive_receiver import check_volume
 
 
 class Follower:
-    def __init__(self, root, inbox, call, file_cap, scan_cap, volume_cap=None):
+    def __init__(self, root, inbox, call, file_cap, scan_cap, volume_cap=None, fetch=None):
         self.root = root
         self.inbox = inbox
         self.call = call
@@ -24,6 +27,7 @@ class Follower:
         self.synced_cursor = None
         self.volume_cap = volume_cap
         self.device = root.stat().st_dev if volume_cap is not None else None
+        self.fetch = fetch
 
     def verify_volume(self):
         if self.device is not None:
@@ -133,7 +137,9 @@ class Follower:
             try:
                 meta = segment.lstat()
             except FileNotFoundError:
-                return None
+                if self.fetch is None or not self.fetch(current["end"], segment, self.file_cap, guard):
+                    return None
+                meta = segment.lstat()
             if not stat.S_ISREG(meta.st_mode) or not 0 < meta.st_size <= self.file_cap:
                 raise LifecycleError("Invalid segment file")
             slot = 1 - current["slot"]
@@ -178,6 +184,77 @@ def operator(binary, key, timeout):
     return run
 
 
+def remote_fetch(config, timeout):
+    if not isinstance(config, dict) or set(config) != {"host", "socket", "binary", "store"}:
+        raise LifecycleError("Invalid upstream configuration")
+    if not all(isinstance(value, str) for value in config.values()):
+        raise LifecycleError("Invalid upstream value")
+    if (not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.@_-]{0,254}", config["host"])
+            or not Path(config["socket"]).is_absolute()
+            or not Path(config["binary"]).is_absolute() or config["store"] not in ("data", "sql")):
+        raise LifecycleError("Invalid upstream selector")
+
+    def fetch(start, destination, cap, guard):
+        cap = min(cap, 64 << 20)
+        with lock_volume(destination.parent, "upstream"):
+            return receive(start, destination, cap, guard)
+
+    def receive(start, destination, cap, guard):
+        command = shlex.join([config["binary"], "replication-fetch", config["socket"],
+                              config["store"], str(start), str(cap)])
+        stage = destination.parent / ".upstream.pull"
+        stage.unlink(missing_ok=True)
+        fd = os.open(stage, os.O_CREAT | os.O_EXCL | os.O_WRONLY | os.O_NOFOLLOW, 0o600)
+        try:
+            with os.fdopen(fd, "wb") as output, subprocess.Popen(
+                ["ssh", "-T", "-oBatchMode=yes", "-oStrictHostKeyChecking=yes",
+                 "-oClearAllForwardings=yes", "-oConnectTimeout=8", config["host"], command],
+                stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                pass_fds=(guard,),
+            ) as source:
+                deadline = time.monotonic() + timeout
+                remaining = cap
+                try:
+                    with selectors.DefaultSelector() as ready:
+                        ready.register(source.stdout, selectors.EVENT_READ)
+                        while True:
+                            left = deadline - time.monotonic()
+                            if left <= 0 or not ready.select(left):
+                                raise LifecycleError("Timed out fetching replica segment")
+                            data = os.read(source.stdout.fileno(), min(128 * 1024, remaining + 1))
+                            if not data:
+                                break
+                            remaining -= len(data)
+                            if remaining < 0:
+                                raise LifecycleError("Upstream segment exceeds follower file cap")
+                            output.write(data)
+                    status = source.wait(timeout=max(0, deadline - time.monotonic()))
+                    if status == 3 and remaining == cap:
+                        return False
+                    if status != 0 or remaining == cap:
+                        raise LifecycleError("Upstream did not provide a segment")
+                    output.flush()
+                    os.fsync(output.fileno())
+                finally:
+                    if source.poll() is None:
+                        source.kill()
+                        source.wait()
+            os.link(stage, destination, follow_symlinks=False)
+            stage.unlink()
+            parent = os.open(destination.parent, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+            try:
+                os.fsync(parent)
+            finally:
+                os.close(parent)
+            return True
+        except subprocess.SubprocessError as error:
+            raise LifecycleError("Upstream segment transfer failed") from error
+        finally:
+            stage.unlink(missing_ok=True)
+
+    return fetch
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
@@ -191,6 +268,7 @@ def main():
     parser.add_argument("--interval", type=float, default=1)
     parser.add_argument("--timeout", type=int, default=120)
     parser.add_argument("--max-volume-bytes", type=int)
+    parser.add_argument("--upstream", type=Path, help="JSON file with SSH host, binary, socket and store")
     args = parser.parse_args()
     if (not 0.1 <= args.interval <= 60 or not 1 <= args.timeout <= 3600
             or args.max_file_bytes <= 0 or args.max_scan_bytes <= 0
@@ -199,8 +277,15 @@ def main():
         parser.error("invalid follower limits or seed argument")
     os.umask(0o077)
     try:
+        fetch = None
+        if args.upstream is not None:
+            with args.upstream.open("rb") as file:
+                raw = file.read(8193)
+            if len(raw) > 8192:
+                raise LifecycleError("Upstream configuration exceeds 8 KiB")
+            fetch = remote_fetch(json.loads(raw), args.timeout)
         follower = Follower(args.root, args.inbox, operator(args.binary, args.archive_key, args.timeout),
-                            args.max_file_bytes, args.max_scan_bytes, args.max_volume_bytes)
+                            args.max_file_bytes, args.max_scan_bytes, args.max_volume_bytes, fetch)
         if args.action == "initialize":
             print(json.dumps(follower.initialize(args.seed)), flush=True)
         elif args.action == "status":

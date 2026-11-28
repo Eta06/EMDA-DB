@@ -24,7 +24,24 @@ impl Store {
         archive_key: &[u8; 32],
         limits: FullLogBackupLimits,
     ) -> Result<(), PublicationFailure> {
-        self.export_segment_after_capture(start, destination.as_ref(), archive_key, limits, || {})
+        self.try_export_encrypted_log_segment(start, destination, archive_key, limits)?
+            .ok_or_else(|| {
+                PublicationFailure::NotPublished(record::invalid_data(
+                    "segment requires an earlier witnessed boundary",
+                ))
+            })
+    }
+
+    /// Like segment export, with an idle result when the requested cursor
+    /// matches the witnessed end captured by this call.
+    pub fn try_export_encrypted_log_segment(
+        &self,
+        start: u64,
+        destination: impl AsRef<Path>,
+        key: &[u8; 32],
+        limits: FullLogBackupLimits,
+    ) -> Result<Option<()>, PublicationFailure> {
+        self.export_segment_after_capture(start, destination.as_ref(), key, limits, || {})
     }
 
     fn export_segment_after_capture(
@@ -34,15 +51,18 @@ impl Store {
         archive_key: &[u8; 32],
         limits: FullLogBackupLimits,
         captured: impl FnOnce(),
-    ) -> Result<(), PublicationFailure> {
+    ) -> Result<Option<()>, PublicationFailure> {
         publication_outcome::track(|tracker| {
             let parent = available_parent_directory(destination)?;
             let (log, end) = self.capture_replication_log()?;
             captured();
-            if log.is_legacy() || start < crate::witness::LOG_HEADER_SIZE as u64 || start >= end {
+            if log.is_legacy() || start < crate::witness::LOG_HEADER_SIZE as u64 || start > end {
                 return Err(record::invalid_data(
                     "segment requires an earlier witnessed boundary",
                 ));
+            }
+            if start == end {
+                return Ok(None);
             }
             let bytes = end - start;
             let layout = Layout::create(
@@ -82,7 +102,7 @@ impl Store {
             stage.publish(destination)?;
             directory::sync_existing(parent)?;
             stage.publication_synchronized();
-            Ok(())
+            Ok(Some(()))
         })
     }
 }

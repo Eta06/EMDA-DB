@@ -1018,6 +1018,25 @@ impl Drop for Permit {
 }
 
 impl Project {
+    pub fn export_replication(
+        &self,
+        sql: bool,
+        start: u64,
+        path: &Path,
+        key: &[u8; 32],
+        limits: database_engine::FullLogBackupLimits,
+    ) -> Result<Option<()>, database_engine::PublicationFailure> {
+        let stores = {
+            let state = self.storage.state.lock();
+            match &state.lifecycle {
+                Lifecycle::Open(stores) => Arc::clone(stores),
+                _ => return Ok(None),
+            }
+        };
+        let store = if sql { &stores.sql } else { &stores.data };
+        store.try_export_encrypted_log_segment(start, path, key, limits)
+    }
+
     pub fn idle_timeout(&self) -> Option<Duration> {
         self.storage.idle_timeout
     }
