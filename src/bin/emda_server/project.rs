@@ -276,6 +276,25 @@ pub(crate) struct Credential {
     scope: Option<CredentialScope>,
 }
 
+impl Credential {
+    pub(crate) fn authorize_kv(&self, operation: &Operation) -> Result<(), Failure> {
+        let required = match operation {
+            Operation::KvGet { .. } => Role::Read,
+            Operation::KvPut { .. } | Operation::KvDelete { .. } => Role::Write,
+            _ => return Err(Failure::InvalidOperation),
+        };
+        if self.role < required
+            || self
+                .scope
+                .as_ref()
+                .is_some_and(|scope| !scope.allows(operation, required))
+        {
+            return Err(Failure::Forbidden);
+        }
+        Ok(())
+    }
+}
+
 type ProjectCredentials = HashMap<String, Arc<Credential>>;
 pub(crate) type CredentialBook = HashMap<String, ProjectCredentials>;
 

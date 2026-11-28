@@ -1445,6 +1445,272 @@ fn kv_reshard_checkpoints_catches_up_and_fences_sources_before_cutover() {
 }
 
 #[test]
+fn ingress_adopts_a_complete_kv_layout_and_keeps_it_across_restart() {
+    use database_engine::remote::{
+        Client, ClientOptions, Error, Operation, ShardedKv, kv_shard_index,
+    };
+    use std::net::Shutdown;
+    use std::os::unix::fs::PermissionsExt;
+    use std::os::unix::net::{UnixListener, UnixStream};
+    use std::path::PathBuf;
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::thread::{self, JoinHandle};
+    use std::time::Instant;
+
+    struct Relay {
+        path: PathBuf,
+        stop: Arc<AtomicBool>,
+        thread: Option<JoinHandle<()>>,
+    }
+    impl Relay {
+        fn start(path: PathBuf, target: SocketAddr) -> Self {
+            let listener = UnixListener::bind(&path).unwrap();
+            let stop = Arc::new(AtomicBool::new(false));
+            let flag = Arc::clone(&stop);
+            let thread = thread::spawn(move || {
+                for stream in listener.incoming() {
+                    if flag.load(Ordering::Acquire) {
+                        break;
+                    }
+                    let Ok(mut unix) = stream else { break };
+                    let mut tcp = TcpStream::connect(target).unwrap();
+                    let mut unix_read = unix.try_clone().unwrap();
+                    let mut tcp_write = tcp.try_clone().unwrap();
+                    thread::scope(|scope| {
+                        scope.spawn(|| {
+                            let _ = std::io::copy(&mut unix_read, &mut tcp_write);
+                            let _ = tcp_write.shutdown(Shutdown::Write);
+                        });
+                        let _ = std::io::copy(&mut tcp, &mut unix);
+                        let _ = unix.shutdown(Shutdown::Write);
+                    });
+                }
+            });
+            Self {
+                path,
+                stop,
+                thread: Some(thread),
+            }
+        }
+    }
+    impl Drop for Relay {
+        fn drop(&mut self) {
+            self.stop.store(true, Ordering::Release);
+            let _ = UnixStream::connect(&self.path);
+            self.thread.take().unwrap().join().unwrap();
+        }
+    }
+
+    let ingress = Fixture::new();
+    let root = ingress.dir.path();
+    let workers: Vec<_> = (0..5).map(|_| Fixture::new()).collect();
+    let prior = "old-route";
+    let successor = "new-route";
+    let dirs: Vec<_> = (0..5)
+        .map(|i| {
+            let path = root.join(format!("{i}"));
+            fs::create_dir(&path).unwrap();
+            fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
+            path
+        })
+        .collect();
+    let sockets: Vec<_> = dirs.iter().map(|dir| dir.join("s")).collect();
+    let probe_key = root.join("probe.key");
+    fs::write(&probe_key, [1; 32]).unwrap();
+    fs::set_permissions(&probe_key, fs::Permissions::from_mode(0o600)).unwrap();
+    let manifest_shards = |start: usize, end: usize| {
+        (start..end)
+            .map(|i| {
+                json!({
+                    "route":{"id":"alpha", "socket":sockets[i], "server_name":"localhost",
+                             "ca_file":workers[i].dir.path().join("cert.pem")},
+                    "probe_credential":"admin","probe_token_file":probe_key,
+                })
+            })
+            .collect::<Vec<_>>()
+    };
+    let policy = root.join("credentials.json");
+    fs::write(
+        &policy,
+        json!({"projects":[{"id":"events","credentials":[
+            credential("admin",ADMIN,"admin",u64::MAX),
+            credential("reader",READER,"read",u64::MAX)
+        ]}]})
+        .to_string(),
+    )
+    .unwrap();
+    let active = root.join("active.json");
+    let candidate = root.join("candidate.json");
+    let save = |path: &Path, value: &Value| {
+        let candidate = path.with_extension("stage");
+        fs::write(&candidate, value.to_string()).unwrap();
+        fs::set_permissions(&candidate, fs::Permissions::from_mode(0o600)).unwrap();
+        fs::rename(candidate, path).unwrap();
+    };
+    let initial = json!({"generation":0,"layout":prior,"shards":manifest_shards(0,2)});
+    save(&active, &initial);
+    let activated = root.join("activated");
+    fs::create_dir(&activated).unwrap();
+    fs::set_permissions(&activated, fs::Permissions::from_mode(0o700)).unwrap();
+    fs::write(activated.join("reshard-cutover.receipt"), [90; 32]).unwrap();
+    let next = json!({"generation":1,"layout":successor,"previous_layout":prior,
+        "activation":{"directory":activated,"id":"5a".repeat(32)},"shards":manifest_shards(2,5)});
+    let ingress_config = root.join("ingress.json");
+    save(
+        &ingress_config,
+        &json!({
+            "bind":"127.0.0.1:0","tls_cert":root.join("cert.pem"),"tls_key":root.join("key.pem"),
+            "max_connections":8,"timeout_ms":3000,"credentials_file":policy,"credentials_poll_ms":100,
+            "projects":[],"kv_groups":[{"id":"events","active":active,"candidate":candidate}],
+        }),
+    );
+
+    let running: Vec<_> = workers
+        .iter()
+        .enumerate()
+        .map(|(i, worker)| {
+            let config = worker.dir.path().join("server.json");
+            let mut value: Value = serde_json::from_slice(&fs::read(&config).unwrap()).unwrap();
+            value["projects"].as_array_mut().unwrap().truncate(1);
+            let (layout, index, count) = if i < 2 {
+                (prior, i, 2)
+            } else {
+                (successor, i - 2, 3)
+            };
+            value["projects"][0]["kv_shard"] = json!({"layout":layout,"index":index,"count":count});
+            value["projects"][0]["credentials"][1]["role"] = json!("write");
+            fs::write(config, value.to_string()).unwrap();
+            worker.start()
+        })
+        .collect();
+    let client = |fixture: &Fixture, address, project: &str| {
+        Client::new(
+            ClientOptions {
+                address,
+                server_name: "localhost".into(),
+                project: project.into(),
+                credential: "admin".into(),
+                token: ADMIN.into(),
+                timeout: Duration::from_secs(3),
+            },
+            fixture.tls.clone(),
+        )
+        .unwrap()
+    };
+    let direct = |layout: &str, start: usize, end: usize| {
+        ShardedKv::new(
+            layout.into(),
+            (start..end)
+                .map(|i| client(&workers[i], running[i].addr, "alpha"))
+                .collect(),
+        )
+        .unwrap()
+    };
+    let keys: Vec<_> = (0..3)
+        .map(|index| {
+            (0..)
+                .map(|n| format!("event-{n}"))
+                .find(|name| kv_shard_index(name, 3) == Some(index))
+                .unwrap()
+        })
+        .collect();
+    for key in &keys {
+        direct(prior, 0, 2)
+            .request(&Operation::kv_put(key, b"old").unwrap())
+            .unwrap();
+        direct(successor, 2, 5)
+            .request(&Operation::kv_put(key, b"new").unwrap())
+            .unwrap();
+    }
+    let mut relays: Vec<_> = (0..4)
+        .map(|i| Relay::start(sockets[i].clone(), running[i].addr))
+        .collect();
+    let run_ingress = || {
+        Fixture::wait_ready(
+            Command::new(env!("CARGO_BIN_EXE_emda-server"))
+                .arg("harbor-ingress")
+                .arg(&ingress_config)
+                .stdout(Stdio::piped())
+                .spawn()
+                .unwrap(),
+        )
+    };
+    let server = run_ingress();
+    let logical = client(&ingress, server.addr, "events");
+    let reader = Client::new(
+        ClientOptions {
+            address: server.addr,
+            server_name: "localhost".into(),
+            project: "events".into(),
+            credential: "reader".into(),
+            token: READER.into(),
+            timeout: Duration::from_secs(3),
+        },
+        ingress.tls.clone(),
+    )
+    .unwrap();
+    assert!(
+        matches!(reader.request(&Operation::kv_put(&keys[0], b"forbidden").unwrap()),
+        Err(Error::Server(code)) if code=="forbidden")
+    );
+    let read = |client: &Client, key: &str| client.request(&Operation::KvGet { key }).unwrap();
+    let mut wrong = next.clone();
+    wrong["activation"]["id"] = json!("00".repeat(32));
+    save(&candidate, &wrong);
+    thread::sleep(Duration::from_millis(1100));
+    assert_eq!(read(&logical, &keys[0]), "6f6c64");
+    save(&candidate, &next);
+    thread::sleep(Duration::from_millis(1100));
+    for key in &keys {
+        assert_eq!(read(&logical, key), "6f6c64");
+    }
+    relays.push(Relay::start(sockets[4].clone(), running[4].addr));
+    let deadline = Instant::now() + Duration::from_secs(6);
+    while read(&logical, &keys[0]) == "6f6c64" {
+        assert!(Instant::now() < deadline, "ingress never switched");
+        thread::sleep(Duration::from_millis(30));
+    }
+    for key in &keys {
+        assert_eq!(read(&logical, key), "6e6577");
+    }
+    let stale = ShardedKv::new(
+        prior.into(),
+        (0..2)
+            .map(|_| client(&ingress, server.addr, "events"))
+            .collect(),
+    )
+    .unwrap();
+    assert!(
+        matches!(stale.request(&Operation::kv_put(&keys[0],b"stale").unwrap()),
+        Err(Error::Server(code)) if code=="wrong_shard")
+    );
+    logical
+        .request(&Operation::kv_put(&keys[0], b"after").unwrap())
+        .unwrap();
+    assert_eq!(
+        direct(successor, 2, 5)
+            .request(&Operation::KvGet { key: &keys[0] })
+            .unwrap(),
+        "6166746572"
+    );
+    assert_eq!(
+        direct(prior, 0, 2)
+            .request(&Operation::KvGet { key: &keys[0] })
+            .unwrap(),
+        "6f6c64"
+    );
+    drop(server);
+    save(&candidate, &initial);
+    let server = run_ingress();
+    assert_eq!(
+        read(&client(&ingress, server.addr, "events"), &keys[0]),
+        "6166746572"
+    );
+    drop(server);
+    drop(relays);
+}
+
+#[test]
 fn distributed_kv_activation_requires_every_retirement_for_one_destination() {
     use database_engine::kv_shard::FreezeReceipt;
     use database_engine::remote::{

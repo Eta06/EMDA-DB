@@ -314,6 +314,10 @@ fn run_listener(
     let (mut reload, notify_reload) = UnixStream::pair()?;
     signal_hook::low_level::pipe::register(SIGHUP, notify_reload)?;
     let server = Arc::new(server);
+    let _layout_watcher = match &server.backend {
+        Backend::Harbor(ingress) => ingress.watch_layouts()?,
+        Backend::Local(_) => None,
+    };
     let listener = TcpListener::bind(bind)?;
     listener.set_nonblocking(true)?;
     let _replication = replication

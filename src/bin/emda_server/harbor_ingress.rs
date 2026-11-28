@@ -19,6 +19,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::Instant;
 
+mod kv_routes;
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Config {
@@ -30,9 +32,11 @@ pub struct Config {
     pub credentials_file: PathBuf,
     pub credentials_poll_ms: u64,
     projects: Vec<ProjectConfig>,
+    #[serde(default)]
+    kv_groups: Vec<kv_routes::GroupConfig>,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, serde::Serialize)]
 #[serde(deny_unknown_fields)]
 struct ProjectConfig {
     id: String,
@@ -51,17 +55,18 @@ struct Route {
 }
 
 pub struct Ingress {
-    routes: HashMap<String, Route>,
+    routes: HashMap<String, Arc<Route>>,
+    groups: HashMap<String, Arc<kv_routes::Group>>,
     credentials: RwLock<CredentialBook>,
 }
 
-pub struct Admitted<'a> {
-    route: &'a Route,
+pub struct Admitted {
+    route: Arc<Route>,
     body: Vec<u8>,
     _permit: Permit,
 }
 
-impl Admitted<'_> {
+impl Admitted {
     pub fn forward(&self, deadline: Instant) -> Result<Vec<u8>, Failure> {
         self.route.forward(&self.body, deadline)
     }
@@ -69,16 +74,17 @@ impl Admitted<'_> {
 
 impl Config {
     pub fn open(&self) -> Result<Ingress, Box<dyn std::error::Error>> {
+        let count = self.projects.len() + self.kv_groups.len();
         if !(1..=128).contains(&self.max_connections)
             || !(100..=300_000).contains(&self.timeout_ms)
             || !(100..=60_000).contains(&self.credentials_poll_ms)
-            || !(1..=128).contains(&self.projects.len())
+            || !(1..=128).contains(&count)
         {
             return Err("invalid ingress limits".into());
         }
         let mut routes = HashMap::new();
         let mut sockets = HashSet::new();
-        let shared = self.projects.len() > 1;
+        let shared = count > 1;
         if shared && self.max_connections < 2 {
             return Err("shared ingress requires at least two connection slots".into());
         }
@@ -90,47 +96,55 @@ impl Config {
             {
                 return Err("invalid or duplicate ingress route".into());
             }
-            let parent = project
-                .socket
-                .parent()
-                .ok_or("router requires a private directory")?;
-            let info = parent.symlink_metadata()?;
-            let (uid, mode) = match project.router_uid {
-                Some(uid) => (uid, 0o2710),
-                None => (rustix::process::geteuid().as_raw(), 0o700),
-            };
-            if !info.is_dir() || info.uid() != uid || info.permissions().mode() & 0o7777 != mode {
-                return Err("router socket directory ownership or permissions are invalid".into());
-            }
-            let default_limit = if shared {
-                self.max_connections / 2
-            } else {
-                self.max_connections
-            };
-            let limit = project.max_in_flight.unwrap_or(default_limit);
-            if limit == 0
-                || limit > self.max_connections
-                || (shared && limit == self.max_connections)
-            {
-                return Err(
-                    "project ingress capacity must leave a connection slot for other projects"
-                        .into(),
-                );
-            }
-            routes.insert(project.id.clone(), Route::open(project, limit)?);
+            let limit = self.capacity(project.max_in_flight, shared)?;
+            routes.insert(project.id.clone(), Arc::new(Route::open(project, limit)?));
         }
-        let credentials =
-            load_credential_file(&self.credentials_file, routes.keys().map(String::as_str))?;
+        let mut groups = HashMap::new();
+        for group in &self.kv_groups {
+            validate_id(&group.id)?;
+            if routes.contains_key(&group.id) || groups.contains_key(&group.id) {
+                return Err("invalid or duplicate ingress group".into());
+            }
+            let limit = self.capacity(group.max_in_flight, shared)?;
+            groups.insert(
+                group.id.clone(),
+                Arc::new(kv_routes::Group::open(group, limit)?),
+            );
+        }
+        let credentials = load_credential_file(
+            &self.credentials_file,
+            routes.keys().chain(groups.keys()).map(String::as_str),
+        )?;
         Ok(Ingress {
             routes,
+            groups,
             credentials: RwLock::new(credentials),
         })
+    }
+
+    fn capacity(&self, limit: Option<usize>, shared: bool) -> Result<usize, &'static str> {
+        let default = if shared {
+            self.max_connections / 2
+        } else {
+            self.max_connections
+        };
+        let limit = limit.unwrap_or(default);
+        if limit == 0 || limit > self.max_connections || (shared && limit == self.max_connections) {
+            return Err("project ingress capacity must leave a connection slot for other projects");
+        }
+        Ok(limit)
     }
 }
 
 impl Ingress {
     pub fn reload_credentials(&self, path: &Path) -> Result<(), Box<dyn std::error::Error>> {
-        match load_credential_file(path, self.routes.keys().map(String::as_str)) {
+        match load_credential_file(
+            path,
+            self.routes
+                .keys()
+                .chain(self.groups.keys())
+                .map(String::as_str),
+        ) {
             Ok(book) => {
                 let previous = std::mem::replace(&mut *self.credentials.write(), book);
                 drop(previous);
@@ -143,25 +157,28 @@ impl Ingress {
         }
     }
 
-    pub fn read_admitted(
-        &self,
-        stream: &mut impl Read,
-    ) -> io::Result<Result<Admitted<'_>, Failure>> {
+    pub fn read_admitted(&self, stream: &mut impl Read) -> io::Result<Result<Admitted, Failure>> {
         Ok(protocol::read_frame(stream)?.and_then(|body| {
             let request = protocol::parse_request(&body)?;
             if request.version != protocol::VERSION {
                 return Err(Failure::UnsupportedVersion);
             }
-            let route = self
-                .routes
-                .get(&request.project)
-                .ok_or(Failure::Unauthorized)?;
-            authenticate(
-                &self.credentials.read(),
-                &request.project,
-                &request.credential,
-                &request.token,
-            )?;
+            {
+                let book = self.credentials.read();
+                let credential =
+                    authenticate(&book, &request.project, &request.credential, &request.token)?;
+                if self.groups.contains_key(&request.project) {
+                    credential.authorize_kv(&request.operation)?;
+                }
+            }
+            if let Some(group) = self.groups.get(&request.project) {
+                return group.admit(request);
+            }
+            let route = Arc::clone(
+                self.routes
+                    .get(&request.project)
+                    .ok_or(Failure::Unauthorized)?,
+            );
             let permit = route.admission.enter().ok_or(Failure::Busy)?;
             Ok(Admitted {
                 route,
@@ -170,10 +187,29 @@ impl Ingress {
             })
         }))
     }
+
+    pub fn watch_layouts(&self) -> io::Result<Option<kv_routes::Watcher>> {
+        kv_routes::Watcher::start(self.groups.values().cloned().collect())
+    }
 }
 
 impl Route {
     fn open(config: &ProjectConfig, limit: usize) -> Result<Self, Box<dyn std::error::Error>> {
+        if !config.socket.is_absolute() {
+            return Err("router socket path must be absolute".into());
+        }
+        let parent = config
+            .socket
+            .parent()
+            .ok_or("router requires a private directory")?;
+        let info = parent.symlink_metadata()?;
+        let (uid, mode) = match config.router_uid {
+            Some(uid) => (uid, 0o2710),
+            None => (rustix::process::geteuid().as_raw(), 0o700),
+        };
+        if !info.is_dir() || info.uid() != uid || info.permissions().mode() & 0o7777 != mode {
+            return Err("router socket directory ownership or permissions are invalid".into());
+        }
         let mut roots = RootCertStore::empty();
         for certificate in CertificateDer::pem_file_iter(&config.ca_file)? {
             roots.add(certificate?)?;

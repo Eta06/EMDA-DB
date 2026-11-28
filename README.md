@@ -117,6 +117,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
   Authenticated retirement receipts support activation when the original
   shard directories are on separate hosts. A Mac and Raspberry Pi drill
   verified the two-source cutover to an encrypted three-shard layout.
+  Harbor ingress can adopt the activated layout when every replacement
+  shard passes its authenticated readiness check.
   See the [checkpoint-based resharding guide](docs/SELF_HOSTED_SERVER.md#prepare-a-kv-layout-from-live-source-checkpoints).
   Harbor also provides [recovery alerts and a notification drill](deploy/harbor/README.md#deliver-harbor-alerts-to-an-operator-receiver).
   The [Redfish adapter](deploy/harbor/README.md#fence-a-physical-gateway-with-redfish)

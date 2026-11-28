@@ -724,6 +724,59 @@ receipt was missing. Both original worker configurations refused to
 restart after retirement. A TLS client verified four final values,
 two deleted keys and a new write that survived an activation retry.
 
+### Switch Harbor ingress to an activated KV layout
+
+Configure a stable public project ID under `kv_groups` in the
+Harbor ingress configuration. Keep the active manifest and its lock
+in a directory owned by the ingress process with mode 0700. The
+active and candidate manifests are separate private files; write
+candidates by atomic rename.
+
+```json
+{
+  "id": "events",
+  "active": "/var/lib/emda/ingress/events.active.json",
+  "candidate": "/var/lib/emda/ingress/events.candidate.json"
+}
+```
+
+The initial active manifest has `generation: 0`, the existing
+`layout`, and `shards` in shard-index order. Each shard entry names
+its existing Unix worker router and an unscoped admin probe credential:
+
+```json
+{
+  "route": {
+    "id": "shard-000",
+    "socket": "/run/emda-routes/events-000/worker.sock",
+    "server_name": "localhost",
+    "ca_file": "/etc/emda/harbor/events-000.pem"
+  },
+  "probe_credential": "readiness",
+  "probe_token_file": "/etc/emda/harbor/events-000-probe.key"
+}
+```
+
+The token file contains the raw 32-byte probe credential and uses the
+same private permissions as other server key files. Each separately
+configured worker must accept the public project's application
+credential, since ingress verifies and forwards the caller's credential.
+Keep probe credentials out of the public credential policy.
+
+After activating the replacement and starting its shard workers,
+publish a candidate with the next `generation`, the new `layout`,
+the current ID as `previous_layout`, and replacement `shards`.
+Include `activation: {"directory": "/srv/events-v2", "id": "<hex-id>"}`
+pointing to the private published layout directory and the activation ID.
+Use a new layout ID for each migration.
+
+Ingress confirms the activation receipt, checks each worker's
+authenticated layout and index, and reads one key from each shard.
+It publishes the complete route map as one durable update. Clients
+using the stable project without a layout ID continue with the new
+routes. Requests carrying the old ID return `wrong_shard`.
+On restart ingress opens the last durable active manifest.
+
 ## Admission and storage limits
 
 - The global connection cap covers unauthenticated handshakes and partial

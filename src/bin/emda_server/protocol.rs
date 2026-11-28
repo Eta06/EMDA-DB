@@ -1,11 +1,11 @@
 use database_engine::{CollectionSchema, SqlOutcome, SqlValue};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::io::{self, Read, Write};
 
 pub use database_engine::remote::{MAX_FRAME_BYTES as MAX_FRAME, PROTOCOL_VERSION as VERSION};
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub struct Request {
     pub version: u16,
@@ -16,7 +16,7 @@ pub struct Request {
     pub operation: Operation,
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Operation {
     ProjectStatus,
