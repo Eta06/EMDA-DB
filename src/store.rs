@@ -920,6 +920,39 @@ impl Store {
         Ok((&self.log, end))
     }
 
+    #[cfg(feature = "encrypted-backup")]
+    pub(crate) fn capture_replication_pair<'a>(
+        data: &'a Self,
+        sql: &'a Self,
+    ) -> io::Result<[(&'a Log, u64); 2]> {
+        let data_address = std::ptr::from_ref(data).addr();
+        let sql_address = std::ptr::from_ref(sql).addr();
+        if data_address == sql_address {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "project stores must be distinct",
+            ));
+        }
+        // Lock in address order so callers cannot deadlock by presenting a
+        // pair in reverse. The manifest still uses data and then SQL order.
+        let capture = |first: &Self, second: &Self| {
+            first.with_stable_log(|first| {
+                second.with_stable_log(|second| {
+                    first.verify_witness()?;
+                    second.verify_witness()?;
+                    Ok((first.len()?, second.len()?))
+                })
+            })
+        };
+        let (data_end, sql_end) = if data_address < sql_address {
+            capture(data, sql)?
+        } else {
+            let (sql_end, data_end) = capture(sql, data)?;
+            (data_end, sql_end)
+        };
+        Ok([(&data.log, data_end), (&sql.log, sql_end)])
+    }
+
     /// Writes a verified, non-overwriting index checkpoint to a new path.
     ///
     /// Mutations wait while the source log and index are validated and copied.

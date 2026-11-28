@@ -5,7 +5,7 @@ use super::{
 use crate::publication_outcome::{self, PublicationFailure, Tracker};
 use crate::{Store, StoreRecoveryLimits, directory, record, staging};
 use hmac::{Hmac, Mac};
-use sha2::Sha256;
+use sha2::{Digest, Sha256};
 use std::fs::OpenOptions;
 use std::io::{self, Read, Write};
 use std::path::Path;
@@ -71,9 +71,7 @@ pub fn backup_encrypted_project(
             let (_, info) = open_archive(&archive, archive_key)?;
             encode_info(&mut manifest, index, &info);
         }
-        let mut mac = manifest_mac(archive_key);
-        mac.update(&manifest[..HEADER_BYTES]);
-        manifest[HEADER_BYTES..].copy_from_slice(&mac.finalize().into_bytes());
+        sign_manifest(&mut manifest, archive_key);
         let mut file = OpenOptions::new()
             .write(true)
             .create_new(true)
@@ -82,6 +80,41 @@ pub fn backup_encrypted_project(
         file.sync_all()?;
         publish(&mut stage, destination, parent, tracker)
     })
+}
+
+/// Captures a common witnessed point across both live project stores and
+/// returns the authenticated project manifest without copying either log.
+/// The scan budget applies to the sum of both captured log lengths.
+pub fn capture_encrypted_project_checkpoint(
+    data: &Store,
+    sql: &Store,
+    archive_key: &[u8; 32],
+    max_scan_bytes: u64,
+) -> io::Result<[u8; MANIFEST_BYTES]> {
+    let members = Store::capture_replication_pair(data, sql)?;
+    super::check_scan_limit(
+        members[0].1.checked_add(members[1].1),
+        Some(max_scan_bytes),
+        "project checkpoint exceeds configured scan limit",
+    )?;
+    let mut manifest = [0; MANIFEST_BYTES];
+    manifest[..8].copy_from_slice(MAGIC);
+    for (index, (log, log_len)) in members.into_iter().enumerate() {
+        if log.is_legacy() {
+            return Err(record::invalid_data(
+                "project checkpoint requires witnessed stores",
+            ));
+        }
+        let mut digest = Sha256::new();
+        log.visit_records_with_digest(0, log_len, log_len, &mut digest, |_, _| Ok(()))?;
+        let info = BackupInfo {
+            log_len,
+            digest: digest.finalize().into(),
+        };
+        encode_info(&mut manifest, index, &info);
+    }
+    sign_manifest(&mut manifest, archive_key);
+    Ok(manifest)
 }
 
 /// Authenticates the project manifest and both member archives, then
@@ -125,6 +158,35 @@ pub fn restore_encrypted_project_at(
     )
 }
 
+/// Restores two individually followed archives at a shared authenticated
+/// project checkpoint. The archive paths are ordered data then SQL.
+pub fn restore_encrypted_project_replica_at(
+    archives: [&Path; 2],
+    checkpoint: impl AsRef<Path>,
+    destination: impl AsRef<Path>,
+    archive_key: &[u8; 32],
+    store_key: &[u8; 32],
+    limits: FullLogRestoreLimits,
+) -> Result<(), PublicationFailure> {
+    publication_outcome::track(|tracker| {
+        let destination = destination.as_ref();
+        let parent = super::available_parent_directory(destination)?;
+        let checkpoint = read_manifest(checkpoint.as_ref(), archive_key)?;
+        let members = [
+            open_archive(archives[0], archive_key)?,
+            open_archive(archives[1], archive_key)?,
+        ];
+        restore_members(
+            members,
+            Some(&checkpoint),
+            (destination, parent),
+            store_key,
+            limits,
+            tracker,
+        )
+    })
+}
+
 fn restore_project(
     source: &Path,
     checkpoint: Option<&Path>,
@@ -153,31 +215,47 @@ fn restore_project(
             Ok((reader, info))
         };
         let members = [open_member(0)?, open_member(1)?];
-        let mut stage = staging::Stage::directory(parent)?;
-        for (index, (name, member)) in MEMBERS.into_iter().zip(members).enumerate() {
-            let point = checkpoint.as_ref().map(|checkpoint| {
-                let entry = &checkpoint[info_range(index)];
-                RestorePoint {
-                    log_len: u64::from_le_bytes(
-                        entry[..8].try_into().expect("manifest length field"),
-                    ),
-                    digest: Some(entry[8..].try_into().expect("manifest digest field")),
-                }
-            });
-            publication_outcome::track(|child| {
-                restore_native_reader(
-                    member,
-                    (&stage.path().join(name), stage.path()),
-                    limits,
-                    store_key,
-                    point,
-                    child,
-                )
-            })
-            .map_err(io::Error::other)?;
-        }
-        publish(&mut stage, destination, parent, tracker)
+        restore_members(
+            members,
+            checkpoint.as_ref(),
+            (destination, parent),
+            store_key,
+            limits,
+            tracker,
+        )
     })
+}
+
+fn restore_members(
+    members: [(EncryptedLog, BackupInfo); 2],
+    checkpoint: Option<&[u8; MANIFEST_BYTES]>,
+    (destination, parent): (&Path, &Path),
+    store_key: &[u8; 32],
+    limits: FullLogRestoreLimits,
+    tracker: &Tracker,
+) -> io::Result<()> {
+    let mut stage = staging::Stage::directory(parent)?;
+    for (index, (name, member)) in MEMBERS.into_iter().zip(members).enumerate() {
+        let point = checkpoint.map(|checkpoint| {
+            let entry = &checkpoint[info_range(index)];
+            RestorePoint {
+                log_len: u64::from_le_bytes(entry[..8].try_into().expect("manifest length field")),
+                digest: Some(entry[8..].try_into().expect("manifest digest field")),
+            }
+        });
+        publication_outcome::track(|child| {
+            restore_native_reader(
+                member,
+                (&stage.path().join(name), stage.path()),
+                limits,
+                store_key,
+                point,
+                child,
+            )
+        })
+        .map_err(io::Error::other)?;
+    }
+    publish(&mut stage, destination, parent, tracker)
 }
 
 fn open_archive(path: &Path, key: &[u8; 32]) -> io::Result<(EncryptedLog, BackupInfo)> {
@@ -201,6 +279,12 @@ fn manifest_mac(key: &[u8; 32]) -> Hmac<Sha256> {
     let mut mac = Hmac::<Sha256>::new_from_slice(key).expect("fixed HMAC key length");
     mac.update(b"EMDA project archive manifest v1");
     mac
+}
+
+fn sign_manifest(manifest: &mut [u8; MANIFEST_BYTES], key: &[u8; 32]) {
+    let mut mac = manifest_mac(key);
+    mac.update(&manifest[..HEADER_BYTES]);
+    manifest[HEADER_BYTES..].copy_from_slice(&mac.finalize().into_bytes());
 }
 
 fn read_manifest(source: &Path, key: &[u8; 32]) -> io::Result<[u8; MANIFEST_BYTES]> {

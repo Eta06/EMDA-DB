@@ -104,7 +104,8 @@ fn encrypted_segments_resume_from_the_durable_archive_and_reject_a_wrong_base() 
 fn project_archive_restores_both_stores_and_refuses_mixed_or_partial_publication() {
     use database_engine::{
         DocumentDatabase, SqlDatabase, SqlOutcome, SqlValue, backup_encrypted_project,
-        restore_encrypted_project, restore_encrypted_project_at,
+        capture_encrypted_project_checkpoint, restore_encrypted_project,
+        restore_encrypted_project_at,
     };
     use serde_json::json;
 
@@ -133,6 +134,20 @@ fn project_archive_restores_both_stores_and_refuses_mixed_or_partial_publication
     assert!(!archive.exists());
     drop(sql);
     backup_encrypted_project(&source, &archive, &key, None, Default::default()).unwrap();
+    let live_checkpoint = root.path().join("live-checkpoint");
+    fs::create_dir(&live_checkpoint).unwrap();
+    {
+        let data = Store::open(source.join("data")).unwrap();
+        let sql = Store::open(source.join("sql")).unwrap();
+        assert!(capture_encrypted_project_checkpoint(&data, &data, &key, u64::MAX).is_err());
+        assert!(capture_encrypted_project_checkpoint(&data, &sql, &key, 1).is_err());
+        let captured = capture_encrypted_project_checkpoint(&data, &sql, &key, 1 << 20).unwrap();
+        assert_eq!(
+            captured.as_slice(),
+            fs::read(archive.join("manifest")).unwrap()
+        );
+        fs::write(live_checkpoint.join("manifest"), captured).unwrap();
+    }
 
     let restore =
         |key| restore_encrypted_project(&archive, &restored, key, &store_key, Default::default());
@@ -220,6 +235,31 @@ fn project_archive_restores_both_stores_and_refuses_mixed_or_partial_publication
         .output()
         .unwrap();
     assert!(result.status.success(), "{result:?}");
+    let from_replicas = root.path().join("from-replicas");
+    let result = Command::new(env!("CARGO_BIN_EXE_emda-server"))
+        .arg("encrypted-project-replica-restore-at")
+        .args([
+            &later.join("data.emda"),
+            &later.join("sql.emda"),
+            &live_checkpoint,
+            &from_replicas,
+            &archive_key_path,
+            &store_key_path,
+        ])
+        .args(["1048576", "1048576"])
+        .output()
+        .unwrap();
+    assert!(result.status.success(), "{result:?}");
+    let follower = Store::open_encrypted_with_limits(
+        from_replicas.join("data"),
+        &store_key,
+        Default::default(),
+    )
+    .unwrap();
+    assert_eq!(
+        follower.get(b"kv").unwrap().as_deref(),
+        Some(b"value".as_slice())
+    );
     let data = Store::open_encrypted_with_limits(
         recovered_at.join("data"),
         &store_key,

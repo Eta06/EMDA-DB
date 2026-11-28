@@ -1,6 +1,7 @@
 use database_engine::{
     FullLogBackupLimits, FullLogRestoreLimits, Store, apply_encrypted_log_segment_with_report,
     backup_encrypted_project, restore_encrypted_project, restore_encrypted_project_at,
+    restore_encrypted_project_replica_at,
 };
 use rustix::fs::{Mode, OFlags};
 use std::ffi::{OsStr, OsString};
@@ -97,34 +98,58 @@ pub fn verify(args: &[OsString]) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
-pub fn project_restore_at(args: &[OsString]) -> Result<(), Box<dyn std::error::Error>> {
+pub fn project_restore_at(
+    args: &[OsString],
+    replicas: bool,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let (source, sql, rest) = match args {
+        [data, sql, rest @ ..] if replicas => (data, Some(sql), rest),
+        [source, rest @ ..] if !replicas => (source, None, rest),
+        _ => {
+            return Err(io::Error::other(
+                "expected a project archive or separate data and SQL archives",
+            )
+            .into());
+        }
+    };
     let [
-        source,
         checkpoint,
         destination,
         archive_key,
         store_key,
         max_bytes,
         max_scan,
-    ] = args
+    ] = rest
     else {
         return Err(io::Error::other(
-            "usage: emda-server encrypted-project-restore-at <later-project-archive> <earlier-project-archive> <destination> <archive-key> <store-key> <max-bytes-per-store> <max-scan-per-store>",
+            "after the source paths, supply <checkpoint-directory> <destination> <archive-key> <store-key> <max-bytes-per-store> <max-scan-per-store>",
         ).into());
     };
     let archive_key = load_key(Path::new(archive_key))?;
     let store_key = load_key(Path::new(store_key))?;
-    restore_encrypted_project_at(
-        source,
-        checkpoint,
-        destination,
-        &archive_key,
-        &store_key,
-        FullLogRestoreLimits {
-            max_log_bytes: Some(parse_bytes(max_bytes)?),
-            max_log_scan_bytes: Some(parse_bytes(max_scan)?),
-        },
-    )?;
+    let limits = FullLogRestoreLimits {
+        max_log_bytes: Some(parse_bytes(max_bytes)?),
+        max_log_scan_bytes: Some(parse_bytes(max_scan)?),
+    };
+    if let Some(sql) = sql {
+        restore_encrypted_project_replica_at(
+            [Path::new(source), Path::new(sql)],
+            checkpoint,
+            destination,
+            &archive_key,
+            &store_key,
+            limits,
+        )?;
+    } else {
+        restore_encrypted_project_at(
+            source,
+            checkpoint,
+            destination,
+            &archive_key,
+            &store_key,
+            limits,
+        )?;
+    }
     Ok(())
 }
 

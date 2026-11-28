@@ -78,17 +78,22 @@ fn private_replication_exports_acknowledged_live_writes() {
         fs::symlink_metadata(&socket).unwrap().permissions().mode() & 0o777,
         0o600
     );
-    let fetch = |start: u64, cap: u64| {
+    let fetch = |kind: &str, start: u64, cap: u64| {
         Command::new(binary)
             .arg("replication-fetch")
             .arg(&socket)
-            .arg("data")
+            .arg(kind)
             .arg(start.to_string())
             .arg(cap.to_string())
             .output()
             .unwrap()
     };
-    assert_eq!(fetch(boundary, 230).status.code(), Some(3));
+    assert_eq!(fetch("data", boundary, 230).status.code(), Some(3));
+    let checkpoint = fetch("checkpoint", 0, 230);
+    assert!(checkpoint.status.success(), "{checkpoint:?}");
+    assert_eq!(checkpoint.stdout.len(), 120);
+    assert_eq!(&checkpoint.stdout[..8], b"EMDAPRJ1");
+    assert_eq!(fetch("checkpoint", 1, 230).status.code(), Some(1));
     let put = |name: &str| {
         assert_eq!(
             fixture.send(
@@ -102,12 +107,12 @@ fn private_replication_exports_acknowledged_live_writes() {
         );
     };
     put("replicated");
-    let single = fetch(boundary, 16384);
+    let single = fetch("data", boundary, 16384);
     assert!(single.status.success(), "{single:?}");
     let cap = single.stdout.len() as u64;
     put("second-key");
-    assert_eq!(fetch(boundary, cap - 1).status.code(), Some(1));
-    let output = fetch(boundary, cap);
+    assert_eq!(fetch("data", boundary, cap - 1).status.code(), Some(1));
+    let output = fetch("data", boundary, cap);
     assert!(output.status.success(), "{output:?}");
     assert_eq!(output.stdout.len() as u64, cap);
     let segment = root.join("segment");
@@ -116,7 +121,7 @@ fn private_replication_exports_acknowledged_live_writes() {
     apply_encrypted_log_segment(&base, &segment, &applied, &key, Default::default()).unwrap();
     let next = Store::verify_encrypted_backup(&applied, &key, 4096).unwrap();
     assert!(next > boundary);
-    let output = fetch(next, cap);
+    let output = fetch("data", next, cap);
     assert!(output.status.success(), "{output:?}");
     fs::write(&segment, output.stdout).unwrap();
     let final_archive = root.join("final");
@@ -124,8 +129,8 @@ fn private_replication_exports_acknowledged_live_writes() {
         .unwrap();
     let final_end = Store::verify_encrypted_backup(&final_archive, &key, 4096).unwrap();
     assert!(final_end > next);
-    assert_eq!(fetch(final_end, cap).status.code(), Some(3));
-    assert_eq!(fetch(final_end + 1, cap).status.code(), Some(1));
+    assert_eq!(fetch("data", final_end, cap).status.code(), Some(3));
+    assert_eq!(fetch("data", final_end + 1, cap).status.code(), Some(1));
 }
 
 impl Drop for Running {

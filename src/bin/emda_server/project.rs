@@ -1026,15 +1026,35 @@ impl Project {
         key: &[u8; 32],
         limits: database_engine::FullLogBackupLimits,
     ) -> Result<Option<()>, database_engine::PublicationFailure> {
-        let stores = {
-            let state = self.storage.state.lock();
-            match &state.lifecycle {
-                Lifecycle::Open(stores) => Arc::clone(stores),
-                _ => return Ok(None),
-            }
+        let Some(stores) = self.replication_stores() else {
+            return Ok(None);
         };
         let store = if sql { &stores.sql } else { &stores.data };
         store.try_export_encrypted_log_page(start, path, key, limits)
+    }
+
+    pub fn replication_checkpoint(
+        &self,
+        key: &[u8; 32],
+        max_scan_bytes: u64,
+    ) -> io::Result<Option<[u8; 120]>> {
+        self.replication_stores()
+            .map(|stores| {
+                database_engine::capture_encrypted_project_checkpoint(
+                    &stores.data,
+                    &stores.sql,
+                    key,
+                    max_scan_bytes,
+                )
+            })
+            .transpose()
+    }
+
+    fn replication_stores(&self) -> Option<Arc<ProjectStores>> {
+        match &self.storage.state.lock().lifecycle {
+            Lifecycle::Open(stores) => Some(Arc::clone(stores)),
+            _ => None,
+        }
     }
 
     pub fn idle_timeout(&self) -> Option<Duration> {

@@ -215,7 +215,8 @@ fn serve(
     let mut request = [0; 17];
     client.read_exact(&mut request)?;
     let version = &request[..8];
-    if (version != MAGIC && version != MAGIC_V1) || request[8] > 1 {
+    let kind = request[8];
+    if (version != MAGIC && version != MAGIC_V1) || kind > 2 || (kind == 2 && version == MAGIC_V1) {
         return client.write_all(&[ERROR]);
     }
     let mut cap = config.max_file_bytes;
@@ -229,6 +230,19 @@ fn serve(
         cap = cap.min(requested);
     }
     let start = u64::from_be_bytes(request[9..].try_into().expect("fixed-size cursor"));
+    if kind == 2 {
+        if start != 0 {
+            return client.write_all(&[ERROR]);
+        }
+        return match project.replication_checkpoint(key, config.max_scan_bytes) {
+            Ok(Some(manifest)) => {
+                response_header(client, manifest.len() as u64)?;
+                client.write_all(&manifest)
+            }
+            Ok(None) => client.write_all(&[IDLE]),
+            Err(_) => client.write_all(&[ERROR]),
+        };
+    }
     remove_expected(artifact, FileType::is_file)?;
     let result = project.export_replication(
         request[8] == 1,
@@ -248,23 +262,28 @@ fn serve(
             let size = file.metadata()?.len();
             // The descriptor pins the bytes after the spool name is removed.
             fs::remove_file(artifact)?;
-            client.write_all(&[SEGMENT])?;
-            client.write_all(&size.to_be_bytes())?;
+            response_header(client, size)?;
             io::copy(&mut file, client)?;
             Ok(())
         }
     }
 }
 
+fn response_header(client: &mut TransferSocket, size: u64) -> io::Result<()> {
+    client.write_all(&[SEGMENT])?;
+    client.write_all(&size.to_be_bytes())
+}
+
 pub fn fetch(args: &[OsString]) -> Result<ExitCode, Box<dyn std::error::Error>> {
     let [path, store, start, cap] = args else {
         return Err(
-            "usage: emda-server replication-fetch <socket> <data|sql> <start> <file-cap>".into(),
+            "usage: emda-server replication-fetch <socket> <data|sql|checkpoint> <start> <file-cap>".into(),
         );
     };
     let store = match store.to_str() {
         Some("data") => 0,
         Some("sql") => 1,
+        Some("checkpoint") => 2,
         _ => return Err("invalid replication store".into()),
     };
     let start: u64 = start.to_str().ok_or("invalid cursor")?.parse()?;

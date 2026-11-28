@@ -100,9 +100,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
   query performance work.
 - **Replication and operations.** Independent encrypted backup storage,
   verification, paired project checkpoint restore and incremental encrypted log
-  shipping are implemented. A resumable archive follower can pull bounded
-  live segments for one store over SSH. Coordinated replication, production
-  failover and rolling upgrades are in development.
+  shipping are implemented. Resumable archive followers pull bounded
+  live segments over SSH, and an authenticated live checkpoint gives both
+  stores a shared restore point. Production failover and rolling upgrades
+  are in development.
 - **Platforms and clients.** Rust, Node.js and Python clients share the service protocol. Windows support is planned. See the [SDK guide](sdk/README.md).
 
 ## Milestones

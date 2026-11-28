@@ -773,6 +773,45 @@ confirmed both writes in the restored archive.
 Coordinated project cursors, automatic promotion and transport failover
 remain open.
 
+### Recover both live-followed stores at one checkpoint
+
+Use the same archive key for the data and SQL followers. Give each
+follower a separate state directory and seed archive, and select
+`data` or `sql` in its upstream configuration. On the live leader,
+the private socket can capture an authenticated common checkpoint:
+
+```sh
+umask 077
+mkdir ./checkpoint
+emda-server replication-fetch /srv/emda/library/replication/export.sock \
+  checkpoint 0 4096 > ./checkpoint/manifest
+```
+
+The checkpoint holds both writer barriers only while it captures the
+witnessed ends. The worker validates and hashes those prefixes after
+releasing the barriers. The sum of both prefix lengths must fit the
+leader's scan cap. Transfer the checkpoint over the same pinned SSH
+channel used for the log segments. Confirm capture succeeded before
+using the manifest.
+
+Let each follower reach the checkpoint, then pause the followers and
+get each confirmed slot with its `status` command. Pass those two
+archives and the checkpoint directory to the restore command:
+
+```sh
+emda-server encrypted-project-replica-restore-at ./data-replica/archive-0.emda \
+  ./sql-replica/archive-1.emda ./checkpoint ./library.recovered \
+  ./archive.key ./new-store.key 67108864 268435456
+```
+
+Use the slot numbers actually reported by the followers. An archive
+may be newer than the checkpoint. Restore verifies both archives,
+compares their prefixes to the checkpoint and publishes the recovered
+project atomically. It fails if either archive is behind or diverges.
+In the AtlasServer-to-RyzenServer drill, both followers advanced past
+the live checkpoint. A fresh worker on RyzenServer opened the recovered
+project and returned the checkpoint's KV and SQL values.
+
 ### Encrypt a standalone checkpoint
 
 To export an encrypted index checkpoint without a plaintext staging file,

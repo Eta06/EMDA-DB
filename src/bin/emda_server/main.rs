@@ -503,6 +503,7 @@ fn main() -> ExitCode {
             || command == "encrypted-project-backup"
             || command == "encrypted-project-restore"
             || command == "encrypted-project-restore-at"
+            || command == "encrypted-project-replica-restore-at"
             || command == "encrypted-segment-export"
             || command == "encrypted-segment-apply"
         {
@@ -516,8 +517,13 @@ fn main() -> ExitCode {
                 encrypted_backup::verify(rest)
             } else if command == "encrypted-restore-at" {
                 encrypted_backup::restore_at(rest)
-            } else if command == "encrypted-project-restore-at" {
-                encrypted_backup::project_restore_at(rest)
+            } else if command == "encrypted-project-restore-at"
+                || command == "encrypted-project-replica-restore-at"
+            {
+                encrypted_backup::project_restore_at(
+                    rest,
+                    command == "encrypted-project-replica-restore-at",
+                )
             } else if command == "encrypted-segment-export" || command == "encrypted-segment-apply"
             {
                 encrypted_backup::segment(rest, command == "encrypted-segment-apply")
