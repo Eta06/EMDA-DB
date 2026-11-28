@@ -892,16 +892,18 @@ fn sql_index_build_crash_worker() {
 
 fn run_index_build_crash_drill(kind: BackendKind) {
     for (resume_via_create, unique) in [(true, false), (false, true)] {
-        let mut delay_ms = 25u64;
+        let mut delay_us = 12_000u64;
+        let mut too_early = 0u64;
+        let mut too_late = u64::MAX;
         let mut hit_mid_build = false;
 
-        for attempt in 0..5 {
+        for attempt in 0..12 {
             let dir = tempfile::tempdir().unwrap();
             init_backend(dir.path(), kind);
             {
                 let opened = open_backend(dir.path(), kind);
                 let db = opened.sql();
-                let total_rows = 4_000i64;
+                let total_rows = 8_000i64;
                 for chunk in (0..total_rows).collect::<Vec<_>>().chunks(250) {
                     let placeholders = vec!["(?, ?, ?)"; chunk.len()].join(", ");
                     let params: Vec<SqlValue> = chunk
@@ -954,7 +956,7 @@ fn run_index_build_crash_drill(kind: BackendKind) {
                 );
             }
 
-            std::thread::sleep(Duration::from_millis(delay_ms));
+            std::thread::sleep(Duration::from_micros(delay_us));
             let _ = child.kill();
             let _ = child.wait();
 
@@ -1000,16 +1002,25 @@ fn run_index_build_crash_drill(kind: BackendKind) {
                 }
                 break;
             } else if db.document_database().indexes("t").unwrap().is_empty() {
-                // Killed before start_index_build committed; lengthen delay slightly next attempt.
-                delay_ms = delay_ms.saturating_mul(2);
+                too_early = delay_us;
+                if too_early >= too_late {
+                    too_late = u64::MAX;
+                }
             } else {
-                // Finished before kill; shorten delay next attempt.
-                delay_ms = (delay_ms / 2).max(5);
+                too_late = delay_us;
+                if too_late <= too_early {
+                    too_early = 0;
+                }
             }
-            if attempt == 4 && !hit_mid_build {
+            delay_us = if too_late == u64::MAX {
+                delay_us * 2
+            } else {
+                too_early + (too_late - too_early) / 2
+            };
+            if attempt == 11 && !hit_mid_build {
                 panic!(
-                    "failed to catch {kind:?} CREATE INDEX mid-build within 5 attempts \
-                     (unique={unique}, last delay_ms={delay_ms})"
+                    "failed to catch {kind:?} CREATE INDEX mid-build within 12 attempts \
+                     (unique={unique}, last delay_us={delay_us})"
                 );
             }
         }
