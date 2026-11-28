@@ -123,7 +123,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
   Harbor also provides [recovery alerts and a notification drill](deploy/harbor/README.md#deliver-harbor-alerts-to-an-operator-receiver).
   The [Redfish adapter](deploy/harbor/README.md#fence-a-physical-gateway-with-redfish)
   can verify that a dedicated physical gateway is off before a Ceph-backed transfer.
-- **Platforms and clients.** Rust, Node.js and Python clients share the service protocol. Windows support is planned. See the [SDK guide](sdk/README.md).
+- **Platforms and clients.** Rust, Node.js and Python clients share the service protocol and support fixed Document and SQL partitions. Windows support is planned. See the [SDK guide](sdk/README.md).
 
 ## Milestones
 

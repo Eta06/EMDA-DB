@@ -8,7 +8,10 @@ import { join, resolve } from 'node:path';
 import { createInterface } from 'node:readline';
 import { createServer } from 'node:tls';
 import { test } from 'node:test';
-import { Client, ConnectError, ResponseUnknownError, ServerError, ShardedKv } from './index.js';
+import {
+  Client, ConnectError, PartitionedProject, ResponseUnknownError, ServerError, ShardedKv,
+  documentPartitionIndex,
+} from './index.js';
 
 test('Node client exercises all service models over hybrid TLS', { timeout: 20_000 }, async (t) => {
   const directory = mkdtempSync(join(tmpdir(), 'emda-node-'));
@@ -50,11 +53,13 @@ extendedKeyUsage=serverAuth
     }],
   });
   const shardTokens = ['02'.repeat(32), '03'.repeat(32)];
+  const partitionToken = '04'.repeat(32);
   const config = join(directory, 'server.json');
   writeFileSync(config, JSON.stringify({
     bind: '127.0.0.1:0', data_root: dataRoot, tls_cert: cert, tls_key: key,
     max_connections: 8, timeout_ms: 3000, projects: [
       project('app', token),
+      project('app-other', partitionToken),
       ...shardTokens.map((secret, index) => project(`part-${index}`, secret,
         { layout: 'partition-1', index, count: 2 })),
     ],
@@ -105,6 +110,22 @@ extendedKeyUsage=serverAuth
   ]);
   assert.deepEqual((await client.sql('SELECT reading FROM measurements ORDER BY id')).rows,
     [[9223372036854775807n], [-9223372036854775808n]]);
+  const other = new Client({ ...options, project: 'app-other', token: partitionToken });
+  await other.documentCreate('people', { fields: [] });
+  await other.sql('CREATE TABLE measurements (id INT PRIMARY KEY, reading INT)');
+  await other.sql('INSERT INTO measurements VALUES (1, 42)');
+  const partitioned = new PartitionedProject([client, other]);
+  const id = 'İpek/∞';
+  const placement = documentPartitionIndex('people', id, 2);
+  await partitioned.documentInsert('people', id, { name: id });
+  assert.deepEqual(await [client, other][placement].documentGet('people', id), { name: id });
+  assert.equal(await [client, other][1 - placement].documentGet('people', id), null);
+  assert.deepEqual(await partitioned.documentGetMany('people', [id, 'missing']), [{ name: id }, null]);
+  await assert.rejects(partitioned.sqlReadAll('DELETE FROM measurements'),
+    (error) => error instanceof ServerError && error.code === 'invalid_operation');
+  assert.deepEqual((await partitioned.sqlReadAll('SELECT reading FROM measurements ORDER BY id'))
+    .map((result) => result.rows), [[[9223372036854775807n], [-9223372036854775808n]], [[42]]]);
+  await assert.rejects(partitioned.sqlReadAll('SELECT reading FROM measurements', [], { maxResponseBytes: 2 }), RangeError);
   assert.throws(() => client.sql('SELECT ?', [Number.MAX_SAFE_INTEGER + 1]), RangeError);
   await assert.rejects(new Client({ ...options, token: '02'.repeat(32) }).projectStatus(),
     (error) => error instanceof ServerError && error.code === 'unauthorized');

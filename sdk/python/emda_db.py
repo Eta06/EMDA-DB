@@ -105,6 +105,10 @@ class Client:
 
     def request(self, operation, *, kv_layout=None):
         """Execute an operation and return its decoded result. Never retries."""
+        return self._request_until(operation, kv_layout, time.monotonic() + self._timeout)
+
+    def _request_until(self, operation, kv_layout, deadline):
+        deadline = min(deadline, time.monotonic() + self._timeout)
         envelope = {
             "version": PROTOCOL_VERSION,
             "project": self._project,
@@ -122,7 +126,6 @@ class Client:
             raise ValueError("EMDA-DB request exceeds the frame limit")
         frame = struct.pack("!I", len(body)) + body
         family = socket.AF_INET if self._ip.version == 4 else socket.AF_INET6
-        deadline = time.monotonic() + self._timeout
         try:
             with socket.socket(family, socket.SOCK_STREAM) as tcp:
                 tcp.settimeout(_remaining(deadline))
@@ -182,11 +185,19 @@ class Client:
         return self.request({"op": "document_delete", "collection": collection, "id": id})
 
     def sql(self, statement, params=()):
-        if not isinstance(params, (tuple, list)) or len(params) > 256:
-            raise ValueError("Invalid SQL parameter list")
-        for value in params:
-            _validate_sql_value(value)
-        return self.request({"op": "sql", "statement": statement, "params": params})
+        return self.request(_sql_operation("sql", statement, params))
+
+    def sql_read(self, statement, params=()):
+        """Execute a server-enforced read-only SQL statement."""
+        return self.request(_sql_operation("sql_read", statement, params))
+
+
+def _sql_operation(operation, statement, params):
+    if not isinstance(params, (tuple, list)) or len(params) > 256:
+        raise ValueError("Invalid SQL parameter list")
+    for value in params:
+        _validate_sql_value(value)
+    return {"op": operation, "statement": statement, "params": params}
 
 
 class ShardedKv:
@@ -218,3 +229,91 @@ class ShardedKv:
 
     def kv_delete(self, key):
         return self._route(key).kv_delete(key, kv_layout=self._layout)
+
+
+def document_partition_index(collection, id, count):
+    """Return the fixed partition index of a collection and UTF-8 document ID."""
+    if type(count) is not int or not 2 <= count <= 256:
+        raise ValueError("Invalid document partition count")
+    if not isinstance(collection, str) or not isinstance(id, str):
+        raise TypeError("Collection and document ID must be strings")
+    collection, id = collection.encode("utf-8"), id.encode("utf-8")
+    if not 1 <= len(collection) <= 128 or not 1 <= len(id) <= 256:
+        raise ValueError("Invalid collection name or document ID length")
+    framed = struct.pack("!H", len(collection)) + collection + struct.pack("!H", len(id)) + id
+    return int.from_bytes(hashlib.sha256(framed).digest()[:8], "big") % count
+
+
+class _PartitionReadBudget:
+    def __init__(self, timeout, max_response_bytes):
+        if (not isinstance(timeout, (int, float)) or isinstance(timeout, bool) or not 0 < timeout <= 60
+                or type(max_response_bytes) is not int or not 2 <= max_response_bytes <= 8 * 1024 * 1024):
+            raise ValueError("Invalid partition read limits")
+        self.deadline = time.monotonic() + timeout
+        self.left = max_response_bytes - 2
+        self.first = True
+
+    def request(self, shard, operation):
+        result = shard._request_until(operation, None, self.deadline)
+        encoded = json.dumps(result, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
+        self.left -= len(encoded) + (not self.first)
+        if self.left < 0:
+            raise ValueError("Partition read exceeds the response limit")
+        self.first = False
+        return result
+
+
+class PartitionedProject:
+    """Route Document points and SQL across provisioned worker projects."""
+
+    def __init__(self, shards):
+        if (not isinstance(shards, (tuple, list)) or not 2 <= len(shards) <= 256
+                or any(not isinstance(shard, Client) for shard in shards)):
+            raise ValueError("Expected 2 to 256 clients in partition order")
+        if len({(shard._ip, shard._port, shard._project) for shard in shards}) != len(shards):
+            raise ValueError("Project partitions must have distinct worker projects")
+        self._shards = tuple(shards)
+
+    def _document(self, collection, id):
+        return self._shards[document_partition_index(collection, id, len(self._shards))]
+
+    def document_get(self, collection, id):
+        return self._document(collection, id).document_get(collection, id)
+
+    def document_insert(self, collection, id, document):
+        return self._document(collection, id).document_insert(collection, id, document)
+
+    def document_replace(self, collection, id, document):
+        return self._document(collection, id).document_replace(collection, id, document)
+
+    def document_delete(self, collection, id):
+        return self._document(collection, id).document_delete(collection, id)
+
+    def document_get_many(self, collection, ids, *, timeout=10, max_response_bytes=1024 * 1024):
+        if not isinstance(ids, (list, tuple)) or len(ids) > 128:
+            raise ValueError("Expected at most 128 document IDs")
+        clients = [self._document(collection, id) for id in ids]
+        budget = _PartitionReadBudget(timeout, max_response_bytes)
+        return [budget.request(shard, {"op": "document_get", "collection": collection, "id": id})
+                for shard, id in zip(clients, ids)]
+
+    def sql_on(self, partition_key, statement, params=()):
+        if not isinstance(partition_key, str):
+            raise TypeError("SQL partition key must be a string")
+        encoded = partition_key.encode("utf-8")
+        if not 1 <= len(encoded) <= 1023:
+            raise ValueError("Invalid SQL partition key length")
+        index = int.from_bytes(hashlib.sha256(encoded).digest()[:8], "big") % len(self._shards)
+        return self._shards[index].sql(statement, params)
+
+    def sql_read_all(self, statement, params=(), *, timeout=10, max_response_bytes=1024 * 1024):
+        operation = _sql_operation("sql_read", statement, params)
+        budget = _PartitionReadBudget(timeout, max_response_bytes)
+        results = []
+        for shard in self._shards:
+            result = budget.request(shard, operation)
+            columns = result.get("columns") if isinstance(result, dict) else None
+            if not isinstance(columns, list) or (results and columns != results[0]["columns"]):
+                raise ResponseUnknownError("Invalid or inconsistent partition query columns")
+            results.append(result)
+        return results

@@ -57,6 +57,11 @@ pub enum Operation {
         #[serde(default)]
         params: Vec<Value>,
     },
+    SqlRead {
+        statement: String,
+        #[serde(default)]
+        params: Vec<Value>,
+    },
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

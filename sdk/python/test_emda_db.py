@@ -17,7 +17,7 @@ import threading
 import time
 import unittest
 
-from emda_db import Client, ConnectError, ServerError, ShardedKv
+from emda_db import Client, ConnectError, PartitionedProject, ServerError, ShardedKv, document_partition_index
 
 
 def ready_port(server):
@@ -135,16 +135,20 @@ class ClientTest(unittest.TestCase):
             ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
             token = "01" * 32
             config = root / "server.json"
+            other_token = "04" * 32
+            def project(id, secret):
+                return {
+                    "id": id, "max_in_flight": 4, "max_live_keys_per_store": 128,
+                    "data_log_bytes": 65536, "sql_log_bytes": 65536, "credentials": [{
+                        "id": "operator", "role": "admin", "expires_unix_seconds": 4102444800,
+                        "token_sha256": hashlib.sha256(bytes.fromhex(secret)).hexdigest(),
+                    }],
+                }
             config.write_text(json.dumps({
                 "bind": "127.0.0.1:0", "data_root": str(data_root),
                 "tls_cert": str(cert), "tls_key": str(key),
-                "max_connections": 8, "timeout_ms": 3000, "projects": [{
-                    "id": "app", "max_in_flight": 4, "max_live_keys_per_store": 128,
-                    "data_log_bytes": 65536, "sql_log_bytes": 65536, "credentials": [{
-                        "id": "operator", "role": "admin", "expires_unix_seconds": 4102444800,
-                        "token_sha256": hashlib.sha256(bytes.fromhex(token)).hexdigest(),
-                    }],
-                }],
+                "max_connections": 8, "timeout_ms": 3000,
+                "projects": [project("app", token), project("app-other", other_token)],
             }))
             default_binary = Path(__file__).resolve().parents[2] / "target/debug/emda-server"
             binary = os.environ.get("EMDA_SERVER", default_binary)
@@ -173,6 +177,23 @@ class ClientTest(unittest.TestCase):
                     client.sql("INSERT INTO sample VALUES (?, ?, ?)", [1, -(1 << 63), 0.25])
                     self.assertEqual(client.sql("SELECT n, score FROM sample")["rows"],
                                      [[-(1 << 63), 0.25]])
+                    other = Client(**(options | {"project": "app-other", "token": other_token}))
+                    other.document_create("people", {"fields": []})
+                    other.sql("CREATE TABLE sample (id INT PRIMARY KEY, n INT, score REAL)")
+                    other.sql("INSERT INTO sample VALUES (1, 42, 0.5)")
+                    partitioned = PartitionedProject([client, other])
+                    id = "İpek/∞"
+                    placement = document_partition_index("people", id, 2)
+                    partitioned.document_insert("people", id, {"name": id})
+                    self.assertEqual([client, other][placement].document_get("people", id), {"name": id})
+                    self.assertIsNone([client, other][1-placement].document_get("people", id))
+                    self.assertEqual(partitioned.document_get_many("people", [id, "missing"]), [{"name": id}, None])
+                    with self.assertRaisesRegex(ServerError, "^invalid_operation$"):
+                        partitioned.sql_read_all("DELETE FROM sample")
+                    self.assertEqual([result["rows"] for result in partitioned.sql_read_all("SELECT n FROM sample")],
+                                     [[[-(1 << 63)]], [[42]]])
+                    with self.assertRaises(ValueError):
+                        partitioned.sql_read_all("SELECT n FROM sample", max_response_bytes=2)
                     with self.assertRaises(ValueError):
                         client.sql("SELECT ?", [1 << 63])
                     with self.assertRaisesRegex(ServerError, "^unauthorized$"):

@@ -6,6 +6,46 @@ opens one authenticated TLS connection per operation and supports project
 status, binary KV, JSON documents and parameterized SQL. They require TLS 1.3
 with X25519MLKEM768 and AES-256-GCM.
 
+## Partitioned Document and SQL projects
+
+Pass 2–256 authenticated worker clients in fixed partition order to
+`PartitionedProject` in Rust, Python or Node.js. Provision the same
+collection and table schemas on every partition before routing application
+data. Each worker applies its own credential policy.
+
+- Document get, insert, replace and delete route by the UTF-8 collection
+  and document ID. The shared placement hashes a two-byte big-endian
+  length followed by the bytes of each field, then uses the first
+  eight SHA-256 bytes modulo the partition count. Multi-ID reads accept
+  at most 128 IDs and preserve input order.
+- SQL callers supply an application partition key for single-worker
+  statements. Use one consistent key for all rows that must share a
+  local transaction. The key uses the same UTF-8 hash as fixed KV routing.
+- Read-only SQL fan-out returns one local result per partition in
+  partition order. The server rejects mutations on this path even with
+  an admin token. Each read is a local snapshot and column lists must
+  match. Global ordering and aggregation belong to the caller.
+
+Multi-partition reads use one cumulative deadline and response byte cap.
+A failed partition, mismatched query shape or exhausted budget fails the
+whole request. Keep the partition order stable and explicitly migrate
+data before changing the partition count.
+
+The macOS and Raspberry Pi 5 drill used separate worker projects over
+hybrid TLS. The client routed both Document records, returned the SQL
+rows in partition order, and rejected a SQL mutation on the read path.
+Disconnecting the Pi link caused the combined read to fail while the
+Mac partition remained readable.
+
+```python
+from emda_db import PartitionedProject
+
+db = PartitionedProject([worker_0, worker_1])
+db.document_insert("people", "İpek", {"name": "İpek"})
+db.sql_on("tenant-123", "INSERT INTO readings VALUES (?, ?)", [1, 42])
+rows_by_partition = db.sql_read_all("SELECT reading FROM readings", timeout=5)
+```
+
 ## Node.js
 
 Use Node.js 24.15 or newer with a TLS provider that supports X25519MLKEM768.

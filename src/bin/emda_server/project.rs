@@ -223,9 +223,10 @@ impl CredentialScope {
             | Operation::DocumentDelete { collection, .. } => {
                 self.document_collections.get(collection)
             }
-            Operation::DocumentCreate { .. } | Operation::Sql { .. } | Operation::ProjectStatus => {
-                None
-            }
+            Operation::DocumentCreate { .. }
+            | Operation::Sql { .. }
+            | Operation::SqlRead { .. }
+            | Operation::ProjectStatus => None,
         };
         Self::permits(access, required)
     }
@@ -1180,7 +1181,10 @@ impl Project {
         }
         self.counters.admitted.fetch_add(1, Ordering::Relaxed);
         if let Operation::Sql { statement, params } = request.operation {
-            return self.sql(&statement, params, &credential, deadline);
+            return self.sql(&statement, params, &credential, deadline, false);
+        }
+        if let Operation::SqlRead { statement, params } = request.operation {
+            return self.sql(&statement, params, &credential, deadline, true);
         }
 
         let required = match &request.operation {
@@ -1191,7 +1195,7 @@ impl Project {
             | Operation::DocumentInsert { .. }
             | Operation::DocumentReplace { .. }
             | Operation::DocumentDelete { .. } => Role::Write,
-            Operation::Sql { .. } | Operation::ProjectStatus => {
+            Operation::Sql { .. } | Operation::SqlRead { .. } | Operation::ProjectStatus => {
                 unreachable!("handled before data access")
             }
         };
@@ -1283,6 +1287,7 @@ impl Project {
         params: Vec<Value>,
         credential: &Credential,
         deadline: Instant,
+        read_only: bool,
     ) -> Result<Value, Failure> {
         let limits = SqlLimits {
             max_sql_bytes: 16_384,
@@ -1305,6 +1310,9 @@ impl Project {
             SqlStatementKind::DataMutation => Role::Write,
             SqlStatementKind::Schema => Role::Admin,
         };
+        if read_only && required != Role::Read {
+            return Err(Failure::InvalidOperation);
+        }
         if credential.role < required {
             return Err(Failure::Forbidden);
         }
@@ -1396,7 +1404,7 @@ fn execute_data(tx: &mut DocumentTransaction<'_, '_>, op: Operation) -> io::Resu
             Value::Null
         }
         Operation::DocumentDelete { collection, id } => json!(tx.delete(&collection, &id)?),
-        Operation::Sql { .. } | Operation::ProjectStatus => {
+        Operation::Sql { .. } | Operation::SqlRead { .. } | Operation::ProjectStatus => {
             unreachable!("handled before data access")
         }
     })

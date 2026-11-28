@@ -1995,6 +1995,159 @@ fn rust_client_routes_kv_to_distinct_shards() {
 }
 
 #[test]
+fn partitioned_document_points_and_sql_reads_preserve_shard_and_safety_boundaries() {
+    use database_engine::remote::{
+        Client, ClientOptions, Error, Operation, PartitionReadLimits, PartitionedProject,
+        document_partition_index, kv_shard_index,
+    };
+    use database_engine::{CollectionSchema, SqlValue};
+
+    let fixtures = [Fixture::new(), Fixture::new()];
+    let first = fixtures[0].start();
+    let second = fixtures[1].start();
+    let addresses = [first.addr, second.addr];
+    let client = |index: usize| {
+        Client::new(
+            ClientOptions {
+                address: addresses[index],
+                server_name: "localhost".into(),
+                project: "alpha".into(),
+                credential: "admin".into(),
+                token: ADMIN.into(),
+                timeout: Duration::from_secs(2),
+            },
+            fixtures[index].tls.clone(),
+        )
+        .unwrap()
+    };
+    let partitioned = PartitionedProject::new(vec![client(0), client(1)]).unwrap();
+    assert!(PartitionedProject::new(vec![client(0), client(0)]).is_err());
+    let limits = |bytes| PartitionReadLimits {
+        timeout: Duration::from_secs(5),
+        max_response_bytes: bytes,
+    };
+    let collection = "people";
+    let schema = CollectionSchema::default();
+    for index in 0..2 {
+        let direct = client(index);
+        direct
+            .request(&Operation::DocumentCreate {
+                collection,
+                schema: &schema,
+            })
+            .unwrap();
+        direct
+            .request(
+                &Operation::sql("CREATE TABLE records (id INT PRIMARY KEY, name TEXT)", &[])
+                    .unwrap(),
+            )
+            .unwrap();
+    }
+    let names: Vec<_> = (0..2)
+        .map(|index| {
+            (0..)
+                .map(|n| format!("İpek-{n}"))
+                .find(|id| document_partition_index(collection, id, 2) == Some(index))
+                .unwrap()
+        })
+        .collect();
+    for (index, id) in names.iter().enumerate() {
+        let document = json!({"owner":index});
+        partitioned
+            .document(&Operation::DocumentInsert {
+                collection,
+                id,
+                document: &document,
+            })
+            .unwrap();
+        let get = Operation::DocumentGet { collection, id };
+        assert_eq!(client(index).request(&get).unwrap(), document);
+        assert!(client(1 - index).request(&get).unwrap().is_null());
+    }
+    assert_eq!(
+        partitioned
+            .document_get_many(collection, &[&names[1], &names[0]], limits(4096))
+            .unwrap(),
+        [json!({"owner":1}), json!({"owner":0})]
+    );
+    let edited = json!({"owner":"edited"});
+    partitioned
+        .document(&Operation::DocumentReplace {
+            collection,
+            id: &names[1],
+            document: &edited,
+        })
+        .unwrap();
+    assert_eq!(
+        partitioned
+            .document(&Operation::DocumentGet {
+                collection,
+                id: &names[1]
+            })
+            .unwrap(),
+        edited
+    );
+    partitioned
+        .document(&Operation::DocumentDelete {
+            collection,
+            id: &names[1],
+        })
+        .unwrap();
+    assert!(
+        partitioned
+            .document(&Operation::DocumentGet {
+                collection,
+                id: &names[1]
+            })
+            .unwrap()
+            .is_null()
+    );
+    assert!(matches!(
+        partitioned.document_get_many(collection, &[&names[0]], limits(2)),
+        Err(Error::Limit)
+    ));
+    for index in 0..2 {
+        let partition_key = (0..)
+            .map(|n| format!("tenant-{n}"))
+            .find(|name| kv_shard_index(name, 2) == Some(index))
+            .unwrap();
+        partitioned
+            .sql_on(
+                &partition_key,
+                "INSERT INTO records VALUES (?, ?)",
+                &[
+                    SqlValue::Integer(i64::from(index)),
+                    SqlValue::Text(format!("shard-{index}")),
+                ],
+            )
+            .unwrap();
+    }
+    assert!(
+        matches!(partitioned.sql_read_all("DELETE FROM records",&[],limits(4096)),
+        Err(Error::Server(code)) if code=="invalid_operation")
+    );
+    let reads = partitioned
+        .sql_read_all("SELECT name FROM records", &[], limits(4096))
+        .unwrap();
+    for (index, result) in reads.iter().enumerate() {
+        assert_eq!(
+            result,
+            &json!({"columns":["name"],"rows":[[format!("shard-{index}")]]})
+        );
+    }
+    assert!(matches!(
+        partitioned.sql_read_all("SELECT name FROM records", &[], limits(2)),
+        Err(Error::Limit)
+    ));
+    drop(second);
+    assert!(
+        partitioned
+            .sql_read_all("SELECT name FROM records", &[], limits(4096))
+            .is_err()
+    );
+}
+
+#[test]
 fn rust_client_verifies_the_peer_and_round_trips_all_data_models() {
     use database_engine::remote::{Client, ClientOptions, Error, Operation};
     use database_engine::{CollectionSchema, SqlValue};

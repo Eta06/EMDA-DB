@@ -14,6 +14,9 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+mod partitioned;
+pub use partitioned::{PartitionReadLimits, PartitionedProject, document_partition_index};
+
 /// Version of the standalone request protocol.
 pub const PROTOCOL_VERSION: u16 = 1;
 /// Largest allowed serialized request or response body in bytes.
@@ -60,6 +63,10 @@ pub enum Operation<'a> {
         statement: &'a str,
         params: Vec<Value>,
     },
+    SqlRead {
+        statement: &'a str,
+        params: Vec<Value>,
+    },
 }
 
 impl<'a> Operation<'a> {
@@ -82,6 +89,21 @@ impl<'a> Operation<'a> {
 
     /// Encodes the engine's typed SQL arguments as JSON scalars.
     pub fn sql(statement: &'a str, params: &[SqlValue]) -> Result<Self, Error> {
+        Ok(Self::Sql {
+            statement,
+            params: Self::sql_args(statement, params)?,
+        })
+    }
+
+    /// Requests SQL with server-enforced read-only semantics.
+    pub fn sql_read(statement: &'a str, params: &[SqlValue]) -> Result<Self, Error> {
+        Ok(Self::SqlRead {
+            statement,
+            params: Self::sql_args(statement, params)?,
+        })
+    }
+
+    fn sql_args(statement: &str, params: &[SqlValue]) -> Result<Vec<Value>, Error> {
         // The service checks tighter SQL bounds after authentication.
         if params.len() > 256 {
             return Err(Error::Limit);
@@ -108,10 +130,7 @@ impl<'a> Operation<'a> {
             };
             cells.push(cell);
         }
-        Ok(Self::Sql {
-            statement,
-            params: cells,
-        })
+        Ok(cells)
     }
 }
 
@@ -231,6 +250,15 @@ impl Client {
         operation: &Operation<'_>,
         kv_layout: Option<&str>,
     ) -> Result<Value, Error> {
+        self.request_until(operation, kv_layout, Instant::now() + self.options.timeout)
+    }
+
+    fn request_until(
+        &self,
+        operation: &Operation<'_>,
+        kv_layout: Option<&str>,
+        deadline: Instant,
+    ) -> Result<Value, Error> {
         #[derive(Serialize)]
         struct Request<'a, 'b> {
             version: u16,
@@ -255,9 +283,17 @@ impl Client {
         )
         .map_err(|_| Error::Limit)?;
 
-        let deadline = Instant::now() + self.options.timeout;
-        let socket = TcpStream::connect_timeout(&self.options.address, self.options.timeout)
-            .map_err(Error::Connect)?;
+        let left = deadline
+            .checked_duration_since(Instant::now())
+            .filter(|left| !left.is_zero())
+            .ok_or_else(|| {
+                Error::Connect(io::Error::new(
+                    io::ErrorKind::TimedOut,
+                    "request deadline expired",
+                ))
+            })?;
+        let socket =
+            TcpStream::connect_timeout(&self.options.address, left).map_err(Error::Connect)?;
         let mut socket = DeadlineSocket { socket, deadline };
         let mut connection = ClientConnection::new(Arc::clone(&self.tls), self.server_name.clone())
             .map_err(|err| Error::Connect(io::Error::other(err)))?;

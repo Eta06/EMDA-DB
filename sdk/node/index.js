@@ -30,6 +30,8 @@ const decodeUtf8 = new TextDecoder('utf-8', { fatal: true });
 const isDecimalInteger = /^-?(?:0|[1-9][0-9]*)$/;
 const minSqlInt = -(1n << 63n);
 const maxSqlInt = (1n << 63n) - 1n;
+const partitionIdentity = Symbol('partitionIdentity');
+const requestBefore = Symbol('requestBefore');
 
 function encodeSqlValue(value) {
   if (typeof value === 'bigint') {
@@ -91,7 +93,17 @@ export class Client {
   }
 
   async request(operation, kvLayout) {
+    return this[requestBefore](operation, kvLayout, performance.now() + this.#options.timeoutMs);
+  }
+
+  [partitionIdentity]() {
+    const { host, port, project } = this.#options;
+    return JSON.stringify([host, port, project]);
+  }
+
+  async [requestBefore](operation, kvLayout, deadline) {
     const { host, port, serverName, project, credential, token, timeoutMs } = this.#options;
+    deadline = Math.min(deadline, performance.now() + timeoutMs);
     if (kvLayout !== undefined && !validKvLayout(kvLayout)) {
       throw new TypeError('Invalid KV shard layout');
     }
@@ -104,6 +116,8 @@ export class Client {
     const frame = Buffer.allocUnsafe(4 + body.length);
     frame.writeUInt32BE(body.length);
     body.copy(frame, 4);
+    const remaining = Math.ceil(deadline - performance.now());
+    if (remaining <= 0) throw new ConnectError('EMDA-DB request deadline expired');
     return new Promise((resolve, reject) => {
       const socket = connect({
         host,
@@ -134,7 +148,7 @@ export class Client {
         finish(new kind(sent ? 'EMDA-DB response unknown' : 'EMDA-DB connection failed', { cause }));
       }
 
-      const timer = setTimeout(() => transportFailure(new Error('Deadline expired')), timeoutMs);
+      const timer = setTimeout(() => transportFailure(new Error('Deadline expired')), remaining);
       socket.on('error', transportFailure);
       socket.on('close', () => transportFailure(new Error('Connection closed')));
       socket.once('secureConnect', () => {
@@ -217,9 +231,32 @@ export class Client {
   }
 
   sql(statement, params = []) {
-    if (!Array.isArray(params) || params.length > 256) throw new RangeError('Invalid SQL parameter list');
-    return this.request({ op: 'sql', statement, params: params.map(encodeSqlValue) });
+    return this.request(sqlOperation('sql', statement, params));
   }
+
+  sqlRead(statement, params = []) {
+    return this.request(sqlOperation('sql_read', statement, params));
+  }
+}
+
+function sqlOperation(op, statement, params) {
+  if (!Array.isArray(params) || params.length > 256) throw new RangeError('Invalid SQL parameter list');
+  return { op, statement, params: params.map(encodeSqlValue) };
+}
+
+function utf8Field(value, max) {
+  if (typeof value !== 'string' || !value.isWellFormed()) {
+    throw new TypeError('Partition identifiers must be valid Unicode strings');
+  }
+  const encoded = Buffer.from(value, 'utf8');
+  if (encoded.length < 1 || encoded.length > max) {
+    throw new RangeError('Invalid partition identifier length');
+  }
+  return encoded;
+}
+
+function hashIndex(hash, count) {
+  return Number(hash.digest().readBigUInt64BE() % BigInt(count));
 }
 
 export class ShardedKv {
@@ -239,15 +276,7 @@ export class ShardedKv {
   }
 
   #route(key) {
-    if (typeof key !== 'string' || !key.isWellFormed()) {
-      throw new TypeError('KV key must be a valid Unicode string');
-    }
-    const encoded = Buffer.from(key, 'utf8');
-    if (encoded.length < 1 || encoded.length > 1023) {
-      throw new RangeError('Invalid KV key length');
-    }
-    const prefix = createHash('sha256').update(encoded).digest().readBigUInt64BE();
-    return this.#shards[Number(prefix % BigInt(this.#shards.length))];
+    return this.#shards[hashIndex(createHash('sha256').update(utf8Field(key, 1023)), this.#shards.length)];
   }
 
   kvGet(key) {
@@ -260,5 +289,107 @@ export class ShardedKv {
 
   kvDelete(key) {
     return this.#route(key).kvDelete(key, this.#layout);
+  }
+}
+
+export function documentPartitionIndex(collection, id, count) {
+  if (!Number.isInteger(count) || count < 2 || count > 256) {
+    throw new RangeError('Invalid document partition count');
+  }
+  const hash = createHash('sha256');
+  const length = Buffer.alloc(2);
+  for (const field of [utf8Field(collection, 128), utf8Field(id, 256)]) {
+    length.writeUInt16BE(field.length);
+    hash.update(length).update(field);
+  }
+  return hashIndex(hash, count);
+}
+
+class PartitionReadBudget {
+  constructor({ timeoutMs = 10_000, maxResponseBytes = 1024 * 1024 } = {}) {
+    if (!Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 60_000
+        || !Number.isInteger(maxResponseBytes) || maxResponseBytes < 2 || maxResponseBytes > 8 * 1024 * 1024) {
+      throw new RangeError('Invalid partition read limits');
+    }
+    this.deadline = performance.now() + timeoutMs;
+    this.left = maxResponseBytes - 2;
+    this.first = true;
+  }
+
+  async request(shard, operation) {
+    const result = await shard[requestBefore](operation, undefined, this.deadline);
+    this.left -= Buffer.byteLength(JSON.stringify(result, (_key, value) => (
+      typeof value === 'bigint' ? JSON.rawJSON(value.toString()) : value
+    ))) + Number(!this.first);
+    if (this.left < 0) throw new RangeError('Partition read exceeds the response limit');
+    this.first = false;
+    return result;
+  }
+}
+
+export class PartitionedProject {
+  #shards;
+
+  constructor(shards) {
+    if (!Array.isArray(shards) || shards.length < 2 || shards.length > 256
+        || [...shards].some((client) => !(client instanceof Client))) {
+      throw new TypeError('Expected 2 to 256 clients in partition order');
+    }
+    if (new Set(shards.map((shard) => shard[partitionIdentity]())).size !== shards.length) {
+      throw new TypeError('Project partitions must have distinct worker projects');
+    }
+    this.#shards = [...shards];
+  }
+
+  #document(collection, id) {
+    return this.#shards[documentPartitionIndex(collection, id, this.#shards.length)];
+  }
+
+  documentGet(collection, id) {
+    return this.#document(collection, id).documentGet(collection, id);
+  }
+
+  documentInsert(collection, id, document) {
+    return this.#document(collection, id).documentInsert(collection, id, document);
+  }
+
+  documentReplace(collection, id, document) {
+    return this.#document(collection, id).documentReplace(collection, id, document);
+  }
+
+  documentDelete(collection, id) {
+    return this.#document(collection, id).documentDelete(collection, id);
+  }
+
+  async documentGetMany(collection, ids, limits) {
+    if (!Array.isArray(ids) || ids.length > 128) throw new RangeError('Expected at most 128 document IDs');
+    const keys = [...ids];
+    const clients = keys.map((id) => this.#document(collection, id));
+    const budget = new PartitionReadBudget(limits);
+    const results = [];
+    for (const [index, shard] of clients.entries()) {
+      results.push(await budget.request(shard, { op: 'document_get', collection, id: keys[index] }));
+    }
+    return results;
+  }
+
+  sqlOn(partitionKey, statement, params = []) {
+    const index = hashIndex(createHash('sha256').update(utf8Field(partitionKey, 1023)), this.#shards.length);
+    return this.#shards[index].sql(statement, params);
+  }
+
+  async sqlReadAll(statement, params = [], limits) {
+    const operation = sqlOperation('sql_read', statement, params);
+    const budget = new PartitionReadBudget(limits);
+    const results = [];
+    for (const shard of this.#shards) {
+      const result = await budget.request(shard, operation);
+      if (!Array.isArray(result?.columns)
+          || (results.length && JSON.stringify(result.columns) !== JSON.stringify(results[0].columns))) {
+        throw new ResponseUnknownError('Invalid or inconsistent partition query columns');
+      }
+      results.push(result);
+    }
+    return results;
   }
 }
