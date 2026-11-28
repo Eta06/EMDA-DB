@@ -325,6 +325,7 @@ impl Store {
         tracker: Option<&crate::publication_outcome::Tracker>,
         verification_limits: Option<crate::log::PeakVerificationLimits>,
     ) -> io::Result<()> {
+        self.log.require_plaintext_source()?;
         let _writer = self
             .writes
             .write()

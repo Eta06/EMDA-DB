@@ -1890,3 +1890,59 @@ fn remote_key_gateway_requires_client_certificate_and_management_grant() {
         error("forbidden")
     );
 }
+
+#[test]
+fn server_reopens_native_encrypted_project_and_keeps_plain_projects_compatible() {
+    use std::fmt::Write as _;
+    use std::os::unix::fs::PermissionsExt;
+
+    let fixture = Fixture::new();
+    let root = fixture.dir.path();
+    let path = root.join("server.json");
+    let key = root.join("store.key");
+    fs::write(&key, [42_u8; 32]).unwrap();
+    fs::set_permissions(&key, fs::Permissions::from_mode(0o600)).unwrap();
+    let mut config: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    config["projects"][0]["store_key_file"] = json!(key);
+    fs::write(&path, config.to_string()).unwrap();
+    let server = fixture.start();
+    let marker = b"alpha-native-encrypted-value";
+    let mut value = String::with_capacity(marker.len() * 2);
+    for byte in marker {
+        write!(value, "{byte:02x}").unwrap();
+    }
+    let put = json!({"op":"kv_put","key":"secret","value_hex":value});
+    let get = json!({"op":"kv_get","key":"secret"});
+    assert_eq!(
+        fixture.send(&server, "alpha", "admin", ADMIN, put.clone())["ok"],
+        true
+    );
+    assert_eq!(
+        fixture.send(&server, "beta", "admin", OTHER, put)["ok"],
+        true
+    );
+    drop(server);
+    for model in ["data", "sql"] {
+        let log = fs::read(
+            root.join("projects")
+                .join("alpha")
+                .join(model)
+                .join("records.log"),
+        )
+        .unwrap();
+        assert!(log.starts_with(b"EMDALAE1"));
+        assert!(!log.windows(marker.len()).any(|part| part == marker));
+    }
+    let plain = fs::read(root.join("projects/beta/data/records.log")).unwrap();
+    assert!(plain.windows(marker.len()).any(|part| part == marker));
+
+    fs::write(&key, [43_u8; 32]).unwrap();
+    let bad = launch(&path).wait_with_output().unwrap();
+    assert!(!bad.status.success());
+    fs::write(&key, [42_u8; 32]).unwrap();
+    let server = fixture.start();
+    assert_eq!(
+        fixture.send(&server, "alpha", "admin", ADMIN, get)["result"],
+        value
+    );
+}

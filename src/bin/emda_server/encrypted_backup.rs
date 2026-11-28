@@ -8,11 +8,50 @@ use std::path::Path;
 use zeroize::Zeroizing;
 
 pub fn run(args: &[OsString], restore: bool) -> Result<(), Box<dyn std::error::Error>> {
-    let [source, destination, key_path] = args else {
-        return Err(io::Error::other("usage: emda-server encrypted-backup|encrypted-restore <source> <destination> <key-file>").into());
+    let (source, destination, key_path, store_key_path) = match args {
+        [source, destination, key] => (source, destination, key, None),
+        [source, destination, key, flag, store_key] if flag == "--store-key-file" =>
+            (source, destination, key, Some(store_key)),
+        _ => return Err(io::Error::other("usage: emda-server encrypted-backup|encrypted-restore <source> <destination> <key-file> [--store-key-file <file>]").into()),
     };
+    let key = load_key(Path::new(key_path))?;
+    if restore {
+        if let Some(path) = store_key_path {
+            let store_key = load_key(Path::new(path))?;
+            Store::restore_native_encrypted_detailed(
+                source,
+                destination,
+                &key,
+                &store_key,
+                FullLogRestoreLimits::default(),
+            )?;
+        } else {
+            Store::restore_encrypted_detailed(
+                source,
+                destination,
+                &key,
+                FullLogRestoreLimits::default(),
+            )?;
+        }
+    } else {
+        if !Path::new(source).join("records.log").is_file() {
+            return Err(io::Error::other("backup source is missing its store log").into());
+        }
+        let store = match store_key_path {
+            Some(path) => {
+                let store_key = load_key(Path::new(path))?;
+                Store::open_encrypted_with_limits(source, &store_key, Default::default())?
+            }
+            None => Store::open(source)?,
+        };
+        store.backup_encrypted_detailed(destination, &key, FullLogBackupLimits::default())?;
+    }
+    Ok(())
+}
+
+pub(crate) fn load_key(path: &Path) -> io::Result<Zeroizing<[u8; 32]>> {
     let file = File::from(rustix::fs::open(
-        Path::new(key_path),
+        path,
         OFlags::RDONLY | OFlags::NONBLOCK | OFlags::CLOEXEC | OFlags::NOFOLLOW,
         Mode::empty(),
     )?);
@@ -24,32 +63,14 @@ pub fn run(args: &[OsString], restore: bool) -> Result<(), Box<dyn std::error::E
         || meta.len() != 32
     {
         return Err(io::Error::other(
-            "backup key must be a private operator-owned regular file with exactly 32 bytes",
-        )
-        .into());
+            "encryption key must be a private operator-owned regular file with exactly 32 bytes",
+        ));
     }
     let mut key_file = file;
     let mut key = Zeroizing::new([0; 32]);
     key_file.read_exact(&mut key[..])?;
     if key_file.read(&mut [0])? != 0 {
-        return Err(io::Error::other("backup key changed length").into());
+        return Err(io::Error::other("encryption key changed length"));
     }
-    if restore {
-        Store::restore_encrypted_detailed(
-            source,
-            destination,
-            &key,
-            FullLogRestoreLimits::default(),
-        )?;
-    } else {
-        if !Path::new(source).join("records.log").is_file() {
-            return Err(io::Error::other("backup source is missing its store log").into());
-        }
-        Store::open(source)?.backup_encrypted_detailed(
-            destination,
-            &key,
-            FullLogBackupLimits::default(),
-        )?;
-    }
-    Ok(())
+    Ok(key)
 }

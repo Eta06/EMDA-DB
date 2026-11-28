@@ -14,7 +14,7 @@ backup modes have not been tested.
 | 2 | Durable storage and core operations | 99% | 181 of 183 checklist items. Retained rotation is occupancy-driven and off the writer path, and was killed at each lifecycle point on R1. The two open items await step 5. |
 | 3 | Document model and queries | 99% | 115 of 116 checklist items. Retained snapshots share bounded aggregation and pagination. Project isolation, which awaits step 5, is the open item. Checkpoint-backed transactions do not yet share syncs. |
 | 4 | Embedded SQL subset | 100% | The four [SQL milestone](ROADMAP.md#priority-3-relational-and-sql-interfaces) areas are covered for the [documented subset](SQL_SUBSET.md): typed CRUD and planning; joins, aggregates, indexes, transactions and diagnostics with bounded cost-based access selection; schema migrations and scalar/composite referential actions; and derived tables, bounded recursive CTEs and immediate outer-row correlation. Wider SQL grammar, further optimizer work and network service are future work. |
-| 5 | Secure service and project isolation | ~98% | The [self-hosted service](SELF_HOSTED_SERVER.md) exposes KV, documents and SQL over hybrid TLS with Rust, Node.js and Python clients. Tests cover scoped keys, process isolation, request admission and dedicated volume capacity. This follow-up adds opt-in SQL row mutations, operator provisioning of federated accounts and authenticated full-log backups. The Harbor EBS controller passes provider simulation, and two Linux hosts passed an NBD fence and database relocation drill. Live EBS qualification, automatic managed routing and native encryption of active logs and checkpoints remain open. |
+| 5 | Secure service and project isolation | ~99% | The [self-hosted service](SELF_HOSTED_SERVER.md) exposes KV, documents and SQL over hybrid TLS with Rust, Node.js and Python clients. Tests cover scoped keys, process isolation, request admission and dedicated volume capacity. This follow-up adds opt-in SQL row mutations, operator provisioning of federated accounts and authenticated encryption for ordinary live logs, commit witnesses and backups. The Harbor EBS controller passes provider simulation, and two Linux hosts passed an NBD fence and database relocation drill. Live EBS qualification, automatic managed routing and native encryption of standalone checkpoints remain open. |
 | 6 | Performance and scalability | 60% | The comparative benchmark milestone has evidence. Profiling, durable group commit, hardware acceleration and scheduling each have partial evidence. Full workload and project-level scaling remain open. |
 | 7 | Replication and operations | 20% | Local backup and restore, and offline format upgrades and imports, partially cover two of five milestones. Replication, failover, point-in-time recovery, distributed tests and rolling upgrades remain open. |
 | 8 | Broader features and tooling | 10% | Query-plan explanations and recovery guidance partially cover one of five proposed differentiators. Recommendations, migration analysis and resource-aware tooling remain open. |
@@ -28,12 +28,12 @@ zero for design or prerequisites. Step 4 also uses quarter points, so that a mil
 with most but not all of its listed areas tested counts 0.75. The projects have different scope and the
 percentages are neither effort estimates nor release-readiness gates.
 
-Step 5's approximate rescore uses the prior 93% baseline and four open
-work packages recorded at that point. Scoped SQL mutations and operator
-federation provisioning now have integration evidence. Engine encryption
-and managed lifecycle each have a tested subset. That accounts for three
-of the four remaining points on this narrower checklist, giving roughly
-98% when applied to the final seven points of the previous estimate.
+Step 5's approximate rescore uses the prior 93% baseline and the four
+remaining work packages. Scoped SQL mutations, operator federation
+provisioning and encryption of ordinary active stores and backups now
+have integration evidence. Managed lifecycle has a tested subset.
+That accounts for three and a half of the four remaining points, giving
+roughly 99% when applied to the final seven points of the previous estimate.
 
 ### Steps 1–3 milestone accounting
 

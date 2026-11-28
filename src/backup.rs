@@ -167,6 +167,7 @@ fn create_with_stage_hooks(
     before_publish: impl FnOnce() -> io::Result<()>,
     mut hook: impl FnMut(BackupCreationPoint) -> io::Result<()>,
 ) -> io::Result<()> {
+    log.require_plaintext_source()?;
     let parent = available_parent_directory(destination)?;
     log.verify_witness()?;
     let log_len = log.len()?;

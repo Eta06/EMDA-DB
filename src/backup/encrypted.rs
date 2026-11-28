@@ -298,3 +298,55 @@ pub(crate) fn restore(
         (|_| Ok(()), |_| Ok(()), |_| Ok(())),
     )
 }
+
+pub(crate) fn restore_native(
+    source: &Path,
+    destination: &Path,
+    limits: FullLogRestoreLimits,
+    archive_key: &[u8; 32],
+    store_key: &[u8; 32],
+    tracker: &Tracker,
+) -> io::Result<()> {
+    let parent = available_parent_directory(destination)?;
+    let file = directory::open_regular_readonly(source, "encrypted backup is not a regular file")?;
+    let (reader, info) = EncryptedLog::open(file, archive_key)?;
+    let mut magic = [0; 8];
+    if info.log_len >= magic.len() as u64 {
+        reader.read_exact_at(&mut magic, 0)?;
+    }
+    let legacy = &magic != crate::witness::LOG_MAGIC && &magic != crate::metadata_witness::MAGIC;
+    let restored_len = info.log_len
+        + if legacy {
+            crate::witness::LOG_HEADER_SIZE as u64
+        } else {
+            0
+        };
+    if limits
+        .max_log_bytes
+        .is_some_and(|limit| restored_len > limit)
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "restored log exceeds configured limit",
+        ));
+    }
+    check_scan_limit(
+        info.log_len
+            .checked_mul(2)
+            .and_then(|bytes| bytes.checked_add(restored_len)),
+        limits.max_log_scan_bytes,
+        "native encrypted restore exceeds configured scan byte limit",
+    )?;
+    let source = Log::verify_io_digest(Box::new(reader), info.log_len, &info.digest)?;
+    let mut stage = staging::Stage::directory(parent)?;
+    let mut lock = super::StagingLock::create(stage.path())?;
+    Log::write_encrypted_restore(stage.path(), &source, info.log_len, &info.digest, store_key)?;
+    lock.file.sync_all()?;
+    directory::sync_existing(stage.path())?;
+    lock.release()?;
+    tracker.begin_publication();
+    stage.publish(destination)?;
+    directory::sync_existing(parent)?;
+    stage.publication_synchronized();
+    Ok(())
+}

@@ -15,6 +15,8 @@ mod direct_read;
 mod direct_write;
 mod directory;
 mod document;
+#[cfg(feature = "encrypted-backup")]
+mod encrypted_log_io;
 mod log;
 mod log_io;
 mod metadata_witness;

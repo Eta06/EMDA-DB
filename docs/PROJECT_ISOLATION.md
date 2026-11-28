@@ -91,8 +91,9 @@ and [systemd resource controls](https://www.freedesktop.org/software/systemd/man
   [NIST FIPS 204](https://csrc.nist.gov/pubs/fips/204/final).
 - **At rest and in backups.** The server can require an operator-managed
   LUKS2 volume for each Linux project. This protects files on the locked
-  volume. Ordinary full-log backups support authenticated encryption in the engine.
-  Live log and checkpoint files still depend on volume encryption. Plan per-project 256-bit keys, versioned
+  volume. Ordinary stores can authenticate and encrypt their active log, witness
+  and full-log backup. Standalone checkpoints and retained stores still
+  depend on volume encryption. Plan per-project 256-bit keys, versioned
   envelope encryption and independent key management. Test format upgrades,
   key rotation, encrypted restore, and fail-closed behavior with lost or
   wrong keys before making an engine encryption claim.

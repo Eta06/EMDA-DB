@@ -2,7 +2,7 @@ use super::protocol::{self, Failure, Operation, Request};
 use database_engine::sql::{SqlQueryAccess, SqlStatementKind};
 use database_engine::{
     DocumentDatabase, DocumentTransaction, DocumentTransactionMode, SqlDatabase, SqlError,
-    SqlLimits, Store, TransactionFailure, is_transaction_conflict,
+    SqlLimits, Store, StoreRecoveryLimits, TransactionFailure, is_transaction_conflict,
 };
 use parking_lot::{Mutex, RwLock};
 use serde::{Deserialize, Serialize};
@@ -61,6 +61,7 @@ pub struct ProjectConfig {
     sql_log_bytes: u64,
     max_volume_bytes: Option<u64>,
     luks2_volume_uuid: Option<String>,
+    store_key_file: Option<PathBuf>,
     max_live_keys_per_store: usize,
     #[serde(default)]
     credentials: Vec<CredentialConfig>,
@@ -395,6 +396,7 @@ struct ProjectStorage {
     data_log_bytes: u64,
     sql_log_bytes: u64,
     max_live_keys: usize,
+    store_key: Option<zeroize::Zeroizing<[u8; 32]>>,
     volume: Option<VolumeGuard>,
     idle_timeout: Option<Duration>,
     waking: Arc<Admission>,
@@ -572,12 +574,14 @@ impl ProjectStorage {
             &self.directory.join("data"),
             self.data_log_bytes,
             self.max_live_keys,
+            self.store_key.as_deref(),
         )?;
         check_wake_deadline(deadline)?;
         let sql = open_project_store(
             &self.directory.join("sql"),
             self.sql_log_bytes,
             self.max_live_keys,
+            self.store_key.as_deref(),
         )?;
         Ok(Arc::new(ProjectStores { data, sql }))
     }
@@ -689,6 +693,10 @@ impl Config {
                     .luks2_volume_uuid
                     .as_ref()
                     .is_some_and(|uuid| spec.max_volume_bytes.is_none() || !valid_luks2_uuid(uuid))
+                || spec
+                    .store_key_file
+                    .as_ref()
+                    .is_some_and(|path| !path.is_absolute())
                 || spec.data_log_bytes < 4096
                 || spec.sql_log_bytes < 4096
                 || spec
@@ -725,6 +733,11 @@ impl Config {
                 data_log_bytes: spec.data_log_bytes,
                 sql_log_bytes: spec.sql_log_bytes,
                 max_live_keys: spec.max_live_keys_per_store,
+                store_key: spec
+                    .store_key_file
+                    .as_deref()
+                    .map(crate::encrypted_backup::load_key)
+                    .transpose()?,
                 volume,
                 idle_timeout: spec.idle_timeout_ms.map(Duration::from_millis),
                 waking: Arc::clone(&waking),
@@ -815,8 +828,25 @@ impl Config {
     }
 }
 
-fn open_project_store(path: &Path, log_bytes: u64, live_keys: usize) -> io::Result<Store> {
+fn open_project_store(
+    path: &Path,
+    log_bytes: u64,
+    live_keys: usize,
+    store_key: Option<&[u8; 32]>,
+) -> io::Result<Store> {
     validate_project_store(path)?;
+    if let Some(key) = store_key {
+        return Store::open_encrypted_with_limits(
+            path,
+            key,
+            StoreRecoveryLimits {
+                max_log_bytes: Some(log_bytes),
+                max_live_keys: Some(live_keys),
+                max_live_key_bytes: Some(8 * 1024 * 1024),
+                ..Default::default()
+            },
+        );
+    }
     Store::open_with_resource_limits(
         path,
         Some(log_bytes),
@@ -1288,6 +1318,7 @@ mod tests {
             sql_log_bytes: 4096,
             max_volume_bytes: None,
             luks2_volume_uuid: None,
+            store_key_file: None,
             max_live_keys_per_store: 128,
             credentials: vec![credential(secret)],
         };
@@ -1343,6 +1374,7 @@ mod tests {
             data_log_bytes: 4096,
             sql_log_bytes: 4096,
             max_live_keys: 32,
+            store_key: None,
             volume: None,
             idle_timeout: Some(Duration::from_millis(100)),
             waking: Arc::new(Admission::new(1)),

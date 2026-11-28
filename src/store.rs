@@ -293,6 +293,35 @@ impl Store {
         Self::open_with_recovery_checks_tracked(path.as_ref(), limits, None, || Ok(()), None)
     }
 
+    /// Opens a native encrypted ordinary store with an explicit 32-byte key.
+    /// Existing plaintext stores require a separate migration. Key changes
+    /// require a fresh store. Use encrypted backup for exports.
+    #[cfg(feature = "encrypted-backup")]
+    pub fn open_encrypted_with_limits(
+        path: impl AsRef<Path>,
+        key: &[u8; 32],
+        limits: StoreRecoveryLimits,
+    ) -> io::Result<Self> {
+        if limits
+            .max_log_bytes
+            .is_some_and(|bytes| bytes < crate::witness::LOG_HEADER_SIZE as u64)
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "encrypted log quota is smaller than its header",
+            ));
+        }
+        let store = Self::open_using(path.as_ref(), |path, initialize| {
+            Log::open_encrypted(path, initialize, limits, key)
+        })?;
+        Self::set_open_limits(
+            store,
+            limits.max_log_bytes,
+            limits.max_live_keys,
+            limits.max_live_key_bytes,
+        )
+    }
+
     /// Opens with the same limits as [`Self::open_with_recovery_limits`] and
     /// reports whether tail adoption was attempted or synchronized on failure.
     pub fn open_with_recovery_limits_detailed(
@@ -930,6 +959,7 @@ impl Store {
         max_scan_bytes: Option<u64>,
         create: impl FnOnce(&Log, &BTreeMap<Vec<u8>, ValueLocation>, &Path) -> io::Result<[u8; 32]>,
     ) -> io::Result<[u8; 32]> {
+        self.log.require_plaintext_source()?;
         let _writer = self
             .writes
             .write()
@@ -1018,6 +1048,29 @@ impl Store {
     ) -> Result<(), crate::PublicationFailure> {
         crate::publication_outcome::track(|tracker| {
             backup::encrypted::restore(source.as_ref(), destination.as_ref(), limits, key, tracker)
+        })
+    }
+
+    /// Restores a verified encrypted archive into a native encrypted store
+    /// without a plaintext stage. The archive and destination keys are
+    /// independent and the restored log receives a fresh identity.
+    #[cfg(feature = "encrypted-backup")]
+    pub fn restore_native_encrypted_detailed(
+        source: impl AsRef<Path>,
+        destination: impl AsRef<Path>,
+        archive_key: &[u8; 32],
+        store_key: &[u8; 32],
+        limits: crate::FullLogRestoreLimits,
+    ) -> Result<(), crate::PublicationFailure> {
+        crate::publication_outcome::track(|tracker| {
+            backup::encrypted::restore_native(
+                source.as_ref(),
+                destination.as_ref(),
+                limits,
+                archive_key,
+                store_key,
+                tracker,
+            )
         })
     }
 
@@ -1125,6 +1178,7 @@ impl Store {
         destination: &Path,
         upgrade: impl FnOnce(&Log, &Path) -> io::Result<()>,
     ) -> io::Result<()> {
+        self.log.require_plaintext_source()?;
         let _writer = self
             .writes
             .write()

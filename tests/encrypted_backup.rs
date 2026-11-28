@@ -91,8 +91,25 @@ fn encrypted_backup_round_trip_and_authentication_cover_multiple_frames() {
     )
     .unwrap();
     let restored = Store::open(&restore).unwrap();
-    assert_eq!(restored.get(b"private-key").unwrap(), Some(value));
+    assert_eq!(restored.get(b"private-key").unwrap(), Some(value.clone()));
     assert_eq!(restored.get(b"deleted").unwrap(), None);
+    let migrated = root.path().join("native-restored");
+    Store::restore_native_encrypted_detailed(
+        &archive,
+        &migrated,
+        &key,
+        &[99; 32],
+        Default::default(),
+    )
+    .unwrap();
+    let migrated_store =
+        Store::open_encrypted_with_limits(&migrated, &[99; 32], Default::default()).unwrap();
+    assert_eq!(migrated_store.get(b"private-key").unwrap(), Some(value));
+    assert!(
+        fs::read(migrated.join("records.log"))
+            .unwrap()
+            .starts_with(b"EMDALAE1")
+    );
 
     let corrupt = root.path().join("corrupt");
     let rejected = root.path().join("rejected");
@@ -157,5 +174,147 @@ fn operator_commands_require_private_key_file_and_restore_an_actual_store() {
     assert_eq!(
         Store::open(&destination).unwrap().get(b"probe").unwrap(),
         Some(b"value".to_vec())
+    );
+}
+
+#[test]
+fn native_encrypted_store_preserves_transactions_and_rejects_plain_opens_and_exports() {
+    use database_engine::{BatchOperation, StoreRecoveryLimits};
+
+    let root = tempfile::tempdir().unwrap();
+    let source = root.path().join("native");
+    let key = [41; 32];
+    let store =
+        Store::open_encrypted_with_limits(&source, &key, StoreRecoveryLimits::default()).unwrap();
+    let value = b"native private marker".repeat(6000);
+    store
+        .write_batch(&[
+            BatchOperation::Put {
+                key: b"confidential-key",
+                value: &value,
+            },
+            BatchOperation::Put {
+                key: b"companion",
+                value: b"companion-value",
+            },
+        ])
+        .unwrap();
+    assert_eq!(store.get(b"confidential-key").unwrap(), Some(value.clone()));
+    let reject = root.path().join("rejected");
+    assert!(store.backup(&reject).is_err());
+    assert!(store.checkpoint_to(&reject).is_err());
+    assert!(store.compact_to(&reject).is_err());
+    assert!(!reject.exists());
+    let archive = root.path().join("archive");
+    store
+        .backup_encrypted_detailed(&archive, &[22; 32], Default::default())
+        .unwrap();
+
+    drop(store);
+    let log_path = source.join("records.log");
+    let witness_path = source.join("commit.state");
+    let log = fs::read(&log_path).unwrap();
+    let witness = fs::read(&witness_path).unwrap();
+    assert!(log.starts_with(b"EMDALAE1"));
+    assert!(
+        !log.windows(b"confidential-key".len())
+            .any(|window| window == b"confidential-key")
+    );
+    assert!(
+        !log.windows(b"native private marker".len())
+            .any(|window| window == b"native private marker")
+    );
+    assert!(!witness.starts_with(b"EMDAWIT2"));
+    assert!(Store::open(&source).is_err());
+    assert!(Store::discard_incomplete_tail(&source).is_err());
+    assert!(Store::open_encrypted_with_limits(&source, &[9; 32], Default::default()).is_err());
+    assert_eq!(fs::read(&log_path).unwrap(), log);
+    assert_eq!(fs::read(&witness_path).unwrap(), witness);
+    {
+        let reopened =
+            Store::open_encrypted_with_limits(&source, &key, Default::default()).unwrap();
+        assert_eq!(
+            reopened.get(b"confidential-key").unwrap(),
+            Some(value.clone())
+        );
+        assert_eq!(
+            reopened.get(b"companion").unwrap(),
+            Some(b"companion-value".to_vec())
+        );
+    }
+    let restored = root.path().join("restored");
+    Store::restore_encrypted_detailed(&archive, &restored, &[22; 32], Default::default()).unwrap();
+    assert_eq!(
+        Store::open(&restored)
+            .unwrap()
+            .get(b"confidential-key")
+            .unwrap(),
+        Some(value)
+    );
+
+    for (path, data, offset) in [
+        (&log_path, &log, log.len() - 1),
+        (&witness_path, &witness, 35),
+    ] {
+        let mut corrupted = data.clone();
+        corrupted[offset] ^= 1;
+        fs::write(path, corrupted).unwrap();
+        assert!(Store::open_encrypted_with_limits(&source, &key, Default::default()).is_err());
+        fs::write(path, data).unwrap();
+    }
+    fs::write(&log_path, &log[..log.len() - 1]).unwrap();
+    assert!(Store::open_encrypted_with_limits(&source, &key, Default::default()).is_err());
+    assert_eq!(fs::read(&witness_path).unwrap(), witness);
+}
+
+#[test]
+fn native_encrypted_kill_child() {
+    let Some(path) = std::env::var_os("EMDA_TEST_NATIVE_ENCRYPTED_CUT") else {
+        return;
+    };
+    let store = Store::open_encrypted_with_limits(path, &[57; 32], Default::default()).unwrap();
+    store
+        .put(b"written-before-kill", &vec![29; 160_000])
+        .unwrap();
+    println!("NATIVE_ACKNOWLEDGED");
+    loop {
+        std::thread::park();
+    }
+}
+
+#[test]
+fn native_encrypted_acknowledgement_survives_process_kill() {
+    use std::io::{BufRead, BufReader};
+    use std::process::{Command, Stdio};
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    let root = tempfile::tempdir().unwrap();
+    let source = root.path().join("native");
+    let mut child = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", "native_encrypted_kill_child", "--nocapture"])
+        .env("EMDA_TEST_NATIVE_ENCRYPTED_CUT", &source)
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let stdout = child.stdout.take().unwrap();
+    let (ready, received) = mpsc::channel();
+    let reader = std::thread::spawn(move || {
+        for line in BufReader::new(stdout).lines().map_while(Result::ok) {
+            if line == "NATIVE_ACKNOWLEDGED" {
+                let _ = ready.send(());
+            }
+        }
+    });
+    let acknowledged = received.recv_timeout(Duration::from_secs(15)).is_ok();
+    let kill = child.kill();
+    let status = child.wait().unwrap();
+    reader.join().unwrap();
+    assert!(acknowledged && kill.is_ok() && !status.success());
+    let reopened =
+        Store::open_encrypted_with_limits(&source, &[57; 32], Default::default()).unwrap();
+    assert_eq!(
+        reopened.get(b"written-before-kill").unwrap(),
+        Some(vec![29; 160_000])
     );
 }

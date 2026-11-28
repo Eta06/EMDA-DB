@@ -489,6 +489,24 @@ startup refusal with the wrong UUID and with the volume absent. It checks
 that the raw backing image lacks the test plaintext, a wrong key fails,
 and the correct key reopens the written data.
 
+### Encrypt active stores in the engine
+
+A project can set `store_key_file` to an absolute path to an operator-owned
+private file containing a random 32-byte key. Both its ordinary SQL and
+document/KV stores then use AES-256-GCM for active log frames and commit
+witnesses. The two stores derive independent keys. File lengths and frame
+sizes remain visible. Keep key files outside the project volume and secure
+host memory and swap separately.
+
+Enable the option for a new project or restore its verified archives to
+new encrypted store directories first. Existing plaintext stores fail
+to open under this option. A corrupt encrypted frame or witness causes
+the store to fail closed. Use authenticated backup and restore for
+migration or key rotation. Native encrypted stores allow up to one
+million physical frames and use logical log quotas. For standalone
+checkpoint, compaction and other maintenance formats, use the standard
+stores on an encrypted volume.
+
 ### Encrypted backups
 
 Stop or drain the project worker before running the CLI so it can acquire
@@ -507,6 +525,12 @@ chosen volume, so use a protected location and retain the backup key
 separately. These commands support ordinary full-log stores up to 1 TiB.
 The embedded `encrypted-backup` feature offers the same operations on
 `Store` with explicit byte ceilings and structured publication failures.
+
+For a native encrypted source, add `--store-key-file source-store.key`
+to the backup command. To restore directly into a new native encrypted
+store, add `--store-key-file destination-store.key` to the restore command.
+Archive and live store keys can be independent. The native restore stage
+contains ciphertext throughout.
 
 ## Project sleep and wake
 

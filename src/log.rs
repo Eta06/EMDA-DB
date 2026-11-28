@@ -394,6 +394,126 @@ pub(crate) enum InitializationPoint {
 }
 
 impl Log {
+    #[cfg(feature = "encrypted-backup")]
+    pub(crate) fn open_encrypted(
+        path: &Path,
+        may_initialize: bool,
+        limits: StoreRecoveryLimits,
+        master: &[u8; 32],
+    ) -> io::Result<(Self, BTreeMap<Vec<u8>, ValueLocation>)> {
+        use crate::encrypted_log_io::{EncryptedLogIo, EncryptedMarker};
+        use crate::witness::WitnessIo;
+
+        let log_path = path.join("records.log");
+        let create = if may_initialize && !witness::exists(path)? {
+            match std::fs::symlink_metadata(&log_path) {
+                Ok(_) => false,
+                Err(error) if error.kind() == io::ErrorKind::NotFound => true,
+                Err(error) => return Err(error),
+            }
+        } else {
+            false
+        };
+        let (file, marker_key) =
+            EncryptedLogIo::open(&log_path, create, master, limits.max_log_bytes)?;
+        let mut header = [0; LOG_HEADER_SIZE];
+        if create {
+            header = witness::new_header()?;
+            file.append_all(&header)?;
+            file.sync_data()?;
+        } else {
+            file.read_exact_at(&mut header, 0)?;
+        }
+        let id = witness::parse_header(&header)?;
+        let marker = EncryptedMarker::open(&path.join("commit.state"), marker_key, create)?;
+        if create {
+            marker.write_all_at(&witness::encode(&id, LOG_HEADER_SIZE as u64), 0)?;
+            marker.sync_data()?;
+        }
+        File::open(path)?.sync_all()?;
+        let (witness, boundary) = Witness::from_io(Box::new(marker), id)?;
+        let (log, index, validated_end) = Self::from_parts(
+            Box::new(file),
+            Some(id),
+            Some(witness),
+            Some(boundary),
+            false,
+            (limits, None),
+            None,
+        )?;
+        log.adopt_replayed_tail(Some(boundary), validated_end, || Ok(()), None)?;
+        Ok((log, index))
+    }
+
+    #[cfg(feature = "encrypted-backup")]
+    pub(crate) fn write_encrypted_restore(
+        path: &Path,
+        source: &Self,
+        source_len: u64,
+        source_digest: &[u8; 32],
+        master: &[u8; 32],
+    ) -> io::Result<()> {
+        use crate::encrypted_log_io::{EncryptedLogIo, EncryptedMarker};
+        use crate::witness::WitnessIo;
+        use sha2::Digest;
+        use zeroize::Zeroizing;
+
+        let (file, marker_key) =
+            EncryptedLogIo::open(&path.join("records.log"), true, master, None)?;
+        let header = witness::new_header()?;
+        let id = witness::parse_header(&header)?;
+        file.append_all(&header)?;
+        let mut offset = 0;
+        let mut digest = Sha256::new();
+        let mut target_digest = Sha256::new();
+        target_digest.update(header);
+        let mut buffer = Zeroizing::new(vec![0_u8; 64 * 1024]);
+        let skip = if source.id().is_some() {
+            LOG_HEADER_SIZE
+        } else {
+            0
+        };
+        if skip > 0 {
+            source.read_bytes(&mut buffer[..skip], 0)?;
+            digest.update(&buffer[..skip]);
+            offset = skip as u64;
+        }
+        while offset < source_len {
+            let count = (source_len - offset).min(buffer.len() as u64) as usize;
+            source.read_bytes(&mut buffer[..count], offset)?;
+            digest.update(&buffer[..count]);
+            target_digest.update(&buffer[..count]);
+            file.append_all(&buffer[..count])?;
+            offset += count as u64;
+        }
+        if &<[u8; 32]>::from(digest.finalize()) != source_digest {
+            return Err(record::invalid_data(
+                "source backup changed during encrypted restore",
+            ));
+        }
+        file.sync_data()?;
+        let end = file.len()?;
+        Self::verify_io_digest(Box::new(file), end, &target_digest.finalize().into())?;
+        let marker = EncryptedMarker::open(&path.join("commit.state"), marker_key, true)?;
+        marker.write_all_at(&witness::encode(&id, end), 0)?;
+        marker.sync_data()?;
+        let (_, observed) = Witness::from_io(Box::new(marker), id)?;
+        if observed != end {
+            return Err(record::invalid_data("encrypted restore witness changed"));
+        }
+        File::open(path)?.sync_all()
+    }
+
+    pub(crate) fn require_plaintext_source(&self) -> io::Result<()> {
+        if self.file.is_encrypted() {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "use encrypted backup for this native encrypted store",
+            ));
+        }
+        Ok(())
+    }
+
     /// Reopen an already validated, locked witnessed log for appends without
     /// building a second in-memory index. The caller must validate the whole
     /// suffix and synchronize any complete unacknowledged tail before use.
@@ -1932,6 +2052,12 @@ fn log_identity(file: &dyn LogIo) -> io::Result<(Option<LogId>, bool)> {
     }
     let mut magic = [0_u8; witness::LOG_MAGIC.len()];
     file.read_exact_at(&mut magic, 0)?;
+    #[cfg(feature = "encrypted-backup")]
+    if &magic == crate::encrypted_log_io::MAGIC {
+        return Err(record::invalid_data(
+            "native encrypted log requires its store key",
+        ));
+    }
     let metadata = &magic == metadata_witness::MAGIC;
     if &magic != witness::LOG_MAGIC && !metadata {
         return Ok((None, false));

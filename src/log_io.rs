@@ -375,6 +375,9 @@ pub(crate) mod macos_sync {
 }
 
 pub(crate) trait LogIo: Send + Sync {
+    fn is_encrypted(&self) -> bool {
+        false
+    }
     fn len(&self) -> io::Result<u64>;
     fn read_exact_at(&self, buffer: &mut [u8], offset: u64) -> io::Result<()>;
     fn append_all(&self, bytes: &[u8]) -> io::Result<()>;

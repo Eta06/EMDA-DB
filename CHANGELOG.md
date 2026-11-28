@@ -4,6 +4,9 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 ## [Unreleased]
 
+- Add opt-in authenticated encryption for ordinary live store logs and commit
+  witnesses, plus native encrypted restore under a separate destination key.
+
 - Add opt-in SQL row-filtered mutations and operator provisioning of
   federated management grants.
 - Add authenticated AES-256-GCM full-log backups and restore.
