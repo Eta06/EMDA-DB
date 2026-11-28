@@ -170,6 +170,28 @@ leaves other established sessions able to reach storage. Harbor still
 needs a storage provider that revokes the former worker's entire
 project-scoped write path before confirming ownership.
 
+A Ceph-backed NBD experiment confined both test writers to a private
+QEMU export on RyzenServer. After stopping the export process and
+blocklisting its sole Ceph session, both previously open NBD sessions
+returned `ENOTCONN` on the next write. The replacement export read both
+acknowledged writes, found the rejected writes absent and flushed a new
+write. The storage pool spanned three hosts. The NBD gateway in this
+experiment was a single process on one host.
+
+The combined Harbor and Ceph drill used that export behind the Harbor
+term provider, a three-host mutual TLS etcd quorum and physical Pi and
+Atlas workers. After Harbor rejected an intentionally held fence, the
+Pi acknowledged another write. With AydinServer's Ceph monitor and OSD
+stopped, the test provider retired the old NBD export and blocklisted its
+Ceph session. The harness dropped the claim response and isolated the
+former controller from quorum. The replacement reconciled epoch 2,
+reopened the KV, document and SQL data through Harbor ingress, rejected
+the former controller's term and acknowledged a new write. The old
+worker's post-fence write failed. The interval from the lost claim reply
+to the confirmed replacement write was 51.67 seconds. This exercised a
+test backend on one NBD gateway host. Deployment packaging and loss of
+that gateway host remain open.
+
 The manifest-driven rollout command exercised two local project routes
 through Harbor ingress. It moved the canary before the second project,
 then rolled both back in reverse order. In a cross-version run, workers
