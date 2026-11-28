@@ -100,8 +100,8 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
   query performance work.
 - **Replication and operations.** Independent encrypted backup storage,
   verification, whole-project restore and incremental encrypted log
-  shipping are implemented. Streaming replication, production failover
-  and rolling upgrades are in development.
+  shipping with a resumable archive follower are implemented. Streaming
+  transport, production failover and rolling upgrades are in development.
 - **Platforms and clients.** Rust, Node.js and Python clients share the service protocol. Windows support is planned. See the [SDK guide](sdk/README.md).
 
 ## Milestones

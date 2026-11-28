@@ -657,7 +657,9 @@ emda-server encrypted-segment-apply ./base.emda ./next.delta ./next.emda \
 
 The CLI export acquires the stopped ordinary store's lock. An embedded
 owner can call `Store::export_encrypted_log_segment` while the store is
-open. It holds the writer barrier through export. The receiver
+open. It holds the writer barrier only while capturing a synchronized
+end. Later writes may proceed while export verifies and copies the prefix
+and suffix up to that end. The receiver
 authenticates both inputs and publishes a new full archive only after
 the merged log verifies. An occupied name is preserved. After a lost
 response, verify the published archive and use its length as the next
@@ -672,6 +674,32 @@ identity requires a new base archive. Streaming transport, coordinated
 multi-store replication and automated promotion are separate work.
 The AtlasServer-to-RyzenServer drill applied and restored a 249-byte
 segment containing one new write after a 3,935,637-byte base archive.
+
+### Follow a segment inbox
+
+Use a private follower directory and an operator-controlled inbox.
+Publish incoming files as `segment-<starting-log-offset>.emda` using the
+off-host archive receiver. Configure that inbox with its own storage
+capacity. Keep the follower on a dedicated volume and supply its
+capacity to the runner.
+
+```sh
+python3 deploy/harbor/replica_follower.py ./replica ./inbox \
+  ./emda-server ./archive.key 134217728 536870912 initialize \
+  --seed ./base.emda --max-volume-bytes 536870912
+python3 deploy/harbor/replica_follower.py ./replica ./inbox \
+  ./emda-server ./archive.key 134217728 536870912 follow \
+  --max-volume-bytes 536870912
+```
+
+The runner waits for the segment matching its durable cursor. It uses
+two archive slots and advances the cursor only after the Rust tool
+confirms the new slot was validated and synchronized. A restart uses
+the confirmed slot and may retry work on the other slot. The child
+process holds the follower lock until it exits, including after its
+parent is terminated. The confirmed archive remains available to
+offline restore. Production integration still needs automatic live
+export, transport, coordinated project cursors and promotion.
 
 ### Encrypt a standalone checkpoint
 

@@ -896,6 +896,10 @@ impl Store {
         destination: &Path,
         create: impl FnOnce(&Log, &Path) -> io::Result<()>,
     ) -> io::Result<()> {
+        self.with_stable_log(|log| create(log, destination))
+    }
+
+    fn with_stable_log<T>(&self, read: impl FnOnce(&Log) -> io::Result<T>) -> io::Result<T> {
         let _writer = self
             .writes
             .write()
@@ -904,7 +908,16 @@ impl Store {
         if self.commits.failed() {
             return Err(uncertain_error());
         }
-        create(&self.log, destination)
+        read(&self.log)
+    }
+
+    #[cfg(feature = "encrypted-backup")]
+    pub(crate) fn capture_replication_log(&self) -> io::Result<(&Log, u64)> {
+        let end = self.with_stable_log(|log| {
+            log.verify_witness()?;
+            log.len()
+        })?;
+        Ok((&self.log, end))
     }
 
     /// Writes a verified, non-overwriting index checkpoint to a new path.

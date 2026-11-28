@@ -225,7 +225,7 @@ def lock_volume(directory, volume):
                 fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except BlockingIOError as error:
                 raise LifecycleError("Another operation is in progress for this volume") from error
-            yield
+            yield lock
         finally:
             os.close(lock)
     finally:

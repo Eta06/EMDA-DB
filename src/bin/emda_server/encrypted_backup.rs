@@ -1,5 +1,5 @@
 use database_engine::{
-    FullLogBackupLimits, FullLogRestoreLimits, Store, apply_encrypted_log_segment,
+    FullLogBackupLimits, FullLogRestoreLimits, Store, apply_encrypted_log_segment_with_report,
     backup_encrypted_project, restore_encrypted_project,
 };
 use rustix::fs::{Mode, OFlags};
@@ -22,7 +22,8 @@ pub fn segment(args: &[OsString], apply: bool) -> Result<(), Box<dyn std::error:
     };
     if apply {
         let key = load_key(Path::new(fourth))?;
-        apply_encrypted_log_segment(first, second, third, &key, limits)?;
+        let end = apply_encrypted_log_segment_with_report(first, second, third, &key, limits)?;
+        println!("{}", serde_json::json!({ "verified_log_bytes": end }));
     } else {
         let source = Path::new(first);
         if !source.join("records.log").is_file() {
