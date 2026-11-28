@@ -118,6 +118,26 @@ acting, including on same-epoch `ensure` and `sleep` calls. It must still
 independently revoke the old worker's write access before confirming a
 new storage owner. The old provider response shape fails quorum admission.
 
+Run the supplied term fence on the independent storage host as the only
+entry point to the project's storage backend. A thin provider executable
+on each controller can forward the JSON request to that host over an
+authenticated operator channel.
+
+```sh
+python3 /opt/emda/harbor/term_provider.py /var/lib/emda/provider \
+  /usr/local/libexec/emda-block-backend --timeout 15
+```
+
+Use a private state directory on durable storage. The wrapper synchronizes
+the highest accepted term before calling the backend, and a backend child
+holds the operation lock even if the wrapper process dies. The backend
+must support the existing claim, ensure and sleep contract plus a
+read-only `inspect` action for the current owner, epoch and active state.
+It must wait for storage changes to finish before returning. The wrapper
+converts provider `fence` to `inspect` and checks the returned placement
+against the request. Keep the term directory across restarts and ensure
+all controllers reach the same fenced backend instance.
+
 The standby closes connections before forwarding. When the active
 controller loses leadership, it closes its relays and invalidates
 its cached route. Planned moves go through the active router's private

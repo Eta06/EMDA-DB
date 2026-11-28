@@ -108,9 +108,15 @@ recovery after loss of the majority. A separate drill used two Harbor
 routers against that mutual TLS quorum. The standby refused requests,
 the old relay closed after its controller lost quorum access, and the
 replacement opened the same worker at the same epoch. A test provider
-rejected a delayed same-epoch stop from the former controller. Storage
-qualification still requires a provider that enforces term fencing and
-block-write revocation independently.
+rejected a delayed same-epoch stop from the former controller.
+
+A separate block-layer drill ran the persistent term fence on RyzenServer
+in front of a disposable NBD export. A new provider process rejected a
+lower-term stop at the same epoch. After the backend moved the export,
+the Pi's direct write failed. AtlasServer read the data written before the
+fence, found the attempted stale sector empty and wrote that sector itself.
+The drill used a single storage host. The redundant storage topology
+and combined controller-and-storage failure drill remain open.
 
 The systemd router wakes a local project worker on demand, probes project
 readiness over hybrid TLS, and suspends idle workers after routed
