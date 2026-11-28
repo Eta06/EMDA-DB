@@ -44,7 +44,7 @@ mod witness;
 pub use backup::encrypted::project::{
     backup_encrypted_project, capture_encrypted_project_checkpoint,
     encrypted_project_checkpoint_offsets, restore_encrypted_project, restore_encrypted_project_at,
-    restore_encrypted_project_replica_at,
+    restore_encrypted_project_replica_at, verify_encrypted_project_replica_checkpoint,
 };
 #[cfg(feature = "encrypted-backup")]
 pub use backup::encrypted::segment::{

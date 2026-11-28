@@ -366,6 +366,39 @@ struct RestorePoint {
     digest: Option<[u8; 32]>,
 }
 
+fn verify_encrypted_archive_prefix(
+    (reader, info): (EncryptedLog, BackupInfo),
+    point: Option<RestorePoint>,
+) -> io::Result<(Log, [u8; 32])> {
+    let source = Log::verify_io_digest(Box::new(reader), info.log_len, &info.digest)?;
+    let Some(point) = point else {
+        return Ok((source, info.digest));
+    };
+    if source.is_legacy()
+        || point.log_len < crate::witness::LOG_HEADER_SIZE as u64
+        || point.log_len > info.log_len
+    {
+        return Err(record::invalid_data(
+            "restore point requires a witnessed record boundary",
+        ));
+    }
+    let mut digest = Sha256::new();
+    source.visit_records_with_digest(
+        0,
+        point.log_len,
+        point.log_len,
+        &mut digest,
+        |_, _| Ok(()),
+    )?;
+    let digest = digest.finalize().into();
+    if point.digest.is_some_and(|expected| expected != digest) {
+        return Err(record::invalid_data(
+            "restore point is not a prefix of the source",
+        ));
+    }
+    Ok((source, digest))
+}
+
 fn restore_native_reader(
     (reader, info): (EncryptedLog, BackupInfo),
     (destination, parent): (&Path, &Path),
@@ -409,22 +442,7 @@ fn restore_native_reader(
         limits.max_log_scan_bytes,
         "native encrypted restore exceeds configured scan byte limit",
     )?;
-    let source = Log::verify_io_digest(Box::new(reader), info.log_len, &info.digest)?;
-    let digest = match point {
-        Some(point) => {
-            let mut digest = Sha256::new();
-            source
-                .visit_records_with_digest(0, source_len, source_len, &mut digest, |_, _| Ok(()))?;
-            let digest: [u8; 32] = digest.finalize().into();
-            if point.digest.is_some_and(|expected| expected != digest) {
-                return Err(record::invalid_data(
-                    "restore point is not a prefix of the source",
-                ));
-            }
-            digest
-        }
-        None => info.digest,
-    };
+    let (source, digest) = verify_encrypted_archive_prefix((reader, info), point)?;
     let mut stage = staging::Stage::directory(parent)?;
     let mut lock = super::StagingLock::create(stage.path())?;
     Log::write_encrypted_restore(stage.path(), &source, source_len, &digest, store_key)?;

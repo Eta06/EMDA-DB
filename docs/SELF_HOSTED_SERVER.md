@@ -824,6 +824,43 @@ In the AtlasServer-to-RyzenServer drill, both followers advanced past
 the live checkpoint. A fresh worker on RyzenServer opened the recovered
 project and returned the checkpoint's KV and SQL values.
 
+### Retain checkpoints and select a recovery time
+
+Keep the catalog and both follower directories private and on the same
+bounded filesystem. Use an upstream configuration with `"store": "checkpoint"`
+and the same pinned SSH identity and archive key as the two followers.
+Schedule this command at the desired capture interval:
+
+```sh
+python3 deploy/harbor/project_checkpoints.py ./catalog ./emda-server \
+  ./archive.key 268435456 tick ./data-replica ./sql-replica \
+  ./checkpoint-upstream.json 67108864 8
+```
+
+Each tick requests or resumes one checkpoint. It waits for both followers
+to reach the recorded offsets, pins their current archive files under
+their locks, then verifies the archive pair before publishing it.
+The follower can reuse its slots while the catalog retains its own
+links. Allow physical space for the configured number of retained pairs,
+the follower slots and one incoming pair. The scan cap covers both
+full archives and their checkpoint prefixes.
+
+```sh
+python3 deploy/harbor/project_checkpoints.py ./catalog ./emda-server \
+  ./archive.key 268435456 restore "$RECOVERY_UNIX_NS" \
+  ./library.recovered ./new-store.key 67108864
+```
+
+The catalog selects the newest confirmed checkpoint observed by the
+receiver at or before the supplied Unix time in nanoseconds. Selection
+has the granularity of the capture interval and depends on the
+receiver's clock. If the target precedes the oldest retained point,
+the command leaves the destination absent.
+In the AtlasServer-to-RyzenServer drill, the catalog held a pending
+point while the followers lagged. It then restored that point from
+later archives, excluded subsequent KV and SQL writes, retained two
+pairs, and rejected a request for the pruned point.
+
 ### Encrypt a standalone checkpoint
 
 To export an encrypted index checkpoint without a plaintext staging file,

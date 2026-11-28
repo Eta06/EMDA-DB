@@ -250,6 +250,22 @@ fn project_archive_restores_both_stores_and_refuses_mixed_or_partial_publication
         .unwrap();
     assert!(result.status.success(), "{result:?}");
     let from_replicas = root.path().join("from-replicas");
+    fs::hard_link(later.join("data.emda"), live_checkpoint.join("data.emda")).unwrap();
+    fs::hard_link(later.join("sql.emda"), live_checkpoint.join("sql.emda")).unwrap();
+    let verify = |cap| {
+        Command::new(env!("CARGO_BIN_EXE_emda-server"))
+            .arg("encrypted-project-checkpoint-verify")
+            .args([&live_checkpoint, &archive_key_path])
+            .arg(cap)
+            .output()
+            .unwrap()
+    };
+    assert!(!verify("1").status.success());
+    let result = verify("1048576");
+    assert!(result.status.success(), "{result:?}");
+    fs::remove_file(live_checkpoint.join("sql.emda")).unwrap();
+    fs::hard_link(later.join("data.emda"), live_checkpoint.join("sql.emda")).unwrap();
+    assert!(!verify("1048576").status.success());
     let result = Command::new(env!("CARGO_BIN_EXE_emda-server"))
         .arg("encrypted-project-replica-restore-at")
         .args([

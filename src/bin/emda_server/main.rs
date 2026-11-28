@@ -505,6 +505,7 @@ fn main() -> ExitCode {
             || command == "encrypted-project-restore-at"
             || command == "encrypted-project-replica-restore-at"
             || command == "encrypted-project-checkpoint-info"
+            || command == "encrypted-project-checkpoint-verify"
             || command == "encrypted-segment-export"
             || command == "encrypted-segment-apply"
         {
@@ -518,6 +519,8 @@ fn main() -> ExitCode {
                 encrypted_backup::verify(rest)
             } else if command == "encrypted-project-checkpoint-info" {
                 encrypted_backup::project_checkpoint_info(rest)
+            } else if command == "encrypted-project-checkpoint-verify" {
+                encrypted_backup::project_checkpoint_verify(rest)
             } else if command == "encrypted-restore-at" {
                 encrypted_backup::restore_at(rest)
             } else if command == "encrypted-project-restore-at"

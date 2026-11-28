@@ -1,6 +1,6 @@
 use super::{
     BackupInfo, EncryptedLog, FullLogBackupLimits, FullLogRestoreLimits, RestorePoint, create_in,
-    restore_native_reader,
+    restore_native_reader, verify_encrypted_archive_prefix,
 };
 use crate::publication_outcome::{self, PublicationFailure, Tracker};
 use crate::{Store, StoreRecoveryLimits, directory, record, staging};
@@ -26,6 +26,42 @@ pub fn encrypted_project_checkpoint_offsets(
         decode_info(&manifest, 0).log_len,
         decode_info(&manifest, 1).log_len,
     ])
+}
+
+/// Verifies both retained archives and their prefixes against the signed
+/// checkpoint. The scan budget applies to the sum of all verification passes.
+pub fn verify_encrypted_project_replica_checkpoint(
+    directory: impl AsRef<Path>,
+    archive_key: &[u8; 32],
+    max_scan_bytes: u64,
+) -> io::Result<()> {
+    let directory = directory.as_ref();
+    let checkpoint = read_manifest(directory, archive_key)?;
+    let data = open_archive(&directory.join("data.emda"), archive_key)?;
+    let sql = open_archive(&directory.join("sql.emda"), archive_key)?;
+    let points = [decode_info(&checkpoint, 0), decode_info(&checkpoint, 1)];
+    super::check_scan_limit(
+        [
+            data.1.log_len,
+            sql.1.log_len,
+            points[0].log_len,
+            points[1].log_len,
+        ]
+        .into_iter()
+        .try_fold(0_u64, u64::checked_add),
+        Some(max_scan_bytes),
+        "project replica verification exceeds configured scan limit",
+    )?;
+    for (archive, point) in [data, sql].into_iter().zip(points) {
+        verify_encrypted_archive_prefix(
+            archive,
+            Some(RestorePoint {
+                log_len: point.log_len,
+                digest: Some(point.digest),
+            }),
+        )?;
+    }
+    Ok(())
 }
 
 /// Captures a stopped project's data and SQL stores under both exclusive

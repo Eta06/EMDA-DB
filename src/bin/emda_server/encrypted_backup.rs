@@ -168,6 +168,19 @@ pub fn project_checkpoint_info(args: &[OsString]) -> Result<(), Box<dyn std::err
     Ok(())
 }
 
+pub fn project_checkpoint_verify(args: &[OsString]) -> Result<(), Box<dyn std::error::Error>> {
+    let [checkpoint, archive_key, scan] = args else {
+        return Err("expected <checkpoint-directory> <archive-key> <max-scan-bytes>".into());
+    };
+    let key = load_key(Path::new(archive_key))?;
+    database_engine::verify_encrypted_project_replica_checkpoint(
+        checkpoint,
+        &key,
+        parse_bytes(scan)?,
+    )?;
+    Ok(())
+}
+
 pub fn restore_at(args: &[OsString]) -> Result<(), Box<dyn std::error::Error>> {
     let [
         source,

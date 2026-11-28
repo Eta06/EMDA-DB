@@ -196,6 +196,14 @@ def operator(binary, key, timeout):
     return run
 
 
+def load_upstream(path):
+    with path.open("rb") as file:
+        raw = file.read(8193)
+    if len(raw) > 8192:
+        raise LifecycleError("Upstream configuration exceeds 8 KiB")
+    return json.loads(raw)
+
+
 def remote_fetch(config, timeout):
     if not isinstance(config, dict) or set(config) != {"host", "socket", "binary", "store"}:
         raise LifecycleError("Invalid upstream configuration")
@@ -203,7 +211,8 @@ def remote_fetch(config, timeout):
         raise LifecycleError("Invalid upstream value")
     if (not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9.@_-]{0,254}", config["host"])
             or not Path(config["socket"]).is_absolute()
-            or not Path(config["binary"]).is_absolute() or config["store"] not in ("data", "sql")):
+            or not Path(config["binary"]).is_absolute()
+            or config["store"] not in ("data", "sql", "checkpoint")):
         raise LifecycleError("Invalid upstream selector")
 
     def fetch(start, destination, cap, guard):
@@ -315,11 +324,10 @@ def main():
     try:
         fetch = None
         if args.upstream is not None:
-            with args.upstream.open("rb") as file:
-                raw = file.read(8193)
-            if len(raw) > 8192:
-                raise LifecycleError("Upstream configuration exceeds 8 KiB")
-            fetch = remote_fetch(json.loads(raw), args.timeout)
+            config = load_upstream(args.upstream)
+            if not isinstance(config, dict) or config.get("store") not in ("data", "sql"):
+                raise LifecycleError("Follower upstream must select data or SQL")
+            fetch = remote_fetch(config, args.timeout)
         follower = Follower(args.root, args.inbox, operator(args.binary, args.archive_key, args.timeout),
                             args.max_file_bytes, args.max_scan_bytes, args.max_volume_bytes, fetch)
         if args.action == "initialize":
