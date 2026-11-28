@@ -1,4 +1,5 @@
 use super::protocol::{self, Failure, Operation, Request};
+use database_engine::kv_shard::{self, KvShard};
 use database_engine::sql::{SqlQueryAccess, SqlStatementKind};
 use database_engine::{
     DocumentDatabase, DocumentTransaction, DocumentTransactionMode, SqlDatabase, SqlError,
@@ -66,26 +67,6 @@ pub struct ProjectConfig {
     kv_shard: Option<KvShard>,
     #[serde(default)]
     credentials: Vec<CredentialConfig>,
-}
-
-#[derive(Clone, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(deny_unknown_fields)]
-struct KvShard {
-    layout: String,
-    index: u16,
-    count: u16,
-}
-
-impl KvShard {
-    fn valid(&self) -> bool {
-        validate_id(&self.layout).is_ok()
-            && (2..=256).contains(&self.count)
-            && self.index < self.count
-    }
-
-    fn contains(&self, key: &str) -> bool {
-        database_engine::remote::kv_shard_index(key, self.count) == Some(self.index)
-    }
 }
 
 #[derive(Clone, Copy, Deserialize)]
@@ -614,21 +595,21 @@ impl ProjectStorage {
         if let Some(volume) = &self.volume {
             volume.verify(&self.directory)?;
         }
-        let data = open_project_store(
+        let mut data = open_project_store(
             &self.directory.join("data"),
             self.data_log_bytes,
             self.max_live_keys,
             self.store_key.as_deref(),
         )?;
         check_wake_deadline(deadline)?;
-        let sql = open_project_store(
+        let mut sql = open_project_store(
             &self.directory.join("sql"),
             self.sql_log_bytes,
             self.max_live_keys,
             self.store_key.as_deref(),
         )?;
         check_wake_deadline(deadline)?;
-        validate_kv_shard(&data, &sql, self.kv_shard.as_ref())?;
+        kv_shard::bind(&mut data, &mut sql, self.kv_shard.as_ref())?;
         Ok(Arc::new(ProjectStores { data, sql }))
     }
 
@@ -906,34 +887,6 @@ impl Config {
     }
 }
 
-const KV_SHARD_WITNESS: &[u8] = b"\0emda.kv-shard.v1";
-
-fn validate_kv_shard(data: &Store, sql: &Store, expected: Option<&KvShard>) -> io::Result<()> {
-    match (data.get(KV_SHARD_WITNESS)?, expected) {
-        (None, None) => Ok(()),
-        (Some(witness), Some(expected)) => {
-            let found: KvShard = serde_json::from_slice(&witness)?;
-            if &found != expected {
-                return Err(config_error(
-                    "KV shard layout differs from the persisted layout",
-                ));
-            }
-            Ok(())
-        }
-        (Some(_), None) => Err(config_error(
-            "KV shard configuration is required for this store",
-        )),
-        (None, Some(expected)) => {
-            if !data.scan(None, None, 1)?.is_empty() || !sql.scan(None, None, 1)?.is_empty() {
-                return Err(config_error(
-                    "initial KV shard requires empty project stores",
-                ));
-            }
-            data.put(KV_SHARD_WITNESS, &serde_json::to_vec(expected)?)
-        }
-    }
-}
-
 fn open_project_store(
     path: &Path,
     log_bytes: u64,
@@ -961,7 +914,7 @@ fn open_project_store(
     )
 }
 
-fn validate_project_store(path: &Path) -> io::Result<()> {
+pub(super) fn validate_project_store(path: &Path) -> io::Result<()> {
     ensure_private_directory(path)?;
     let mut has_lock = false;
     let mut has_records = false;
@@ -1012,7 +965,7 @@ fn config_error(message: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidInput, message)
 }
 
-fn ensure_private_directory(path: &Path) -> io::Result<()> {
+pub(super) fn ensure_private_directory(path: &Path) -> io::Result<()> {
     let info = fs::symlink_metadata(path)?;
     if !info.is_dir()
         || info.permissions().mode() & 0o077 != 0

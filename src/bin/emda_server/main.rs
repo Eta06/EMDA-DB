@@ -6,6 +6,7 @@ mod maintenance;
 mod project;
 mod protocol;
 mod replication;
+mod reshard;
 
 use project::{Admission, Config, HostedProjects, Project};
 use protocol::Failure;
@@ -498,6 +499,7 @@ fn main() -> ExitCode {
             || command == "encrypted-restore"
             || command == "encrypted-checkpoint"
             || command == "project-maintenance"
+            || command == "kv-reshard"
             || command == "encrypted-verify"
             || command == "encrypted-restore-at"
             || command == "encrypted-project-backup"
@@ -515,6 +517,8 @@ fn main() -> ExitCode {
                 project::key_api::manage_accounts(rest)
             } else if command == "project-maintenance" {
                 maintenance::run(rest)
+            } else if command == "kv-reshard" {
+                reshard::run(rest)
             } else if command == "encrypted-verify" {
                 encrypted_backup::verify(rest)
             } else if command == "encrypted-project-checkpoint-info" {

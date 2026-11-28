@@ -680,6 +680,178 @@ fn single_project_mode_rejects_multi_project_configuration_before_opening_stores
 }
 
 #[test]
+fn kv_reshard_publishes_a_verified_encrypted_layout_after_offline_copy() {
+    use database_engine::kv_shard::{self, KvShard};
+    use database_engine::remote::{Client, ClientOptions, Operation, ShardedKv, kv_shard_index};
+    use database_engine::{Store, StoreRecoveryLimits};
+    use std::os::unix::fs::{DirBuilderExt, PermissionsExt};
+
+    let fixture = Fixture::new();
+    let root = fixture.dir.path();
+    let old_key = [17; 32];
+    let new_key = [29; 32];
+    let old_key_file = root.join("old.key");
+    let new_key_file = root.join("new.key");
+    for (path, key) in [(&old_key_file, old_key), (&new_key_file, new_key)] {
+        fs::write(path, key).unwrap();
+        fs::set_permissions(path, fs::Permissions::from_mode(0o600)).unwrap();
+    }
+    let open = |path: &Path, key: &[u8; 32]| {
+        Store::open_encrypted_with_limits(path, key, StoreRecoveryLimits::default()).unwrap()
+    };
+    let sources: Vec<_> = (0..2)
+        .map(|index| {
+            let path = root.join(format!("old-{index}"));
+            for dir in [&path, &path.join("data"), &path.join("sql")] {
+                fs::DirBuilder::new().mode(0o700).create(dir).unwrap();
+            }
+            let mut data = open(&path.join("data"), &old_key);
+            let mut sql = open(&path.join("sql"), &old_key);
+            let shard = KvShard {
+                layout: "layout-old".into(),
+                index,
+                count: 2,
+            };
+            kv_shard::bind(&mut data, &mut sql, Some(&shard)).unwrap();
+            path
+        })
+        .collect();
+    let keys = [
+        ("alpha", b"first".as_slice()),
+        ("çığ", b"second"),
+        ("🌱", b"third"),
+    ];
+    for (key, value) in keys {
+        let owner = kv_shard_index(key, 2).unwrap();
+        let data = open(&sources[usize::from(owner)].join("data"), &old_key);
+        data.put(format!("K{key}").as_bytes(), value).unwrap();
+    }
+    let known_owner = usize::from(kv_shard_index("alpha", 2).unwrap());
+    let known_other = 1 - known_owner;
+    let wrong_store = sources[known_other].join("data");
+    open(&wrong_store, &old_key)
+        .put(b"Kalpha", b"misplaced")
+        .unwrap();
+
+    let plan_path = root.join("reshard.json");
+    let target = root.join("replacement");
+    let plan = json!({
+        "sources": sources.iter().map(|path| {
+            json!({"project_dir": path, "store_key_file": old_key_file})
+        }).collect::<Vec<_>>(),
+        "options": {
+            "source_layout": "layout-old",
+            "destination_layout": "layout-new",
+            "destination_shards": 3,
+            "max_log_bytes_per_shard": 65536,
+            "max_live_keys_per_shard": 128,
+        },
+        "destination_store_key_file": new_key_file,
+    });
+    let run = |plan: &Value, target: &Path| {
+        fs::write(&plan_path, plan.to_string()).unwrap();
+        Command::new(env!("CARGO_BIN_EXE_emda-server"))
+            .arg("kv-reshard")
+            .arg(&plan_path)
+            .arg(target)
+            .output()
+            .unwrap()
+    };
+    let mut plain = plan.clone();
+    plain["destination_store_key_file"] = Value::Null;
+    assert!(!run(&plain, &target).status.success());
+    assert!(!target.exists());
+    assert!(!run(&plan, &sources[0].join("nested")).status.success());
+
+    let failed = run(&plan, &target);
+    assert!(!failed.status.success());
+    assert!(String::from_utf8_lossy(&failed.stderr).contains("key belongs to another shard"));
+    assert!(!target.exists());
+    open(&wrong_store, &old_key).delete(b"Kalpha").unwrap();
+
+    let live = open(&sources[0].join("data"), &old_key);
+    assert!(!run(&plan, &target).status.success());
+    assert!(!target.exists());
+    drop(live);
+
+    let output = run(&plan, &target);
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(
+        serde_json::from_slice::<Value>(&output.stdout).unwrap(),
+        json!({"layout":"layout-new", "shards":3, "keys":3})
+    );
+    assert!(!run(&plan, &target).status.success());
+    for (key, value) in keys {
+        let owner = kv_shard_index(key, 3).unwrap();
+        let path = target.join(format!("shard-{owner:03}"));
+        let mut data = open(&path.join("data"), &new_key);
+        let mut sql = open(&path.join("sql"), &new_key);
+        let shard = KvShard {
+            layout: "layout-new".into(),
+            index: owner,
+            count: 3,
+        };
+        kv_shard::bind(&mut data, &mut sql, Some(&shard)).unwrap();
+        assert_eq!(
+            data.get(format!("K{key}").as_bytes()).unwrap().as_deref(),
+            Some(value)
+        );
+    }
+    let old = open(&sources[known_owner].join("data"), &old_key);
+    assert_eq!(
+        old.get(b"Kalpha").unwrap().as_deref(),
+        Some(b"first".as_slice())
+    );
+
+    let config_file = root.join("server.json");
+    let mut config: Value = serde_json::from_slice(&fs::read(&config_file).unwrap()).unwrap();
+    let tokens = [ADMIN, READER, WRITER];
+    config["data_root"] = json!(target);
+    config["projects"] = json!(
+        tokens
+            .iter()
+            .enumerate()
+            .map(|(index, token)| json!({
+                "id": format!("shard-{index:03}"),
+                "data_log_bytes": 65536, "sql_log_bytes": 65536,
+                "max_live_keys_per_store": 128, "max_in_flight": 1,
+                "store_key_file": new_key_file,
+                "kv_shard": {"layout": "layout-new", "index": index, "count": 3},
+                "credentials": [credential("admin", token, "admin", u64::MAX)]
+            }))
+            .collect::<Vec<_>>()
+    );
+    fs::write(config_file, config.to_string()).unwrap();
+    let server = fixture.start();
+    let clients = tokens
+        .iter()
+        .enumerate()
+        .map(|(index, token)| {
+            Client::with_ca_pem(
+                ClientOptions {
+                    address: server.addr,
+                    server_name: "localhost".into(),
+                    project: format!("shard-{index:03}"),
+                    credential: "admin".into(),
+                    token: (*token).into(),
+                    timeout: Duration::from_secs(3),
+                },
+                root.join("cert.pem"),
+            )
+            .unwrap()
+        })
+        .collect();
+    let sharded = ShardedKv::new("layout-new".into(), clients).unwrap();
+    for (key, value) in keys {
+        let hex = value
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>();
+        assert_eq!(sharded.request(&Operation::KvGet { key }).unwrap(), hex);
+    }
+}
+
+#[test]
 fn rust_client_routes_kv_to_distinct_shards() {
     use database_engine::remote::{Client, ClientOptions, Operation, ShardedKv};
     let left = Fixture::new();

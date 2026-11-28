@@ -17,6 +17,8 @@ mod directory;
 mod document;
 #[cfg(feature = "encrypted-backup")]
 mod encrypted_log_io;
+#[cfg(feature = "server")]
+pub mod kv_shard;
 mod log;
 mod log_io;
 mod metadata_witness;

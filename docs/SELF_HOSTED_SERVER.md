@@ -451,6 +451,48 @@ never triggers a retry on a different shard. Durability and atomicity
 apply to the individual shard. Online rebalancing, cross-shard
 transactions and distributed document or SQL queries remain open.
 
+### Prepare a replacement KV layout offline
+
+Disable writes and stop the old shard workers before redistribution.
+Keep the old routes quiesced until every new shard is ready and clients
+switch to the new layout identifier. List every source shard once in the
+operator plan. The order of the source entries is arbitrary.
+
+```json
+{
+  "sources": [
+    {"project_dir": "/srv/events/shard-000", "store_key_file": "/etc/emda/events-old.key"},
+    {"project_dir": "/srv/events/shard-001", "store_key_file": "/etc/emda/events-old.key"}
+  ],
+  "options": {
+    "source_layout": "events-v1",
+    "destination_layout": "events-v2",
+    "destination_shards": 3,
+    "max_log_bytes_per_shard": 536870912,
+    "max_live_keys_per_shard": 100000
+  },
+  "destination_store_key_file": "/etc/emda/events-new.key"
+}
+```
+
+```sh
+emda-server kv-reshard /etc/emda/events-reshard.json /srv/events-v2
+```
+
+The command holds the source store locks, verifies the complete old
+layout and recomputes ownership for each live key. The resource caps
+apply to each source and destination store. Plaintext sources can omit
+their key files. Any encrypted source requires an encrypted destination.
+
+The command reopens and verifies every staged shard before publishing
+the destination in one operation without overwriting an existing path.
+Use the resulting `shard-000`, `shard-001`, and subsequent directories
+as project directories with the new layout, their matching indices
+and the destination store key. If publication reports an uncertain
+directory sync, inspect the destination before retrying. Source
+ownership and acknowledged contents remain available for an operator
+rollback before the first new-layout write.
+
 ## Admission and storage limits
 
 - The global connection cap covers unauthenticated handshakes and partial
