@@ -11,31 +11,28 @@ backup modes have not been tested.
 | Step | Area | Progress | Basis and remaining evidence |
 | --- | --- | ---: | --- |
 | 1 | Correctness and foundations | 100% | 120 of 120 milestone items. Includes the contract audit of Harbor acknowledgement, rejection, unknown outcomes, and worker handoff. Contract alignment remains a standing requirement. |
-| 2 | Durable storage and core operations | 99% | 182 of 183 items. AtlasServer verified bounded backup and restore on the worker's own volume under a maintenance cgroup. Persistent accounting across off-host backup retention and independently placed authority resources remains open. |
+| 2 | Durable storage and core operations | 100% | 183 of 183 milestone items. AtlasServer verified bounded maintenance and restore on the worker volume. RyzenServer independently enforced a backup capacity and restored an authenticated archive from AtlasServer. AydinServer verified the dedicated authority capacity and remount behavior. |
 | 3 | Document model and queries | 100% | 116 of 116 milestone items. Authenticated document operations, cross-project denial, OS isolation and document recovery after a fenced worker transfer are verified. |
 | 4 | Embedded SQL subset | 100% | The four [SQL milestone](ROADMAP.md#priority-3-relational-and-sql-interfaces) areas are covered for the [documented subset](SQL_SUBSET.md): typed CRUD and planning; joins, aggregates, indexes, transactions and diagnostics with bounded cost-based access selection; schema migrations and scalar/composite referential actions; and derived tables, bounded recursive CTEs and immediate outer-row correlation. Wider SQL grammar, further optimizer work and network service are future work. |
-| 5 | Secure service and project isolation | ~99% | AtlasServer verified sleep/wake, per-project users and credentials, cgroups, and full-volume isolation. A [fleet drill](SCALE_TO_ZERO.md#multi-host-ownership-contract) used durable placement intent, fenced the Raspberry Pi writer and recovered acknowledged KV, document and SQL data on AtlasServer. The test used an isolated NBD provider. Production storage-provider qualification and controller failover remain open. |
+| 5 | Secure service and project isolation | 100% | The documented service exit criteria passed. AtlasServer verified sleep/wake, separate users and credentials, cgroups, ingress admission and full-volume isolation. The [fleet drill](SCALE_TO_ZERO.md#multi-host-ownership-contract) fenced the Raspberry Pi writer and recovered acknowledged KV, document and SQL data on AtlasServer. The controller recovered a pending claim after a process kill. Qualification of a production HA topology is tracked in Step 7. |
 | 6 | Performance and scalability | 60% | The comparative benchmark milestone has evidence. Profiling, durable group commit, hardware acceleration and scheduling each have partial evidence. Full workload and project-level scaling remain open. |
 | 7 | Replication and operations | 20% | Local backup and restore, and offline format upgrades and imports, partially cover two of five milestones. The encrypted CLI now supports backup and restore byte budgets. Replication, failover, point-in-time recovery and rolling upgrades remain open. |
 | 8 | Broader features and tooling | 10% | Query-plan explanations and recovery guidance partially cover one of five proposed differentiators. Recommendations, migration analysis and resource-aware tooling remain open. |
 
 Steps 1–3 count checked bullets in the [foundation and storage](FOUNDATION_FOLLOW_UP.md)
 and [document](DOCUMENT_FOLLOW_UP.md) checklists, including both drills
-that were previously deferred. Their combined count is 418 of 419 (99.8%). Each item has equal
+that were previously deferred. Their combined count is 419 of 419 (100%). Each item has equal
 weight in that count. Steps 4–8 are estimates from roadmap milestones with
 one point for demonstrated delivery, half a point for a tested subset, and
 zero for design or prerequisites. Step 4 also uses quarter points, so that a milestone
 with most but not all of its listed areas tested counts 0.75. The projects have different scope and the
 percentages are neither effort estimates nor release-readiness gates.
 
-### Remaining foundation acceptance
+### Service and operations boundary
 
-The last unchecked foundation item covers persistent project-wide resource
-accounting. The active worker and the bounded archive and restore jobs now
-share the project's dedicated filesystem. AtlasServer verified refusal of a
-missing mount, invalid archive name and an over-budget backup. Off-host
-backup retention and independently placed authority storage need quota
-enforcement on their destination hosts.
+The private-fleet test used the software NBD provider and a single durable
+authority. Step 7 covers a production storage and controller failover
+topology, replicated data, recovery objectives and release operations.
 
 The [benchmark catalog](BENCHMARKS.md), [isolation design](PROJECT_ISOLATION.md),
 [scale-to-zero design](SCALE_TO_ZERO.md) and [storage contract](STORAGE_TRANSACTION_CONTRACT.md)

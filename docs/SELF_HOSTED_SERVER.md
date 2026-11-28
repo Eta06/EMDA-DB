@@ -563,6 +563,26 @@ The maintenance unit limits a job to 256 MiB and half a CPU. Budget the
 worker's 512 MiB separately if it may run alongside maintenance.
 An off-host backup copy needs a separate retention quota on its destination.
 
+### Receive an off-host archive
+
+Give each project its own private, dedicated Linux mount on the
+destination host. Run `deploy/harbor/archive_receiver.py` there under
+the project's backup account over an authenticated operator channel.
+Pin the path and capacity in the operator command. Pass the unique
+archive name, decimal size and SHA-256 digest of the source.
+
+```sh
+timeout 120 python3 deploy/harbor/archive_receiver.py \
+  /srv/archives/library 5000000000 daily-2026-11-28 "$archive_bytes" "$archive_sha256"
+```
+
+Stream the encrypted archive on stdin. A missing or oversized mount,
+truncated transfer, conflicting name or insufficient capacity is refused.
+A repeat transfer with matching bytes leaves the original archive in
+place. The backup host does not need the decryption key to receive an
+archive. Keep it in an independent operator-controlled location and
+use `encrypted-restore` to authenticate and reopen the backup.
+
 ### Encrypt a standalone checkpoint
 
 To export an encrypted index checkpoint without a plaintext staging file,

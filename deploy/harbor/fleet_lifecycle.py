@@ -12,6 +12,7 @@ import sys
 import time
 
 from ebs_lifecycle import LifecycleError, lock_volume
+from archive_receiver import check_volume
 
 
 def load_config(path):
@@ -20,9 +21,8 @@ def load_config(path):
     if len(data) > 8192:
         raise LifecycleError("Fleet configuration exceeds 8 KiB")
     config = json.loads(data)
-    if not isinstance(config, dict) or set(config) != {
-        "project", "workers", "provider", "max_volume_bytes", "timeout_seconds",
-    }:
+    required = {"project", "workers", "provider", "max_volume_bytes", "timeout_seconds"}
+    if not isinstance(config, dict) or not required <= config.keys() or config.keys() - required - {"max_authority_bytes"}:
         raise LifecycleError("Invalid fleet configuration fields")
     if not valid_id(config["project"]):
         raise LifecycleError("Invalid fleet project")
@@ -47,7 +47,16 @@ def load_config(path):
         value = config[key]
         if type(value) is not int or not 1 <= value <= maximum:
             raise LifecycleError(f"Invalid fleet {key}")
+    if "max_authority_bytes" in config and (
+        type(config["max_authority_bytes"]) is not int or not 1 <= config["max_authority_bytes"] < 1 << 64
+    ):
+        raise LifecycleError("Invalid authority volume capacity")
     return config
+
+
+def check_authority_volume(config, directory):
+    if "max_authority_bytes" in config:
+        check_volume(directory, config["max_authority_bytes"])
 
 
 def valid_id(value):
@@ -75,6 +84,8 @@ class FleetProject:
         self.workers = config["workers"]
         self.state = directory / f"fleet-{config['project']}.json"
         self.provider = provider
+        check_authority_volume(config, directory)
+        self.authority_device = directory.stat().st_dev if "max_authority_bytes" in config else None
 
     def read(self):
         try:
@@ -125,6 +136,10 @@ class FleetProject:
             os.close(directory)
 
     def operate(self, action, preferred=None):
+        if self.authority_device is not None:
+            check_authority_volume(self.config, self.state.parent)
+            if self.state.parent.stat().st_dev != self.authority_device:
+                raise LifecycleError("Fleet authority device changed")
         if action not in ("status", "ensure", "sleep", "move"):
             raise LifecycleError("Invalid fleet action")
         if action in ("ensure", "move") and preferred not in self.workers:
@@ -177,6 +192,7 @@ def main():
     args = parser.parse_args()
     try:
         config = load_config(args.config)
+        check_authority_volume(config, args.directory)
         with lock_volume(args.directory, f"fleet-{config['project']}"):
             project = FleetProject(config, args.directory, call_provider(config["provider"]))
             print(json.dumps(project.operate(args.action, args.worker), sort_keys=True))

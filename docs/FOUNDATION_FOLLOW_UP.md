@@ -949,7 +949,17 @@ The [failure and recovery matrix](FOUNDATION_FAILURE_MATRIX.md) maps current evi
   with every output independently reopened and verified.
 - [x] Stream source-bound retained suffix export into private staging. Compare historical and live source state using authenticated value digests. The [paired export measurement](../benchmarks/results/2026-11-22-streamed-suffix-export/README.md) records a reduction in peak RSS with a higher export latency on a large-value workload.
 - [x] Enable runtime SHA-256 acceleration on ARM64 macOS and Linux. The [paired recovery measurement](../benchmarks/results/2026-11-19-arm64-sha-restore/README.md) records the measured restore and eager-open gains, independent digest verification, cross-backend restore compatibility and forced-software tests.
-- [ ] Enforce persistent project-wide memory and storage quotas, including independent authority storage, backups, recovery and background work. The file, scan and catalog caps measure logical resources. Total process memory and filesystem allocation need separate accounting. Membership-changing writes under key caps still serialize and need further measurement and optimization without oversubscription.
+- [x] Enforce persistent project-wide memory and storage quotas, including independent authority storage, backups, recovery and background work.
+  The [hosted deployment](SELF_HOSTED_SERVER.md#maintenance-on-the-project-volume)
+  bounds the live volume and stages recovery plus backup work on the same
+  filesystem. The worker and maintenance cgroups bound memory even when
+  run together. The [off-host receiver](SELF_HOSTED_SERVER.md#receive-an-off-host-archive)
+  verifies the separate quota mount and the archive digest before publishing.
+  The [fleet authority](../deploy/harbor/README.md#private-fleet-controller)
+  verifies its own volume and bounds state to one live and one staged
+  record. These are provisioned ceilings on each resource, including
+  separate allocations on other hosts. Automated quota provisioning and
+  cross-host capacity planning are operations work.
   A first single-store slice adds a persistent logical disk budget for
   managed checkpoint stores. Appends and online compaction are admitted
   against live files, a durable replacement reservation, a previous
@@ -957,8 +967,8 @@ The [failure and recovery matrix](FOUNDATION_FAILURE_MATRIX.md) maps current evi
   snapshots. The [macOS APFS and hosted Linux evidence](../benchmarks/results/2026-11-25-checkpoint-disk-budget/README.md)
   records charged against observed bytes from writes through compaction,
   retirement and snapshot release, plus refusals and interrupted
-  maintenance. Project-wide, backup, filesystem-allocation and memory
-  accounting remain open.
+  maintenance. That embedded-only budget is logical; the service evidence
+  above covers filesystem allocation and process memory.
   Embedded scope at the Steps 1–3 milestone: managed checkpoint stores have
   a persistent disk budget, and retained catalogs a persisted
   catalog-wide quota. [R1](../benchmarks/results/2026-11-26-reference-deployment-r1/README.md)

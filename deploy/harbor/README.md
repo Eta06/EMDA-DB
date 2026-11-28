@@ -40,6 +40,7 @@ and restart the router. Use `status` to inspect a pending transfer.
   "workers":{"alpha":"10.0.0.2","beta":"10.0.0.3"},
   "provider":"/usr/local/libexec/emda-storage-provider",
   "max_volume_bytes":5000000000,
+  "max_authority_bytes":10485760,
   "timeout_seconds":60
 }
 ```
@@ -57,8 +58,13 @@ and retries the same epoch after a lost response. The controller
 privately probes the selected worker over authenticated TLS before routing.
 
 The Raspberry Pi to AtlasServer test used a dedicated NBD test provider on
-RyzenServer. A production provider and controller failover still require
-qualification on the production storage topology.
+RyzenServer. The restart regression terminates the controller after the
+provider records a claim and checks recovery of the same epoch.
+With `max_authority_bytes`, the authority directory must be a private
+dedicated mount. AydinServer verified that a missing mount refuses a
+transfer and that remounting preserves the last owner. For deployment,
+qualify the chosen storage and controller failover topology before
+promising availability across infrastructure failures.
 
 ## Optional EC2/EBS controller
 

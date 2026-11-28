@@ -20,7 +20,7 @@ import threading
 import time
 
 from ebs_lifecycle import EbsProject, LifecycleError, aws_call, load_config, lock_volume
-from fleet_lifecycle import FleetProject, call_provider, load_config as load_fleet_config
+from fleet_lifecycle import FleetProject, call_provider, check_authority_volume, load_config as load_fleet_config
 
 
 class SystemdProject:
@@ -361,6 +361,7 @@ def main():
             workers = ["local"]
         elif args.fleet:
             config = load_fleet_config(args.project)
+            check_authority_volume(config, args.lock_directory)
             project = FleetProject(config, args.lock_directory, call_provider(config["provider"]))
             lock_key = f"fleet-{config['project']}"
             limit = config["max_volume_bytes"]
