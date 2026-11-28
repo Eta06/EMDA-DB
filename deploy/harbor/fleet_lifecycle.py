@@ -15,7 +15,7 @@ import time
 
 from ebs_lifecycle import LifecycleError, lock_volume
 from archive_receiver import check_volume
-from operator_metrics import fleet_metrics
+from operator_metrics import fleet_metrics, publish_metrics
 
 
 def load_config(path):
@@ -280,13 +280,15 @@ def main():
     parser.add_argument("worker", nargs="?")
     parser.add_argument("--router-control", type=Path)
     parser.add_argument("--control-timeout", type=int, default=120)
-    parser.add_argument("--prometheus", action="store_true", help="emit private status as Prometheus text")
+    metrics = parser.add_mutually_exclusive_group()
+    metrics.add_argument("--prometheus", action="store_true", help="emit private status as Prometheus text")
+    metrics.add_argument("--prometheus-file", type=Path, help="atomically write private placement or route metrics")
     args = parser.parse_args()
     if args.router_control and not 1 <= args.control_timeout <= 900:
         parser.error("router control requires a valid deadline")
     if args.router_control and args.action == "status" and args.worker is not None:
         parser.error("route status does not accept a worker")
-    if args.prometheus and args.action != "status":
+    if (args.prometheus or args.prometheus_file) and args.action != "status":
         parser.error("Prometheus output requires status")
     try:
         config = load_config(args.config)
@@ -305,7 +307,12 @@ def main():
             with lock_volume(args.directory, f"fleet-{config['project']}"):
                 project = fleet_project(config, args.directory)
                 result = project.operate(args.action, args.worker)
-        print(fleet_metrics(config["project"], result) if args.prometheus else json.dumps(result, sort_keys=True))
+        if args.prometheus_file:
+            publish_metrics(args.prometheus_file, fleet_metrics(config["project"], result))
+        elif args.prometheus:
+            print(fleet_metrics(config["project"], result))
+        else:
+            print(json.dumps(result, sort_keys=True))
     except (LifecycleError, OSError, ValueError):
         print("Fleet transition unavailable. Inspect the durable state before retrying.",
               file=sys.stderr)

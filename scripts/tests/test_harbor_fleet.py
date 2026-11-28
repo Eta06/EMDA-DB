@@ -238,6 +238,13 @@ class FleetTest(unittest.TestCase):
         metrics = subprocess.check_output([*command, "status", "--prometheus"], text=True, timeout=5)
         self.assertIn('emda_harbor_placement_epoch{project="library"} 1\n', metrics)
         self.assertIn('emda_harbor_placement_transfer_pending{project="library"} 1\n', metrics)
+        collection = self.root / "placement.prom"
+        written = subprocess.check_output([*command, "status", "--prometheus-file", str(collection)],
+                                          text=True, timeout=5)
+        self.assertEqual(written, "")
+        self.assertIn('emda_harbor_collection_timestamp_seconds{project="library",signal="placement"} ',
+                      collection.read_text())
+        self.assertEqual(collection.stat().st_mode & 0o077, 0)
         recovered = subprocess.check_output([*command, "move", "beta"], timeout=5)
         self.assertEqual(json.loads(recovered), {"host": "10.0.0.3", "epoch": 1})
 

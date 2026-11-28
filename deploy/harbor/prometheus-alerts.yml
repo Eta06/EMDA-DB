@@ -1,0 +1,76 @@
+groups:
+  - name: harbor-operations
+    rules:
+      - record: emda_harbor_signal_fresh
+        expr: |
+          (time() - emda_harbor_collection_timestamp_seconds >= 0)
+          and
+          (time() - emda_harbor_collection_timestamp_seconds < 120)
+
+      - alert: HarborOperatorScrapeFailed
+        expr: up{job="harbor-operator"} == 0
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: Harbor operator metric target is unreachable
+
+      - alert: HarborStatusSignalMissing
+        expr: |
+          (emda_harbor_expected_signal == 1)
+          unless on (job, instance, project, signal) emda_harbor_signal_fresh
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: Harbor status collection is missing or stale
+
+      - alert: HarborCheckpointUnhealthy
+        expr: |
+          (emda_harbor_recovery_state{state!="ready"} == 1)
+          and on (job, instance, project) emda_harbor_signal_fresh{signal="checkpoint"}
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: Harbor recovery point is missing, stale or has an invalid clock
+
+      - alert: HarborReplicaBacklogHigh
+        expr: |
+          (emda_harbor_replica_bytes_behind_target > 67108864)
+          and on (job, instance, project) emda_harbor_signal_fresh{signal="checkpoint"}
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Harbor replica is more than 64 MiB behind the selected checkpoint
+
+      - alert: HarborRecoverySpaceLow
+        expr: |
+          (emda_harbor_recovery_available_bytes < 268435456)
+          and on (job, instance, project) emda_harbor_signal_fresh{signal="checkpoint"}
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Harbor recovery catalog has less than 256 MiB available
+
+      - alert: HarborPlacementTransferStalled
+        expr: |
+          (emda_harbor_placement_transfer_pending == 1)
+          and on (job, instance, project) emda_harbor_signal_fresh{signal="placement"}
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Harbor placement transfer has been pending for more than five minutes
+
+      - alert: HarborRouteReadinessRetrying
+        expr: |
+          (emda_harbor_route_state{state="retry"} == 1)
+          and on (job, instance, project) emda_harbor_signal_fresh{signal="route"}
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: Harbor route continues to retry worker readiness

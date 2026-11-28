@@ -193,6 +193,44 @@ and exits with status 2. Keep these metrics private to operators and
 alert on missing samples as well as reported degradation. Install the
 Harbor Python files together so the commands can load the formatter.
 
+### Recovery and fleet alerts
+
+Run status collection on the private operator host at least once per
+minute. Use `--prometheus-file PATH` for atomic publication into a
+Prometheus node exporter textfile directory. For the checkpoint command,
+also pass `--prometheus PROJECT`. Run the collector under an identity
+that can read the status files. An unhealthy checkpoint returns status
+2 and publishes its metrics. If status collection fails before
+publication, the old file retains its original collection timestamp.
+
+```sh
+python3 /opt/emda/harbor/fleet_lifecycle.py project.json ./harbor-locks status \
+  --prometheus-file /var/lib/emda/metrics/library-placement.prom
+```
+
+Put the expected signals in a separate, operator-managed file on each
+exporter. Omit signals that the host does not collect. The rule group
+uses the scrape target's `job` and `instance` labels to distinguish
+controllers and catalogs.
+
+```prometheus
+# TYPE emda_harbor_expected_signal gauge
+emda_harbor_expected_signal{project="library",signal="placement"} 1
+emda_harbor_expected_signal{project="library",signal="checkpoint"} 1
+```
+
+Load [the alert rules](prometheus-alerts.yml) in Prometheus. The
+example job name is `harbor-operator`. The rules distinguish a missing
+scrape or expired collection from an unhealthy recovery point, a large
+replication backlog, low recovery capacity, a stuck placement transfer
+and repeated worker readiness failures. Adjust the example durations
+and thresholds to your recovery objectives and catalog capacity.
+
+```sh
+promtool check rules deploy/harbor/prometheus-alerts.yml
+promtool test rules deploy/harbor/prometheus-alerts.test.yml
+```
+
 To enable request-driven automatic failover, add this optional policy to
 the private fleet route configuration:
 

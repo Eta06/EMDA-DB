@@ -1,0 +1,103 @@
+rule_files:
+  - prometheus-alerts.yml
+evaluation_interval: 1m
+tests:
+  - interval: 1m
+    input_series:
+      - series: 'up{job="harbor-operator",instance="backup-a"}'
+        values: '0x6 1x3'
+      - series: 'emda_harbor_collection_timestamp_seconds{job="harbor-operator",instance="backup-a",project="library",signal="checkpoint"}'
+        values: '0+60x10'
+      - series: 'emda_harbor_collection_timestamp_seconds{job="harbor-operator",instance="backup-a",project="library",signal="placement"}'
+        values: '0+60x10'
+      - series: 'emda_harbor_collection_timestamp_seconds{job="harbor-operator",instance="backup-a",project="library",signal="route"}'
+        values: '0+60x10'
+      - series: 'emda_harbor_recovery_state{job="harbor-operator",instance="backup-a",project="library",state="recovery_point_stale"}'
+        values: '1x6 0x3'
+      - series: 'emda_harbor_replica_bytes_behind_target{job="harbor-operator",instance="backup-a",project="library",store="sql"}'
+        values: '100000000x6 0x3'
+      - series: 'emda_harbor_recovery_available_bytes{job="harbor-operator",instance="backup-a",project="library"}'
+        values: '100000000x6 500000000x3'
+      - series: 'emda_harbor_placement_transfer_pending{job="harbor-operator",instance="backup-a",project="library"}'
+        values: '1x6 0x3'
+      - series: 'emda_harbor_route_state{job="harbor-operator",instance="backup-a",project="library",state="retry"}'
+        values: '1x6 0x3'
+    alert_rule_test:
+      - eval_time: 1m
+        alertname: HarborRouteReadinessRetrying
+        exp_alerts: []
+      - eval_time: 6m
+        alertname: HarborOperatorScrapeFailed
+        exp_alerts:
+          - exp_labels: {job: harbor-operator, instance: backup-a, severity: warning}
+            exp_annotations: {summary: Harbor operator metric target is unreachable}
+      - eval_time: 6m
+        alertname: HarborCheckpointUnhealthy
+        exp_alerts:
+          - exp_labels: {job: harbor-operator, instance: backup-a, project: library, state: recovery_point_stale, severity: critical}
+            exp_annotations: {summary: "Harbor recovery point is missing, stale or has an invalid clock"}
+      - eval_time: 6m
+        alertname: HarborReplicaBacklogHigh
+        exp_alerts:
+          - exp_labels: {job: harbor-operator, instance: backup-a, project: library, store: sql, severity: warning}
+            exp_annotations: {summary: Harbor replica is more than 64 MiB behind the selected checkpoint}
+      - eval_time: 6m
+        alertname: HarborRecoverySpaceLow
+        exp_alerts:
+          - exp_labels: {job: harbor-operator, instance: backup-a, project: library, severity: warning}
+            exp_annotations: {summary: Harbor recovery catalog has less than 256 MiB available}
+      - eval_time: 6m
+        alertname: HarborPlacementTransferStalled
+        exp_alerts:
+          - exp_labels: {job: harbor-operator, instance: backup-a, project: library, severity: warning}
+            exp_annotations: {summary: Harbor placement transfer has been pending for more than five minutes}
+      - eval_time: 6m
+        alertname: HarborRouteReadinessRetrying
+        exp_alerts:
+          - exp_labels: {job: harbor-operator, instance: backup-a, project: library, state: retry, severity: warning}
+            exp_annotations: {summary: Harbor route continues to retry worker readiness}
+      - eval_time: 9m
+        alertname: HarborOperatorScrapeFailed
+        exp_alerts: []
+      - eval_time: 9m
+        alertname: HarborCheckpointUnhealthy
+        exp_alerts: []
+      - eval_time: 9m
+        alertname: HarborReplicaBacklogHigh
+        exp_alerts: []
+      - eval_time: 9m
+        alertname: HarborRecoverySpaceLow
+        exp_alerts: []
+      - eval_time: 9m
+        alertname: HarborPlacementTransferStalled
+        exp_alerts: []
+      - eval_time: 9m
+        alertname: HarborRouteReadinessRetrying
+        exp_alerts: []
+
+  - interval: 1m
+    input_series:
+      - series: 'emda_harbor_expected_signal{job="harbor-operator",instance="backup-a",project="library",signal="placement"}'
+        values: '1x10'
+      - series: 'emda_harbor_expected_signal{job="harbor-operator",instance="backup-a",project="library",signal="checkpoint"}'
+        values: '1x10'
+      - series: 'emda_harbor_collection_timestamp_seconds{job="harbor-operator",instance="backup-a",project="library",signal="placement"}'
+        values: '0x6 420+60x3'
+      - series: 'emda_harbor_collection_timestamp_seconds{job="harbor-operator",instance="backup-a",project="library",signal="checkpoint"}'
+        values: '_ _ _ _ _ _ _ 420+60x3'
+      - series: 'emda_harbor_placement_transfer_pending{job="harbor-operator",instance="backup-a",project="library"}'
+        values: '1x6 0x3'
+    alert_rule_test:
+      - eval_time: 6m
+        alertname: HarborStatusSignalMissing
+        exp_alerts:
+          - exp_labels: {job: harbor-operator, instance: backup-a, project: library, signal: checkpoint, severity: warning}
+            exp_annotations: {summary: Harbor status collection is missing or stale}
+          - exp_labels: {job: harbor-operator, instance: backup-a, project: library, signal: placement, severity: warning}
+            exp_annotations: {summary: Harbor status collection is missing or stale}
+      - eval_time: 6m
+        alertname: HarborPlacementTransferStalled
+        exp_alerts: []
+      - eval_time: 9m
+        alertname: HarborStatusSignalMissing
+        exp_alerts: []

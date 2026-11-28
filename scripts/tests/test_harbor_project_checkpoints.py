@@ -35,6 +35,19 @@ class ProjectCheckpointTests(unittest.TestCase):
             self.assertIn('emda_harbor_replica_bytes_behind_target{project="library",store="sql"} 2\n', text)
             self.assertNotIn("emda_harbor_recovery_point_age_seconds", text)
             self.assertNotIn('emda_harbor_replica_bytes_behind_target{project="library",store="data"}', text)
+            destination = root / "checkpoint.prom"
+            args.extend(["--prometheus-file", str(destination)])
+            with (patch.object(Catalog, "status", return_value=response) as status,
+                  patch("project_checkpoints.os.umask"), patch.object(sys, "argv", args),
+                  patch("sys.stdout", new_callable=io.StringIO) as output,
+                  patch("sys.stderr", new_callable=io.StringIO)):
+                self.assertEqual(project_checkpoints.main(), 2)
+                self.assertEqual(output.getvalue(), "")
+                published = destination.read_bytes()
+                self.assertIn(b'signal="checkpoint"', published)
+                status.side_effect = LifecycleError("catalog unavailable")
+                self.assertEqual(project_checkpoints.main(), 1)
+                self.assertEqual(destination.read_bytes(), published)
 
     def test_wait_verify_publish_select_and_prune(self):
         with tempfile.TemporaryDirectory() as fixture:
