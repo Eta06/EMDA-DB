@@ -165,7 +165,19 @@ The standby closes connections before forwarding. When the active
 controller loses leadership, it closes its relays and invalidates
 its cached route. Planned moves go through the active router's private
 control socket. The `status` command can inspect placement from either
-controller through a linearizable quorum read.
+controller through a linearizable quorum read. Add `--router-control`
+to inspect the router's local state and active connection count without
+probing or waking its worker:
+
+```sh
+python3 deploy/harbor/fleet_lifecycle.py project.json ./harbor-locks status \
+  --router-control ./operator/library.sock --control-timeout 3
+```
+
+The route snapshot reports `standby`, `busy`, `draining`, `retry`,
+`uncached` or `cached`. A cached endpoint passed an earlier readiness
+check in the current controller term. Use an authenticated data request
+when a fresh end-to-end check is needed.
 
 To enable request-driven automatic failover, add this optional policy to
 the private fleet route configuration:

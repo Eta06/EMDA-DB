@@ -155,12 +155,13 @@ Harbor provider still needs to automate and qualify that revocation,
 including attempts to reconnect from the former worker.
 
 The manifest-driven rollout command exercised two local project routes
-through actual Harbor ingress. It moved the canary before the second
-project, then rolled both back in reverse order. Both projects recovered
-their original and post-move writes, and the untouched project served
-eight reads without error. This drill used one version of the worker
-binary and local files. The earlier Pi-to-Atlas test separately exercised
-different worker versions on distinct hosts.
+through Harbor ingress. It moved the canary before the second project,
+then rolled both back in reverse order. In a cross-version run, workers
+built from `245d0338` handed off to workers built from `7896c5a7`.
+Both older workers reopened the KV, document and SQL records written
+after the upgrade. The untouched project served nine reads without
+error. This drill used local files. The earlier Pi-to-Atlas test
+exercised one cross-version transfer on distinct hosts.
 
 The systemd router wakes a local project worker on demand, probes project
 readiness over hybrid TLS, and suspends idle workers after routed

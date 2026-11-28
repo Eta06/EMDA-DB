@@ -218,9 +218,7 @@ class FleetProject:
             self.record(state["epoch"], worker, "claim", "confirmed")
 
 
-def request_routed_move(path, project, worker, timeout):
-    if not valid_id(project) or not valid_id(worker):
-        raise LifecycleError("Invalid planned worker transfer")
+def _request_router(path, project, command, timeout):
     parent = path.parent.lstat()
     endpoint = path.lstat()
     if (not stat.S_ISDIR(parent.st_mode) or not stat.S_ISSOCK(endpoint.st_mode)
@@ -230,16 +228,38 @@ def request_routed_move(path, project, worker, timeout):
     with socket.socket(socket.AF_UNIX) as control:
         control.settimeout(timeout)
         control.connect(str(path))
-        control.sendall(f"{project} {worker}\n".encode("ascii"))
+        control.sendall(f"{project} {command}\n".encode("ascii"))
         with control.makefile("rb") as response:
             raw = response.readline(513)
     if len(raw) > 512 or not raw.endswith(b"\n"):
-        raise LifecycleError("Unconfirmed planned worker transfer")
-    result = json.loads(raw)
+        raise LifecycleError("Unconfirmed fleet control response")
+    return json.loads(raw)
+
+
+def request_routed_move(path, project, worker, timeout):
+    if not valid_id(project) or not valid_id(worker):
+        raise LifecycleError("Invalid planned worker transfer")
+    result = _request_router(path, project, worker, timeout)
     if (not isinstance(result, dict) or set(result) != {"owner", "epoch"}
             or result["owner"] != worker or type(result["epoch"]) is not int
             or not 0 < result["epoch"] < 1 << 63):
         raise LifecycleError("Unconfirmed planned worker transfer")
+    return result
+
+
+def request_route_status(path, project, timeout):
+    if not valid_id(project):
+        raise LifecycleError("Invalid fleet project")
+    result = _request_router(path, project, "?", timeout)
+    if not isinstance(result, dict) or set(result) != {"state", "active", "controller_term"}:
+        raise LifecycleError("Invalid route status")
+    state, active, term = result["state"], result["active"], result["controller_term"]
+    if (state not in ("busy", "standby", "uncached", "draining", "cached", "retry")
+            or (active is None) != (state == "busy")
+            or (active is not None and (type(active) is not int or active < 0))
+            or (term is not None and (state in ("busy", "standby")
+                                      or type(term) is not int or not 0 < term < 1 << 63))):
+        raise LifecycleError("Invalid route status")
     return result
 
 
@@ -260,14 +280,20 @@ def main():
     parser.add_argument("--router-control", type=Path)
     parser.add_argument("--control-timeout", type=int, default=120)
     args = parser.parse_args()
-    if args.router_control and (args.action != "move" or not 1 <= args.control_timeout <= 900):
-        parser.error("router control requires move and a valid deadline")
+    if args.router_control and not 1 <= args.control_timeout <= 900:
+        parser.error("router control requires a valid deadline")
+    if args.router_control and args.action == "status" and args.worker is not None:
+        parser.error("route status does not accept a worker")
     try:
         config = load_config(args.config)
         check_authority_volume(config, args.directory)
         if args.router_control:
-            print(json.dumps(request_routed_move(args.router_control, config["project"],
-                                                args.worker, args.control_timeout), sort_keys=True))
+            if args.action == "status":
+                result = request_route_status(args.router_control, config["project"], args.control_timeout)
+            else:
+                result = request_routed_move(args.router_control, config["project"],
+                                            args.worker, args.control_timeout)
+            print(json.dumps(result, sort_keys=True))
             return 0
         if "authority" in config:
             if args.action != "status":

@@ -247,6 +247,25 @@ class Route:
         finally:
             self.lock.release()
 
+    def observation(self):
+        if not self.lock.acquire(blocking=False):
+            return {"state": "busy", "active": None, "controller_term": None}
+        try:
+            try:
+                term = self.route_term()
+            except LifecycleError:
+                return {"state": "standby", "active": self.active, "controller_term": None}
+            state = "uncached"
+            if self.moving:
+                state = "draining"
+            elif self.endpoint is not None and self.endpoint_term == term:
+                state = "cached"
+            elif self.now() < self.retry_after:
+                state = "retry"
+            return {"state": state, "active": self.active, "controller_term": term}
+        finally:
+            self.lock.release()
+
     def sleep_if_idle(self):
         interval = self.settings["idle_seconds"]
         if interval is None or not self.lock.acquire(blocking=False):
@@ -361,13 +380,13 @@ class ControlHandler(socketserver.StreamRequestHandler):
         try:
             self.request.settimeout(5)
             line = self.rfile.readline(99)
-            if not re.fullmatch(rb"[a-z0-9-]{1,48} [a-z0-9-]{1,48}\n", line):
+            if not re.fullmatch(rb"[a-z0-9-]{1,48} (?:[a-z0-9-]{1,48}|\?)\n", line):
                 raise LifecycleError("Invalid transfer request")
             project, worker = line.decode("ascii").split()
             route = self.server.route
             if project != route.project.config["project"]:
                 raise LifecycleError("Control socket belongs to a different project")
-            result = route.move(worker)
+            result = route.observation() if worker == "?" else route.move(worker)
         except (OSError, LifecycleError, ValueError):
             result = {"error": "Planned worker transfer could not be confirmed"}
         try:
@@ -559,7 +578,7 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--systemd", action="store_true", help="manage a local emda-server@ unit")
     mode.add_argument("--fleet", action="store_true", help="manage a project across a private fleet")
-    parser.add_argument("--control-socket", type=Path, help="private socket for planned fleet transfers")
+    parser.add_argument("--control-socket", type=Path, help="private socket for fleet status and transfers")
     args = parser.parse_args()
     if args.control_socket is not None and (
             not args.fleet or args.control_socket.resolve() == args.socket.resolve()):

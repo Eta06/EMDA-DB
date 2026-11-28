@@ -12,7 +12,11 @@ from test_harbor_ebs_lifecycle import Provider
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "deploy" / "harbor"))
 from ebs_lifecycle import EbsProject, LifecycleError
-from route import Route, Server, SystemdProject, remove_stale_socket, settings_from, validate_socket_directory
+from fleet_lifecycle import request_route_status
+from route import (
+    Route, Server, SystemdProject, control_server, remove_stale_socket, settings_from,
+    validate_socket_directory,
+)
 
 
 class RoutingTest(unittest.TestCase):
@@ -86,6 +90,29 @@ class RoutingTest(unittest.TestCase):
         self.provider.clock += 100
         route.sleep_if_idle()
         self.assertEqual(self.provider.events, [("start-instances", "alpha")])
+
+    def test_private_route_status_does_not_wake_and_hides_standby_cache(self):
+        route = self.route(12345, lambda *_: self.fail("Observation must not probe the worker"))
+        with tempfile.TemporaryDirectory(prefix="route-", dir="/tmp") as directory:
+            path = Path(directory) / "control.sock"
+            with control_server(path, route):
+                def status():
+                    return request_route_status(path, "library", 3)
+
+                self.assertEqual(status(), {"state": "uncached", "active": 0, "controller_term": None})
+                with self.assertRaises(LifecycleError):
+                    request_route_status(path, "another-project", 3)
+                with route.lock:
+                    self.assertEqual(status(), {"state": "busy", "active": None, "controller_term": None})
+                    route.endpoint = ("127.0.0.1", 12345)
+                    route.endpoint_term = 25
+                with patch.object(route, "route_term", return_value=25):
+                    self.assertEqual(status(), {"state": "cached", "active": 0, "controller_term": 25})
+                with patch.object(route, "route_term", return_value=26):
+                    self.assertEqual(status(), {"state": "uncached", "active": 0, "controller_term": 26})
+                with patch.object(route, "route_term", side_effect=LifecycleError("No leadership")):
+                    self.assertEqual(status(), {"state": "standby", "active": 0, "controller_term": None})
+                self.assertFalse(self.provider.events)
 
     def test_failover_configuration_requires_distinct_private_fleet_workers(self):
         with tempfile.TemporaryDirectory() as directory:
