@@ -1,0 +1,191 @@
+"""Persistent placement for a Harbor project on an operator-owned fleet."""
+
+import argparse
+import ipaddress
+import json
+import os
+from pathlib import Path
+import re
+import stat
+import subprocess
+import sys
+import time
+
+from ebs_lifecycle import LifecycleError, lock_volume
+
+
+def load_config(path):
+    with path.open("rb") as file:
+        data = file.read(8193)
+    if len(data) > 8192:
+        raise LifecycleError("Fleet configuration exceeds 8 KiB")
+    config = json.loads(data)
+    if not isinstance(config, dict) or set(config) != {
+        "project", "workers", "provider", "max_volume_bytes", "timeout_seconds",
+    }:
+        raise LifecycleError("Invalid fleet configuration fields")
+    if not valid_id(config["project"]):
+        raise LifecycleError("Invalid fleet project")
+    workers = config["workers"]
+    if not isinstance(workers, dict) or not 1 <= len(workers) <= 16:
+        raise LifecycleError("Invalid fleet worker map")
+    if any(not valid_id(name) or not isinstance(host, str) for name, host in workers.items()):
+        raise LifecycleError("Invalid fleet worker")
+    hosts = [str(ipaddress.IPv4Address(host)) for host in workers.values()]
+    if len(set(hosts)) != len(hosts):
+        raise LifecycleError("Fleet workers must have distinct addresses")
+    if not isinstance(config["provider"], str):
+        raise LifecycleError("Invalid fleet provider")
+    provider = Path(config["provider"])
+    if not provider.is_absolute():
+        raise LifecycleError("Fleet provider path must be absolute")
+    metadata = provider.lstat()
+    if (not stat.S_ISREG(metadata.st_mode) or metadata.st_uid not in (0, os.geteuid())
+            or metadata.st_mode & 0o022 or not os.access(provider, os.X_OK)):
+        raise LifecycleError("Fleet provider must be a trusted executable")
+    for key, maximum in (("max_volume_bytes", (1 << 64) - 1), ("timeout_seconds", 300)):
+        value = config[key]
+        if type(value) is not int or not 1 <= value <= maximum:
+            raise LifecycleError(f"Invalid fleet {key}")
+    return config
+
+
+def valid_id(value):
+    return isinstance(value, str) and re.fullmatch(r"[a-z0-9-]{1,48}", value)
+
+
+def call_provider(program):
+    def call(payload, timeout):
+        try:
+            result = subprocess.run([program], input=json.dumps(payload), text=True,
+                                    capture_output=True, timeout=timeout, check=True)
+            if len(result.stdout) > 8192:
+                raise LifecycleError("Fleet provider response exceeds 8 KiB")
+            return json.loads(result.stdout)
+        except (OSError, ValueError, subprocess.SubprocessError) as error:
+            raise LifecycleError("Fleet provider did not confirm the transition") from error
+    return call
+
+
+class FleetProject:
+    """Caller holds the project's lock for every operation, including routing."""
+
+    def __init__(self, config, directory, provider):
+        self.config = config
+        self.workers = config["workers"]
+        self.state = directory / f"fleet-{config['project']}.json"
+        self.provider = provider
+
+    def read(self):
+        try:
+            fd = os.open(self.state, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+        except FileNotFoundError:
+            return {"epoch": 0, "owner": None, "target": None}
+        with os.fdopen(fd, "rb") as file:
+            meta = os.fstat(file.fileno())
+            if (not stat.S_ISREG(meta.st_mode) or meta.st_uid != os.geteuid()
+                    or meta.st_mode & 0o077 or meta.st_nlink != 1):
+                raise LifecycleError("Invalid fleet state file")
+            raw = file.read(8193)
+            os.fsync(file.fileno())
+        directory = os.open(self.state.parent, os.O_RDONLY | os.O_DIRECTORY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
+        if len(raw) > 8192:
+            raise LifecycleError("Fleet state exceeds 8 KiB")
+        value = json.loads(raw)
+        if not isinstance(value, dict) or set(value) != {"epoch", "owner", "target"}:
+            raise LifecycleError("Invalid fleet state")
+        epoch, owner, target = value["epoch"], value["owner"], value["target"]
+        if (type(epoch) is not int or not 1 <= epoch < 1 << 63
+                or any(worker is not None and (not valid_id(worker) or worker not in self.workers)
+                       for worker in (owner, target))
+                or (target is None and owner is None) or (target is not None and target == owner)):
+            raise LifecycleError("Invalid fleet ownership")
+        return value
+
+    def write(self, state):
+        directory = os.open(self.state.parent, os.O_RDONLY | os.O_DIRECTORY)
+        candidate = self.state.with_suffix(".next")
+        try:
+            candidate.unlink(missing_ok=True)
+            fd = os.open(candidate, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW, 0o600)
+            try:
+                with os.fdopen(fd, "wb") as file:
+                    file.write(json.dumps(state).encode())
+                    file.flush()
+                    os.fsync(file.fileno())
+                os.replace(candidate, self.state)
+                os.fsync(directory)
+            finally:
+                candidate.unlink(missing_ok=True)
+        finally:
+            os.close(directory)
+
+    def operate(self, action, preferred=None):
+        if action not in ("status", "ensure", "sleep", "move"):
+            raise LifecycleError("Invalid fleet action")
+        if action in ("ensure", "move") and preferred not in self.workers:
+            raise LifecycleError("Unknown fleet worker")
+        deadline = time.monotonic() + self.config["timeout_seconds"]
+        state = self.read()
+        if action == "status":
+            return state
+        owner = state["owner"]
+        target = state["target"]
+        if action == "sleep":
+            if target is not None:
+                raise LifecycleError("Cannot suspend during an unconfirmed transfer")
+            if owner is not None:
+                self.confirm("sleep", state, owner, deadline)
+            return None
+        if target is None and (owner is None or (action == "move" and owner != preferred)):
+            target = preferred
+            state = {"epoch": state["epoch"] + 1, "owner": owner, "target": target}
+            self.write(state)
+        if target is not None:
+            if action == "move" and preferred != target:
+                raise LifecycleError("Reconcile the recorded transfer before changing destination")
+            self.confirm("claim", state, target, deadline)
+            state = {"epoch": state["epoch"], "owner": target, "target": None}
+            self.write(state)
+            owner = target
+        self.confirm("ensure", state, owner, deadline)
+        return {"host": self.workers[owner], "epoch": state["epoch"]}
+
+    def confirm(self, action, state, worker, deadline):
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            raise LifecycleError("Fleet transition deadline expired")
+        payload = {"action": action, "project": self.config["project"], "worker": worker,
+                   "epoch": state["epoch"], "previous": state["owner"] if action == "claim" else None}
+        response = self.provider(payload, remaining)
+        if (not isinstance(response, dict) or set(response) != {"epoch", "owner", "active"}
+                or type(response["epoch"]) is not int or response["epoch"] != state["epoch"]
+                or response["owner"] != worker or response["active"] is not (action == "ensure")):
+            raise LifecycleError("Fleet provider reported ambiguous ownership")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("config", type=Path)
+    parser.add_argument("directory", type=Path)
+    parser.add_argument("action", choices=("status", "move"))
+    parser.add_argument("worker", nargs="?")
+    args = parser.parse_args()
+    try:
+        config = load_config(args.config)
+        with lock_volume(args.directory, f"fleet-{config['project']}"):
+            project = FleetProject(config, args.directory, call_provider(config["provider"]))
+            print(json.dumps(project.operate(args.action, args.worker), sort_keys=True))
+    except (LifecycleError, OSError, ValueError):
+        print("Fleet transition unavailable. Inspect the durable state before retrying.",
+              file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

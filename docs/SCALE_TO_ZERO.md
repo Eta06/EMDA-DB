@@ -71,7 +71,11 @@ export and the Pi could still commit. After the dedicated test export
 was fenced, a stale write through the Pi failed. AtlasServer recovered
 both acknowledged KV values, the document and the SQL row through
 Harbor, observed no stale write and acknowledged a new write. The
-controller changed placement explicitly during the drill.
+controller changed placement explicitly during the drill. A follow-up
+run used the fleet controller's durable placement intent. It refused
+an unconfirmed fence, reopened the pending intent after controller
+reconstruction, then confirmed the next epoch before AtlasServer
+served the recovered project.
 
 The systemd router wakes a local project worker on demand, probes project
 readiness over hybrid TLS, and suspends idle workers after routed

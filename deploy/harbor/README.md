@@ -22,8 +22,43 @@ PYTHONPATH=./sdk/python python3.15 deploy/harbor/route.py --systemd \
 The controller confirms the unit's process state and the router checks
 authenticated database readiness before forwarding requests. The
 [scale-to-zero evidence](../../docs/SCALE_TO_ZERO.md) records the independent
-storage drill for a cross-host transfer. Automatic fleet placement and a
-distributed fencing authority remain future work.
+storage drill for a cross-host transfer.
+
+## Private fleet controller
+
+Run the router with `--fleet` for projects whose storage provider can fence
+one worker and attach the same volume to another. Provision a single
+controller with durable local storage for its private lock and state directory.
+The router selects `preferred_worker` on first allocation and wakes the
+recorded owner thereafter. To move a project, drain the router, then run
+`python3 deploy/harbor/fleet_lifecycle.py project.json ./harbor-locks move beta`
+and restart the router. Use `status` to inspect a pending transfer.
+
+```json
+{
+  "project":"library",
+  "workers":{"alpha":"10.0.0.2","beta":"10.0.0.3"},
+  "provider":"/usr/local/libexec/emda-storage-provider",
+  "max_volume_bytes":5000000000,
+  "timeout_seconds":60
+}
+```
+
+The controller sends JSON on stdin with `project`, `action`, `worker`,
+`epoch`, and `previous`. The trusted provider returns JSON with `owner`,
+`epoch`, and boolean `active`. A `claim` must independently verify the
+previous owner and revoke its write access before confirming exclusive
+placement at the new epoch. It must leave the replacement stopped.
+An `ensure` starts only the confirmed owner and a `sleep` confirms that
+the worker stopped with placement intact. The provider must handle
+duplicates and reject old epochs. A network failure alone cannot prove
+fencing. The controller saves transfer intent before issuing a claim
+and retries the same epoch after a lost response. The controller
+privately probes the selected worker over authenticated TLS before routing.
+
+The Raspberry Pi to AtlasServer test used a dedicated NBD test provider on
+RyzenServer. A production provider and controller failover still require
+qualification on the production storage topology.
 
 ## Optional EC2/EBS controller
 

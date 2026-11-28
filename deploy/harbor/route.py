@@ -20,6 +20,7 @@ import threading
 import time
 
 from ebs_lifecycle import EbsProject, LifecycleError, aws_call, load_config, lock_volume
+from fleet_lifecycle import FleetProject, call_provider, load_config as load_fleet_config
 
 
 class SystemdProject:
@@ -347,7 +348,9 @@ def main():
     parser.add_argument("route", type=Path)
     parser.add_argument("socket", type=Path)
     parser.add_argument("lock_directory", type=Path)
-    parser.add_argument("--systemd", action="store_true", help="manage a local emda-server@ unit")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--systemd", action="store_true", help="manage a local emda-server@ unit")
+    mode.add_argument("--fleet", action="store_true", help="manage a project across a private fleet")
     args = parser.parse_args()
     try:
         if args.systemd:
@@ -356,6 +359,12 @@ def main():
             lock_key = f"systemd-{config['project']}"
             limit = config["max_volume_bytes"]
             workers = ["local"]
+        elif args.fleet:
+            config = load_fleet_config(args.project)
+            project = FleetProject(config, args.lock_directory, call_provider(config["provider"]))
+            lock_key = f"fleet-{config['project']}"
+            limit = config["max_volume_bytes"]
+            workers = config["workers"]
         else:
             config = load_config(args.project)
             project = EbsProject(config, aws_call(config["region"]))
