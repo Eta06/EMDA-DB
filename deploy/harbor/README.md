@@ -409,6 +409,52 @@ blocklisting it. The replacement storage claim remains gated until
 both actions succeed. A production host-fencer must be provisioned for
 the site's hypervisor or hardware management interface.
 
+#### Fence a physical gateway with Redfish
+
+Run [redfish_host_fencer.py](redfish_host_fencer.py) on the independent
+storage control host. Use one mapping per dedicated gateway. The
+configuration file and BMC credential file must be owned by the
+service identity, mode 0600 and singly linked.
+
+```json
+{
+  "project": "library",
+  "workers": {
+    "alpha": {
+      "origin": "https://library-alpha-bmc.example.internal",
+      "system": "/redfish/v1/Systems/1",
+      "uuid": "d89cdee0-9080-4fdc-964b-1a03b02b0bc6",
+      "ca_file": "/etc/emda/harbor/bmc-ca.pem",
+      "credentials_file": "/etc/emda/harbor/library-alpha-bmc.json"
+    }
+  }
+}
+```
+
+The credential file contains `username` and `password` for a BMC
+identity authorized to read that system resource and invoke its reset
+action. The BMC certificate must identify the configured origin in its
+subject alternative names. Set the physical system's power-restore policy
+to `AlwaysOff` and restrict all other power-on paths to deliberate
+readmission. Test the actual BMC and power policy on a dedicated spare
+gateway before enabling production failover.
+
+Use a trusted executable wrapper for `--host-fencer` on the Ceph
+retirement helper:
+
+```sh
+#!/bin/sh
+exec python3 /opt/emda/harbor/redfish_host_fencer.py \
+  /etc/emda/harbor/library-redfish.json --timeout 20
+```
+
+Allow time for both the BMC operation and Ceph retirement in the outer
+claim deadline. The wrapper validates the physical system's URI and UUID
+before sending `ForceOff`, then requires two authenticated `Off` readings.
+It can recover a lost reset reply by polling. A timeout, different system
+identity, redirect or incompatible power policy leaves the claim pending.
+See the [Redfish ComputerSystem schema and power enums](https://redfish.dmtf.org/schemas/v1/DSP0268_2025.3.html).
+
 ## Optional EC2/EBS controller
 
 The operator controller runs `status`, `sleep`, `wake` and `move` for a
