@@ -5,13 +5,16 @@ use crate::{
 };
 use serde::{Deserialize, Serialize};
 use std::ffi::OsStr;
-use std::fs::{DirBuilder, File, OpenOptions};
-use std::io::{self, Write};
+use std::fs::{DirBuilder, File};
+use std::io;
 use std::os::unix::fs::DirBuilderExt;
 use std::path::{Path, PathBuf};
 
 const WITNESS: &[u8] = b"\0emda.kv-shard.v1";
 const PAGE_ENTRIES: usize = 64;
+
+mod catchup;
+pub use catchup::{ReshardAdvance, advance_checkpoints, require_servable};
 
 /// The immutable placement of one shard.
 #[derive(Clone, Deserialize, Serialize, PartialEq, Eq)]
@@ -131,12 +134,11 @@ struct Source {
     checkpoint: Option<CheckpointBoundary>,
 }
 
-fn open_source(
+fn open_shard_stores(
     directory: &Path,
     key: Option<&[u8; 32]>,
-    count: usize,
     options: &ReshardOptions,
-) -> io::Result<Source> {
+) -> io::Result<(Store, Store)> {
     let data_path = directory.join("data");
     let sql_path = directory.join("sql");
     for path in [&data_path, &sql_path] {
@@ -146,6 +148,19 @@ fn open_source(
     }
     let store = options.open_store(&data_path, key)?;
     let sql = options.open_store(&sql_path, key)?;
+    if !sql.scan(None, None, 1)?.is_empty() {
+        return Err(invalid("KV shard SQL store must be empty"));
+    }
+    Ok((store, sql))
+}
+
+fn open_source(
+    directory: &Path,
+    key: Option<&[u8; 32]>,
+    count: usize,
+    options: &ReshardOptions,
+) -> io::Result<Source> {
+    let (store, sql) = open_shard_stores(directory, key, options)?;
     let shard = KvShard::read(&store)?
         .filter(|shard| {
             shard.valid()
@@ -153,9 +168,6 @@ fn open_source(
                 && usize::from(shard.count) == count
         })
         .ok_or_else(|| invalid("KV reshard source layout does not match"))?;
-    if !sql.scan(None, None, 1)?.is_empty() {
-        return Err(invalid("KV shard SQL store must be empty"));
-    }
     Ok(Source {
         shard,
         store,
@@ -184,7 +196,8 @@ pub struct ReshardCheckpoint {
     pub archive_key: zeroize::Zeroizing<[u8; 32]>,
 }
 
-#[derive(Serialize)]
+#[derive(Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 struct CheckpointBoundary {
     index: u16,
     data_log_bytes: u64,
@@ -233,10 +246,10 @@ fn write_group(store: &Store, operations: &[BatchOperation<'_>]) -> io::Result<(
         return store.write_batch(operations);
     }
     for operation in operations {
-        let BatchOperation::Put { key, value } = *operation else {
-            unreachable!("reshard only copies live values");
-        };
-        store.put(key, value)?;
+        match *operation {
+            BatchOperation::Put { key, value } => store.put(key, value)?,
+            BatchOperation::Delete { key } => store.delete(key)?,
+        }
     }
     Ok(())
 }
@@ -310,7 +323,7 @@ pub fn prepare_checkpoints(
             index: source.shard.index,
             data_log_bytes,
             sql_log_bytes,
-            manifest_sha256: digest.iter().map(|byte| format!("{byte:02x}")).collect(),
+            manifest_sha256: catchup::hex_digest(&digest),
         });
         sources.push(source);
     }
@@ -337,15 +350,11 @@ fn validate_preparation<'a, 'b>(
     Ok(parent)
 }
 
-fn prepare_verified(
-    mut sources: Vec<Source>,
-    destination: &Path,
-    parent: &Path,
+fn make_targets(
+    stage: &Stage,
     options: &ReshardOptions,
     destination_key: Option<&[u8; 32]>,
-) -> io::Result<u64> {
-    order_sources(&mut sources)?;
-    let mut stage = Stage::directory(parent)?;
+) -> io::Result<Vec<Destination>> {
     let count = options.destination_shards;
     let mut targets = Vec::with_capacity(usize::from(count));
     for index in 0..count {
@@ -364,7 +373,20 @@ fn prepare_verified(
         sql.close_private_store()?;
         targets.push(Destination { shard, path, store });
     }
+    Ok(targets)
+}
 
+fn prepare_verified(
+    mut sources: Vec<Source>,
+    destination: &Path,
+    parent: &Path,
+    options: &ReshardOptions,
+    destination_key: Option<&[u8; 32]>,
+) -> io::Result<u64> {
+    order_sources(&mut sources)?;
+    let stage = Stage::directory(parent)?;
+    let count = options.destination_shards;
+    let targets = make_targets(&stage, options, destination_key)?;
     let mut expected = 0;
     for source in &sources {
         scan(&source.store, |page| {
@@ -386,6 +408,11 @@ fn prepare_verified(
         })?;
     }
 
+    let boundaries: Vec<_> = sources
+        .iter_mut()
+        .filter_map(|source| source.checkpoint.take())
+        .collect();
+    let mut target_proofs = Vec::new();
     let mut verified = 0;
     for Destination { shard, path, store } in targets {
         store.close_private_store()?;
@@ -408,37 +435,42 @@ fn prepare_verified(
             }
             Ok(())
         })?;
-        data.close_private_store()?;
-        sql.close_private_store()?;
-        for directory in [&path.join("data"), &path.join("sql"), &path] {
-            File::open(directory)?.sync_all()?;
+        if !boundaries.is_empty() {
+            target_proofs.push(catchup::shard_proof(
+                &data,
+                &sql,
+                destination_key.expect("checkpoint destinations use a native key"),
+                options.max_log_bytes_per_shard,
+            )?);
         }
+        sync_target(&path, data, sql)?;
     }
     if expected != verified {
         return Err(invalid("KV reshard destination is missing keys"));
     }
-    let boundaries: Vec<_> = sources
-        .iter()
-        .filter_map(|source| source.checkpoint.as_ref())
-        .collect();
     if !boundaries.is_empty() {
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(stage.path().join("reshard-checkpoints.json"))?;
-        serde_json::to_writer(
-            &mut file,
-            &serde_json::json!({
-                "version": 1,
-                "source_layout": options.source_layout,
-                "destination_layout": options.destination_layout,
-                "destination_shards": count,
-                "sources": boundaries,
-            }),
+        catchup::write_proof(
+            stage.path(),
+            options,
+            boundaries,
+            target_proofs,
+            destination_key.expect("checkpoint destinations use a native key"),
         )?;
-        file.write_all(b"\n")?;
-        file.sync_all()?;
     }
+    publish_reshard(stage, destination, parent)?;
+    Ok(verified)
+}
+
+fn sync_target(path: &Path, data: Store, sql: Store) -> io::Result<()> {
+    data.close_private_store()?;
+    sql.close_private_store()?;
+    for directory in [&path.join("data"), &path.join("sql"), path] {
+        File::open(directory)?.sync_all()?;
+    }
+    Ok(())
+}
+
+fn publish_reshard(mut stage: Stage, destination: &Path, parent: &Path) -> io::Result<()> {
     File::open(stage.path())?.sync_all()?;
     stage.publish(destination)?;
     File::open(parent)
@@ -450,5 +482,5 @@ fn prepare_verified(
             )
         })?;
     stage.publication_synchronized();
-    Ok(verified)
+    Ok(())
 }

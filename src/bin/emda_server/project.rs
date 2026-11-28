@@ -590,8 +590,11 @@ impl ProjectStorage {
     fn open_stores(&self, deadline: Option<Instant>) -> io::Result<Arc<ProjectStores>> {
         check_wake_deadline(deadline)?;
         // Revalidate on every wake. Project files are never supplied by a request.
-        ensure_private_directory(self.directory.parent().expect("project has a data root"))?;
+        let root = self.directory.parent().expect("project has a data root");
+        ensure_private_directory(root)?;
+        kv_shard::require_servable(root)?;
         ensure_private_directory(&self.directory)?;
+        kv_shard::require_servable(&self.directory)?;
         if let Some(volume) = &self.volume {
             volume.verify(&self.directory)?;
         }
@@ -730,6 +733,7 @@ impl Config {
             return Err(config_error("invalid server limits").into());
         }
         ensure_private_directory(&self.data_root)?;
+        kv_shard::require_servable(&self.data_root)?;
 
         let mut project_ids = HashSet::new();
         for spec in &self.projects {
@@ -861,6 +865,7 @@ impl Config {
         }
 
         for (spec, directory, volume) in &layouts {
+            kv_shard::require_servable(directory)?;
             for path in [
                 directory.to_owned(),
                 directory.join("data"),

@@ -271,6 +271,99 @@ pub(crate) fn restore_staged_checkpoint(
     ))
 }
 
+/// A pair of authenticated checkpoints from one retained archive lineage.
+/// Suffix visits stay private until both members and boundaries are verified.
+#[cfg(feature = "server")]
+pub(crate) struct ProjectCheckpointSuffix {
+    pub(crate) base_offsets: [u64; 2],
+    pub(crate) base_digest: [u8; 32],
+    pub(crate) head_offsets: [u64; 2],
+    pub(crate) head_digest: [u8; 32],
+}
+
+#[cfg(feature = "server")]
+pub(crate) fn visit_project_checkpoint_suffix(
+    base: &Path,
+    head: &Path,
+    archive_key: &[u8; 32],
+    limits: FullLogRestoreLimits,
+    mut visit: impl FnMut(&crate::log::Log, &[u8], Option<crate::log::ValueLocation>) -> io::Result<()>,
+) -> io::Result<ProjectCheckpointSuffix> {
+    let base_manifest = read_manifest(base, archive_key)?;
+    let head_manifest = read_manifest(head, archive_key)?;
+    let mut base_offsets = [0; 2];
+    let mut head_offsets = [0; 2];
+    // Validate the SQL lane first. A KV migration cannot propagate SQL writes.
+    for index in [1, 0] {
+        let (reader, archive) =
+            open_archive(&head.join(format!("{}.emda", MEMBERS[index])), archive_key)?;
+        let base = decode_info(&base_manifest, index);
+        let head = decode_info(&head_manifest, index);
+        let Some(delta) = head.log_len.checked_sub(base.log_len) else {
+            return Err(record::invalid_data(
+                "checkpoint suffix cannot go backwards",
+            ));
+        };
+        if base.log_len < crate::witness::LOG_HEADER_SIZE as u64
+            || head.log_len > archive.log_len
+            || limits.max_log_bytes.is_some_and(|cap| head.log_len > cap)
+        {
+            return Err(record::invalid_data(
+                "checkpoint suffix boundaries are outside limits",
+            ));
+        }
+        // Bound verification of the complete archive, hashing through the
+        // head, and value reads from the suffix.
+        super::check_scan_limit(
+            archive
+                .log_len
+                .checked_add(head.log_len)
+                .and_then(|sum| sum.checked_add(delta)),
+            limits.max_log_scan_bytes,
+            "checkpoint suffix exceeds configured scan byte limit",
+        )?;
+        let log =
+            crate::log::Log::verify_io_digest(Box::new(reader), archive.log_len, &archive.digest)?;
+        if log.is_legacy() {
+            return Err(record::invalid_data(
+                "checkpoint suffix requires a witnessed archive",
+            ));
+        }
+        let mut digest = Sha256::new();
+        log.visit_records_with_digest(0, base.log_len, base.log_len, &mut digest, |_, _| Ok(()))?;
+        if <[u8; 32]>::from(digest.clone().finalize()) != base.digest {
+            return Err(record::invalid_data(
+                "base checkpoint is not a prefix of head archive",
+            ));
+        }
+        if delta != 0 {
+            if index == 1 {
+                return Err(record::invalid_data("KV shard SQL checkpoint changed"));
+            }
+            log.visit_records_with_digest(
+                base.log_len,
+                head.log_len,
+                head.log_len,
+                &mut digest,
+                |key, location| visit(&log, &key, location),
+            )?;
+        }
+        if <[u8; 32]>::from(digest.finalize()) != head.digest {
+            return Err(record::invalid_data(
+                "head checkpoint is not a prefix of head archive",
+            ));
+        }
+        base_offsets[index] = base.log_len;
+        head_offsets[index] = head.log_len;
+    }
+    Ok(ProjectCheckpointSuffix {
+        base_offsets,
+        base_digest: Sha256::digest(base_manifest).into(),
+        head_offsets,
+        head_digest: Sha256::digest(head_manifest).into(),
+    })
+}
+
 fn restore_project(
     source: &Path,
     checkpoint: Option<&Path>,

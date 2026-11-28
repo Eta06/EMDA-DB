@@ -532,13 +532,45 @@ checkpoint. Private temporary stores and the final shards are encrypted
 with the destination key. Budget space for both sets of stores.
 `reshard-checkpoints.json` is published with the verified shards and
 records the data and SQL offsets and SHA-256 of the authenticated
-manifest for each source index. Keep the original manifests to confirm
-the recorded boundaries.
+manifest for each source index. The proof also seals the exact contents
+of every replacement store with the destination key. Keep the original
+manifests for catch-up. Regenerate an older version 1 base with
+`kv-reshard-checkpoints` to obtain a sealed version 2 proof.
 
-Treat the result as a base copy. Keep ingress on the old layout.
-The new layout can take traffic only after later writes have caught up
-and the old writers have been fenced. Use the offline procedure above
-for a supported cutover today.
+### Catch up a checkpoint-based KV layout
+
+Retain a newer checkpoint for each source while the old workers
+serve. A source without a newer checkpoint can repeat its current
+checkpoint. Add `base_layout_directory` pointing at the last prepared
+generation. Use the same `options`, `destination_store_key_file` and
+`max_scan_bytes_per_store` fields as the base plan. Each `sources`
+entry identifies an original shard and its two checkpoint directories:
+
+```json
+{
+  "index": 0,
+  "base_checkpoint_directory": "/srv/checkpoints/shard-000/01795905600000000000",
+  "checkpoint_directory": "/srv/checkpoints/shard-000/01795905630000000000",
+  "archive_key_file": "/etc/emda/archive-000.key"
+}
+```
+
+```sh
+emda-server kv-reshard-catch-up /etc/emda/events-advance.json /srv/events-v2-next
+```
+
+The command checks the sealed base and verifies both checkpoint hashes
+against the same authenticated archive history. It replays KV puts and
+deletes through the newer boundary, including mutations encoded in
+source batches. It rejects placement changes and SQL log advances.
+The original generation stays available for retry. The catch-up job
+copies its live values into a new private generation before applying
+the suffix. Budget space for both generations.
+
+The server rejects checkpoint-based generations while cutover is pending.
+Keep ingress on the old layout and preserve the cutover marker on each
+replacement shard. Use the offline procedure above for supported
+cutover today.
 
 ## Admission and storage limits
 
