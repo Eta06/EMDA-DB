@@ -589,6 +589,27 @@ on a verifier with access to the key. The command authenticates frames
 and validates the complete log, then reports its verified logical size.
 Use a restore drill to also verify the target filesystem and runtime.
 
+### Restore to an archived record boundary
+
+Capture and retain the logical log length from a verified earlier archive.
+Use that length with a later archive of the same append-only log lineage.
+The cutoff includes records ending at that byte and must land on a
+complete record boundary. A multi-key batch is recovered in full or
+excluded in full.
+
+```sh
+emda-server encrypted-verify ./earlier.emda ./archive.key 67108864
+emda-server encrypted-restore-at ./later.emda ./recovered-data \
+  ./archive.key ./new-store.key "$log_end_bytes" 268435456
+```
+
+The command authenticates and validates the entire later archive,
+then restores the selected prefix to a fresh native encrypted store.
+The scan budget counts the entire archive's logical log plus three
+passes over the selected prefix. The operator selects the cutoff for
+one store. Coordinated recovery across KV/document and SQL stores,
+wall-clock selection and live replication remain separate work.
+
 ### Encrypt a standalone checkpoint
 
 To export an encrypted index checkpoint without a plaintext staging file,

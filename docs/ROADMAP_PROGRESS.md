@@ -4,19 +4,18 @@ The project aim covers all eight [roadmap steps](ROADMAP.md). The current
 validation sequence prioritizes the macOS and Linux baseline, durable
 storage and bounded recovery, and document correctness. One physical power
 cut has been performed on one configuration, a Raspberry Pi 5 with NVMe on
-ext4, during acknowledged atomic writes. An off-host restore of an ordinary
-`Store` backup has been demonstrated. Other configurations, boundaries and
-backup modes have not been tested.
+ext4, during acknowledged atomic writes. Off-host restores of both an
+ordinary `Store` backup and an encrypted archive have been demonstrated.
 
 | Step | Area | Progress | Basis and remaining evidence |
 | --- | --- | ---: | --- |
 | 1 | Correctness and foundations | 100% | 120 of 120 milestone items. Includes the contract audit of Harbor acknowledgement, rejection, unknown outcomes, and worker handoff. Contract alignment remains a standing requirement. |
 | 2 | Durable storage and core operations | 100% | 183 of 183 milestone items. AtlasServer verified bounded maintenance and restore on the worker volume. RyzenServer independently enforced a backup capacity and restored an authenticated archive from AtlasServer. AydinServer verified the dedicated authority capacity and remount behavior. |
 | 3 | Document model and queries | 100% | 116 of 116 milestone items. Authenticated document operations, cross-project denial, OS isolation and document recovery after a fenced worker transfer are verified. |
-| 4 | Embedded SQL subset | 100% | The four [SQL milestone](ROADMAP.md#priority-3-relational-and-sql-interfaces) areas are covered for the [documented subset](SQL_SUBSET.md): typed CRUD and planning; joins, aggregates, indexes, transactions and diagnostics with bounded cost-based access selection; schema migrations and scalar/composite referential actions; and derived tables, bounded recursive CTEs and immediate outer-row correlation. Wider SQL grammar, further optimizer work and network service are future work. |
+| 4 | Embedded SQL subset | 100% | The four [SQL milestone](ROADMAP.md#priority-3-relational-and-sql-interfaces) areas are covered for the [documented subset](SQL_SUBSET.md): typed CRUD and planning; joins, aggregates, indexes, transactions and diagnostics with bounded cost-based access selection; schema migrations and scalar/composite referential actions; and derived tables, bounded recursive CTEs and immediate outer-row correlation. Wider SQL grammar and further optimizer work remain open. |
 | 5 | Secure service and project isolation | 100% | The documented service exit criteria passed. AtlasServer verified sleep/wake, separate users and credentials, cgroups, ingress admission and full-volume isolation. The [fleet drill](SCALE_TO_ZERO.md#multi-host-ownership-contract) fenced the Raspberry Pi writer and recovered acknowledged KV, document and SQL data on AtlasServer. The controller recovered a pending claim after a process kill. Qualification of a production HA topology is tracked in Step 7. |
 | 6 | Performance and scalability | 60% | The comparative benchmark milestone has evidence. Profiling, durable group commit, hardware acceleration and scheduling each have partial evidence. Full workload and project-level scaling remain open. |
-| 7 | Replication and operations | 20% | Local backup and restore, and offline format upgrades and imports, partially cover two of five milestones. The encrypted CLI now supports backup and restore byte budgets. Replication, failover, point-in-time recovery and rolling upgrades remain open. |
+| 7 | Replication and operations | 20% | Local and off-host restore, and offline format upgrades and imports, partially cover two of five milestones. Encrypted recovery can select a single store's exact archived record boundary. Replication, coordinated or wall-clock recovery, production failover and rolling upgrades remain open. |
 | 8 | Broader features and tooling | 10% | Query-plan explanations and recovery guidance partially cover one of five proposed differentiators. Recommendations, migration analysis and resource-aware tooling remain open. |
 
 Steps 1–3 count checked bullets in the [foundation and storage](FOUNDATION_FOLLOW_UP.md)

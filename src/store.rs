@@ -1131,6 +1131,32 @@ impl Store {
                 limits,
                 archive_key,
                 store_key,
+                None,
+                tracker,
+            )
+        })
+    }
+
+    /// Restores through an exact logical record boundary from an authenticated
+    /// witnessed archive. The whole archive is verified before publication.
+    /// The native encrypted destination receives a fresh log identity.
+    #[cfg(feature = "encrypted-backup")]
+    pub fn restore_native_encrypted_at(
+        source: impl AsRef<Path>,
+        destination: impl AsRef<Path>,
+        archive_key: &[u8; 32],
+        store_key: &[u8; 32],
+        log_end: u64,
+        limits: crate::FullLogRestoreLimits,
+    ) -> Result<(), crate::PublicationFailure> {
+        crate::publication_outcome::track(|tracker| {
+            backup::encrypted::restore_native(
+                source.as_ref(),
+                destination.as_ref(),
+                limits,
+                archive_key,
+                store_key,
+                Some(log_end),
                 tracker,
             )
         })

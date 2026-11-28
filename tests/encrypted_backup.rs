@@ -146,6 +146,73 @@ fn encrypted_backup_round_trip_and_authentication_cover_multiple_frames() {
     assert!(!rejected.exists());
 }
 
+#[test]
+fn encrypted_restore_at_verifies_the_whole_archive_and_requires_a_record_boundary() {
+    use database_engine::BatchOperation;
+
+    let root = tempfile::tempdir().unwrap();
+    let source = root.path().join("source");
+    let before = root.path().join("before");
+    let full = root.path().join("full");
+    let output = root.path().join("restored");
+    let archive_key = [71; 32];
+    let store_key = [72; 32];
+    let store = Store::open(&source).unwrap();
+    store.put(b"prior", b"acknowledged").unwrap();
+    store
+        .backup_encrypted_detailed(&before, &archive_key, Default::default())
+        .unwrap();
+    let end = Store::verify_encrypted_backup(&before, &archive_key, u64::MAX).unwrap();
+    store
+        .write_batch(&[
+            BatchOperation::Put {
+                key: b"prior",
+                value: b"updated",
+            },
+            BatchOperation::Put {
+                key: b"later",
+                value: &vec![0x61; 128 * 1024],
+            },
+        ])
+        .unwrap();
+    store
+        .backup_encrypted_detailed(&full, &archive_key, Default::default())
+        .unwrap();
+    let full_len = Store::verify_encrypted_backup(&full, &archive_key, u64::MAX).unwrap();
+    let restore = |archive: &std::path::Path, boundary, scan_limit| {
+        Store::restore_native_encrypted_at(
+            archive,
+            &output,
+            &archive_key,
+            &store_key,
+            boundary,
+            FullLogRestoreLimits {
+                max_log_bytes: Some(boundary),
+                max_log_scan_bytes: scan_limit,
+            },
+        )
+    };
+    assert!(restore(&full, end, Some(full_len + 3 * end - 1)).is_err());
+    assert!(restore(&full, full_len - 1, None).is_err());
+    assert!(restore(&full, full_len + 1, None).is_err());
+    let corrupt = root.path().join("corrupt");
+    let mut bytes = fs::read(&full).unwrap();
+    let offset = bytes.len() - 49;
+    bytes[offset] ^= 1;
+    fs::write(&corrupt, bytes).unwrap();
+    assert!(restore(&corrupt, end, None).is_err());
+    assert!(!output.exists());
+    restore(&full, end, Some(full_len + 3 * end)).unwrap();
+    let restored =
+        Store::open_encrypted_with_limits(&output, &store_key, Default::default()).unwrap();
+    assert_eq!(
+        restored.get(b"prior").unwrap(),
+        Some(b"acknowledged".to_vec())
+    );
+    assert_eq!(restored.get(b"later").unwrap(), None);
+    restored.put(b"new", b"after recovery").unwrap();
+}
+
 #[cfg(feature = "server")]
 #[test]
 fn operator_commands_require_private_key_file_and_restore_an_actual_store() {
@@ -233,6 +300,23 @@ fn operator_commands_require_private_key_file_and_restore_an_actual_store() {
         Store::open(&destination).unwrap().get(b"probe").unwrap(),
         Some(b"value".to_vec())
     );
+    let encrypted_destination = root.path().join("restored-at");
+    let log_end = report["verified_log_bytes"].as_u64().unwrap();
+    let restored_at = Command::new(env!("CARGO_BIN_EXE_emda-server"))
+        .arg("encrypted-restore-at")
+        .arg(&archive)
+        .arg(&encrypted_destination)
+        .arg(&key)
+        .arg(&key)
+        .arg(log_end.to_string())
+        .arg((4 * log_end).to_string())
+        .output()
+        .unwrap();
+    assert!(restored_at.status.success(), "{restored_at:?}");
+    let reopened =
+        Store::open_encrypted_with_limits(&encrypted_destination, &[62; 32], Default::default())
+            .unwrap();
+    assert_eq!(reopened.get(b"probe").unwrap(), Some(b"value".to_vec()));
 }
 
 #[test]

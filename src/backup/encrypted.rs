@@ -317,6 +317,7 @@ pub(crate) fn restore_native(
     limits: FullLogRestoreLimits,
     archive_key: &[u8; 32],
     store_key: &[u8; 32],
+    end: Option<u64>,
     tracker: &Tracker,
 ) -> io::Result<()> {
     let parent = available_parent_directory(destination)?;
@@ -327,12 +328,15 @@ pub(crate) fn restore_native(
         reader.read_exact_at(&mut magic, 0)?;
     }
     let legacy = &magic != crate::witness::LOG_MAGIC && &magic != crate::metadata_witness::MAGIC;
-    let restored_len = info.log_len
-        + if legacy {
-            crate::witness::LOG_HEADER_SIZE as u64
-        } else {
-            0
-        };
+    let header_size = crate::witness::LOG_HEADER_SIZE as u64;
+    if end.is_some_and(|end| legacy || end < header_size || end > info.log_len) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "restore point requires a boundary within a witnessed archive",
+        ));
+    }
+    let source_len = end.unwrap_or(info.log_len);
+    let restored_len = source_len + if legacy { header_size } else { 0 };
     if limits
         .max_log_bytes
         .is_some_and(|limit| restored_len > limit)
@@ -342,17 +346,27 @@ pub(crate) fn restore_native(
             "restored log exceeds configured limit",
         ));
     }
+    let verification_passes = if end.is_some() { 2 } else { 1 };
     check_scan_limit(
-        info.log_len
-            .checked_mul(2)
+        source_len
+            .checked_mul(verification_passes)
+            .and_then(|bytes| bytes.checked_add(info.log_len))
             .and_then(|bytes| bytes.checked_add(restored_len)),
         limits.max_log_scan_bytes,
         "native encrypted restore exceeds configured scan byte limit",
     )?;
     let source = Log::verify_io_digest(Box::new(reader), info.log_len, &info.digest)?;
+    let digest = match end {
+        Some(end) => {
+            let mut digest = Sha256::new();
+            source.visit_records_with_digest(0, end, end, &mut digest, |_, _| Ok(()))?;
+            digest.finalize().into()
+        }
+        None => info.digest,
+    };
     let mut stage = staging::Stage::directory(parent)?;
     let mut lock = super::StagingLock::create(stage.path())?;
-    Log::write_encrypted_restore(stage.path(), &source, info.log_len, &info.digest, store_key)?;
+    Log::write_encrypted_restore(stage.path(), &source, source_len, &digest, store_key)?;
     lock.file.sync_all()?;
     directory::sync_existing(stage.path())?;
     lock.release()?;

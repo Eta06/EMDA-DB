@@ -20,6 +20,37 @@ pub fn verify(args: &[OsString]) -> Result<(), Box<dyn std::error::Error>> {
     Ok(())
 }
 
+pub fn restore_at(args: &[OsString]) -> Result<(), Box<dyn std::error::Error>> {
+    let [
+        source,
+        destination,
+        archive_key,
+        store_key,
+        log_end,
+        max_scan_bytes,
+    ] = args
+    else {
+        return Err(io::Error::other(
+            "usage: emda-server encrypted-restore-at <archive> <destination> <archive-key> <store-key> <log-end-bytes> <max-scan-bytes>",
+        ).into());
+    };
+    let archive_key = load_key(Path::new(archive_key))?;
+    let store_key = load_key(Path::new(store_key))?;
+    let log_end = parse_bytes(log_end)?;
+    Store::restore_native_encrypted_at(
+        source,
+        destination,
+        &archive_key,
+        &store_key,
+        log_end,
+        FullLogRestoreLimits {
+            max_log_bytes: Some(log_end),
+            max_log_scan_bytes: Some(parse_bytes(max_scan_bytes)?),
+        },
+    )?;
+    Ok(())
+}
+
 pub fn run(args: &[OsString], command: &OsStr) -> Result<(), Box<dyn std::error::Error>> {
     let [source, destination, key_path, options @ ..] = args else {
         return Err(io::Error::other("usage: emda-server encrypted-backup|encrypted-restore|encrypted-checkpoint <source> <destination> <key-file> [--store-key-file <file>] [--max-file-bytes <bytes> | --max-log-bytes <bytes>] [--max-log-scan-bytes <bytes>]").into());
