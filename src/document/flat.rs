@@ -200,14 +200,29 @@ impl<'a> Cursor<'a> {
     /// A number in strict JSON grammar.
     fn number(&mut self) -> Option<FlatScalar<'a>> {
         let start = self.pos;
-        let _ = self.eat(b'-');
+        let negative = self.eat(b'-').is_some();
+        let digit_start = self.pos;
+        let mut magnitude = 0_i64;
         match self.bytes.get(self.pos)? {
             b'0' => self.pos += 1,
             b'1'..=b'9' => {
-                self.digits();
+                // Up to 18 digits always fit i64. Accumulate them as we
+                // recognize the integer part, rather than rescanning it.
+                for &byte in self.bytes[digit_start..].iter().take(18) {
+                    let digit = byte.wrapping_sub(b'0');
+                    if digit > 9 {
+                        break;
+                    }
+                    magnitude = magnitude * 10 + i64::from(digit);
+                    self.pos += 1;
+                }
+                if self.pos - digit_start == 18 {
+                    self.digits();
+                }
             }
             _ => return None,
         }
+        let digits = self.pos - digit_start;
         let mut integer = true;
         if self.eat(b'.').is_some() {
             integer = false;
@@ -225,24 +240,18 @@ impl<'a> Cursor<'a> {
                 return None;
             }
         }
+        if integer && digits <= 18 {
+            // serde_json keeps the sign of "-0" by decoding it as a float.
+            return Some(if negative && magnitude == 0 {
+                FlatScalar::Float(-0.0)
+            } else if negative {
+                FlatScalar::Int(-magnitude)
+            } else {
+                FlatScalar::Int(magnitude)
+            });
+        }
         let text = &self.text[start..self.pos];
         if integer {
-            // serde_json reads "-0" as the float -0.0, not the integer 0.
-            if text == "-0" {
-                return Some(FlatScalar::Float(-0.0));
-            }
-            // At most 18 digits always fit i64; sum them directly.
-            let digits = text.strip_prefix('-').unwrap_or(text);
-            if digits.len() <= 18 {
-                let magnitude = digits
-                    .bytes()
-                    .fold(0_i64, |sum, digit| sum * 10 + i64::from(digit - b'0'));
-                return Some(FlatScalar::Int(if text.len() == digits.len() {
-                    magnitude
-                } else {
-                    -magnitude
-                }));
-            }
             if let Ok(n) = text.parse::<i64>() {
                 return Some(FlatScalar::Int(n));
             }
@@ -490,6 +499,8 @@ mod tests {
             " { } ",
             r#"{"a":1}"#,
             r#"{"a":-0,"b":0,"c":-9223372036854775808,"d":9223372036854775807}"#,
+            r#"{"a":-999999999999999999,"b":999999999999999999,"c":1000000000000000000}"#,
+            r#"{"a":999999999999999999.5,"b":999999999999999999e-2}"#,
             r#"{"big":18446744073709551615,"over":18446744073709551616}"#,
             r#"{"f":1.5,"g":-2.25e-3,"h":1E10,"i":0.1,"j":123456789.123456789}"#,
             r#"{"f":2.2250738585072014e-308,"g":1.7976931348623157e308,"h":1e400}"#,

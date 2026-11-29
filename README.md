@@ -139,7 +139,7 @@ Progress on `main` on 2026-11-29, from [roadmap progress](docs/ROADMAP_PROGRESS.
 | 3 | Document model and queries | 100% |
 | 4 | Embedded SQL subset | 100% |
 | 5 | Secure service and project isolation | 100% |
-| 6 | Performance and scalability | 88% |
+| 6 | Performance and scalability | 89% |
 | 7 | Replication and operations | 100% |
 | 8 | Broader features and tooling | 99% |
 
@@ -174,6 +174,8 @@ The [TLS reply and close comparison](benchmarks/results/2026-11-29-tls-reply-clo
 measures socket writes, server CPU and peak memory when the reply and TLS close alert flush together.
 The [document allocation comparison](benchmarks/results/2026-11-29-document-key-allocation/README.md)
 reports allocation, CPU, peak RSS and a Raspberry Pi comparison with SQLite WAL/FULL.
+The [SQL integer decoding comparison](benchmarks/results/2026-11-29-sql-integer-decoding/README.md)
+measures warm analytical queries and process CPU and memory on macOS and Raspberry Pi.
 
 EMDA-DB supports embedded and client–server deployment. The server uses
 the EMDA protocol, and SQL follows the documented subset. The
