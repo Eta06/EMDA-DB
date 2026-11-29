@@ -108,14 +108,25 @@ impl ReusableScan {
     pub(super) fn visit(
         &self,
         table: &TableDef,
+        visit: impl FnMut(&[FlatScalar<'_>]) -> Result<ControlFlow<()>, SqlError>,
+    ) -> Result<(), SqlError> {
+        self.scan.visit_with_updates(table, &self.updates, visit)
+    }
+}
+
+impl PackedScan {
+    pub(super) fn visit_with_updates(
+        &self,
+        table: &TableDef,
+        updates: &[PackedUpdate],
         mut visit: impl FnMut(&[FlatScalar<'_>]) -> Result<ControlFlow<()>, SqlError>,
     ) -> Result<(), SqlError> {
-        if self.updates.is_empty() {
-            return self.scan.visit(table, visit);
+        if updates.is_empty() {
+            return self.visit(table, visit);
         }
-        let mut updates = self.updates.iter().peekable();
+        let mut updates = updates.iter().peekable();
         let mut stopped = false;
-        self.scan.visit(table, |slots| {
+        self.visit(table, |slots| {
             let FlatScalar::Int(id) = slots[table.primary_key_index] else {
                 unreachable!("integer primary key")
             };

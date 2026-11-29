@@ -675,6 +675,61 @@ mod packed_refresh_tests {
         }
     }
 
+    #[test]
+    fn rollover_merges_inserted_and_deleted_keys_in_primary_key_order() {
+        let root = tempfile::tempdir().unwrap();
+        let source = root.path().join("store");
+        let projection = root.path().join("events.pack");
+        let store = Store::open(&source).unwrap();
+        let db = SqlDatabase::new(DocumentDatabase::new(&store));
+        let canonical = SqlDatabase::new(DocumentDatabase::new(&store));
+        db.execute(
+            "CREATE TABLE events (id INTEGER PRIMARY KEY, n INTEGER NOT NULL)",
+            &[],
+        )
+        .unwrap();
+        for start in (0..1024).step_by(128) {
+            let rows = (start..start + 128)
+                .map(|id| format!("({id},1)"))
+                .collect::<Vec<_>>()
+                .join(",");
+            db.execute(&format!("INSERT INTO events VALUES {rows}"), &[])
+                .unwrap();
+        }
+        assert!(
+            db.enable_packed_scans("events", &projection, [51; 32])
+                .unwrap()
+        );
+        let first = std::fs::read(&projection).unwrap();
+        canonical
+            .execute("UPDATE events SET n=2 WHERE id<1023", &[])
+            .unwrap();
+        assert_eq!(sum(&db, "n"), 2047);
+        canonical
+            .execute("DELETE FROM events WHERE id=0", &[])
+            .unwrap();
+        canonical
+            .execute("INSERT INTO events VALUES (-1,9),(1024,10)", &[])
+            .unwrap();
+        let query = "SELECT id,n FROM events ORDER BY id";
+        let expected = canonical.execute(query, &[]).unwrap();
+        assert_eq!(db.execute(query, &[]).unwrap(), expected);
+        let updated = std::fs::read(&projection).unwrap();
+        assert_ne!(first, updated);
+        drop(canonical);
+        drop(db);
+        drop(store);
+
+        let store = Store::open(&source).unwrap();
+        let db = SqlDatabase::new(DocumentDatabase::new(&store));
+        assert!(
+            db.enable_packed_scans("events", &projection, [51; 32])
+                .unwrap()
+        );
+        assert_eq!(db.execute(query, &[]).unwrap(), expected);
+        assert_eq!(std::fs::read(&projection).unwrap(), updated);
+    }
+
     #[cfg(feature = "encrypted-backup")]
     #[test]
     fn encrypted_store_cannot_publish_a_plaintext_projection() {

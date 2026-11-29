@@ -6578,7 +6578,7 @@ enum Refresh {
 
 #[cfg(feature = "packed-sql")]
 fn refresh_packed_scan(
-    tx: &mut DocumentTransaction<'_, '_>,
+    tx: &DocumentTransaction<'_, '_>,
     prior: &super::packed_scan::ReusableScan,
     limits: &SqlLimits,
     cache: &SqlCache,
@@ -6602,7 +6602,7 @@ fn refresh_packed_scan(
         TailRefresh::Changes(changes) => changes,
         TailRefresh::Disable => return Ok(Refresh::Discard),
         TailRefresh::Rebuild(tail) => {
-            return rebuild_packed_scan(tx, prior, token, tail, limits, cache);
+            return rebuild_packed_scan(tx, prior, token, tail, None, limits, cache);
         }
     };
     let updates = if changes.ids.is_empty() {
@@ -6613,10 +6613,19 @@ fn refresh_packed_scan(
         };
         let mut merged: std::collections::BTreeMap<_, _> = prior.updates.iter().cloned().collect();
         merged.extend(next);
+        let merged: Vec<_> = merged.into_iter().collect();
         if merged.len() > super::packed_file::MAX_UPDATES {
-            return rebuild_packed_scan(tx, prior, token, changes.tail, limits, cache);
+            return rebuild_packed_scan(
+                tx,
+                prior,
+                token,
+                changes.tail,
+                Some(&merged),
+                limits,
+                cache,
+            );
         }
-        Arc::new(merged.into_iter().collect())
+        Arc::new(merged)
     };
     Ok(Refresh::Apply(
         super::packed_scan::ReusableScan {
@@ -6632,15 +6641,32 @@ fn refresh_packed_scan(
 
 #[cfg(feature = "packed-sql")]
 fn rebuild_packed_scan(
-    tx: &mut DocumentTransaction<'_, '_>,
+    tx: &DocumentTransaction<'_, '_>,
     prior: &super::packed_scan::ReusableScan,
     token: (u64, Option<crate::log::GenerationId>),
     tail: super::packed_file::VerifiedTail,
+    updates: Option<&[super::packed_scan::PackedUpdate]>,
     limits: &SqlLimits,
     cache: &SqlCache,
 ) -> Result<Refresh, SqlError> {
     let binding = tail.binding();
-    match build_packed_scan(tx, &prior.scan.table, limits, cache) {
+    let scan = match updates {
+        Some(updates)
+            if tx
+                .observe_packed_scan(&prior.scan.table, token)
+                .map_err(classify_io_error)? =>
+        {
+            let table = catalog::load_table_cached(tx, &prior.scan.table, cache.tables())?;
+            match repack_verified_rows(&table.def, &prior.scan, updates, limits) {
+                Err(SqlError::Io(error)) if error.kind() == io::ErrorKind::InvalidData => {
+                    build_packed_scan(tx, &prior.scan.table, limits, cache)
+                }
+                result => result,
+            }
+        }
+        _ => build_packed_scan(tx, &prior.scan.table, limits, cache),
+    };
+    match scan {
         Ok(scan) => Ok(Refresh::Apply(
             super::packed_scan::ReusableScan {
                 token,
@@ -6654,6 +6680,35 @@ fn rebuild_packed_scan(
         Err(SqlError::Bounds(_) | SqlError::Unsupported { .. }) => Ok(Refresh::Discard),
         Err(error) => Err(error),
     }
+}
+
+#[cfg(feature = "packed-sql")]
+fn repack_verified_rows(
+    table: &TableDef,
+    prior: &super::packed_scan::PackedScan,
+    updates: &[super::packed_scan::PackedUpdate],
+    limits: &SqlLimits,
+) -> Result<Arc<super::packed_scan::PackedScan>, SqlError> {
+    let mut builder = super::packed_scan::Builder::new(table)?;
+    let mut visited = 0;
+    prior.visit_with_updates(table, updates, |row| {
+        if visited == limits.max_visited_rows {
+            return Err(SqlError::Bounds(
+                "packed rebuild exceeds max_visited_rows".into(),
+            ));
+        }
+        visited += 1;
+        builder.push(|index| match row[index] {
+            FlatScalar::Int(value) => Ok(value),
+            FlatScalar::Bool(value) => Ok(i64::from(value)),
+            _ => Err(SqlError::Io(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "invalid packed rebuild column",
+            ))),
+        })?;
+        Ok(ControlFlow::Continue(()))
+    })?;
+    Ok(Arc::new(builder.finish()?))
 }
 
 #[cfg(feature = "packed-sql")]

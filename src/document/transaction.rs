@@ -178,17 +178,29 @@ impl<'a, 'store> DocumentTransaction<'a, 'store> {
         let Some(cached) = &self.reusable_scan else {
             return Ok(None);
         };
-        if !cached.scan.applies_to(collection) || self.read_budget.is_some() {
+        if !cached.scan.applies_to(collection) {
             return Ok(None);
         }
+        Ok(self
+            .observe_packed_scan(collection, cached.token)?
+            .then_some(cached))
+    }
+
+    #[cfg(feature = "packed-sql")]
+    pub(crate) fn observe_packed_scan(
+        &self,
+        collection: &str,
+        token: (u64, Option<crate::log::GenerationId>),
+    ) -> io::Result<bool> {
+        if self.read_budget.is_some() {
+            return Ok(false);
+        }
         let BackendTransaction::Ordinary(tx) = &self.backend else {
-            return Ok(None);
+            return Ok(false);
         };
         let after = key::collection(b'D', collection)?;
         let before = key::end(&after);
-        Ok(tx
-            .observe_packed_range(cached.token, &after, &before)?
-            .then_some(cached))
+        tx.observe_packed_range(token, &after, &before)
     }
 
     /// The logical work this request has admitted so far. Call it at the
