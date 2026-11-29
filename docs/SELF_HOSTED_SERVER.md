@@ -1143,8 +1143,8 @@ The transfer contains only the encrypted suffix. The leader currently
 replays its prefix to bind that suffix, and the follower rewrites a full
 archive. Segment shipping operates on one store and requires the same
 append-only lineage. A compaction or promotion that changes the source
-identity requires a new base archive. Coordinated multi-store
-replication and automated promotion remain open.
+identity requires a new base archive. A live project checkpoint binds
+the two independently followed stores for recovery.
 The AtlasServer-to-RyzenServer drill applied and restored a 249-byte
 segment containing one new write after a 3,935,637-byte base archive.
 
@@ -1238,8 +1238,9 @@ With a 280-byte segment cap, AtlasServer shipped two acknowledged
 writes in two pages. RyzenServer advanced to cursor 3,934,723 and
 confirmed both writes in the restored archive.
 
-Coordinated project cursors, automatic promotion and transport failover
-remain open.
+Each archive follower maintains its own durable cursor. Automatic
+promotion of archive followers and failover between replication
+transports remain open.
 
 ### Recover both live-followed stores at one checkpoint
 
@@ -1281,6 +1282,9 @@ project atomically. It fails if either archive is behind or diverges.
 In the AtlasServer-to-RyzenServer drill, both followers advanced past
 the live checkpoint. A fresh worker on RyzenServer opened the recovered
 project and returned the checkpoint's KV and SQL values.
+The [three-host fanout benchmark](../benchmarks/results/2026-11-29-replication-fanout/README.md)
+restored nine paired project copies and checked every expected KV,
+document and SQL value.
 
 ### Retain checkpoints and select a recovery time
 

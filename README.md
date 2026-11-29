@@ -197,6 +197,8 @@ measures the cost of opt-in per-project request CPU counters in a shared worker.
 The [read-heavy document matrix](benchmarks/results/2026-11-29-read-heavy-document-matrix/README.md)
 compares indexed reads and durable replacements through 16 clients across
 EMDA, SQLite, MongoDB and PostgreSQL, including CPU and peak RSS.
+The [replication fanout comparison](benchmarks/results/2026-11-29-replication-fanout/README.md)
+measures source writes, CPU, peak RSS and durable catch-up with up to two remote follower hosts.
 
 EMDA-DB supports embedded and client–server deployment. The server uses
 the EMDA protocol, and SQL follows the documented subset. The
