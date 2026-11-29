@@ -7,6 +7,7 @@ use super::value::{
     encode_i64_pk,
 };
 use crate::document::{IndexBound, IndexValue};
+use std::ops::Bound;
 
 const TWO_POW_63: f64 = 9_223_372_036_854_775_808.0;
 const SMALL_PK_RANGE_THRESHOLD: usize = 8;
@@ -20,6 +21,14 @@ pub(crate) enum UpperBound {
 }
 
 impl UpperBound {
+    pub(crate) fn as_bound(&self) -> Bound<&str> {
+        match self {
+            Self::Unbounded => Bound::Unbounded,
+            Self::Included(id) => Bound::Included(id),
+            Self::Excluded(id) => Bound::Excluded(id),
+        }
+    }
+
     pub(crate) fn is_past(&self, doc_id: &str) -> bool {
         match self {
             Self::Unbounded => false,

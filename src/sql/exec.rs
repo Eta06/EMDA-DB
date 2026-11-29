@@ -31,7 +31,6 @@ use std::collections::hash_map::RandomState;
 use std::collections::{BinaryHeap, HashMap, HashSet, VecDeque};
 use std::hash::{BuildHasher, Hash, Hasher};
 use std::io;
-use std::ops::Bound;
 use std::ops::ControlFlow;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -7075,7 +7074,7 @@ fn scan_range_rows_ref(
             .visit_raw_documents_with_meta(
                 &table.name,
                 meta.as_ref(),
-                after_id.as_deref(),
+                (after_id.as_deref(), upper.as_bound()),
                 page_limit,
                 &mut scan_buf,
                 &mut row,
@@ -8210,13 +8209,8 @@ fn access_candidate_count(
         AccessPlan::PkRange {
             after_id, upper, ..
         } => {
-            let upper = match upper {
-                UpperBound::Unbounded => Bound::Unbounded,
-                UpperBound::Included(id) => Bound::Included(id.as_str()),
-                UpperBound::Excluded(id) => Bound::Excluded(id.as_str()),
-            };
             let count = tx
-                .count_document_range(&table.name, after_id.as_deref(), upper, cap)
+                .count_document_range(&table.name, after_id.as_deref(), upper.as_bound(), cap)
                 .map_err(classify_io_error)?;
             Ok(count)
         }

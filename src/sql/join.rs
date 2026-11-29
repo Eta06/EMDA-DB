@@ -33,6 +33,7 @@ use serde_json::Value;
 use std::cmp::Ordering;
 use std::collections::{BinaryHeap, HashMap};
 use std::io;
+use std::ops::Bound;
 use std::sync::Arc;
 
 /// Tables in one join statement, including the first.
@@ -4123,7 +4124,7 @@ fn run_join_rows<'a>(
                         .visit_raw_documents_with_meta(
                             &def.name,
                             metas[table].as_ref(),
-                            after.as_deref(),
+                            (after.as_deref(), Bound::Unbounded),
                             fetch,
                             &mut scan_buf,
                             |schema, id, bytes| {
@@ -4193,7 +4194,7 @@ fn run_join_rows<'a>(
                         .visit_raw_documents_with_meta(
                             &def.name,
                             metas[table].as_ref(),
-                            after.as_deref(),
+                            (after.as_deref(), Bound::Unbounded),
                             fetch,
                             &mut scan_buf,
                             |schema, id, bytes| {
@@ -4438,7 +4439,7 @@ fn run_join_rows<'a>(
                     .visit_raw_documents_with_meta(
                         &def0.name,
                         metas[0].as_ref(),
-                        after.as_deref(),
+                        (after.as_deref(), Bound::Unbounded),
                         fetch,
                         &mut scan_buf,
                         |schema, id, bytes| {

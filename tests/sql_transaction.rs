@@ -105,6 +105,43 @@ fn tx_query_i64(tx: &mut SqlTransaction<'_>, sql: &str, params: &[SqlValue]) -> 
 }
 
 #[test]
+fn primary_key_range_updates_observe_the_exact_upper_bound() {
+    for_each_backend(|kind, db| {
+        db.execute(
+            "CREATE TABLE events (id INTEGER PRIMARY KEY, n INTEGER NOT NULL)",
+            &[],
+        )
+        .unwrap();
+        db.execute("INSERT INTO events VALUES (10,0),(20,0)", &[])
+            .unwrap();
+        db.transaction(|tx| {
+            assert_eq!(
+                tx.execute("UPDATE events SET n=1 WHERE id>=10 AND id<20", &[])?,
+                SqlOutcome::Updated { rows: 1 }
+            );
+            db.execute("UPDATE events SET n=2 WHERE id=20", &[])?;
+            Ok(())
+        })
+        .unwrap_or_else(|error| panic!("disjoint updates conflicted on {kind:?}: {error}"));
+        assert_eq!(query_i64(db, "SELECT SUM(n) FROM events", &[]), 3);
+
+        let result = db.transaction(|tx| {
+            assert_eq!(
+                tx.execute("UPDATE events SET n=3 WHERE id>=10 AND id<=20", &[])?,
+                SqlOutcome::Updated { rows: 2 }
+            );
+            db.execute("UPDATE events SET n=4 WHERE id=20", &[])?;
+            Ok(())
+        });
+        assert!(
+            matches!(result, Err(SqlError::Conflict(_))),
+            "{kind:?}: {result:?}"
+        );
+        assert_eq!(query_i64(db, "SELECT SUM(n) FROM events", &[]), 5);
+    });
+}
+
+#[test]
 fn textual_begin_commit_rollback_point_to_closure_api() {
     let dir = tempfile::tempdir().unwrap();
     let backend = OpenBackend::open(dir.path(), BackendKind::Ordinary);

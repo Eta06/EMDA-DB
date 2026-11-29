@@ -4,6 +4,11 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 ## [Unreleased]
 
+### Fixed
+
+- Apply SQL primary-key upper bounds to storage range observations so
+  independent updates beyond the bound can commit concurrently.
+
 ## [0.3.0] - 2026-11-29
 
 First tagged source version of the experimental EMDA-DB engine for macOS

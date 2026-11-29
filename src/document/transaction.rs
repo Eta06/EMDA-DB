@@ -1396,31 +1396,15 @@ impl<'a, 'store> DocumentTransaction<'a, 'store> {
             Some(id) => key::document(collection, id)?,
             None => prefix.clone(),
         };
-        let (upper_id, inclusive) = match upper {
-            std::ops::Bound::Unbounded => (None, false),
-            std::ops::Bound::Excluded(id) => (Some(id), false),
-            std::ops::Bound::Included(id) => (Some(id), true),
-        };
-        let end = if let Some(id) = upper_id {
-            // A longer bound sorts after its MAX_ID_BYTES prefix, and no
-            // stored ID can have additional bytes after that prefix.
-            let len = id.len().min(key::MAX_ID_BYTES);
-            let mut end = prefix;
-            end.extend_from_slice(&id.as_bytes()[..len]);
-            if inclusive || len < id.len() {
-                end.push(0);
-            }
-            end
-        } else {
-            key::end(&prefix)
-        };
-        if after >= end {
+        let mut end_buf = [0u8; 417];
+        let end = write_document_range_end(&mut end_buf, &prefix, upper);
+        if after.as_slice() >= end {
             return Ok(0);
         }
         if let BackendTransaction::Ordinary(tx) = &self.backend {
             self.charge_read(1, 0)?;
             let mut budget_error = None;
-            let count = tx.count_keys(Some(&after), Some(&end), max, |key| {
+            let count = tx.count_keys(Some(&after), Some(end), max, |key| {
                 budget_error = self.charge_read(1, key.len()).err();
                 budget_error.is_none()
             })?;
@@ -1429,7 +1413,7 @@ impl<'a, 'store> DocumentTransaction<'a, 'store> {
         if let BackendTransaction::Checkpoint(tx) = &self.backend {
             self.charge_read(1, 0)?;
             let mut budget_error = None;
-            let count = tx.count_keys(Some(&after), Some(&end), max, |key| {
+            let count = tx.count_keys(Some(&after), Some(end), max, |key| {
                 budget_error = self.charge_read(1, key.len()).err();
                 budget_error.is_none()
             })?;
@@ -1437,7 +1421,7 @@ impl<'a, 'store> DocumentTransaction<'a, 'store> {
         }
         let mut count = 0_usize;
         loop {
-            let page = self.scan_document_page(&after, &end, crate::MAX_SCAN_ENTRIES)?;
+            let page = self.scan_document_page(&after, end, crate::MAX_SCAN_ENTRIES)?;
             let Some((last, _)) = page.last() else {
                 return Ok(count);
             };
@@ -1918,7 +1902,7 @@ impl<'a, 'store> DocumentTransaction<'a, 'store> {
         &self,
         collection: &str,
         meta: &dyn std::any::Any,
-        after_id: Option<&str>,
+        bounds: (Option<&str>, std::ops::Bound<&str>),
         limit: usize,
         scan_buf: &mut Vec<u8>,
         mut visit: impl FnMut(&CollectionSchema, &str, &[u8]) -> bool,
@@ -1932,8 +1916,9 @@ impl<'a, 'store> DocumentTransaction<'a, 'store> {
         let mut prefix_buf = [0u8; 160];
         let prefix_len = write_collection_key(&mut prefix_buf, b'D', collection)?;
         let prefix = &prefix_buf[..prefix_len];
-        let mut end_buf = [0u8; 160];
-        let end_len = write_prefix_end(&mut end_buf, prefix);
+        let (after_id, upper) = bounds;
+        let mut end_buf = [0u8; 417];
+        let end = write_document_range_end(&mut end_buf, prefix, upper);
         let mut after_buf = [0u8; 416];
         let after_len = match after_id {
             Some(id) => {
@@ -1956,7 +1941,7 @@ impl<'a, 'store> DocumentTransaction<'a, 'store> {
         let mut last_id_len = 0_usize;
         self.visit_admitted_with_buf(
             &after_buf[..after_len],
-            &end_buf[..end_len],
+            end,
             limit,
             scan_buf,
             track_last_in_backend.then_some(&mut last_key_buf),
@@ -2519,8 +2504,31 @@ fn write_index_key(
     Ok(end)
 }
 
-fn write_prefix_end(buf: &mut [u8; 160], prefix: &[u8]) -> usize {
-    write_prefix_end_slice(buf, prefix)
+fn write_document_range_end<'a>(
+    buf: &'a mut [u8],
+    prefix: &[u8],
+    upper: std::ops::Bound<&str>,
+) -> &'a [u8] {
+    let (id, inclusive) = match upper {
+        std::ops::Bound::Unbounded => {
+            let len = write_prefix_end_slice(buf, prefix);
+            return &buf[..len];
+        }
+        std::ops::Bound::Excluded(id) => (id, false),
+        std::ops::Bound::Included(id) => (id, true),
+    };
+    let len = id.len().min(key::MAX_ID_BYTES);
+    let end = prefix.len() + len;
+    buf[..prefix.len()].copy_from_slice(prefix);
+    buf[prefix.len()..end].copy_from_slice(&id.as_bytes()[..len]);
+    // A zero byte puts the exclusive end immediately after an included ID.
+    // It also includes a truncated bound's prefix, the longest possible ID.
+    if inclusive || len < id.len() {
+        buf[end] = 0;
+        &buf[..=end]
+    } else {
+        &buf[..end]
+    }
 }
 
 fn write_prefix_end_slice(buf: &mut [u8], prefix: &[u8]) -> usize {
