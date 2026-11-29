@@ -137,7 +137,7 @@ Progress on `main` on 2026-11-29, from [roadmap progress](docs/ROADMAP_PROGRESS.
 | 3 | Document model and queries | 100% |
 | 4 | Embedded SQL subset | 100% |
 | 5 | Secure service and project isolation | 100% |
-| 6 | Performance and scalability | 73% |
+| 6 | Performance and scalability | 74% |
 | 7 | Replication and operations | 100% |
 | 8 | Broader features and tooling | 99% |
 

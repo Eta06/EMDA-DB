@@ -102,6 +102,10 @@ The [SQL storage comparison](../benchmarks/results/2026-11-29-durable-sql-storag
 adds file allocations, PostgreSQL and pgrust WAL counters, and Linux
 process I/O and sync-call counts on the Raspberry Pi NVMe drive.
 
+The [SQL service resource comparison](../benchmarks/results/2026-11-29-sql-service-resources/README.md)
+separates client and server CPU, includes reaped workers, and records
+idle memory snapshots for EMDA, PostgreSQL and pgrust on macOS.
+
 The [pending-key allocation comparison](../benchmarks/results/2026-11-29-commit-pending-keys/README.md)
 isolates an ordinary-store improvement of 1,000 fewer allocations and
 49,000 fewer requested bytes in a 1,000-row atomic insert.

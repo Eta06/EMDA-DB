@@ -114,7 +114,7 @@ def main():
     pg = args.server_bin.resolve(strict=True)
     client = (args.client_bin or pg).resolve(strict=True)
     work = args.work.resolve()
-    with server_cluster(pg, client, work, args.backend) as conn:
+    with server_cluster(pg, client, work, args.backend) as (conn, _):
         result = measure(client, conn, work, args.backend)
         with args.out.open("a") as output:
             output.write(json.dumps(result) + "\n")
@@ -147,11 +147,12 @@ def server_cluster(pg, client, work, backend, *, initialize=True):
             try:
                 conn = ["-h", sock_dir, "-p", "55433", "-U", "bench"]
                 deadline = time.monotonic() + 15
-                while subprocess.run([client / "pg_isready", *conn, "-q"], check=False).returncode:
+                while subprocess.run([client / "pg_isready", *conn, "-d", "postgres", "-q"],
+                                     check=False).returncode:
                     if server.poll() is not None or time.monotonic() >= deadline:
                         raise RuntimeError(f"server could not start; see {work / 'server.log'}")
                     time.sleep(0.1)
-                yield conn
+                yield conn, server.pid
             finally:
                 if server.poll() is None:
                     server.terminate()

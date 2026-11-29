@@ -41,7 +41,7 @@ def workload():
 def measure(args, plan):
     baseline = args.backend == "postgresql"
     with server_cluster(args.server_bin, args.client_bin, args.work,
-                        "postgresql" if baseline else "pgrust") as conn:
+                        "postgresql" if baseline else "pgrust") as (conn, _):
         psql = [args.client_bin / "psql", "-X", *conn, "-d", "postgres", "-At", "-v", "ON_ERROR_STOP=1"]
 
         def sql(command):

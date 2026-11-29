@@ -3,8 +3,10 @@
 import argparse
 import json
 from pathlib import Path
+import resource
 import subprocess
 
+from .macos_process_resources import ProcessResources
 from .sql_postgres import server_cluster
 
 SHAPES = [(1, 1), (1000, 1), (1, 1000)]
@@ -39,7 +41,9 @@ def storage_counters(client, conn, table):
 def run_servers(args):
     backend = args.backend
     result = []
-    with server_cluster(args.server_bin, args.client_bin, args.work, backend) as conn:
+    monitor = ProcessResources() if args.process_resources else None
+    with server_cluster(args.server_bin, args.client_bin, args.work, backend) as (conn, server_pid):
+        idle = monitor.snapshot(server_pid) if monitor else None
         settings = conn_psql(args.client_bin, conn,
                              "SELECT version(); SHOW fsync; SHOW synchronous_commit; SHOW full_page_writes; "
                              "SHOW wal_sync_method; SHOW default_transaction_isolation;").splitlines()
@@ -52,12 +56,29 @@ def run_servers(args):
                 script.write_text(pg_script(table, requests, batch, set_based=args.set_based_only))
                 prefix = args.work / f"latency-{table}"
                 storage_before = storage_counters(args.client_bin, conn, table)
+                if monitor:
+                    server_before = monitor.snapshot(server_pid)
+                    client_before = resource.getrusage(resource.RUSAGE_CHILDREN)
                 process = subprocess.run([args.client_bin / "pgbench", *conn, "-n", "-M", "prepared",
                                           "-c", str(clients), "-j", str(clients), "-t", str(requests),
                                           "-D", "i=-1", "-l", "--log-prefix", prefix, "-f", script,
                                           "postgres"], capture_output=True, text=True)
                 if process.returncode:
                     raise RuntimeError(f"{table}: pgbench failed\n{process.stderr}\n{process.stdout}")
+                resources = None
+                if monitor:
+                    client_after = resource.getrusage(resource.RUSAGE_CHILDREN)
+                    server_after = monitor.snapshot(server_pid)
+                    server_cpu = {key: server_after[key] - server_before[key]
+                                  for key in ("user_ns", "system_ns")}
+                    if any(value < 0 for value in server_cpu.values()):
+                        raise RuntimeError("benchmark server CPU counter moved backward")
+                    resources = {"server_idle": idle, "server_before": server_before,
+                                 "server_after": server_after, "server_cpu": server_cpu,
+                                 "client_cpu": {
+                                     "user_ns": round((client_after.ru_utime - client_before.ru_utime) * 1e9),
+                                     "system_ns": round((client_after.ru_stime - client_before.ru_stime) * 1e9),
+                                 }}
                 storage_after = storage_counters(args.client_bin, conn, table)
                 samples = [[] for _ in range(clients)]
                 first_start, last_end = None, None
@@ -79,8 +100,10 @@ def run_servers(args):
                                "client_samples_ns": samples, "pgbench_report": process.stdout,
                                "settings": settings,
                                "storage_before": storage_before, "storage_after": storage_after,
+                               "resources": resources,
                                "set_based": args.set_based_only})
-    with server_cluster(args.server_bin, args.client_bin, args.work, backend, initialize=False) as conn:
+    with server_cluster(args.server_bin, args.client_bin, args.work, backend,
+                        initialize=False) as (conn, _):
         for row in result:
             table = row.pop("table")
             count = row["clients"] * row["requests_per_client"] * row["rows_per_request"]
@@ -100,6 +123,8 @@ def main():
     cli.add_argument("work", type=Path)
     cli.add_argument("--set-based-only", action="store_true",
                      help="measure only atomic batches as single INSERT ... SELECT statements")
+    cli.add_argument("--process-resources", action="store_true",
+                     help="record separate macOS client and server CPU and server memory snapshots")
     args = cli.parse_args()
     args.server_bin = args.server_bin.resolve(strict=True)
     args.client_bin = args.client_bin.resolve(strict=True)

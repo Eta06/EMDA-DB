@@ -31,7 +31,7 @@ def server(binary, config):
         prefix = "READY 127.0.0.1:"
         if not line.startswith(prefix):
             raise RuntimeError(f"unexpected fixture startup response: {line!r}")
-        yield int(line.removeprefix(prefix))
+        yield int(line.removeprefix(prefix)), process.pid
     finally:
         if process.poll() is None:
             process.terminate()
@@ -91,7 +91,7 @@ def run(root, args):
 
     server_config.write_text(json.dumps(config))
     payload = b"p" * args.value_bytes
-    with server(args.binary, server_config) as port:
+    with server(args.binary, server_config) as (port, _):
         handles = clients(port)
 
         def seed(project):
@@ -120,7 +120,7 @@ def run(root, args):
             for project_config in configs:
                 project_config["wake_weight"] = heavy_weight if project_config["id"] in heavy else 1
         server_config.write_text(json.dumps(config))
-        with server(args.binary, server_config) as port, ThreadPoolExecutor(len(ids)) as pool:
+        with server(args.binary, server_config) as (port, _), ThreadPoolExecutor(len(ids)) as pool:
             handles = clients(port)
             for _ in range(args.rounds):
                 stop = time.monotonic() + 5
