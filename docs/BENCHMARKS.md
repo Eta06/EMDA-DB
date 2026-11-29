@@ -60,6 +60,10 @@ The [cold wake admission benchmark](../benchmarks/results/2026-11-29-cold-wake-a
 measures successful requests, overload responses and latency under a burst
 of authenticated cold project reads.
 
+The [SQL advisor evaluation](../benchmarks/results/2026-11-29-advisor-evaluation/README.md)
+measures index read performance and write amplification on a Mac and a
+Raspberry Pi and includes a local model's schema-only SQL suggestions.
+
 ## Step 6 priority benchmark: pgrust
 
 - [ ] At the start of Step 6, pin [pgrust](https://github.com/malisper/pgrust)
