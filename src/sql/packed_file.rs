@@ -35,8 +35,7 @@ pub(super) struct Binding {
     hash: [u8; 32],
 }
 
-pub(super) fn source_binding(log: &Log) -> io::Result<Binding> {
-    let end = log.len()?;
+pub(super) fn source_binding(log: &Log, end: u64) -> io::Result<Binding> {
     if end > MAX_PREFIX || !log.plaintext_projection_allowed() {
         return Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -72,11 +71,11 @@ pub(super) struct ChangeSet {
 
 pub(super) fn changes(
     log: &Arc<Log>,
+    end: u64,
     binding: Binding,
     keys: &ProjectionKeys,
     deadline: Option<Instant>,
 ) -> io::Result<Option<ChangeSet>> {
-    let end = log.len()?;
     if !can_read(log, binding.end, end) {
         return Ok(None);
     }
@@ -110,11 +109,11 @@ pub(super) enum TailRefresh {
 
 pub(super) fn refresh(
     log: &Arc<Log>,
+    end: u64,
     prior: &VerifiedTail,
     keys: &ProjectionKeys,
     deadline: Option<Instant>,
 ) -> io::Result<TailRefresh> {
-    let end = log.len()?;
     if !Weak::ptr_eq(&prior.log, &Arc::downgrade(log)) || !can_read(log, prior.end, end) {
         return Ok(TailRefresh::Disable);
     }

@@ -156,7 +156,7 @@ impl<'a, 'store> DocumentTransaction<'a, 'store> {
     #[cfg(feature = "packed-sql")]
     pub(crate) fn inspect_projection_log<T>(
         &self,
-        inspect: impl FnOnce(&Arc<crate::log::Log>) -> io::Result<T>,
+        inspect: impl FnOnce(&Arc<crate::log::Log>, u64) -> io::Result<T>,
     ) -> io::Result<Option<T>> {
         match &self.backend {
             BackendTransaction::Ordinary(tx) => tx.inspect_projection_log(inspect),

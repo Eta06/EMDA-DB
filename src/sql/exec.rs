@@ -6640,7 +6640,9 @@ pub(super) fn attach_packed_file(
     };
     let keys = projection_keys(&scan.table)?;
     let Some(Some(changes)) = tx
-        .inspect_projection_log(|log| super::packed_file::changes(log, binding, &keys, deadline))
+        .inspect_projection_log(|log, end| {
+            super::packed_file::changes(log, end, binding, &keys, deadline)
+        })
         .map_err(classify_io_error)?
     else {
         return Ok(None);
@@ -6687,8 +6689,8 @@ fn refresh_packed_scan(
     }
     let keys = projection_keys(&prior.scan.table)?;
     let Some(changes) = tx
-        .inspect_projection_log(|log| {
-            super::packed_file::refresh(log, &prior.tail, &keys, deadline)
+        .inspect_projection_log(|log, end| {
+            super::packed_file::refresh(log, end, &prior.tail, &keys, deadline)
         })
         .map_err(classify_io_error)?
     else {

@@ -546,7 +546,7 @@ impl<'a> SqlDatabase<'a> {
     > {
         exec::run_tx(&self.db, |tx| {
             let binding = tx
-                .inspect_projection_log(|log| packed_file::source_binding(log))
+                .inspect_projection_log(|log, end| packed_file::source_binding(log, end))
                 .map_err(exec::classify_io_error)?
                 .ok_or_else(|| {
                     SqlError::Io(std::io::Error::new(

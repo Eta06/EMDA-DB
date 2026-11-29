@@ -160,10 +160,10 @@ impl Transaction<'_> {
     #[cfg(feature = "packed-sql")]
     pub(crate) fn inspect_projection_log<T>(
         &self,
-        inspect: impl FnOnce(&Arc<crate::log::Log>) -> io::Result<T>,
+        inspect: impl FnOnce(&Arc<crate::log::Log>, u64) -> io::Result<T>,
     ) -> io::Result<Option<T>> {
         let store = self.snapshot.borrowed_store();
-        let _writer = match store.writes.try_write_for(std::time::Duration::ZERO) {
+        let writer = match store.writes.try_write_for(std::time::Duration::ZERO) {
             Ok(guard) => guard,
             Err(std::sync::TryLockError::WouldBlock) => return Ok(None),
             Err(std::sync::TryLockError::Poisoned(_)) => {
@@ -180,9 +180,14 @@ impl Transaction<'_> {
         {
             return Ok(None);
         }
-        let log = current.log.as_ref().expect("active log");
-        log.verify_witness()?;
-        inspect(log).map(Some)
+        let log = Arc::clone(current.log.as_ref().expect("active log"));
+        let end = log.len()?;
+        log.verify_witness_at(end)?;
+        // Writers only append beyond this witnessed boundary. Retaining the
+        // log also keeps this generation readable across an online switch.
+        drop(current);
+        drop(writer);
+        inspect(&log, end).map(Some)
     }
 
     #[cfg(feature = "packed-sql")]
@@ -1493,6 +1498,35 @@ mod tests {
     use std::sync::{Arc, mpsc};
     use std::thread;
     use std::time::Duration;
+
+    #[cfg(feature = "packed-sql")]
+    #[test]
+    fn packed_inspection_releases_the_writer_but_excludes_new_appends() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path()).unwrap();
+        let start = store.log.len().unwrap();
+        store.put(b"before", b"one").unwrap();
+        store
+            .transaction_with_read_set(|tx| {
+                tx.inspect_projection_log(|log, end| {
+                    let proof = store.writes.try_write_for(Duration::ZERO).unwrap();
+                    drop(proof);
+                    store.put(b"after", b"two")?;
+                    assert!(log.len()? > end);
+                    let mut keys = Vec::new();
+                    log.visit_synchronized_range(start, end, |key, _| {
+                        keys.push(key.into_owned());
+                        Ok(())
+                    })?;
+                    assert_eq!(keys, vec![b"before".to_vec()]);
+                    Ok(())
+                })?
+                .expect("capture the witnessed snapshot");
+                assert!(tx.inspect_projection_log(|_, _| Ok(()))?.is_none());
+                Ok(())
+            })
+            .unwrap();
+    }
 
     #[test]
     fn transaction_reads_use_captured_log_with_staging_and_validation() {
