@@ -115,6 +115,11 @@ The [SQL read syntax cache](../benchmarks/results/2026-11-29-read-sql-cache/READ
 isolates parser allocation savings and compares repeated and alternating
 queries over hybrid TLS, with regular SQL writes as a control.
 
+The [document contention comparison](../benchmarks/results/2026-11-29-document-contention/README.md)
+runs 1,000 durable replacements and indexed reads per client against
+MongoDB 9.0.8, PostgreSQL 19.0 and embedded controls on the Pi. It also
+records the separate Mac allocation trial for document key reuse.
+
 The [pending-key allocation comparison](../benchmarks/results/2026-11-29-commit-pending-keys/README.md)
 isolates an ordinary-store improvement of 1,000 fewer allocations and
 49,000 fewer requested bytes in a 1,000-row atomic insert.

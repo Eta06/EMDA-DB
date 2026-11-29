@@ -32,7 +32,7 @@ def docker_logs(name, timeout=10):
 
 
 class LocalService:
-    def __init__(self, backend, parent, cpus="1-3"):
+    def __init__(self, backend, parent, cpus="1-3", *, image=None):
         self.backend = backend
         self.temp = tempfile.TemporaryDirectory(prefix=".comparison-" + backend + "-", dir=parent)
         self.path = Path(self.temp.name)
@@ -40,7 +40,8 @@ class LocalService:
         self.name = "emda-compare-" + backend + "-" + secrets.token_hex(5)
         self.env = {}
         self.initialized = False
-        image = IMAGES[backend]
+        image = image or IMAGES[backend]
+        self.image_name = image
         self.image = json.loads(docker("image", "inspect", image))[0]
         args = ["create", "--name", self.name, "--cpuset-cpus", cpus, "--memory", "2g",
                 "--label", "emda.benchmark=disposable", "--mount", f"type=bind,src={self.path},dst=/data"]
@@ -149,7 +150,7 @@ class LocalService:
         docker("kill", "--signal", "KILL", self.name)
 
     def metadata(self):
-        result = {"image": IMAGES[self.backend], "image_id": self.image["Id"], "digests": self.image.get("RepoDigests"),
+        result = {"image": self.image_name, "image_id": self.image["Id"], "digests": self.image.get("RepoDigests"),
                   "container_cpu_set": json.loads(docker("inspect", self.name))[0]["HostConfig"]["CpusetCpus"],
                   "memory_limit_bytes": 2 * 1024**3, "port_binding": "127.0.0.1 only"}
         if self.backend == "foundationdb":

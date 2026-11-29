@@ -66,7 +66,9 @@ def run_embedded(run, binary, engine, directory, clients, cycles, documents):
 
 
 def run_server(run, engine, args, clients):
-    service = LocalService(engine, args.directory.resolve(), args.server_cpus)
+    images = {"mongo": args.mongo_image, "postgres": args.postgres_image}
+    service = LocalService(engine, args.directory.resolve(), args.server_cpus,
+                           image=images[engine])
     result = dict(engine=engine, clients=clients, cycles_per_client=args.cycles,
                   documents=args.documents, reopen_verified=False)
     run["result"] = result
@@ -117,6 +119,10 @@ def main():
     parser.add_argument("--documents", type=int, default=500)
     parser.add_argument("--driver-cpus", help="optional Linux CPU set for the driver and embedded engines")
     parser.add_argument("--server-cpus", help="enable disposable PostgreSQL and MongoDB on this separate CPU set")
+    parser.add_argument("--servers", nargs="+", choices=SERVERS,
+                        help="select which disposable servers to run (default: both)")
+    parser.add_argument("--mongo-image", help="use this locally available MongoDB image")
+    parser.add_argument("--postgres-image", help="use this locally available PostgreSQL image")
     args = parser.parse_args()
     try:
         clients = [int(value) for value in args.clients.split(",")]
@@ -125,8 +131,13 @@ def main():
         servers = parse_cpus(args.server_cpus) if args.server_cpus else set()
     except ValueError:
         parser.error("clients must be comma-separated integers")
+    selected_servers = args.servers or tuple(SERVERS)
     if (not args.binary.is_file() or not args.directory.is_dir() or os.path.lexists(args.output)
             or not (driver | servers) <= available or driver & servers
+            or (args.servers and not servers)
+            or len(set(selected_servers)) != len(selected_servers)
+            or (args.mongo_image and (not servers or "mongo" not in selected_servers))
+            or (args.postgres_image and (not servers or "postgres" not in selected_servers))
             or len(set(clients)) != len(clients)
             or not all(1 <= count <= 8 for count in clients)
             or not 2 <= args.rounds <= 20 or not 1 <= args.cycles <= 1000
@@ -144,7 +155,7 @@ def main():
     if servers:
         hashed["server_adapter"] = root / "scripts/benchmarks/document_contention.py"
         hashed["service_harness"] = root / "scripts/benchmarks/services.py"
-        variants.extend((engine, engine, None) for engine in SERVERS)
+        variants.extend((engine, engine, None) for engine in selected_servers)
     if args.baseline_binary is not None:
         hashed["baseline_binary"] = args.baseline_binary
         variants.extend(

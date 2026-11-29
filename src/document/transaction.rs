@@ -982,13 +982,8 @@ impl<'a, 'store> DocumentTransaction<'a, 'store> {
         Ok(document)
     }
 
-    fn read_document(
-        &self,
-        collection: &str,
-        id: &str,
-        schema: &CollectionSchema,
-    ) -> io::Result<Option<Value>> {
-        self.read_document_bytes(&key::document(collection, id)?, |_| Ok(()))?
+    fn read_document(&self, key: &[u8], schema: &CollectionSchema) -> io::Result<Option<Value>> {
+        self.read_document_bytes(key, |_| Ok(()))?
             .map(|bytes| Self::decode_document(&bytes, schema))
             .transpose()
     }
@@ -996,7 +991,7 @@ impl<'a, 'store> DocumentTransaction<'a, 'store> {
     /// Reads a document, distinguishing a missing ID from a missing collection.
     pub fn get(&self, collection: &str, id: &str) -> io::Result<Option<Value>> {
         let metadata = self.metadata(collection)?;
-        self.read_document(collection, id, &metadata.schema)
+        self.read_document(&key::document(collection, id)?, &metadata.schema)
     }
 
     /// Visits one validated document with borrowed scalar fields when possible.
@@ -1137,7 +1132,7 @@ impl<'a, 'store> DocumentTransaction<'a, 'store> {
     ) -> io::Result<()> {
         let metadata = self.metadata(collection)?;
         let key = key::document(collection, id)?;
-        let existing = self.read_document(collection, id, &metadata.schema)?;
+        let existing = self.read_document(&key, &metadata.schema)?;
         if insert_only && existing.is_some() {
             return Err(io::Error::new(
                 io::ErrorKind::AlreadyExists,
@@ -1204,7 +1199,7 @@ impl<'a, 'store> DocumentTransaction<'a, 'store> {
         self.mutate(|this| {
             let metadata = this.metadata(collection)?;
             let key = key::document(collection, id)?;
-            let Some(existing) = this.read_document(collection, id, &metadata.schema)? else {
+            let Some(existing) = this.read_document(&key, &metadata.schema)? else {
                 return Ok(false);
             };
             this.update_indexes(
