@@ -35,6 +35,7 @@ configuration or use a separate live credentials file.
   "max_connections": 32,
   "max_concurrent_wakes": 2,
   "max_queued_wakes": 0,
+  "max_total_wake_weight": 2,
   "projects": [
     {
       "id": "example",
@@ -1284,6 +1285,15 @@ records log has gone missing. No request is retried by the server. The
 regular connection deadline applies before opening, between the two store
 opens and before statement execution. A replay already in progress can
 outlive it.
+
+Assign a positive `wake_weight` on a project to reserve more of the
+shared cold-open budget for a heavier recovery. The default weight is 1.
+Both the concurrency limit and `max_total_wake_weight` must admit an open.
+Omitting the total gives a budget equal to `max_concurrent_wakes`.
+Configuration rejects a zero budget or a project weight that cannot fit.
+Queued projects keep their arrival order even when a lighter project behind
+the head could fit earlier. The weight is an operator estimate. It does not
+change store recovery limits, start-time validation, or warm admission.
 
 Sleeping releases engine handles, locks and in-memory store state in the
 shared process. Dedicated worker shutdown, fencing across hosts and measured

@@ -723,7 +723,9 @@ fn only_authorized_operations_wake_projects_and_idle_stores_reopen() {
     let root = fixture.dir.path();
     let path = root.join("server.json");
     let mut config: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    config["max_total_wake_weight"] = 3.into();
     config["projects"][0]["idle_timeout_ms"] = 500.into();
+    config["projects"][0]["wake_weight"] = 3.into();
     config["projects"][0]["credentials"][1]["scope"] = json!({"sql_tables":{"visible":"read"}});
     config["projects"][1]["idle_timeout_ms"] = Value::Null;
     fs::write(&path, config.to_string()).unwrap();
@@ -736,6 +738,15 @@ fn only_authorized_operations_wake_projects_and_idle_stores_reopen() {
 
     assert!(!alpha_lock.exists());
     assert!(beta_lock.exists());
+    let status = fixture.send(
+        &server,
+        "alpha",
+        "admin",
+        ADMIN,
+        json!({"op":"project_status"}),
+    );
+    assert_eq!(status["result"]["wake_weight"], 3);
+    assert_eq!(status["result"]["storage"], "closed");
     assert_eq!(
         fixture.send(&server, "alpha", "admin", OTHER, get.clone()),
         error("unauthorized")
