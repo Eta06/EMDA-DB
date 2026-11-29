@@ -1,5 +1,6 @@
 //! TLS front end for the standalone EMDA-DB service.
 
+mod connections;
 mod encrypted_backup;
 mod harbor_ingress;
 mod kv_freeze;
@@ -9,6 +10,7 @@ mod protocol;
 mod replication;
 mod reshard;
 
+use connections::{Connection, Handlers};
 use project::{Admission, Config, HostedProjects};
 use protocol::Failure;
 use rustix::event::{PollFd, PollFlags, poll};
@@ -31,6 +33,7 @@ struct Server {
     tls: Arc<ServerConfig>,
     backend: Backend,
     connections: Arc<Admission>,
+    handlers: Handlers,
     timeout: Duration,
 }
 
@@ -90,6 +93,7 @@ impl Server {
             tls: Arc::new(tls),
             backend: Backend::Local(config.open_projects(single_project)?),
             connections: Arc::new(Admission::new(config.max_connections)),
+            handlers: Handlers::default(),
             timeout: Duration::from_millis(config.timeout_ms),
         })
     }
@@ -131,14 +135,26 @@ impl Server {
         let Some(permit) = self.connections.enter() else {
             return Ok(());
         };
+        let Some(connection) = self.handlers.dispatch(Connection {
+            socket,
+            deadline: Instant::now() + self.timeout,
+            permit,
+        }) else {
+            return Ok(());
+        };
         let server = Arc::clone(self);
-        let deadline = Instant::now() + self.timeout;
-        // A permit lives inside the closure, so a failed spawn also releases it.
+        // The connection owns the slot even if thread creation fails.
         std::thread::Builder::new()
             .name("emda-client".into())
             .spawn(move || {
-                let _permit = permit;
-                let _ = server.handle(socket, deadline);
+                let mut connection = connection;
+                loop {
+                    let _ = server.handle(connection.socket, connection.deadline);
+                    let Some(next) = server.handlers.next(connection.permit) else {
+                        break;
+                    };
+                    connection = next;
+                }
             })?;
         Ok(())
     }
@@ -290,6 +306,7 @@ fn run_ingress(path: &Path) -> Result<(), Box<dyn std::error::Error>> {
         tls: Arc::new(tls),
         backend: Backend::Harbor(config.open()?),
         connections: Arc::new(Admission::new(config.max_connections)),
+        handlers: Handlers::default(),
         timeout: Duration::from_millis(config.timeout_ms),
     };
     run_listener(
@@ -337,6 +354,7 @@ fn run_listener(
         poll_interval,
     );
     drop(listener);
+    server.handlers.stop();
     // Keep owning the stores until every admitted request releases its slot,
     // including a committed write still sending its response.
     while !server.connections.is_idle() {

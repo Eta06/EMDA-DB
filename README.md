@@ -139,7 +139,7 @@ Progress on `main` on 2026-11-29, from [roadmap progress](docs/ROADMAP_PROGRESS.
 | 3 | Document model and queries | 100% |
 | 4 | Embedded SQL subset | 100% |
 | 5 | Secure service and project isolation | 100% |
-| 6 | Performance and scalability | 84% |
+| 6 | Performance and scalability | 85% |
 | 7 | Replication and operations | 100% |
 | 8 | Broader features and tooling | 99% |
 
@@ -164,6 +164,8 @@ The [capped server group-commit comparison](benchmarks/results/2026-11-29-quota-
 covers separate one-row commits and repeated 64-row atomic inserts over hybrid TLS.
 The [scaling comparison](benchmarks/results/2026-11-29-capped-server-scaling/README.md)
 extends those workloads through 16 clients and reports peak worker memory.
+The [TLS handler comparison](benchmarks/results/2026-11-29-tls-handler-reuse/README.md)
+measures CPU and thread creation after enabling bounded handler reuse.
 
 EMDA-DB supports embedded and client–server deployment. The server uses
 the EMDA protocol, and SQL follows the documented subset. The

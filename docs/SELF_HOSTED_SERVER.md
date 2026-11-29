@@ -806,6 +806,9 @@ On restart ingress opens the last durable active manifest.
   frames. Excess sockets close immediately. After authentication, a separate
   per-project in-flight cap returns `busy`. Requests have a deadline from
   acceptance and responses have a separate one-second write window.
+  The server can reuse up to four idle connection handlers per process.
+  A handler releases its connection slot before waiting for another socket
+  and exits after 250 ms idle time or during shutdown.
 - Optional `request_rate` adds an independent token bucket per project.
   Set `requests_per_second` and `burst` to integers from 1 to 100,000.
   The burst is available initially, then each admitted authenticated request
