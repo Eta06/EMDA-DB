@@ -61,6 +61,7 @@ def resources(scope):
 
 
 def run_clients(operations, cycles, result, scope):
+    reads = result.get("reads_per_cycle", 1)
     barrier = Barrier(len(operations) + 1, timeout=30)
     samples = [
         {"update_ns": [], "query_ns": [], "update_retries": 0, "query_retries": 0}
@@ -79,6 +80,13 @@ def run_clients(operations, cycles, result, scope):
             start = time.perf_counter_ns()
             verify_row(lookup(body["email"]), (identifier, body))
             samples[number]["query_ns"].append(time.perf_counter_ns() - start)
+            for ordinal in range(1, reads):
+                clients = len(operations)
+                stable = clients + (number * cycles + version + ordinal - 1) % (result["documents"] - clients)
+                expected = expected_row(stable, 0)
+                start = time.perf_counter_ns()
+                verify_row(lookup(expected[1]["email"]), expected)
+                samples[number]["query_ns"].append(time.perf_counter_ns() - start)
 
     with ThreadPoolExecutor(max_workers=len(operations)) as workers:
         tasks = [workers.submit(client, number, *pair) for number, pair in enumerate(operations)]
@@ -89,7 +97,7 @@ def run_clients(operations, cycles, result, scope):
             for task in tasks:
                 task.result()
             elapsed = time.perf_counter_ns() - start
-            result.update(elapsed_ns=elapsed, ops_per_sec=len(tasks) * cycles * 2e9 / elapsed)
+            result.update(elapsed_ns=elapsed, ops_per_sec=len(tasks) * cycles * (reads + 1) * 1e9 / elapsed)
         finally:
             result["resources_after"] = resources(scope)
 

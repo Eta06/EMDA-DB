@@ -27,6 +27,14 @@ fn document(id: &str, version: usize) -> Value {
     json!({"email": format!("{id}-{version:06}@example.test"), "version": version, "active": true})
 }
 
+#[derive(Clone, Copy)]
+struct Workload {
+    clients: usize,
+    count: usize,
+    rows: usize,
+    reads: usize,
+}
+
 struct Samples {
     updates_ns: Vec<u128>,
     queries_ns: Vec<u128>,
@@ -36,28 +44,41 @@ struct Samples {
 
 fn cycles(
     client: usize,
-    count: usize,
+    workload: Workload,
     mut update: impl FnMut(&str, &Value) -> Result<usize>,
     mut query: impl FnMut(&str, &Value) -> Result<usize>,
 ) -> Result<Samples> {
+    let Workload {
+        clients,
+        count,
+        rows,
+        reads,
+    } = workload;
     let mut samples = Samples {
         updates_ns: Vec::with_capacity(count),
-        queries_ns: Vec::with_capacity(count),
+        queries_ns: Vec::with_capacity(count * reads),
         update_retries: 0,
         query_retries: 0,
     };
     // Each client updates one document, sharing the log and the same unique
     // index with the other clients. No client writes another client's row.
-    let id = id(client);
+    let owned = id(client);
     for version in 1..=count {
-        let expected = document(&id, version);
+        let expected = document(&owned, version);
         let start = Instant::now();
-        samples.update_retries += update(&id, &expected)?;
+        samples.update_retries += update(&owned, &expected)?;
         samples.updates_ns.push(start.elapsed().as_nanos());
 
         let start = Instant::now();
-        samples.query_retries += query(&id, &expected)?;
+        samples.query_retries += query(&owned, &expected)?;
         samples.queries_ns.push(start.elapsed().as_nanos());
+        for ordinal in 1..reads {
+            let stable = id(clients + (client * count + version + ordinal - 1) % (rows - clients));
+            let expected = document(&stable, 0);
+            let start = Instant::now();
+            samples.query_retries += query(&stable, &expected)?;
+            samples.queries_ns.push(start.elapsed().as_nanos());
+        }
     }
     Ok(samples)
 }
@@ -125,13 +146,12 @@ fn retry_document<T>(
 
 fn run_prototype(
     db: &DocumentDatabase<'_>,
-    clients: usize,
-    count: usize,
+    workload: Workload,
 ) -> Result<(Duration, Vec<Samples>)> {
-    run_clients(vec![db; clients], |db, client| {
+    run_clients(vec![db; workload.clients], |db, client| {
         cycles(
             client,
-            count,
+            workload,
             |id, value| {
                 let (_, retries) = retry_document(db, |tx| tx.replace("docs", id, value, false))?;
                 Ok(retries)
@@ -209,11 +229,15 @@ fn verify_prototype(
 
 fn prototype(
     root: &Path,
-    rows: usize,
-    clients: usize,
-    count: usize,
+    workload: Workload,
     checkpointed: bool,
 ) -> Result<(Duration, Vec<Samples>, Value)> {
+    let Workload {
+        rows,
+        clients,
+        count,
+        ..
+    } = workload;
     let path = root.join("store");
     let checkpoint = root.join("checkpoint");
     let store = Store::open(&path)?;
@@ -242,11 +266,7 @@ fn prototype(
         let digest = store.checkpoint_to(&checkpoint)?;
         drop(store);
         let store = CheckpointStore::open(&path, &checkpoint, &digest)?;
-        let result = run_prototype(
-            &DocumentDatabase::with_checkpoint_store(&store),
-            clients,
-            count,
-        )?;
+        let result = run_prototype(&DocumentDatabase::with_checkpoint_store(&store), workload)?;
         drop(store);
         let reopened = CheckpointStore::open(&path, &checkpoint, &digest)?;
         verify_prototype(
@@ -257,7 +277,7 @@ fn prototype(
         )?;
         result
     } else {
-        let result = run_prototype(&db, clients, count)?;
+        let result = run_prototype(&db, workload)?;
         drop(store);
         verify_prototype(
             &DocumentDatabase::new(&Store::open(&path)?),
@@ -305,12 +325,13 @@ fn verify_sqlite_index(connection: &Connection, id: &str, expected: &Value) -> R
     Ok(())
 }
 
-fn sqlite(
-    root: &Path,
-    rows: usize,
-    clients: usize,
-    count: usize,
-) -> Result<(Duration, Vec<Samples>, Value)> {
+fn sqlite(root: &Path, workload: Workload) -> Result<(Duration, Vec<Samples>, Value)> {
+    let Workload {
+        rows,
+        clients,
+        count,
+        ..
+    } = workload;
     let path = root.join("sqlite.db");
     Connection::open(&path)?
         .query_row("PRAGMA journal_mode=WAL", [], |row| row.get::<_, String>(0))?;
@@ -342,7 +363,7 @@ fn sqlite(
     let (elapsed, samples) = run_clients(handles, |connection, client| {
         cycles(
             client,
-            count,
+            workload,
             |id, value| {
                 let body = value.to_string();
                 let (_, retries) = retry(|_| {
@@ -407,29 +428,36 @@ fn peak_rss_kib() -> Option<u64> {
 
 fn main() -> Result<()> {
     let args: Vec<_> = std::env::args().skip(1).collect();
-    let [engine, parent, clients, count, rows] = args.as_slice() else {
-        return Err("usage: document_contention_bench <store|checkpoint|sqlite> <directory> <clients> <cycles-per-client> <documents>".into());
+    let [engine, parent, clients, count, rows, extra @ ..] = args.as_slice() else {
+        return Err("usage: document_contention_bench <store|checkpoint|sqlite> <directory> <clients> <cycles-per-client> <documents> [reads-per-cycle]".into());
     };
     let (clients, count, rows): (usize, usize, usize) =
         (clients.parse()?, count.parse()?, rows.parse()?);
-    if !(1..=8).contains(&clients)
+    let reads = match extra {
+        [] => 1,
+        [reads] => reads.parse::<usize>()?,
+        _ => return Err("expected at most one reads-per-cycle argument".into()),
+    };
+    if !(1..=16).contains(&clients)
         || !(1..=1000).contains(&count)
         || !(clients..=1000).contains(&rows)
+        || !(1..=9).contains(&reads)
+        || (reads > 1 && rows == clients)
     {
         return Err(
-            "clients must be 1..=8, cycles 1..=1000, and documents between clients and 1000".into(),
+            "clients must be 1..=16, cycles 1..=1000, reads 1..=9, and extra reads require an untouched document".into(),
         );
     }
     let directory = tempfile::tempdir_in(parent)?;
+    let workload = Workload {
+        clients,
+        count,
+        rows,
+        reads,
+    };
     let (elapsed, samples, configuration) = match engine.as_str() {
-        "store" | "checkpoint" => prototype(
-            directory.path(),
-            rows,
-            clients,
-            count,
-            engine == "checkpoint",
-        )?,
-        "sqlite" => sqlite(directory.path(), rows, clients, count)?,
+        "store" | "checkpoint" => prototype(directory.path(), workload, engine == "checkpoint")?,
+        "sqlite" => sqlite(directory.path(), workload)?,
         _ => return Err("unknown benchmark engine".into()),
     };
     let samples: Vec<_> = samples
@@ -439,7 +467,7 @@ fn main() -> Result<()> {
     println!(
         "{}",
         json!({"engine": engine, "clients": clients, "cycles_per_client": count, "documents": rows,
-            "elapsed_ns": elapsed.as_nanos(), "ops_per_sec": (clients * count * 2) as f64 / elapsed.as_secs_f64(),
+            "elapsed_ns": elapsed.as_nanos(), "reads_per_cycle": reads, "ops_per_sec": (clients * count * (reads + 1)) as f64 / elapsed.as_secs_f64(),
             "configuration": configuration, "clients_samples": samples, "reopen_verified": true, "peak_rss_kib": peak_rss_kib()})
     );
     Ok(())

@@ -139,7 +139,7 @@ Progress on `main` on 2026-11-29, from [roadmap progress](docs/ROADMAP_PROGRESS.
 | 3 | Document model and queries | 100% |
 | 4 | Embedded SQL subset | 100% |
 | 5 | Secure service and project isolation | 100% |
-| 6 | Performance and scalability | 97% |
+| 6 | Performance and scalability | 98% |
 | 7 | Replication and operations | 100% |
 | 8 | Broader features and tooling | 99% |
 
@@ -192,6 +192,9 @@ The [mixed KV benchmark](benchmarks/results/2026-11-29-mixed-durable-kv/README.m
 adds a checked read after each durable write and reports read latency separately.
 The [request CPU comparison](benchmarks/results/2026-11-29-project-request-cpu/README.md)
 measures the cost of opt-in per-project request CPU counters in a shared worker.
+The [read-heavy document matrix](benchmarks/results/2026-11-29-read-heavy-document-matrix/README.md)
+compares indexed reads and durable replacements through 16 clients across
+EMDA, SQLite, MongoDB and PostgreSQL, including CPU and peak RSS.
 
 EMDA-DB supports embedded and client–server deployment. The server uses
 the EMDA protocol, and SQL follows the documented subset. The

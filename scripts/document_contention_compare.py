@@ -20,9 +20,10 @@ ENGINES = ("store", "checkpoint", "sqlite")
 SERVERS = {"postgres": document_contention.postgres, "mongo": document_contention.mongo}
 
 
-def validate(result, engine, clients, cycles, documents):
+def validate(result, engine, clients, cycles, documents, reads=1):
     if (result.get("engine") != engine or result.get("clients") != clients
             or result.get("cycles_per_client") != cycles or result.get("documents") != documents
+            or result.get("reads_per_cycle", 1) != reads
             or result.get("reopen_verified") is not True):
         raise ValueError("benchmark identity or reopen verification mismatch")
     throughput = result.get("ops_per_sec")
@@ -34,16 +35,19 @@ def validate(result, engine, clients, cycles, documents):
     for client in samples:
         for name in ("update_ns", "query_ns"):
             values = client.get(name, [])
-            if len(values) != cycles or any(type(value) is not int or value < 0 for value in values):
+            expected = cycles * reads if name == "query_ns" else cycles
+            if len(values) != expected or any(type(value) is not int or value < 0 for value in values):
                 raise ValueError(f"invalid samples for {name}")
         for name in ("update_retries", "query_retries"):
             if type(client.get(name)) is not int or client[name] < 0:
                 raise ValueError(f"invalid count for {name}")
 
 
-def run_embedded(run, binary, engine, directory, clients, cycles, documents):
+def run_embedded(run, binary, engine, directory, clients, cycles, documents, reads=1):
     command = [str(binary.resolve()), engine, str(directory.resolve()),
                str(clients), str(cycles), str(documents)]
+    if reads != 1:
+        command.append(str(reads))
     run["command"] = command
     before = resource.getrusage(resource.RUSAGE_CHILDREN)
     try:
@@ -70,7 +74,7 @@ def run_server(run, engine, args, clients):
     service = LocalService(engine, args.directory.resolve(), args.server_cpus,
                            image=images[engine])
     result = dict(engine=engine, clients=clients, cycles_per_client=args.cycles,
-                  documents=args.documents, reopen_verified=False)
+                  documents=args.documents, reads_per_cycle=args.reads_per_cycle, reopen_verified=False)
     run["result"] = result
     try:
         service.start()
@@ -116,6 +120,7 @@ def main():
     parser.add_argument("--clients", default="1,2,4")
     parser.add_argument("--rounds", type=int, default=4)
     parser.add_argument("--cycles", type=int, default=100)
+    parser.add_argument("--reads-per-cycle", type=int, default=1)
     parser.add_argument("--documents", type=int, default=500)
     parser.add_argument("--driver-cpus", help="optional Linux CPU set for the driver and embedded engines")
     parser.add_argument("--server-cpus", help="enable disposable PostgreSQL and MongoDB on this separate CPU set")
@@ -139,9 +144,11 @@ def main():
             or (args.mongo_image and (not servers or "mongo" not in selected_servers))
             or (args.postgres_image and (not servers or "postgres" not in selected_servers))
             or len(set(clients)) != len(clients)
-            or not all(1 <= count <= 8 for count in clients)
+            or not all(1 <= count <= 16 for count in clients)
             or not 2 <= args.rounds <= 20 or not 1 <= args.cycles <= 1000
             or not max(clients) <= args.documents <= 1000
+            or not 1 <= args.reads_per_cycle <= 9
+            or (args.reads_per_cycle > 1 and args.documents == max(clients))
             or bool(args.baseline_binary) != bool(args.baseline_revision)
             or (args.baseline_binary is not None and not args.baseline_binary.is_file())):
         parser.error("invalid benchmark path or workload dimensions")
@@ -181,6 +188,7 @@ def main():
         "rounds": args.rounds,
         "cycles_per_client": args.cycles,
         "documents": args.documents,
+        "reads_per_cycle": args.reads_per_cycle,
         "runs": [],
     }
     with args.output.open("xb"):
@@ -204,9 +212,9 @@ def main():
                             result = run_server(run, engine, args, count)
                         else:
                             result = run_embedded(run, binary, engine, args.directory,
-                                                  count, args.cycles, args.documents)
+                                                  count, args.cycles, args.documents, args.reads_per_cycle)
                         run["result"] = result
-                        validate(result, engine, count, args.cycles, args.documents)
+                        validate(result, engine, count, args.cycles, args.documents, args.reads_per_cycle)
                         run["status"] = "verified"
                     except Exception as error:
                         run["status"] = "failed"
