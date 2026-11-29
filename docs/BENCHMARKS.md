@@ -36,6 +36,17 @@ Each run uses a disposable store and checks every acknowledged key and
 value after reopening. The output includes raw samples, pooled p50,
 p95 and p99, and median whole-window time and entry throughput.
 
+For scaling, add `--scale-requests-per-client N` to set the request
+count for mixed writes, writes without reads, and atomic batch work.
+A batch request still contains 1,000 keys. The single-request control
+keeps one request. Use `--case-timeout SECONDS` for larger cases.
+Scaled requests generate one request of keys at a time and retain
+latency samples. After restart Redis verifies values in chunks and LMDB
+sizes its map from the fixture count. A scaled preallocated Store keeps
+its 2 MiB creation reserve and uses a larger ceiling sized from the
+fixture. File growth during the workload is part of the timed window.
+The maximum fixture size is 20 million keys per case.
+
 ## Competitor benchmark records
 
 Keep every competitor speed-test attempt, including warmups when the

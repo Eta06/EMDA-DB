@@ -18,8 +18,8 @@ from .telemetry import parse_cpus
 WORKLOADS = {"mixed": (1000, 1), "writes": (1000, 1), "batch": (1, 1000), "single": (1, 1)}
 
 
-def run_case(command, fixture):
-    command = ["timeout", "--kill-after=5", "240", *command]
+def run_case(command, fixture, timeout=240):
+    command = ["timeout", "--kill-after=5", str(timeout), *command]
     environment = dict(os.environ, TMPDIR=str(fixture))
     with tempfile.TemporaryFile() as output:
         pid = os.posix_spawnp(command[0], command, environment,
@@ -76,7 +76,8 @@ def summary(cases):
             after = result.get("resources_after", {}).get("server_cgroup_cpu")
             if before and after:
                 server_cpu.append((after["usage_usec"] - before["usage_usec"]) / 1e6)
-        requests, batch = WORKLOADS[workload]
+        requests = results[0]["requests_per_client"]
+        batch = results[0]["keys_per_request"]
         yield dict(
             workload=workload, clients=clients, variant=variant,
             write_p50_p95_p99_us=latency_us("samples_ns"),
@@ -103,6 +104,9 @@ def main():
     parser.add_argument("--clients", nargs="+", type=int, choices=(1, 3, 8, 16), default=(1, 3, 16))
     parser.add_argument("--workloads", nargs="+", choices=tuple(WORKLOADS), default=("mixed",))
     parser.add_argument("--rounds", type=int, default=3)
+    parser.add_argument("--scale-requests-per-client", type=int,
+                        help="stream this many requests per client for mixed, writes and batch")
+    parser.add_argument("--case-timeout", type=int, default=240)
     parser.add_argument("--client-cpus", default="0-1")
     parser.add_argument("--server-cpus", default="2-3")
     parser.add_argument("--redis-image", required=True)
@@ -115,6 +119,16 @@ def main():
             or len(set(args.clients)) != len(args.clients)
             or len(set(args.workloads)) != len(args.workloads)):
         parser.error("Invalid rounds, duplicate dimensions, or missing candidate revision")
+    if args.case_timeout <= 0:
+        parser.error("case timeout must be positive")
+    dimensions = {workload: WORKLOADS[workload] for workload in args.workloads}
+    if args.scale_requests_per_client is not None:
+        for workload, (_, batch) in dimensions.items():
+            if workload != "single":
+                dimensions[workload] = (args.scale_requests_per_client, batch)
+    if any(not 1 <= max(args.clients) * requests * batch <= 20_000_000
+           for requests, batch in dimensions.values()):
+        parser.error("fixture must contain between 1 and 20,000,000 keys")
     allowed = os.sched_getaffinity(0)
     client_cpus, server_cpus = map(parse_cpus, (args.client_cpus, args.server_cpus))
     if client_cpus & server_cpus or not (client_cpus | server_cpus) <= allowed:
@@ -141,11 +155,14 @@ def main():
         versions=versions, redis_image=args.redis_image, cases=[],
         baseline_preallocated=args.baseline_preallocated,
         candidate_preallocated=args.candidate_preallocated,
+        scale_requests_per_client=args.scale_requests_per_client,
+        case_timeout_seconds=args.case_timeout,
     )
     with args.output.open("x") as output:
         try:
             for workload_index, workload in enumerate(args.workloads):
-                requests, batch = WORKLOADS[workload]
+                requests, batch = dimensions[workload]
+                scaled = args.scale_requests_per_client is not None and workload != "single"
                 for client_index, clients in enumerate(args.clients):
                     for round_index in range(args.rounds):
                         offset = (workload_index + client_index + round_index) % len(variants)
@@ -164,7 +181,9 @@ def main():
                             if ((variant == "candidate" and args.candidate_preallocated)
                                     or (variant == "emda" and args.baseline_preallocated)):
                                 command.append("--preallocated")
-                            result, process = run_case(command, fixture)
+                            if scaled:
+                                command.append("--scale")
+                            result, process = run_case(command, fixture, args.case_timeout)
                             validate(result, engine, clients, requests, batch, workload == "mixed", versions)
                             report["cases"].append(dict(workload=workload, clients=clients, variant=variant,
                                                         round=round_index + 1, result=result, process=process))

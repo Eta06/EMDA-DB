@@ -2,6 +2,7 @@
 use database_engine::{BatchOperation, Store};
 use rusqlite::{Connection, params};
 use serde_json::json;
+use std::ops::Range;
 use std::path::Path;
 use std::sync::Barrier;
 use std::thread;
@@ -9,6 +10,21 @@ use std::time::{Duration, Instant};
 
 type Entry = ([u8; 8], [u8; 64]);
 type Timing = (u128, Vec<ClientTiming>);
+const MAX_SCALE_KEYS: usize = 20_000_000;
+
+enum Fixture {
+    Prepared(Vec<Entry>),
+    Streamed(Range<usize>),
+}
+
+impl Fixture {
+    fn len(&self) -> usize {
+        match self {
+            Self::Prepared(rows) => rows.len(),
+            Self::Streamed(range) => range.len(),
+        }
+    }
+}
 
 struct ClientTiming {
     writes: Vec<u128>,
@@ -26,7 +42,8 @@ fn sample(
     clients: usize,
     requests: usize,
     batch: usize,
-    write: impl Fn(usize, &Barrier, &Barrier, &[Entry]) -> ClientTiming + Sync,
+    streamed: bool,
+    write: impl Fn(usize, &Barrier, &Barrier, Fixture) -> ClientTiming + Sync,
 ) -> Timing {
     let ready = Barrier::new(clients + 1);
     let start = Barrier::new(clients + 1);
@@ -37,8 +54,13 @@ fn sample(
                 let (ready, start, write) = (&ready, &start, &write);
                 scope.spawn(move || {
                     let begin = client * per_client;
-                    let entries: Vec<Entry> = (begin..begin + per_client).map(entry).collect();
-                    write(batch, ready, start, &entries)
+                    let range = begin..begin + per_client;
+                    let fixture = if streamed {
+                        Fixture::Streamed(range)
+                    } else {
+                        Fixture::Prepared(range.map(entry).collect())
+                    };
+                    write(batch, ready, start, fixture)
                 })
             })
             .collect();
@@ -56,7 +78,7 @@ fn sample(
 fn measure(
     ready: &Barrier,
     start: &Barrier,
-    entries: &[Entry],
+    entries: Fixture,
     batch: usize,
     mut write: impl FnMut(&[Entry]),
     mut read: Option<impl FnMut(&Entry)>,
@@ -65,7 +87,7 @@ fn measure(
     let mut reads = Vec::with_capacity(if read.is_some() { entries.len() } else { 0 });
     ready.wait();
     start.wait();
-    for request in entries.chunks_exact(batch) {
+    let mut sample_request = |request: &[Entry]| {
         let begin = Instant::now();
         write(request);
         writes.push(begin.elapsed().as_nanos());
@@ -73,6 +95,21 @@ fn measure(
             let begin = Instant::now();
             read(&request[0]);
             reads.push(begin.elapsed().as_nanos());
+        }
+    };
+    match entries {
+        Fixture::Prepared(rows) => {
+            for request in rows.chunks_exact(batch) {
+                sample_request(request);
+            }
+        }
+        Fixture::Streamed(range) => {
+            let mut request = Vec::with_capacity(batch);
+            for start in range.step_by(batch) {
+                request.clear();
+                request.extend((start..start + batch).map(entry));
+                sample_request(&request);
+            }
         }
     }
     ClientTiming { writes, reads }
@@ -84,31 +121,38 @@ fn emda(
     requests: usize,
     batch: usize,
     mixed: bool,
+    streamed: bool,
     open: impl Fn(&Path) -> std::io::Result<Store>,
 ) -> Timing {
     let store = open(path).unwrap();
-    let result = sample(clients, requests, batch, |batch, ready, start, entries| {
-        measure(
-            ready,
-            start,
-            entries,
-            batch,
-            |request| {
-                if let [(key, value)] = request {
-                    store.put(key, value).unwrap();
-                } else {
-                    let writes: Vec<_> = request
-                        .iter()
-                        .map(|(key, value)| BatchOperation::Put { key, value })
-                        .collect();
-                    store.write_batch(&writes).unwrap();
-                }
-            },
-            mixed.then_some(|(key, value): &Entry| {
-                assert_eq!(store.get(key).unwrap().as_deref(), Some(value.as_slice()));
-            }),
-        )
-    });
+    let result = sample(
+        clients,
+        requests,
+        batch,
+        streamed,
+        |batch, ready, start, entries| {
+            measure(
+                ready,
+                start,
+                entries,
+                batch,
+                |request| {
+                    if let [(key, value)] = request {
+                        store.put(key, value).unwrap();
+                    } else {
+                        let writes: Vec<_> = request
+                            .iter()
+                            .map(|(key, value)| BatchOperation::Put { key, value })
+                            .collect();
+                        store.write_batch(&writes).unwrap();
+                    }
+                },
+                mixed.then_some(|(key, value): &Entry| {
+                    assert_eq!(store.get(key).unwrap().as_deref(), Some(value.as_slice()));
+                }),
+            )
+        },
+    );
     drop(store);
     let store = open(path).unwrap();
     let mut verified = 0;
@@ -139,56 +183,69 @@ fn sqlite_connection(path: &Path) -> rusqlite::Result<Connection> {
     Ok(conn)
 }
 
-fn sqlite(path: &Path, clients: usize, requests: usize, batch: usize, mixed: bool) -> Timing {
+fn sqlite(
+    path: &Path,
+    clients: usize,
+    requests: usize,
+    batch: usize,
+    mixed: bool,
+    streamed: bool,
+) -> Timing {
     let keeper = sqlite_connection(path).unwrap();
     keeper
         .execute_batch("PRAGMA journal_mode=WAL; CREATE TABLE kv (k BLOB PRIMARY KEY, v BLOB NOT NULL) WITHOUT ROWID;")
         .unwrap();
-    let result = sample(clients, requests, batch, |batch, ready, start, entries| {
-        // Always reach both barriers, including when a client fails to open.
-        let connection = sqlite_connection(path);
-        let mut prepared = connection
-            .as_ref()
-            .map(|conn| conn.prepare("INSERT INTO kv VALUES (?, ?)"));
-        let mut reader = mixed.then(|| {
-            connection
+    let result = sample(
+        clients,
+        requests,
+        batch,
+        streamed,
+        |batch, ready, start, entries| {
+            // Always reach both barriers, including when a client fails to open.
+            let connection = sqlite_connection(path);
+            let mut prepared = connection
                 .as_ref()
-                .map(|conn| conn.prepare("SELECT v FROM kv WHERE k = ?"))
-        });
-        measure(
-            ready,
-            start,
-            entries,
-            batch,
-            |request| {
-                let connection = connection.as_ref().unwrap();
-                let prepared = prepared.as_mut().unwrap().as_mut().unwrap();
-                if batch > 1 {
-                    connection.execute_batch("BEGIN IMMEDIATE").unwrap();
-                }
-                for (key, value) in request {
-                    assert_eq!(
-                        prepared
-                            .execute(params![key.as_slice(), value.as_slice()])
-                            .unwrap(),
-                        1
-                    );
-                }
-                if batch > 1 {
-                    connection.execute_batch("COMMIT").unwrap();
-                }
-            },
-            mixed.then_some(|(key, value): &Entry| {
-                let reader = reader.as_mut().unwrap().as_mut().unwrap().as_mut().unwrap();
-                reader
-                    .query_row([key.as_slice()], |row| {
-                        assert_eq!(row.get_ref(0)?.as_blob()?, value.as_slice());
-                        Ok(())
-                    })
-                    .unwrap();
-            }),
-        )
-    });
+                .map(|conn| conn.prepare("INSERT INTO kv VALUES (?, ?)"));
+            let mut reader = mixed.then(|| {
+                connection
+                    .as_ref()
+                    .map(|conn| conn.prepare("SELECT v FROM kv WHERE k = ?"))
+            });
+            measure(
+                ready,
+                start,
+                entries,
+                batch,
+                |request| {
+                    let connection = connection.as_ref().unwrap();
+                    let prepared = prepared.as_mut().unwrap().as_mut().unwrap();
+                    if batch > 1 {
+                        connection.execute_batch("BEGIN IMMEDIATE").unwrap();
+                    }
+                    for (key, value) in request {
+                        assert_eq!(
+                            prepared
+                                .execute(params![key.as_slice(), value.as_slice()])
+                                .unwrap(),
+                            1
+                        );
+                    }
+                    if batch > 1 {
+                        connection.execute_batch("COMMIT").unwrap();
+                    }
+                },
+                mixed.then_some(|(key, value): &Entry| {
+                    let reader = reader.as_mut().unwrap().as_mut().unwrap().as_mut().unwrap();
+                    reader
+                        .query_row([key.as_slice()], |row| {
+                            assert_eq!(row.get_ref(0)?.as_blob()?, value.as_slice());
+                            Ok(())
+                        })
+                        .unwrap();
+                }),
+            )
+        },
+    );
     drop(keeper);
     let conn = sqlite_connection(path).unwrap();
     let mut statement = conn.prepare("SELECT k,v FROM kv ORDER BY k").unwrap();
@@ -205,9 +262,13 @@ fn sqlite(path: &Path, clients: usize, requests: usize, batch: usize, mixed: boo
 
 fn main() {
     let args: Vec<_> = std::env::args().skip(1).collect();
+    let (args, streamed) = match args.split_last() {
+        Some((flag, args)) if flag == "--scale" => (args, true),
+        _ => (args.as_slice(), false),
+    };
     let (args, preallocated) = match args.split_last() {
         Some((flag, args)) if flag == "--preallocated" => (args, true),
-        _ => (args.as_slice(), false),
+        _ => (args, false),
     };
     let (args, mixed) = match args.split_last() {
         Some((flag, args)) if flag == "--read-after-write" => (args, true),
@@ -222,7 +283,16 @@ fn main() {
         batch.parse().unwrap(),
     );
     assert!(matches!(clients, 1 | 3 | 8 | 16));
-    assert!(matches!((requests, batch), (1, 1) | (1000, 1) | (1, 1000)));
+    let count = clients
+        .checked_mul(requests)
+        .and_then(|count| count.checked_mul(batch))
+        .filter(|&count| (1..=MAX_SCALE_KEYS).contains(&count))
+        .expect("benchmark key count outside the supported range");
+    assert!(if streamed {
+        (1..=1024).contains(&batch)
+    } else {
+        matches!((requests, batch), (1, 1) | (1000, 1) | (1, 1000))
+    });
     assert!(
         !mixed || batch == 1,
         "read-after-write requires single-key requests"
@@ -231,16 +301,23 @@ fn main() {
     let path = root.path().join("kv");
     assert!(!preallocated || engine == "emda");
     let (elapsed, samples) = match engine.as_str() {
-        "emda" => emda(&path, clients, requests, batch, mixed, |path| {
+        "emda" => emda(&path, clients, requests, batch, mixed, streamed, |path| {
             if preallocated {
                 #[cfg(target_os = "linux")]
-                return Store::open_preallocated(path, 2 << 20, 8 << 20);
+                {
+                    let ceiling = if streamed {
+                        (count as u64 * 160 + (2 << 20)).max(8 << 20)
+                    } else {
+                        8 << 20
+                    };
+                    return Store::open_preallocated(path, 2 << 20, ceiling);
+                }
                 #[cfg(not(target_os = "linux"))]
                 panic!("the preallocated log benchmark requires Linux");
             }
             Store::open(path)
         }),
-        "sqlite" => sqlite(&path, clients, requests, batch, mixed),
+        "sqlite" => sqlite(&path, clients, requests, batch, mixed, streamed),
         _ => panic!("unknown engine"),
     };
     #[cfg(target_os = "linux")]
@@ -260,7 +337,7 @@ fn main() {
     let (writes, reads): (Vec<_>, Vec<_>) =
         samples.into_iter().map(|s| (s.writes, s.reads)).unzip();
     let mut result = json!({"engine":engine,"clients":clients,"requests_per_client":requests,"keys_per_request":batch,
-               "verified_after_reopen":clients * requests * batch,"wall_ns":elapsed,"samples_ns":writes,
+               "verified_after_reopen":count,"wall_ns":elapsed,"samples_ns":writes,
                "peak_rss_kib":peak_rss_kib,"sqlite_version":(engine == "sqlite").then(rusqlite::version)});
     if mixed {
         result["read_samples_ns"] = json!(reads);
