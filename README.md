@@ -206,6 +206,8 @@ The [persistent SQL block experiment](benchmarks/results/2026-11-29-sql-persiste
 measures a verified file and log-suffix merge after reopening the ordinary store.
 The [automatic block refresh experiment](benchmarks/results/2026-11-29-sql-persistent-refresh/README.md)
 measures an incremental query refresh immediately after each durable two-row commit.
+The [packed SQL rollover experiment](benchmarks/results/2026-11-29-sql-block-rollover/README.md)
+measures steady-state latency and the cost of rebuilding when the overlay fills.
 The [join group-key comparison](benchmarks/results/2026-11-29-join-group-key-reuse/README.md)
 measures grouping after joins on both storage backends on macOS and Raspberry Pi.
 The [streamed aggregate join comparison](benchmarks/results/2026-11-29-streamed-aggregate-joins/README.md)
