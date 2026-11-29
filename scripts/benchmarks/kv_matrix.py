@@ -1,0 +1,172 @@
+"""Run verified durable KV fixtures in rotating order on Linux."""
+
+import argparse
+from collections import defaultdict
+import hashlib
+import json
+import math
+import os
+from pathlib import Path
+import platform
+import statistics
+import subprocess
+import sys
+import tempfile
+
+from .telemetry import parse_cpus
+
+WORKLOADS = {"mixed": (1000, 1), "writes": (1000, 1), "batch": (1, 1000), "single": (1, 1)}
+
+
+def run_case(command, fixture):
+    command = ["timeout", "--kill-after=5", "240", *command]
+    environment = dict(os.environ, TMPDIR=str(fixture))
+    with tempfile.TemporaryFile() as output:
+        pid = os.posix_spawnp(command[0], command, environment,
+                             file_actions=[(os.POSIX_SPAWN_DUP2, output.fileno(), 1)])
+        _, status, usage = os.wait4(pid, 0)
+        if status != 0:
+            raise subprocess.CalledProcessError(os.waitstatus_to_exitcode(status), command)
+        output.seek(0)
+        result = json.load(output)
+    return result, dict(cpu_seconds=usage.ru_utime + usage.ru_stime)
+
+
+def validate(result, engine, clients, requests, batch, mixed, versions):
+    expected = (engine, clients, requests, batch, clients * requests * batch)
+    actual = tuple(result.get(key) for key in (
+        "engine", "clients", "requests_per_client", "keys_per_request", "verified_after_reopen"
+    ))
+    if actual != expected or result.get("wall_ns", 0) <= 0:
+        raise ValueError(f"Incorrect workload or reopen result: {actual!r}")
+    version = result.get("sqlite_version") if engine == "sqlite" else result.get("engine_version")
+    if isinstance(version, list):
+        version = ".".join(map(str, version))
+    if engine in versions and version != versions[engine]:
+        raise ValueError(f"{engine} reported {version!r}, expected {versions[engine]!r}")
+    fields = ["samples_ns", "read_samples_ns"] if mixed else ["samples_ns"]
+    if not mixed and "read_samples_ns" in result:
+        raise ValueError("Unexpected read samples in a write-only workload")
+    for field in fields:
+        samples = result.get(field, ())
+        if len(samples) != clients or any(
+            len(client) != requests or any(type(value) is not int or value < 0 for value in client)
+            for client in samples
+        ):
+            raise ValueError(f"Incorrect {field} for {engine}")
+
+
+def summary(cases):
+    dimensions = defaultdict(list)
+    for case in cases:
+        dimensions[case["workload"], case["clients"], case["variant"]].append(case)
+    for (workload, clients, variant), runs in dimensions.items():
+        results = [case["result"] for case in runs]
+        def latency_us(field):
+            samples = sorted(value for run in results for client in run.get(field, ()) for value in client)
+            return [samples[math.ceil(p * len(samples)) - 1] / 1000 for p in (.5, .95, .99)] if samples else None
+
+        median_wall = statistics.median(result["wall_ns"] for result in results)
+        rss = [result["peak_rss_kib"] for result in results if result.get("peak_rss_kib") is not None]
+        server_rss = [result["server_peak_rss_kib"] for result in results
+                      if result.get("server_peak_rss_kib") is not None]
+        server_cpu = []
+        for result in results:
+            before = result.get("resources_before", {}).get("server_cgroup_cpu")
+            after = result.get("resources_after", {}).get("server_cgroup_cpu")
+            if before and after:
+                server_cpu.append((after["usage_usec"] - before["usage_usec"]) / 1e6)
+        requests, batch = WORKLOADS[workload]
+        yield dict(
+            workload=workload, clients=clients, variant=variant,
+            write_p50_p95_p99_us=latency_us("samples_ns"),
+            read_p50_p95_p99_us=latency_us("read_samples_ns"),
+            median_wall_ms=median_wall / 1e6,
+            median_entries_per_second=clients * requests * batch * 1e9 / median_wall,
+            median_cpu_seconds=statistics.median(case["process"]["cpu_seconds"] for case in runs),
+            median_peak_rss_kib=statistics.median(rss) if len(rss) == len(results) else None,
+            median_server_cpu_seconds=statistics.median(server_cpu) if len(server_cpu) == len(results) else None,
+            median_server_peak_rss_kib=statistics.median(server_rss) if len(server_rss) == len(results) else None,
+        )
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--binary", required=True, type=Path)
+    parser.add_argument("--candidate", type=Path)
+    parser.add_argument("--directory", required=True, type=Path)
+    parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--revision", required=True)
+    parser.add_argument("--candidate-revision")
+    parser.add_argument("--clients", nargs="+", type=int, choices=(1, 3, 8, 16), default=(1, 3, 16))
+    parser.add_argument("--workloads", nargs="+", choices=tuple(WORKLOADS), default=("mixed",))
+    parser.add_argument("--rounds", type=int, default=3)
+    parser.add_argument("--client-cpus", default="0-1")
+    parser.add_argument("--server-cpus", default="2-3")
+    parser.add_argument("--redis-image", required=True)
+    parser.add_argument("--sqlite-version", required=True)
+    parser.add_argument("--redis-version", required=True)
+    parser.add_argument("--lmdb-version", required=True)
+    args = parser.parse_args()
+    if (not 1 <= args.rounds <= 20 or bool(args.candidate) != bool(args.candidate_revision)
+            or len(set(args.clients)) != len(args.clients)
+            or len(set(args.workloads)) != len(args.workloads)):
+        parser.error("Invalid rounds, duplicate dimensions, or missing candidate revision")
+    allowed = os.sched_getaffinity(0)
+    client_cpus, server_cpus = map(parse_cpus, (args.client_cpus, args.server_cpus))
+    if client_cpus & server_cpus or not (client_cpus | server_cpus) <= allowed:
+        parser.error("Client and Redis CPU sets must be disjoint and available")
+    os.sched_setaffinity(0, client_cpus)
+    fixture = args.directory.resolve(strict=True)
+    if not fixture.is_dir():
+        parser.error("Benchmark fixture path must be a directory")
+    versions = {name: getattr(args, name + "_version") for name in ("sqlite", "redis", "lmdb")}
+    binary = args.binary.resolve(strict=True)
+    variants = [("emda", "emda", binary), ("sqlite", "sqlite", binary),
+                ("lmdb", "lmdb", None), ("redis", "redis", None)]
+    binaries = {"baseline": (binary, args.revision)}
+    if args.candidate:
+        candidate = args.candidate.resolve(strict=True)
+        variants.append(("candidate", "emda", candidate))
+        binaries["candidate"] = (candidate, args.candidate_revision)
+    report = dict(
+        platform=platform.platform(),
+        filesystem=subprocess.check_output(["findmnt", "-T", str(fixture), "-n", "-o", "FSTYPE"], text=True).strip(),
+        binaries={name: dict(revision=revision, sha256=hashlib.sha256(path.read_bytes()).hexdigest())
+                  for name, (path, revision) in binaries.items()},
+        client_cpus=sorted(client_cpus), server_cpus=sorted(server_cpus),
+        versions=versions, redis_image=args.redis_image, cases=[],
+    )
+    with args.output.open("x") as output:
+        try:
+            for workload_index, workload in enumerate(args.workloads):
+                requests, batch = WORKLOADS[workload]
+                for client_index, clients in enumerate(args.clients):
+                    for round_index in range(args.rounds):
+                        offset = (workload_index + client_index + round_index) % len(variants)
+                        for variant, engine, executable in variants[offset:] + variants[:offset]:
+                            if executable:
+                                command = [str(executable), engine]
+                            else:
+                                command = [sys.executable, "-m", "scripts.benchmarks.durable_kv_write", engine, str(fixture)]
+                            command.extend(map(str, (clients, requests, batch)))
+                            if engine == "redis":
+                                command.extend(["--redis-image", args.redis_image, "--server-cpus", args.server_cpus])
+                            if engine == "lmdb":
+                                command.extend(["--lmdb-series", versions["lmdb"].split(".")[0]])
+                            if workload == "mixed":
+                                command.append("--read-after-write")
+                            result, process = run_case(command, fixture)
+                            validate(result, engine, clients, requests, batch, workload == "mixed", versions)
+                            report["cases"].append(dict(workload=workload, clients=clients, variant=variant,
+                                                        round=round_index + 1, result=result, process=process))
+                        print(f"{workload} / {clients} clients / round {round_index + 1} verified",
+                              file=sys.stderr, flush=True)
+        finally:
+            report["summary"] = list(summary(report["cases"]))
+            json.dump(report, output, separators=(",", ":"))
+            output.write("\n")
+
+
+if __name__ == "__main__":
+    main()

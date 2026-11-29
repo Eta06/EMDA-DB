@@ -2,6 +2,34 @@
 
 A local comparison harness covers ten engines and six byte-key workloads; no general competitive performance claim has been established. The goal is to improve latency, throughput, scalability, and resource efficiency. **No performance optimization is accepted if it violates the durability, isolation, or recovery guarantees in force.** See the [storage and transaction contract](STORAGE_TRANSACTION_CONTRACT.md). No database can be assumed fastest at every operation or workload.
 
+## Durable KV against version-pinned competitors
+
+On Linux, build `durable_kv_write_bench` against the SQLite version named
+in the run. A private build can use the published SQLite amalgamation in a
+vendored copy of `libsqlite3-sys`. Use a binding that exposes the selected
+LMDB series. The matrix checks each engine's reported version at runtime
+and records the binary digests and the Redis image. For example:
+
+```sh
+python3 -m scripts.benchmarks.kv_matrix \
+  --binary target/release/examples/durable_kv_write_bench \
+  --directory "$FIXTURES" --output "$RESULTS/kv.json" \
+  --revision "$(git rev-parse HEAD)" --clients 1 3 16 --rounds 3 \
+  --client-cpus 0-1 --server-cpus 2-3 \
+  --workloads mixed single batch writes \
+  --redis-image 'redis@sha256:56a1737794e36c3ebe8a4544a8ab421af3ab1a6488fb2238aec228c404933fed' \
+  --redis-version 8.12.0 --sqlite-version 3.54.1 --lmdb-version 1.0.2
+```
+
+`--candidate` and `--candidate-revision` add a second EMDA build to
+the rotated cases. SQLite uses WAL with `synchronous=FULL`. LMDB uses
+synchronous data and metadata commits, and Redis uses AOF with
+`appendfsync=always`. Redis runs over loopback on separate CPUs. The
+matrix records its client process and server resources separately.
+Each run uses a disposable store and checks every acknowledged key and
+value after reopening. The output includes raw samples, pooled p50,
+p95 and p99, and median whole-window time and entry throughput.
+
 ## Competitor benchmark records
 
 Keep every competitor speed-test attempt, including warmups when the

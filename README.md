@@ -247,6 +247,10 @@ write median at 16 clients and finished the single-client run first. See the
 [KV report](benchmarks/results/2026-11-29-v031-documents-and-kv/README.md#key-value)
 for the other client counts, CPU, memory, and raw samples.
 
+The [current stable KV comparison](benchmarks/results/2026-11-29-current-durable-kv/README.md)
+adds Redis 8.12.0, SQLite 3.54.1, and LMDB 1.0.2 on NVMe, with write-only,
+atomic batch, and storage synchronization measurements.
+
 The [full performance record](docs/PERFORMANCE.md) includes the benchmark
 index, historical comparisons, and additional write, recovery, and
 replication measurements. MySQL and MariaDB are still unmeasured.

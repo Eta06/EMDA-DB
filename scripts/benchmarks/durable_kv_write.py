@@ -10,6 +10,7 @@ import time
 
 from .document_contention import resources, server_scope
 from .services import LocalService
+from .telemetry import read
 
 
 def entry(index):
@@ -17,8 +18,20 @@ def entry(index):
     return key, key + b"x" * 56
 
 
+def peak_rss_kib(process):
+    status = read(f"/proc/{process}/status") or ""
+    return next((int(line.split()[1]) for line in status.splitlines()
+                 if line.startswith("VmHWM:")), None)
+
+
 def drive(clients, requests, batch, writers, scope=None, readers=None):
-    gate = Barrier(clients + 1, timeout=15)
+    started_at = None
+
+    def start_clock():
+        nonlocal started_at
+        started_at = time.perf_counter_ns()
+
+    gate = Barrier(clients + 1, action=start_clock, timeout=15)
 
     def worker(index):
         write = writers[index]
@@ -42,10 +55,9 @@ def drive(clients, requests, batch, writers, scope=None, readers=None):
     with ThreadPoolExecutor(clients) as pool:
         handles = [pool.submit(worker, i) for i in range(clients)]
         before = resources(scope)
-        begin = time.perf_counter_ns()
         gate.wait()
         samples = [handle.result() for handle in handles]
-        elapsed = time.perf_counter_ns() - begin
+        elapsed = time.perf_counter_ns() - started_at
         after = resources(scope)
     writes, reads = zip(*samples)
     result = {"wall_ns": elapsed, "samples_ns": writes,
@@ -91,8 +103,10 @@ def run_redis(args):
             totals = drive(args.clients, args.requests, args.batch,
                            [writer(client) for client in clients], server_scope(service),
                            [client.get for client in clients] if args.read_after_write else None)
+            server_pid = service.container_state().get("Pid")
             totals.update(settings=settings, engine_version=version, driver_version=redis.__version__,
-                          server_idle_reported_rss=idle, service=service.metadata())
+                          server_idle_reported_rss=idle, service=service.metadata(),
+                          server_peak_rss_kib=peak_rss_kib(server_pid) if server_pid else None)
         service.stop()
         service.start()
         count = args.clients * args.requests * args.batch
@@ -109,9 +123,11 @@ def run_redis(args):
 def run_lmdb(args):
     import lmdb
 
+    library = {} if args.lmdb_series is None else {"lib_version": args.lmdb_series}
+
     def open_env(directory):
         return lmdb.open(directory, map_size=32 * 1024 * 1024, sync=True, metasync=True,
-                         writemap=False, map_async=False)
+                         writemap=False, map_async=False, **library)
 
     with tempfile.TemporaryDirectory(prefix="lmdb-kv-", dir=args.directory) as directory:
         env = open_env(directory)
@@ -128,7 +144,7 @@ def run_lmdb(args):
 
             totals = drive(args.clients, args.requests, args.batch, [write] * args.clients,
                            readers=[read] * args.clients if args.read_after_write else None)
-            totals.update(settings=env.flags(), engine_version=lmdb.version(),
+            totals.update(settings=env.flags(), engine_version=lmdb.version(**library),
                           driver_version=lmdb.__version__)
         finally:
             env.close()
@@ -150,6 +166,8 @@ def main():
     parser.add_argument("batch", type=int)
     parser.add_argument("--server-cpus", default="2-3")
     parser.add_argument("--redis-image", default="redis:8.12.0")
+    parser.add_argument("--lmdb-series", type=int, choices=(0, 1),
+                        help="explicitly select the LMDB 0.9 or 1.0 engine in a dual-engine binding")
     parser.add_argument("--read-after-write", action="store_true")
     args = parser.parse_args()
     args.directory = args.directory.resolve(strict=True)
@@ -157,7 +175,10 @@ def main():
         parser.error("unsupported request dimensions")
     if args.read_after_write and args.batch != 1:
         parser.error("read-after-write requires single-key requests")
+    if args.lmdb_series is not None and args.engine != "lmdb":
+        parser.error("--lmdb-series is only valid for LMDB")
     result = run_redis(args) if args.engine == "redis" else run_lmdb(args)
+    result["peak_rss_kib"] = peak_rss_kib("self")
     print(json.dumps(dict(result, engine=args.engine, clients=args.clients,
                           requests_per_client=args.requests, keys_per_request=args.batch,
                           verified_after_reopen=args.clients * args.requests * args.batch)))
