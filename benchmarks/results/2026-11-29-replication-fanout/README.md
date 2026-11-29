@@ -57,3 +57,32 @@ for both architectures. The fixture creates separate private project
 directories, an isolated localhost SSH listener and temporary
 loopback tunnels. The leader rejects general commands from both test
 identities. The controllers on Atlas and macOS use the checked Python SDK.
+
+## Faster Python client
+
+The same release workers and fixture repeated all nine cases with
+the [Python TCP change](../2026-11-29-python-tcp-nodelay/README.md).
+Both the leader driver and the restored-project verification used the
+updated client. The 128 KiB page cap, polling interval, fixture values
+and relay path were held fixed.
+
+| Follower hosts | Median source writes/s | Write sequence p95 (ms) | Median leader CPU (ms) | Median leader peak RSS (MiB) | Catch-up median / max (ms) | Data / SQL pages per follower |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0 | 336 | 11.23 | 291.6 | 8.87 | — | — |
+| 1 | 320 | 11.37 | 305.7 | 8.84 | 9548.5 / 10152.1 | 18–18 / 3–3 |
+| 2 | 306 | 13.87 | 317.9 | 8.83 | 9952.3 / 9964.0 | 18–18 / 2–4 |
+
+The burst reached 306 acknowledged writes/s with two follower hosts.
+Every follower restored all expected values in the same nine-copy
+verification. At this rate the 16 KiB KV items drove a backlog in the
+data log. Each data follower applied 18 pages, and the final confirmed
+cursor arrived at the controller about ten seconds after the source
+workload report. The short SQL stream applied two to four pages per
+follower. Leader CPU measures the write window. Catch-up completed
+in a separate, later window.
+
+The [follow-up archive](fast-client-results.tar.gz) contains the exact
+timings, cursor observations, SDK hash and runner variants. A Mac
+disk-full error interrupted the first attempt at the third case.
+The controller retained the two verified cases, reclaimed build-cache
+space and repeated the interrupted case on fresh fixture directories.
