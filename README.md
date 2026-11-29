@@ -220,6 +220,8 @@ The [durable update and packed rollover comparison](benchmarks/results/2026-11-2
 measures verified update-and-filter pairs and the cost of publishing a new projection.
 The [four-reader packed comparison](benchmarks/results/2026-11-29-sql-packed-concurrent/README.md)
 measures shared refresh latency after durable batches and verifies concurrent snapshot behavior.
+The [overlapping writer and reader comparison](benchmarks/results/2026-11-29-sql-packed-overlap/README.md)
+measures successful reads, transaction conflicts, and durable writes against SQLite.
 The [join group-key comparison](benchmarks/results/2026-11-29-join-group-key-reuse/README.md)
 measures grouping after joins on both storage backends on macOS and Raspberry Pi.
 The [streamed aggregate join comparison](benchmarks/results/2026-11-29-streamed-aggregate-joins/README.md)

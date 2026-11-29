@@ -660,6 +660,9 @@ by a verified prepared filter. It times the two operations separately and
 marks the samples that publish a new projection.
 Its `packed-concurrent` and `ordinary-concurrent` modes run four
 simultaneous filters after each committed batch.
+The `packed-overlap`, `ordinary-overlap` and `sqlite-overlap` modes
+start four filters alongside each write and report successful snapshots
+and transaction conflicts separately.
 
 ## Error classes (`SqlError`)
 
