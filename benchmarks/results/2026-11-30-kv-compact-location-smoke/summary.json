@@ -1,0 +1,49 @@
+{
+  "layout_bytes": {
+    "baseline": [
+      24,
+      32
+    ],
+    "compact": [
+      16,
+      16
+    ]
+  },
+  "cases": [
+    {
+      "variant": "baseline",
+      "peak_rss_bytes": 67272704,
+      "verified_pairs": 512000,
+      "elapsed_seconds": 1.23,
+      "cpu_seconds": 1.17
+    },
+    {
+      "variant": "baseline",
+      "peak_rss_bytes": 67289088,
+      "verified_pairs": 512000,
+      "elapsed_seconds": 1.25,
+      "cpu_seconds": 1.16
+    },
+    {
+      "variant": "compact",
+      "peak_rss_bytes": 56803328,
+      "verified_pairs": 512000,
+      "elapsed_seconds": 1.23,
+      "cpu_seconds": 1.15
+    },
+    {
+      "variant": "compact",
+      "peak_rss_bytes": 56819712,
+      "verified_pairs": 512000,
+      "elapsed_seconds": 1.21,
+      "cpu_seconds": 1.1400000000000001
+    }
+  ],
+  "median_rss_bytes": {
+    "baseline": 67280896.0,
+    "compact": 56811520.0
+  },
+  "reduction_pct": 15.56069645683672,
+  "verified_pairs": 2561000,
+  "cross_open_verified_pairs": 513000
+}
