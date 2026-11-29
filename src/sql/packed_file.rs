@@ -475,8 +475,16 @@ mod managed_tests {
         let previous_bytes = std::fs::read(&file).unwrap();
         let lock = File::open(root.path().join("events.pack.lock")).unwrap();
         fs2::FileExt::lock_exclusive(&lock).unwrap();
-        assert!(publish_managed(&file, &key, Some(tag), &second, &scan).is_err());
+        // Model a descriptor duplicated by a concurrent process spawn.
+        let _duplicated_lock = lock.try_clone().unwrap();
+        assert_eq!(
+            publish_managed(&file, &key, Some(tag), &second, &scan)
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::WouldBlock
+        );
         assert_eq!(std::fs::read(&file).unwrap(), previous_bytes);
+        fs2::FileExt::unlock(&lock).unwrap();
         drop(lock);
 
         let failed = publish_managed_with(
@@ -492,7 +500,10 @@ mod managed_tests {
             },
             |_| Ok(()),
         );
-        assert!(failed.is_err());
+        assert_eq!(
+            failed.unwrap_err().raw_os_error(),
+            Some(rustix::io::Errno::NOSPC.raw_os_error())
+        );
         assert_eq!(std::fs::read(&file).unwrap(), previous_bytes);
         assert_eq!(load_managed(&file, &key).unwrap().unwrap().0.end, first.end);
 
@@ -505,7 +516,10 @@ mod managed_tests {
             || Ok(()),
             |_| Err(io::Error::other("injected parent sync failure")),
         );
-        assert!(failed.is_err());
+        assert_eq!(
+            failed.unwrap_err().to_string(),
+            "injected parent sync failure"
+        );
         let (binding, _, new_tag) = load_managed(&file, &key).unwrap().unwrap();
         assert_eq!(binding.end, second.end);
         assert_ne!(tag, new_tag);
