@@ -12,6 +12,67 @@ use std::collections::BTreeMap;
 use std::io;
 use std::sync::{Arc, Barrier};
 
+#[test]
+fn sql_suggestion_provider_gets_only_explicit_schema_and_cannot_expand_query_scope() {
+    for_both_sql(|db| {
+        db.execute("CREATE TABLE hidden (id INTEGER PRIMARY KEY)", &[])
+            .unwrap();
+        db.execute("CREATE TABLE visible (id INTEGER PRIMARY KEY, note TEXT DEFAULT 'private-default', hidden_id INTEGER REFERENCES hidden(id))", &[]).unwrap();
+        db.execute("INSERT INTO hidden VALUES (1)", &[]).unwrap();
+        db.execute("INSERT INTO visible VALUES (1, 'private-row', 1)", &[])
+            .unwrap();
+        let result = db
+            .suggest_read_query("Show message IDs", &["visible"], |context| {
+                assert_eq!(
+                    serde_json::to_value(context).unwrap(),
+                    json!({
+                        "prompt": "Show message IDs",
+                        "tables": [{"name": "visible", "primary_key": ["id"], "columns": [
+                            {"name": "id", "sql_type": "INTEGER", "nullable": false},
+                            {"name": "note", "sql_type": "TEXT", "nullable": true},
+                            {"name": "hidden_id", "sql_type": "INTEGER", "nullable": true},
+                        ]}],
+                    })
+                );
+                Ok("SELECT id FROM visible WHERE id = ?".into())
+            })
+            .unwrap();
+        assert_eq!(result.statement.param_count(), 1);
+        assert_eq!(result.sql, "SELECT id FROM visible WHERE id = ?");
+
+        for sql in [
+            "DELETE FROM visible",
+            "SELECT id FROM hidden",
+            "SELECT v.id FROM visible v JOIN hidden h ON v.hidden_id = h.id",
+            "SELECT id FROM visible WHERE id IN (SELECT id FROM hidden)",
+        ] {
+            let error = db
+                .suggest_read_query("Read message IDs", &["visible"], |_| Ok(sql.into()))
+                .unwrap_err();
+            assert!(
+                matches!(error, SqlError::Io(ref e) if e.kind() == io::ErrorKind::PermissionDenied),
+                "{sql}: {error:?}"
+            );
+        }
+        assert!(
+            db.suggest_read_query("Read IDs", &["visible", "hidden"], |_| {
+                Ok("SELECT v.id FROM visible v JOIN hidden h ON v.hidden_id = h.id".into())
+            })
+            .is_ok()
+        );
+        assert!(
+            db.suggest_read_query("Read IDs", &[], |_| panic!("provider must not run"))
+                .is_err()
+        );
+        assert!(matches!(
+            db.suggest_read_query("Read IDs", &["missing"], |_| panic!(
+                "provider must not run"
+            )),
+            Err(SqlError::NoSuchTable(_))
+        ));
+    });
+}
+
 fn open_checkpoint(dir: &std::path::Path) -> (CheckpointStore, std::path::PathBuf, [u8; 32]) {
     let store_path = dir.join("checkpoint_log");
     let ckpt_path = dir.join("checkpoint_file");

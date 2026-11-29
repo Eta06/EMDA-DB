@@ -5,6 +5,7 @@
 //! It is NOT PostgreSQL- or wire-compatible. See `docs/SQL_SUBSET.md` for the
 //! exact grammar, bounds, ordering guarantee, and backend behavior.
 
+mod assistant;
 mod catalog;
 mod ddl;
 mod exec;
@@ -21,6 +22,9 @@ mod value;
 #[cfg(test)]
 mod tests;
 
+pub use assistant::{
+    SqlQuerySuggestion, SqlSuggestionColumn, SqlSuggestionContext, SqlSuggestionTable,
+};
 pub use parser::{SqlStatement, SqlStatementKind};
 pub use transaction::SqlTransaction;
 pub use value::{

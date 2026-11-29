@@ -510,6 +510,23 @@ earlier changes. It reports cumulative usage after each step, or the
 one-based number of the first statement that failed. The review always
 discards the transaction. This models a single-transaction migration plan.
 
+## Optional schema-only SQL suggestions
+
+`SqlDatabase::suggest_read_query` accepts a prompt, up to 16 explicitly
+approved table names and a callback supplied by the embedding application.
+The callback receives names, types, nullability and primary keys. The
+request includes no rows, defaults, predicates, credentials or references
+to other tables. The callback runs after the catalog transaction ends.
+An application can use a local model or call a provider it has explicitly
+configured. It controls the prompt's contents and the provider's policy.
+
+The returned SQL is parsed and checked against the supplied table scope.
+Suggestions support standalone `SELECT` and direct joins. Updates, DDL,
+indirect queries and reads outside the approved tables are refused. Review
+the result and apply current permissions, row filters, parameter validation
+and execution limits before running it. The suggestion path performs no
+query execution and the engine makes no provider network requests.
+
 ## `EXPLAIN`
 
 `SqlDatabase::recommend_index` considers a single-table `SELECT` with
