@@ -252,6 +252,27 @@ report follow-up benchmark and recovery results. The [Linux small-write collecti
 reduced the 16-client mixed window from 2.259 to 1.230 seconds in its
 paired test.
 
+The preallocated Store control was also measured on Pi 5 NVMe with 16
+clients, against the same pinned engines and durability settings. The
+mixed workload writes and immediately reads 65,536 keys. The batch
+workload writes 4,096,000 keys in atomic groups of 1,000.
+
+| Engine | Mixed completion (s) | Batch throughput (keys/s) | Batch write p50 / p99 (ms) |
+| --- | ---: | ---: | ---: |
+| EMDA preallocated control | 3.630 | 651,925 | 24.174 / 38.049 |
+| SQLite 3.54.1 | 100.326 | 325,516 | 2.769 / 333.108 |
+| LMDB 1.0.2 | 103.794 | 297,259 | 50.438 / 163.987 |
+| Redis 8.12.0 over TCP | 31.201 | 272,467 | 53.260 / 152.393 |
+
+EMDA led batch throughput and p99 in this fixture. SQLite led batch
+write p50 and reached 17.52 MiB peak RSS versus 660.81 MiB for EMDA.
+SQLite also led mixed write p50 at three and sixteen clients in the
+original 1,000-request-per-client matrix. See the
+[mixed scale results](benchmarks/results/2026-11-30-kv-mixed-scale-4096/README.md),
+[batch scale results](benchmarks/results/2026-11-29-kv-batch-scale/README.md)
+and [short-workload results](benchmarks/results/2026-11-29-kv-selective-matched/README.md)
+for per-request percentiles, resource use, and exact reopen verification.
+
 The [full performance record](docs/PERFORMANCE.md) includes the benchmark
 index, historical comparisons, and additional write, recovery, and
 replication measurements. MySQL and MariaDB are still unmeasured.
