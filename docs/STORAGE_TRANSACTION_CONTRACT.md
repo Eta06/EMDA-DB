@@ -277,6 +277,11 @@ identity anchor, boundary and full log, including the zero-filled
 padding, and adopts a complete pending tail only after confirming it
 and synchronizing the new boundary. Incomplete and damaged tails fail
 closed. Reopen preallocated stores through the explicit constructor.
+In ext4 block replay, a crash before acknowledgement persisted the
+boundary for a write while leaving that write's log bytes absent.
+The store refused to open even though the preceding acknowledged
+log prefix was intact. Falling back to an older boundary could hide
+loss of acknowledged data. See the [block-replay report](../benchmarks/results/2026-11-29-kv-preallocated-block-replay/README.md).
 
 A plaintext backup or a separate-copy compaction exports to the
 standard store format. Checkpoint reopen, incomplete-tail repair and
