@@ -123,6 +123,7 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
   Harbor also provides [recovery alerts and a notification drill](deploy/harbor/README.md#deliver-harbor-alerts-to-an-operator-receiver).
   The [Redfish adapter](deploy/harbor/README.md#fence-a-physical-gateway-with-redfish)
   can verify that a dedicated physical gateway is off before a Ceph-backed transfer.
+  A [manual Raspberry Pi power cut](docs/SCALE_TO_ZERO.md#physical-worker-power-cut-with-an-operator-confirmed-fence) verified physical worker recovery and durable write fencing.
 - **Platforms and clients.** Rust, Node.js and Python clients share the service protocol and support fixed Document and SQL partitions. Windows support is planned. See the [SDK guide](sdk/README.md).
 
 ## Milestones
@@ -137,7 +138,7 @@ Progress on `main` on 2026-11-29, from [roadmap progress](docs/ROADMAP_PROGRESS.
 | 4 | Embedded SQL subset | 100% |
 | 5 | Secure service and project isolation | 100% |
 | 6 | Performance and scalability | 60% |
-| 7 | Replication and operations | 99% |
+| 7 | Replication and operations | 100% |
 | 8 | Broader features and tooling | 10% |
 
 Steps 1–3 cover all 419 items in their acceptance checklists. Steps 4 and

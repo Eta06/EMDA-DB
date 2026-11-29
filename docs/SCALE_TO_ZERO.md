@@ -212,8 +212,7 @@ next write. The replacement export on AtlasServer read the prior
 acknowledged bytes, verified that the rejected write was absent and
 flushed a new write. The former gateway's host stayed powered on.
 This exercise used a test fence adapter and a dedicated gateway
-credential. Production gateway isolation and full host-loss
-qualification remain open.
+credential. The next drill exercised independent power fencing.
 
 A follow-up used the packaged systemd export inside a dedicated Linux
 VM with no host mounts. The gateway flushed data into the three-node
@@ -227,6 +226,28 @@ reopened the acknowledged data and flushed a new write while the old
 VM remained stopped. This verifies full loss of the gateway VM.
 Deployment on physical gateways still requires qualification of the
 site's independent power controller.
+
+#### Physical worker power cut with an operator-confirmed fence
+
+A Raspberry Pi 5 served an encrypted KV shard on its NVMe ext4 volume.
+The private replication endpoint drained writes, persisted the freeze
+and issued an authenticated final checkpoint. The Mac replacement used
+that checkpoint and the authenticated suffix to restore the two stores
+under a separate key. It stayed offline until the operator physically
+unplugged the Pi and SSH probes confirmed the Pi was unreachable.
+The replacement then read all six acknowledged values and committed a
+new write. After power was restored, the Pi reported a new boot ID.
+
+Several recently copied fixture inputs, including the Pi's server
+configuration and keys, were filled with zeroes after the interruption.
+The Pi service could not start with those files. The test supplied the
+original TLS and store keys from the Mac backup and a fresh test
+credential. The original store and freeze marker stayed in place.
+The restarted Pi read all six values and rejected a stale write with
+`write_frozen`. The replacement retained its new write across a service
+restart. The exercise checked a planned freeze before physical power
+loss. Automatic gateway power control was exercised in the VM drill,
+and the Redfish adapter was checked against a simulated BMC.
 
 The manifest-driven rollout command exercised two local project routes
 through Harbor ingress. It moved the canary before the second project,
