@@ -200,6 +200,8 @@ The [SQL scan and filter follow-up](benchmarks/results/2026-11-29-sql-scan-revie
 measures cold and warm latency, CPU, and physical reads against SQLite.
 The [SQLite scan anatomy and packed storage experiment](benchmarks/results/2026-11-29-sql-packed-scan/README.md)
 explains the physical read gap and records compact SQL and Store-level prototypes.
+The [SQL transaction block experiment](benchmarks/results/2026-11-29-sql-block-transactions/README.md)
+measures verified packed scans, snapshot validation, and reuse across ordinary SQL transactions.
 The [join group-key comparison](benchmarks/results/2026-11-29-join-group-key-reuse/README.md)
 measures grouping after joins on both storage backends on macOS and Raspberry Pi.
 The [streamed aggregate join comparison](benchmarks/results/2026-11-29-streamed-aggregate-joins/README.md)
