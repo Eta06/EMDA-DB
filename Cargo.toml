@@ -9,7 +9,7 @@ publish = false
 [features]
 remote-client = ["dep:rustls"]
 server = ["remote-client", "encrypted-backup", "dep:base64", "dep:libc", "dep:signal-hook", "dep:subtle", "rustix/event", "rustix/net", "rustix/process"]
-encrypted-backup = ["dep:aws-lc-rs", "dep:zeroize"]
+encrypted-backup = ["dep:aws-lc-rs", "aws-lc-rs/non-fips", "dep:zeroize"]
 
 [[bin]]
 name = "emda-server"
