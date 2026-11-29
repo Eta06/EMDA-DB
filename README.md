@@ -192,6 +192,8 @@ The [integer SQL key comparison](benchmarks/results/2026-11-29-integer-sql-key-e
 measures key encoding, analytical CPU, point reads, and durable writes against SQLite.
 The [schema-guided join comparison](benchmarks/results/2026-11-29-sql-join-layout/README.md)
 measures join CPU and latency against SQLite and reports a separate macOS memory probe.
+The [chunked hash join comparison](benchmarks/results/2026-11-29-sql-hash-join-arena/README.md)
+measures resident memory during repeated joins and verifies result and latency controls.
 The [join group-key comparison](benchmarks/results/2026-11-29-join-group-key-reuse/README.md)
 measures grouping after joins on both storage backends on macOS and Raspberry Pi.
 The [streamed aggregate join comparison](benchmarks/results/2026-11-29-streamed-aggregate-joins/README.md)

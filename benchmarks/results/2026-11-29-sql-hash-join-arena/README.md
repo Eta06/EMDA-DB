@@ -104,3 +104,56 @@ live peaks:
 The [raw evidence](raw-results.tar.gz) contains the rotated JSONL trials, RSS
 scaling runs, wide-column stress runs, allocator logs, `probe_malloc2.c`, and
 `summarize.py` (`python3 summarize.py .` after extraction).
+
+## Independent verification
+
+The same macOS host rebuilt both join paths against the baseline binary and
+the candidate at `0553440c`. Each process timed 100 verified hash joins
+against the same 50,000-event fixture.
+
+| Store | Variant | Peak RSS (MiB) | p50 (ms) | p95 (ms) |
+| --- | --- | ---: | ---: | ---: |
+| ordinary | baseline | 315.22 | 5.929 | 8.267 |
+| ordinary | candidate | 18.47 | 5.647 | 6.886 |
+| checkpoint | baseline | 288.98 | 7.375 | 7.750 |
+| checkpoint | candidate | 32.00 | 7.161 | 7.446 |
+
+On Raspberry Pi 5 with NVMe ext4, three rotated rounds verified 4,500
+recorded query timings across both cache conditions and SQLite. Median
+process CPU fell from 17.566 to 17.213 s. Peak RSS fell from 25.41 to
+20.70 MiB. The reverse hash join improved 11.1–11.4% at the median.
+Checkpoint forward-join medians rose up to 3.1%. SQLite led every matched
+query median. Every timed cold read issued storage I/O, and its warm
+control issued none.
+
+| Host | Store | Cache | Query | Baseline p50 / p95 (ms) | Candidate p50 / p95 (ms) | SQLite p50 / p95 (ms) | EMDA p50 change |
+| --- | --- | --- | --- | ---: | ---: | ---: | ---: |
+| pi | ordinary | cold | scan | 19.657 / 20.962 | 19.642 / 19.797 | 6.348 / 6.491 | -0.1% |
+| pi | ordinary | cold | filter | 21.047 / 23.952 | 21.036 / 23.580 | 3.607 / 3.713 | -0.1% |
+| pi | ordinary | cold | group | 23.727 / 24.003 | 23.657 / 27.985 | 15.176 / 16.926 | -0.3% |
+| pi | ordinary | cold | join_group | 32.335 / 36.402 | 32.284 / 35.942 | 17.304 / 18.872 | -0.2% |
+| pi | ordinary | cold | reverse_join_group | 32.321 / 36.841 | 28.644 / 33.342 | 17.228 / 17.314 | -11.4% |
+| pi | ordinary | warm | scan | 18.552 / 19.365 | 18.572 / 18.753 | 5.768 / 5.859 | +0.1% |
+| pi | ordinary | warm | filter | 19.862 / 21.849 | 20.010 / 21.849 | 2.943 / 3.002 | +0.7% |
+| pi | ordinary | warm | group | 22.617 / 22.882 | 22.477 / 25.840 | 14.518 / 15.936 | -0.6% |
+| pi | ordinary | warm | join_group | 31.356 / 34.461 | 31.454 / 34.072 | 16.516 / 17.794 | +0.3% |
+| pi | ordinary | warm | reverse_join_group | 31.173 / 34.960 | 27.695 / 31.507 | 16.487 / 16.613 | -11.2% |
+| pi | checkpoint | cold | scan | 24.647 / 24.954 | 25.192 / 28.495 | 6.348 / 6.491 | +2.2% |
+| pi | checkpoint | cold | filter | 25.729 / 29.107 | 26.462 / 26.809 | 3.607 / 3.713 | +2.9% |
+| pi | checkpoint | cold | group | 28.288 / 32.646 | 28.785 / 33.352 | 15.176 / 16.926 | +1.8% |
+| pi | checkpoint | cold | join_group | 36.958 / 40.594 | 38.075 / 42.451 | 17.304 / 18.872 | +3.0% |
+| pi | checkpoint | cold | reverse_join_group | 38.657 / 44.191 | 34.382 / 37.450 | 17.228 / 17.314 | -11.1% |
+| pi | checkpoint | warm | scan | 23.612 / 23.864 | 24.149 / 26.652 | 5.768 / 5.859 | +2.3% |
+| pi | checkpoint | warm | filter | 24.675 / 26.981 | 25.426 / 25.601 | 2.943 / 3.002 | +3.0% |
+| pi | checkpoint | warm | group | 27.151 / 30.624 | 27.752 / 30.943 | 14.518 / 15.936 | +2.2% |
+| pi | checkpoint | warm | join_group | 36.007 / 37.927 | 37.111 / 40.524 | 16.516 / 17.794 | +3.1% |
+| pi | checkpoint | warm | reverse_join_group | 37.630 / 42.259 | 33.357 / 36.840 | 16.487 / 16.613 | -11.4% |
+
+All 49 targeted tests passed independently. Rust 1.85.0 formatting and
+warnings-denied Clippy passed on all targets after the integer-key shift
+parentheses were added in a separate commit.
+
+The [verification archive](verification.tar.gz) contains the raw timing
+and validation logs. After extraction, run `python3 verify-mac.py .` for
+the independent macOS table and `python3 summarize.py .` for the full
+macOS and Pi comparison.
