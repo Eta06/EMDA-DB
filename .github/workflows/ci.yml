@@ -41,7 +41,7 @@ jobs:
       - name: Lint
         run: cargo +${{ matrix.toolchain }} clippy --all-targets --locked -- -D warnings
       - name: Test TLS service and project authorization
-        run: cargo +${{ matrix.toolchain }} test --locked --features server --bin emda-server --test service --test encrypted_backup
+        run: cargo +${{ matrix.toolchain }} test --locked --features server,packed-sql --bin emda-server --test service --test encrypted_backup
       - name: Check standalone encrypted backups
         if: matrix.toolchain == 'stable'
         run: cargo +${{ matrix.toolchain }} check --locked --lib --features encrypted-backup

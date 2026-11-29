@@ -19,6 +19,105 @@ const WRITER: &str = "0303030303030303030303030303030303030303030303030303030303
 const OTHER: &str = "0404040404040404040404040404040404040404040404040404040404040404";
 const EXPIRED: &str = "0505050505050505050505050505050505050505050505050505050505050505";
 
+#[cfg(feature = "packed-sql")]
+#[test]
+fn tls_packed_projection_respects_scopes_and_falls_back_after_a_write() {
+    use std::os::unix::fs::{FileExt, PermissionsExt};
+
+    let fixture = Fixture::new();
+    let config_path = fixture.dir.path().join("server.json");
+    let directory = fixture.dir.path().join("projects/alpha/sql");
+    let key_file = fixture.dir.path().join("packed.key");
+    fs::write(&key_file, [53; 32]).unwrap();
+    fs::set_permissions(&key_file, fs::Permissions::from_mode(0o600)).unwrap();
+    let admin = |server: &Running, statement| {
+        fixture.send(
+            server,
+            "alpha",
+            "admin",
+            ADMIN,
+            json!({"op":"sql", "statement":statement}),
+        )
+    };
+    {
+        let server = fixture.start();
+        for sql in [
+            "CREATE TABLE events (id INTEGER PRIMARY KEY, n INTEGER NOT NULL)",
+            "INSERT INTO events VALUES (1,5),(2,7)",
+        ] {
+            let result = admin(&server, sql);
+            assert_eq!(result["ok"], true, "{result}");
+        }
+    }
+    let prepared = Command::new(env!("CARGO_BIN_EXE_emda-server"))
+        .arg("prepare-packed-sql")
+        .arg(&directory)
+        .arg("events")
+        .arg(&key_file)
+        .output()
+        .unwrap();
+    assert!(prepared.status.success(), "{prepared:?}");
+    let projection = directory.join("packed.scan");
+    let bytes = fs::read(&projection).unwrap();
+
+    let mut config: Value = serde_json::from_slice(&fs::read(&config_path).unwrap()).unwrap();
+    let project = &mut config["projects"][0];
+    project["packed_sql"] = json!({"table":"events", "key_file":key_file});
+    project["credentials"][1]["scope"] = json!({"sql_tables":{"events":"read"}});
+    project["credentials"][2]["scope"] = json!({"sql_tables":{"other":"read"}});
+    project["idle_timeout_ms"] = json!(1000);
+    fs::write(&config_path, config.to_string()).unwrap();
+    let read = |server: &Running, credential, token| {
+        fixture.send(
+            server,
+            "alpha",
+            credential,
+            token,
+            json!({"op":"sql_read", "statement":"SELECT SUM(n) FROM events"}),
+        )
+    };
+    {
+        let server = fixture.start();
+        for _ in 0..2 {
+            assert_eq!(
+                read(&server, "reader", READER)["result"]["rows"],
+                json!([[12]])
+            );
+        }
+        assert_eq!(fs::read(&projection).unwrap(), bytes);
+
+        // The attached file descriptor supplies the packed body. A corrupt
+        // block must fail before an aggregate can escape.
+        let offset = bytes.len() - 33;
+        fs::OpenOptions::new()
+            .write(true)
+            .open(&projection)
+            .unwrap()
+            .write_all_at(&[bytes[offset] ^ 1], offset as u64)
+            .unwrap();
+        assert_eq!(read(&server, "writer", WRITER), error("forbidden"));
+        assert_eq!(read(&server, "reader", READER), error("internal"));
+        assert_eq!(
+            admin(&server, "UPDATE events SET n=27 WHERE id=1")["ok"],
+            true
+        );
+        assert_eq!(
+            read(&server, "reader", READER)["result"]["rows"],
+            json!([[34]])
+        );
+    }
+    let server = fixture.start();
+    assert_eq!(
+        read(&server, "reader", READER)["result"]["rows"],
+        json!([[34]])
+    );
+    assert_eq!(
+        read(&server, "reader", READER)["result"]["rows"],
+        json!([[34]])
+    );
+    assert_ne!(fs::read(projection).unwrap(), bytes);
+}
+
 fn hex_bytes(bytes: &[u8]) -> String {
     use std::fmt::Write as _;
     let mut hex = String::with_capacity(bytes.len() * 2);

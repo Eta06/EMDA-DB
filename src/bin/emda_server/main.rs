@@ -573,6 +573,16 @@ fn main() -> ExitCode {
         }
     }
     if let [command, rest @ ..] = args.as_slice() {
+        #[cfg(feature = "packed-sql")]
+        if command == "prepare-packed-sql" {
+            return match project::prepare_packed_sql(rest) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(error) => {
+                    eprintln!("emda-server prepare-packed-sql: {error}");
+                    ExitCode::FAILURE
+                }
+            };
+        }
         if command == "replication-fetch" || command == "replication-freeze" {
             let result = if command == "replication-freeze" {
                 replication::freeze(rest)

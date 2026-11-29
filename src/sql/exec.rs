@@ -6564,18 +6564,19 @@ pub(super) fn attach_packed_file(
     scan: super::packed_scan::PackedScan,
     managed: Arc<super::packed_file::Managed>,
     cache: &SqlCache,
+    deadline: Option<std::time::Instant>,
 ) -> Result<Option<super::packed_scan::ReusableScan>, SqlError> {
     let Some(token) = tx.packed_snapshot_token() else {
         return Ok(None);
     };
     let keys = projection_keys(&scan.table)?;
     let Some(Some(changes)) = tx
-        .inspect_projection_log(|log| super::packed_file::changes(log, binding, &keys))
+        .inspect_projection_log(|log| super::packed_file::changes(log, binding, &keys, deadline))
         .map_err(classify_io_error)?
     else {
         return Ok(None);
     };
-    let Some(updates) = read_packed_updates(tx, &scan.table, changes.ids, cache)? else {
+    let Some(updates) = read_packed_updates(tx, &scan.table, changes.ids, cache, deadline)? else {
         return Ok(None);
     };
     Ok(Some(super::packed_scan::ReusableScan {
@@ -6631,7 +6632,8 @@ fn refresh_packed_scan(
     let updates = if changes.ids.is_empty() {
         Arc::clone(&prior.updates)
     } else {
-        let Some(next) = read_packed_updates(tx, &prior.scan.table, changes.ids, cache)? else {
+        let Some(next) = read_packed_updates(tx, &prior.scan.table, changes.ids, cache, None)?
+        else {
             return Ok(Refresh::Discard);
         };
         let mut merged: std::collections::BTreeMap<_, _> = prior.updates.iter().cloned().collect();
@@ -6714,7 +6716,7 @@ fn repack_verified_rows(
 ) -> Result<Arc<super::packed_scan::PackedScan>, SqlError> {
     let mut builder = super::packed_scan::Builder::new(table)?;
     let mut visited = 0;
-    prior.visit_with_updates(table, updates, |row| {
+    prior.visit_with_updates(table, updates, None, |row| {
         if visited == limits.max_visited_rows {
             return Err(SqlError::Bounds(
                 "packed rebuild exceeds max_visited_rows".into(),
@@ -6751,6 +6753,7 @@ fn read_packed_updates(
     table_name: &str,
     ids: std::collections::BTreeSet<String>,
     cache: &SqlCache,
+    deadline: Option<std::time::Instant>,
 ) -> Result<Option<Vec<super::packed_scan::PackedUpdate>>, SqlError> {
     if ids.is_empty() {
         return Ok(Some(Vec::new()));
@@ -6758,6 +6761,7 @@ fn read_packed_updates(
     let table = catalog::load_table_cached(tx, table_name, cache.tables())?;
     let mut updates = Vec::with_capacity(ids.len());
     for id in ids {
+        super::packed_file::check_deadline(deadline).map_err(classify_io_error)?;
         let Some(bits) = id
             .strip_prefix("i:")
             .filter(|hex| hex.len() == 16)
@@ -6891,7 +6895,7 @@ fn scan_range_rows_ref(
                 }
                 on_match(id, Some(pk), RowRef::Slots(slots))
             };
-            let result = scan.visit(table, visit);
+            let result = scan.visit(table, tx.packed_scan_deadline, visit);
             subquery::record_visited_rows(visited);
             return result;
         }

@@ -9,6 +9,7 @@ use std::fs::File;
 use std::io::{self, BufReader, BufWriter, Read, Write};
 use std::path::Path;
 use std::sync::{Arc, Weak};
+use std::time::Instant;
 
 const MAGIC: &[u8; 8] = b"EMDASPK1";
 const MAX_BLOCKS: usize = 128;
@@ -17,6 +18,16 @@ const MAX_PREFIX: u64 = 64 << 20;
 const MAX_SUFFIX: u64 = 1 << 20;
 const MAX_SUFFIX_OPS: u64 = 4096;
 pub(super) const MAX_UPDATES: usize = 1024;
+
+pub(super) fn check_deadline(deadline: Option<Instant>) -> io::Result<()> {
+    if deadline.is_some_and(|end| Instant::now() >= end) {
+        return Err(io::Error::new(
+            io::ErrorKind::TimedOut,
+            "SQL projection deadline exceeded",
+        ));
+    }
+    Ok(())
+}
 
 #[derive(Clone, Copy)]
 pub(super) struct Binding {
@@ -63,20 +74,26 @@ pub(super) fn changes(
     log: &Arc<Log>,
     binding: Binding,
     keys: &ProjectionKeys,
+    deadline: Option<Instant>,
 ) -> io::Result<Option<ChangeSet>> {
     let end = log.len()?;
     if !can_read(log, binding.end, end) {
         return Ok(None);
     }
-    let hash = hash_prefix(binding.end, |bytes, offset| log.read_bytes(bytes, offset))?;
+    let hash = hash_prefix(binding.end, |bytes, offset| {
+        check_deadline(deadline)?;
+        log.read_bytes(bytes, offset)
+    })?;
     let verified: [u8; 32] = hash.clone().finalize().into();
     if verified != binding.hash {
         return Ok(None);
     }
-    Ok(match read_changes(log, binding.end, end, keys, hash)? {
-        TailRefresh::Changes(changes) => Some(changes),
-        TailRefresh::Rebuild(_) | TailRefresh::Disable => None,
-    })
+    Ok(
+        match read_changes(log, binding.end, end, keys, hash, deadline)? {
+            TailRefresh::Changes(changes) => Some(changes),
+            TailRefresh::Rebuild(_) | TailRefresh::Disable => None,
+        },
+    )
 }
 
 pub(super) struct ProjectionKeys {
@@ -100,7 +117,7 @@ pub(super) fn refresh(
     if !Weak::ptr_eq(&prior.log, &Arc::downgrade(log)) || !can_read(log, prior.end, end) {
         return Ok(TailRefresh::Disable);
     }
-    read_changes(log, prior.end, end, keys, prior.hash.clone())
+    read_changes(log, prior.end, end, keys, prior.hash.clone(), None)
 }
 
 fn can_read(log: &Log, start: u64, end: u64) -> bool {
@@ -113,12 +130,14 @@ fn read_changes(
     end: u64,
     keys: &ProjectionKeys,
     mut hash: Sha256,
+    deadline: Option<Instant>,
 ) -> io::Result<TailRefresh> {
     let mut ids = BTreeSet::new();
     let mut operations = 0;
     let mut disable = false;
     let mut rebuild = false;
     log.visit_records_with_digest(start, end, end, &mut hash, |key, _| {
+        check_deadline(deadline)?;
         operations += 1;
         rebuild |= operations > MAX_SUFFIX_OPS;
         disable |= key.as_ref() == keys.metadata || key.as_ref() == keys.catalog;
@@ -182,6 +201,15 @@ pub(super) fn load_managed(
     path: &Path,
     key: &[u8; 32],
 ) -> io::Result<Option<(Binding, PackedScan, [u8; 32])>> {
+    load_managed_until(path, key, None)
+}
+
+pub(super) fn load_managed_until(
+    path: &Path,
+    key: &[u8; 32],
+    deadline: Option<Instant>,
+) -> io::Result<Option<(Binding, PackedScan, [u8; 32])>> {
+    check_deadline(deadline)?;
     let file = match crate::directory::open_regular_readonly(path, "invalid managed SQL projection")
     {
         Ok(file) => file,
@@ -196,12 +224,14 @@ pub(super) fn load_managed(
     let mut expected = [0; 32];
     LogIo::read_exact_at(&file, &mut expected, length)?;
     let hash = digest(length, |bytes, offset| {
+        check_deadline(deadline)?;
         LogIo::read_exact_at(&file, bytes, offset)
     })?;
     mac(key, &hash)
         .verify_slice(&expected)
         .map_err(|_| invalid())?;
     let (binding, packed) = parse(file, length)?;
+    check_deadline(deadline)?;
     Ok(Some((binding, packed, expected)))
 }
 

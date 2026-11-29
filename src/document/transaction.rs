@@ -133,6 +133,8 @@ pub struct DocumentTransaction<'a, 'store> {
     backend: BackendTransaction<'a, 'store>,
     #[cfg(feature = "packed-sql")]
     pub(crate) reusable_scan: Option<crate::sql::packed_scan::ReusableScan>,
+    #[cfg(feature = "packed-sql")]
+    pub(crate) packed_scan_deadline: Option<std::time::Instant>,
     failed: bool,
     read_budget: Option<Mutex<ReadBudget>>,
     write_budget: Option<WriteBudget>,
@@ -252,6 +254,8 @@ impl<'a, 'store> DocumentTransaction<'a, 'store> {
             backend,
             #[cfg(feature = "packed-sql")]
             reusable_scan: None,
+            #[cfg(feature = "packed-sql")]
+            packed_scan_deadline: None,
             failed: false,
             read_budget: None,
             write_budget: None,

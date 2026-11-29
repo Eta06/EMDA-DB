@@ -78,11 +78,30 @@ pub struct ProjectConfig {
     max_volume_bytes: Option<u64>,
     luks2_volume_uuid: Option<String>,
     store_key_file: Option<PathBuf>,
+    #[cfg(feature = "packed-sql")]
+    packed_sql: Option<PackedSqlConfig>,
     max_live_keys_per_store: usize,
     kv_shard: Option<KvShard>,
     #[serde(default)]
     credentials: Vec<CredentialConfig>,
 }
+
+#[cfg(feature = "packed-sql")]
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PackedSqlConfig {
+    table: String,
+    key_file: PathBuf,
+}
+
+#[cfg(feature = "packed-sql")]
+struct PackedSql {
+    table: String,
+    key: zeroize::Zeroizing<[u8; 32]>,
+}
+
+#[cfg(feature = "packed-sql")]
+const PACKED_SQL_FILE: &str = "packed.scan";
 
 #[derive(Clone, Copy, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -514,6 +533,8 @@ struct ProjectStorage {
     kv_shard: Option<KvShard>,
     kv_writes: Option<crate::kv_freeze::Gate>,
     store_key: Option<zeroize::Zeroizing<[u8; 32]>>,
+    #[cfg(feature = "packed-sql")]
+    packed_sql: Option<PackedSql>,
     volume: Option<VolumeGuard>,
     idle_timeout: Option<Duration>,
     idle_reaper: Option<Arc<IdleReaper>>,
@@ -836,9 +857,21 @@ impl ProjectStorage {
         )?;
         check_wake_deadline(deadline)?;
         kv_shard::bind(&mut data, &mut sql, self.kv_shard.as_ref())?;
+        let sql = SqlStore::new(sql, sql_limits()).map_err(io::Error::other)?;
+        #[cfg(feature = "packed-sql")]
+        if let Some(packed) = &self.packed_sql {
+            let artifact = self.directory.join("sql").join(PACKED_SQL_FILE);
+            if let Err(error) =
+                sql.database()
+                    .attach_packed_scans(&packed.table, &artifact, *packed.key, deadline)
+            {
+                eprintln!("emda-server packed SQL attach failed: {error}");
+            }
+            check_wake_deadline(deadline)?;
+        }
         Ok(Arc::new(ProjectStores {
             data,
-            sql: SqlStore::new(sql, sql_limits()).map_err(io::Error::other)?,
+            sql,
             last_statement: Mutex::new(None),
         }))
     }
@@ -981,6 +1014,16 @@ impl Config {
         let mut project_ids = HashSet::new();
         for spec in &self.projects {
             validate_id(&spec.id)?;
+            #[cfg(feature = "packed-sql")]
+            if spec.packed_sql.as_ref().is_some_and(|packed| {
+                !packed.key_file.is_absolute()
+                    || packed.table.is_empty()
+                    || packed.table.len() > database_engine::sql::MAX_SQL_IDENTIFIER_BYTES
+                    || spec.store_key_file.is_some()
+            }) {
+                return Err(config_error("invalid packed SQL configuration").into());
+            }
+
             if !project_ids.insert(&spec.id)
                 || !(1..=self.max_connections).contains(&spec.max_in_flight)
                 || !(1..=max_wake_weight).contains(&spec.wake_weight)
@@ -1059,6 +1102,17 @@ impl Config {
                     .store_key_file
                     .as_deref()
                     .map(crate::encrypted_backup::load_key)
+                    .transpose()?,
+                #[cfg(feature = "packed-sql")]
+                packed_sql: spec
+                    .packed_sql
+                    .as_ref()
+                    .map(|packed| {
+                        Ok::<_, io::Error>(PackedSql {
+                            table: packed.table.clone(),
+                            key: crate::encrypted_backup::load_key(&packed.key_file)?,
+                        })
+                    })
                     .transpose()?,
                 volume,
                 idle_timeout: spec.idle_timeout_ms.map(Duration::from_millis),
@@ -1205,6 +1259,36 @@ pub(super) fn validate_project_store(path: &Path) -> io::Result<()> {
         return Err(config_error(
             "initialized project store lost its records log",
         ));
+    }
+    Ok(())
+}
+
+#[cfg(feature = "packed-sql")]
+pub(crate) fn prepare_packed_sql(args: &[std::ffi::OsString]) -> io::Result<()> {
+    let [directory, table, key_file] = args else {
+        return Err(config_error(
+            "usage: emda-server prepare-packed-sql SQL_DIRECTORY TABLE KEY_FILE",
+        ));
+    };
+    let directory = Path::new(directory);
+    ensure_private_directory(directory)?;
+    validate_project_store(directory)?;
+    if !directory.join("records.log").is_file() {
+        return Err(config_error(
+            "packed SQL preparation requires an existing SQL store",
+        ));
+    }
+    let table = table
+        .to_str()
+        .ok_or_else(|| config_error("table name must be UTF-8"))?;
+    let key = crate::encrypted_backup::load_key(Path::new(key_file))?;
+    let store = Store::open(directory)?;
+    let db = SqlDatabase::new(DocumentDatabase::new(&store));
+    if !db
+        .enable_packed_scans(table, &directory.join(PACKED_SQL_FILE), *key)
+        .map_err(io::Error::other)?
+    {
+        return Err(config_error("packed SQL projection could not be prepared"));
     }
     Ok(())
 }
@@ -1627,6 +1711,7 @@ impl Project {
                 db.execute_isolated_until(table, statement, &params, deadline)
             }
             (_, Some(query)) => db.execute_scoped_query_until(query, &params, deadline),
+            (None, None) if read_only => db.execute_read_until(statement, &params, deadline),
             (None, None) => {
                 db.transaction_until(deadline, |tx| tx.execute_prepared(statement, &params))
             }
@@ -1802,6 +1887,8 @@ mod tests {
             max_volume_bytes: None,
             luks2_volume_uuid: None,
             store_key_file: None,
+            #[cfg(feature = "packed-sql")]
+            packed_sql: None,
             max_live_keys_per_store: 128,
             kv_shard: None,
             credentials: vec![credential(secret)],
@@ -1932,6 +2019,8 @@ mod tests {
             kv_shard: None,
             kv_writes: None,
             store_key: None,
+            #[cfg(feature = "packed-sql")]
+            packed_sql: None,
             volume: None,
             idle_timeout: Some(Duration::from_millis(100)),
             idle_reaper: Some(Arc::new(IdleReaper::default())),

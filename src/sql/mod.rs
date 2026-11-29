@@ -398,7 +398,7 @@ impl<'a> SqlDatabase<'a> {
             let authority =
                 std::sync::Arc::new(packed_file::Managed::new(path.clone(), key, Some(tag)));
             if let Some(reusable) = exec::run_tx(&self.db, |tx| {
-                exec::attach_packed_file(tx, binding, scan, authority, &self.cache)
+                exec::attach_packed_file(tx, binding, scan, authority, &self.cache, None)
             })? {
                 *self.cache.reusable_scan.write() = Some(reusable);
                 return Ok(true);
@@ -416,13 +416,68 @@ impl<'a> SqlDatabase<'a> {
             return Ok(false);
         };
         let reusable = exec::run_tx(&self.db, |tx| {
-            exec::attach_packed_file(tx, binding, scan, authority, &self.cache)
+            exec::attach_packed_file(tx, binding, scan, authority, &self.cache, None)
         })?;
         let Some(reusable) = reusable else {
             return Ok(false);
         };
         *self.cache.reusable_scan.write() = Some(reusable);
         Ok(true)
+    }
+
+    /// Authenticates and attaches an existing packed projection without publishing a file.
+    ///
+    /// Returns false if the file is missing or cannot be used for the current store.
+    /// With a deadline, verification checks it between bounded reads.
+    #[cfg(feature = "packed-sql")]
+    pub fn attach_packed_scans(
+        &self,
+        table: &str,
+        path: &std::path::Path,
+        key: [u8; 32],
+        deadline: Option<std::time::Instant>,
+    ) -> Result<bool, SqlError> {
+        packed_file::check_deadline(deadline).map_err(SqlError::Io)?;
+        let path = packed_file::managed_path(path).map_err(SqlError::Io)?;
+        let Some((binding, scan, tag)) =
+            packed_file::load_managed_until(&path, &key, deadline).map_err(SqlError::Io)?
+        else {
+            return Ok(false);
+        };
+        if !scan.applies_to(table) {
+            return Ok(false);
+        }
+        let authority = std::sync::Arc::new(packed_file::Managed::new(path, key, Some(tag)));
+        let scan = exec::run_tx_until(
+            &self.db,
+            crate::DocumentTransactionMode::ReadSet,
+            deadline,
+            |tx| exec::attach_packed_file(tx, binding, scan, authority, &self.cache, deadline),
+        )?;
+        let Some(scan) = scan else {
+            return Ok(false);
+        };
+        *self.cache.reusable_scan.write() = Some(scan);
+        Ok(true)
+    }
+
+    #[cfg(feature = "packed-sql")]
+    fn use_matching_packed_scan(
+        &self,
+        tx: &mut crate::DocumentTransaction<'_, '_>,
+        stmt: &SqlStatement,
+        deadline: std::time::Instant,
+    ) {
+        let Some(table) = stmt.isolated_table() else {
+            return;
+        };
+        let cache = self.cache.reusable_scan.read();
+        if let Some(scan) = cache.as_ref().filter(|scan| {
+            scan.scan.applies_to(table) && tx.packed_snapshot_token() == Some(scan.token)
+        }) {
+            tx.reusable_scan = Some(scan.clone());
+            tx.packed_scan_deadline = Some(deadline);
+        }
     }
 
     /// Reports the last rollover publication failure, if any.
@@ -635,8 +690,38 @@ impl<'a> SqlDatabase<'a> {
                         .ok_or_else(dataset_denied)?;
                     &restricted
                 } else {
+                    #[cfg(feature = "packed-sql")]
+                    self.use_matching_packed_scan(tx, stmt, deadline);
                     stmt
                 };
+                exec::execute_statement_in_tx(tx, stmt, params, &self.limits, &self.cache, false)
+            },
+        )
+    }
+
+    /// Executes a read-only statement with a cooperative deadline.
+    ///
+    /// An attached packed projection may serve a matching snapshot. This path
+    /// uses canonical reads if the projection is stale.
+    pub fn execute_read_until(
+        &self,
+        stmt: &SqlStatement,
+        params: &[SqlValue],
+        deadline: std::time::Instant,
+    ) -> Result<SqlOutcome, SqlError> {
+        if stmt.kind() != SqlStatementKind::Query {
+            return Err(SqlError::Unsupported {
+                feature: "mutation in a read-only SQL request".into(),
+                offset: None,
+            });
+        }
+        exec::run_tx_until(
+            &self.db,
+            crate::DocumentTransactionMode::ReadSet,
+            Some(deadline),
+            |tx| {
+                #[cfg(feature = "packed-sql")]
+                self.use_matching_packed_scan(tx, stmt, deadline);
                 exec::execute_statement_in_tx(tx, stmt, params, &self.limits, &self.cache, false)
             },
         )

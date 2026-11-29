@@ -8,6 +8,7 @@ use std::fs::File;
 use std::io::{self, BufReader, Read, Write};
 use std::ops::ControlFlow;
 use std::sync::Arc;
+use std::time::Instant;
 
 const ROWS_PER_BLOCK: usize = 1024;
 pub(super) const MAX_BYTES: usize = 16 << 20;
@@ -36,6 +37,7 @@ impl PackedScan {
     pub(super) fn visit(
         &self,
         table: &TableDef,
+        deadline: Option<Instant>,
         mut visit: impl FnMut(&[FlatScalar<'_>]) -> Result<ControlFlow<()>, SqlError>,
     ) -> Result<(), SqlError> {
         let mut reader = BufReader::with_capacity(
@@ -48,6 +50,7 @@ impl PackedScan {
         let mut payload = Vec::new();
         let mut slots = [FlatScalar::Null; MAX_SQL_COLUMNS];
         for block in &self.blocks {
+            super::packed_file::check_deadline(deadline).map_err(SqlError::Io)?;
             payload.resize(block.len, 0);
             reader.read_exact(&mut payload).map_err(SqlError::Io)?;
             if crate::log::crc32_ieee(&payload) != block.checksum {
@@ -108,9 +111,11 @@ impl ReusableScan {
     pub(super) fn visit(
         &self,
         table: &TableDef,
+        deadline: Option<Instant>,
         visit: impl FnMut(&[FlatScalar<'_>]) -> Result<ControlFlow<()>, SqlError>,
     ) -> Result<(), SqlError> {
-        self.scan.visit_with_updates(table, &self.updates, visit)
+        self.scan
+            .visit_with_updates(table, &self.updates, deadline, visit)
     }
 }
 
@@ -119,14 +124,15 @@ impl PackedScan {
         &self,
         table: &TableDef,
         updates: &[PackedUpdate],
+        deadline: Option<Instant>,
         mut visit: impl FnMut(&[FlatScalar<'_>]) -> Result<ControlFlow<()>, SqlError>,
     ) -> Result<(), SqlError> {
         if updates.is_empty() {
-            return self.visit(table, visit);
+            return self.visit(table, deadline, visit);
         }
         let mut updates = updates.iter().peekable();
         let mut stopped = false;
-        self.visit(table, |slots| {
+        self.visit(table, deadline, |slots| {
             let FlatScalar::Int(id) = slots[table.primary_key_index] else {
                 unreachable!("integer primary key")
             };
@@ -364,12 +370,21 @@ mod tests {
                 let mut builder = Builder::new(&table.def).unwrap();
                 builder.push(|_| Ok(0)).unwrap();
                 let mut packed = builder.finish().unwrap();
+                let expired = packed
+                    .visit(&table.def, Some(Instant::now()), |_| {
+                        panic!("expired packed scan visited a row")
+                    })
+                    .unwrap_err();
+                assert_eq!(
+                    expired.as_io_error().unwrap().kind(),
+                    io::ErrorKind::TimedOut
+                );
                 let file = &mut packed.file;
                 file.seek(SeekFrom::Start(0))?;
                 file.write_all(&[0xff])?;
                 let mut visited = 0;
                 let error = packed
-                    .visit(&table.def, |_| {
+                    .visit(&table.def, None, |_| {
                         visited += 1;
                         Ok(ControlFlow::Continue(()))
                     })
