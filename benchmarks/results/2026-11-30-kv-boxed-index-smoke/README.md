@@ -24,8 +24,10 @@ the fingerprinted compact executable from the earlier report.
 
 The boxed candidate reduced median peak process RSS by
 19.0% in this debug diagnostic. The accompanying macOS
-all-target Clippy run passed. The Linux release build, fault
-tests and NVMe latency and scale comparison are queued
+all-target Clippy run passed. On macOS, 591 storage tests
+and 35 atomic batch, checkpoint view and read-set integration
+tests passed. The Linux release build, fault tests and NVMe
+latency and scale comparison are queued
 after the prior matched tiers. The
 [summary](summary.json) records individual process resources.
 The [raw archive](raw-results.tar.gz) carries the overlay and
