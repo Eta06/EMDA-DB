@@ -139,7 +139,7 @@ Progress on `main` on 2026-11-29, from [roadmap progress](docs/ROADMAP_PROGRESS.
 | 3 | Document model and queries | 100% |
 | 4 | Embedded SQL subset | 100% |
 | 5 | Secure service and project isolation | 100% |
-| 6 | Performance and scalability | 95% |
+| 6 | Performance and scalability | 96% |
 | 7 | Replication and operations | 100% |
 | 8 | Broader features and tooling | 99% |
 
@@ -188,6 +188,8 @@ The [streamed aggregate join comparison](benchmarks/results/2026-11-29-streamed-
 measures latency and peak process memory when grouping consumes rows directly.
 The [durable KV scaling comparison](benchmarks/results/2026-11-29-durable-kv-sixteen-clients/README.md)
 compares EMDA-DB, SQLite, LMDB and Redis on Raspberry Pi through 16 clients.
+The [mixed KV benchmark](benchmarks/results/2026-11-29-mixed-durable-kv/README.md)
+adds a checked read after each durable write and reports read latency separately.
 
 EMDA-DB supports embedded and client–server deployment. The server uses
 the EMDA protocol, and SQL follows the documented subset. The

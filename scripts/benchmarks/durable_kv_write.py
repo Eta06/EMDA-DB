@@ -17,7 +17,7 @@ def entry(index):
     return key, key + b"x" * 56
 
 
-def drive(clients, requests, batch, writers, scope=None):
+def drive(clients, requests, batch, writers, scope=None, readers=None):
     gate = Barrier(clients + 1, timeout=15)
 
     def worker(index):
@@ -25,12 +25,19 @@ def drive(clients, requests, batch, writers, scope=None):
         offset = index * requests * batch
         entries = [entry(i) for i in range(offset, offset + requests * batch)]
         samples = []
+        read_samples = []
         gate.wait()
         for start in range(0, len(entries), batch):
             begin = time.perf_counter_ns()
             write(entries[start:start + batch])
             samples.append(time.perf_counter_ns() - begin)
-        return samples
+            if readers is not None:
+                key, expected = entries[start]
+                begin = time.perf_counter_ns()
+                if readers[index](key) != expected:
+                    raise ValueError("read-after-write differs from acknowledged value")
+                read_samples.append(time.perf_counter_ns() - begin)
+        return samples, read_samples
 
     with ThreadPoolExecutor(clients) as pool:
         handles = [pool.submit(worker, i) for i in range(clients)]
@@ -40,8 +47,12 @@ def drive(clients, requests, batch, writers, scope=None):
         samples = [handle.result() for handle in handles]
         elapsed = time.perf_counter_ns() - begin
         after = resources(scope)
-    return {"wall_ns": elapsed, "samples_ns": samples,
-            "resources_before": before, "resources_after": after}
+    writes, reads = zip(*samples)
+    result = {"wall_ns": elapsed, "samples_ns": writes,
+              "resources_before": before, "resources_after": after}
+    if readers is not None:
+        result["read_samples_ns"] = reads
+    return result
 
 
 def run_redis(args):
@@ -78,7 +89,8 @@ def run_redis(args):
             version = clients[0].info("server")["redis_version"]
             idle = clients[0].info("memory")["used_memory_rss"]
             totals = drive(args.clients, args.requests, args.batch,
-                           [writer(client) for client in clients], server_scope(service))
+                           [writer(client) for client in clients], server_scope(service),
+                           [client.get for client in clients] if args.read_after_write else None)
             totals.update(settings=settings, engine_version=version, driver_version=redis.__version__,
                           server_idle_reported_rss=idle, service=service.metadata())
         service.stop()
@@ -110,7 +122,12 @@ def run_lmdb(args):
                         if not tx.put(key, value, overwrite=False):
                             raise ValueError("LMDB refused a unique key")
 
-            totals = drive(args.clients, args.requests, args.batch, [write] * args.clients)
+            def read(key):
+                with env.begin() as tx:
+                    return tx.get(key)
+
+            totals = drive(args.clients, args.requests, args.batch, [write] * args.clients,
+                           readers=[read] * args.clients if args.read_after_write else None)
             totals.update(settings=env.flags(), engine_version=lmdb.version(),
                           driver_version=lmdb.__version__)
         finally:
@@ -133,10 +150,13 @@ def main():
     parser.add_argument("batch", type=int)
     parser.add_argument("--server-cpus", default="2-3")
     parser.add_argument("--redis-image", default="redis:8.12.0")
+    parser.add_argument("--read-after-write", action="store_true")
     args = parser.parse_args()
     args.directory = args.directory.resolve(strict=True)
     if (args.requests, args.batch) not in ((1, 1), (1000, 1), (1, 1000)):
         parser.error("unsupported request dimensions")
+    if args.read_after_write and args.batch != 1:
+        parser.error("read-after-write requires single-key requests")
     result = run_redis(args) if args.engine == "redis" else run_lmdb(args)
     print(json.dumps(dict(result, engine=args.engine, clients=args.clients,
                           requests_per_client=args.requests, keys_per_request=args.batch,

@@ -8,7 +8,12 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 type Entry = ([u8; 8], [u8; 64]);
-type Timing = (u128, Vec<Vec<u128>>);
+type Timing = (u128, Vec<ClientTiming>);
+
+struct ClientTiming {
+    writes: Vec<u128>,
+    reads: Vec<u128>,
+}
 
 fn entry(index: usize) -> Entry {
     let key = (index as u64).to_be_bytes();
@@ -21,7 +26,7 @@ fn sample(
     clients: usize,
     requests: usize,
     batch: usize,
-    write: impl Fn(usize, &Barrier, &Barrier, &[Entry]) -> Vec<u128> + Sync,
+    write: impl Fn(usize, &Barrier, &Barrier, &[Entry]) -> ClientTiming + Sync,
 ) -> Timing {
     let ready = Barrier::new(clients + 1);
     let start = Barrier::new(clients + 1);
@@ -54,32 +59,48 @@ fn measure(
     entries: &[Entry],
     batch: usize,
     mut write: impl FnMut(&[Entry]),
-) -> Vec<u128> {
-    let mut samples = Vec::with_capacity(entries.len() / batch);
+    mut read: Option<impl FnMut(&Entry)>,
+) -> ClientTiming {
+    let mut writes = Vec::with_capacity(entries.len() / batch);
+    let mut reads = Vec::with_capacity(if read.is_some() { entries.len() } else { 0 });
     ready.wait();
     start.wait();
     for request in entries.chunks_exact(batch) {
         let begin = Instant::now();
         write(request);
-        samples.push(begin.elapsed().as_nanos());
+        writes.push(begin.elapsed().as_nanos());
+        if let Some(read) = &mut read {
+            let begin = Instant::now();
+            read(&request[0]);
+            reads.push(begin.elapsed().as_nanos());
+        }
     }
-    samples
+    ClientTiming { writes, reads }
 }
 
-fn emda(path: &Path, clients: usize, requests: usize, batch: usize) -> Timing {
+fn emda(path: &Path, clients: usize, requests: usize, batch: usize, mixed: bool) -> Timing {
     let store = Store::open(path).unwrap();
     let result = sample(clients, requests, batch, |batch, ready, start, entries| {
-        measure(ready, start, entries, batch, |request| {
-            if let [(key, value)] = request {
-                store.put(key, value).unwrap();
-            } else {
-                let writes: Vec<_> = request
-                    .iter()
-                    .map(|(key, value)| BatchOperation::Put { key, value })
-                    .collect();
-                store.write_batch(&writes).unwrap();
-            }
-        })
+        measure(
+            ready,
+            start,
+            entries,
+            batch,
+            |request| {
+                if let [(key, value)] = request {
+                    store.put(key, value).unwrap();
+                } else {
+                    let writes: Vec<_> = request
+                        .iter()
+                        .map(|(key, value)| BatchOperation::Put { key, value })
+                        .collect();
+                    store.write_batch(&writes).unwrap();
+                }
+            },
+            mixed.then_some(|(key, value): &Entry| {
+                assert_eq!(store.get(key).unwrap().as_deref(), Some(value.as_slice()));
+            }),
+        )
     });
     drop(store);
     let store = Store::open(path).unwrap();
@@ -111,7 +132,7 @@ fn sqlite_connection(path: &Path) -> rusqlite::Result<Connection> {
     Ok(conn)
 }
 
-fn sqlite(path: &Path, clients: usize, requests: usize, batch: usize) -> Timing {
+fn sqlite(path: &Path, clients: usize, requests: usize, batch: usize, mixed: bool) -> Timing {
     let keeper = sqlite_connection(path).unwrap();
     keeper
         .execute_batch("PRAGMA journal_mode=WAL; CREATE TABLE kv (k BLOB PRIMARY KEY, v BLOB NOT NULL) WITHOUT ROWID;")
@@ -122,24 +143,44 @@ fn sqlite(path: &Path, clients: usize, requests: usize, batch: usize) -> Timing 
         let mut prepared = connection
             .as_ref()
             .map(|conn| conn.prepare("INSERT INTO kv VALUES (?, ?)"));
-        measure(ready, start, entries, batch, |request| {
-            let connection = connection.as_ref().unwrap();
-            let prepared = prepared.as_mut().unwrap().as_mut().unwrap();
-            if batch > 1 {
-                connection.execute_batch("BEGIN IMMEDIATE").unwrap();
-            }
-            for (key, value) in request {
-                assert_eq!(
-                    prepared
-                        .execute(params![key.as_slice(), value.as_slice()])
-                        .unwrap(),
-                    1
-                );
-            }
-            if batch > 1 {
-                connection.execute_batch("COMMIT").unwrap();
-            }
-        })
+        let mut reader = mixed.then(|| {
+            connection
+                .as_ref()
+                .map(|conn| conn.prepare("SELECT v FROM kv WHERE k = ?"))
+        });
+        measure(
+            ready,
+            start,
+            entries,
+            batch,
+            |request| {
+                let connection = connection.as_ref().unwrap();
+                let prepared = prepared.as_mut().unwrap().as_mut().unwrap();
+                if batch > 1 {
+                    connection.execute_batch("BEGIN IMMEDIATE").unwrap();
+                }
+                for (key, value) in request {
+                    assert_eq!(
+                        prepared
+                            .execute(params![key.as_slice(), value.as_slice()])
+                            .unwrap(),
+                        1
+                    );
+                }
+                if batch > 1 {
+                    connection.execute_batch("COMMIT").unwrap();
+                }
+            },
+            mixed.then_some(|(key, value): &Entry| {
+                let reader = reader.as_mut().unwrap().as_mut().unwrap().as_mut().unwrap();
+                reader
+                    .query_row([key.as_slice()], |row| {
+                        assert_eq!(row.get_ref(0)?.as_blob()?, value.as_slice());
+                        Ok(())
+                    })
+                    .unwrap();
+            }),
+        )
     });
     drop(keeper);
     let conn = sqlite_connection(path).unwrap();
@@ -157,7 +198,11 @@ fn sqlite(path: &Path, clients: usize, requests: usize, batch: usize) -> Timing 
 
 fn main() {
     let args: Vec<_> = std::env::args().skip(1).collect();
-    let [engine, clients, requests, batch] = args.as_slice() else {
+    let (args, mixed) = match args.split_last() {
+        Some((flag, args)) if flag == "--read-after-write" => (args, true),
+        _ => (args.as_slice(), false),
+    };
+    let [engine, clients, requests, batch] = args else {
         panic!("expected engine, clients, requests per client and keys per request")
     };
     let (clients, requests, batch): (usize, usize, usize) = (
@@ -167,11 +212,15 @@ fn main() {
     );
     assert!(matches!(clients, 1 | 3 | 8 | 16));
     assert!(matches!((requests, batch), (1, 1) | (1000, 1) | (1, 1000)));
+    assert!(
+        !mixed || batch == 1,
+        "read-after-write requires single-key requests"
+    );
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("kv");
     let (elapsed, samples) = match engine.as_str() {
-        "emda" => emda(&path, clients, requests, batch),
-        "sqlite" => sqlite(&path, clients, requests, batch),
+        "emda" => emda(&path, clients, requests, batch, mixed),
+        "sqlite" => sqlite(&path, clients, requests, batch, mixed),
         _ => panic!("unknown engine"),
     };
     #[cfg(target_os = "linux")]
@@ -188,10 +237,13 @@ fn main() {
         });
     #[cfg(not(target_os = "linux"))]
     let peak_rss_kib: Option<u64> = None;
-    println!(
-        "{}",
-        json!({"engine":engine,"clients":clients,"requests_per_client":requests,"keys_per_request":batch,
-               "verified_after_reopen":clients * requests * batch,"wall_ns":elapsed,"samples_ns":samples,
-               "peak_rss_kib":peak_rss_kib,"sqlite_version":(engine == "sqlite").then(rusqlite::version)})
-    );
+    let (writes, reads): (Vec<_>, Vec<_>) =
+        samples.into_iter().map(|s| (s.writes, s.reads)).unzip();
+    let mut result = json!({"engine":engine,"clients":clients,"requests_per_client":requests,"keys_per_request":batch,
+               "verified_after_reopen":clients * requests * batch,"wall_ns":elapsed,"samples_ns":writes,
+               "peak_rss_kib":peak_rss_kib,"sqlite_version":(engine == "sqlite").then(rusqlite::version)});
+    if mixed {
+        result["read_samples_ns"] = json!(reads);
+    }
+    println!("{result}");
 }
