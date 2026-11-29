@@ -248,3 +248,56 @@ terminal values across the two stores.
 The [page delay archive](page-delay-results.tar.gz) contains timing
 samples, confirmed cursors, resource snapshots, fixtures, the follower
 patch, file hashes and targeted test logs.
+
+## Replication as the data log grows
+
+The same two follower hosts ran with SSH reuse, a 1 MiB leader export
+page cap, 200 ms idle polling and a 200 ms delay after each durable page.
+Each case wrote 4,800 sequences of three acknowledged operations. The
+workload used the same 256 keys, document IDs and SQL row IDs after
+initial creation. The 16 KiB KV replacements grew the data log to
+about 75 MiB. One run targeted a 25 ms source cadence and one ran
+without source pacing.
+
+The follower file and apply scan limits were 128 MiB and 256 MiB,
+respectively. The pointed recovery scan limit was 384 MiB per store
+to allow verification and encrypted publication at this size. A
+first fixture attempt was stopped before producing a result when
+the restore budget was found to be too small.
+
+The source recorded its data log offset after each 300 acknowledged
+sequences. For the intermediate gap estimates, the controller aligns
+those source-relative timestamps with receipt of the final source
+report. The two clocks are independent, so the estimate includes SSH
+delivery and observation error. Terminal offsets and recovered values
+are verified directly through the authenticated checkpoint. Logical
+data sealed sums the data archive length published at each confirmed
+page on each follower. It measures archive payload processed and
+excludes encryption framing and filesystem write amplification.
+
+| Source mode | Write window (s) | Writes/s | Write sequence p95 (ms) | Final data log (MiB) | Slower data offset at source report | Catch-up (s) | Leader CPU write / drain (ms) | Peak RSS after drain (MiB) | Logical data sealed per follower (GiB) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| paced | 120.0 | 120.0 | 16.71 | 75.65 | 99.1% | 1.41 | 33364 / 347 | 9.61 | 4.37–5.94 |
+| unpaced | 58.4 | 246.4 | 16.54 | 75.65 | 81.3% | 20.00 | 23900 / 2651 | 9.62 | 2.99–3.14 |
+
+| Acknowledged sequences | Source data offset (MiB) | Paced gap (MiB) | Unpaced gap (MiB) |
+| ---: | ---: | ---: | ---: |
+| 1,200 | 18.91 | 0.28 | 1.10 |
+| 2,400 | 37.83 | 0.58 | 2.16 |
+| 3,600 | 56.74 | 0.57 | 7.17 |
+| 4,800 | 75.65 | 0.65 | 14.17 |
+
+The paced run kept the sampled gap below 1 MiB. In the unpaced run,
+the gap increased as the log grew and catch-up took 20.00 s.
+Each data follower sealed multiple GiB of logical archive payload
+to reach a 75.65 MiB terminal log. Applying each page publishes a
+new full archive. These observations describe the tested limits,
+write mix and relay.
+
+Across both runs, the source acknowledged 28,800 writes. Four
+restored projects matched all 3,072 expected final KV values,
+documents and SQL rows. A separate attempt to restore the paced
+checkpoint with a 256 MiB scan budget was refused before publishing
+a destination. The [growing-log archive](growing-log-results.tar.gz)
+contains all samples, cursor receipts, raw resource measurements,
+the fixture, and the verified budget rejection.
