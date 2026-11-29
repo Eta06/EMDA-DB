@@ -3,8 +3,8 @@
 This file-level diagnostic ran on the AtlasServer x86-64 VM with
 ext4 on virtio storage and CPUs 0–1. Each timed iteration writes
 the next data block and updates a fixed boundary block on separate
-files in parallel. Both workers call `fdatasync`; the iteration
-ends after both calls succeed. The first control writes 1,920 data
+files in parallel. The iteration ends after both workers complete
+`fdatasync` successfully. The first control writes 1,920 data
 bytes and 36 boundary bytes per iteration. All other modes write
 aligned 4 KiB blocks on both files, so they isolate the choice of
 `O_DIRECT` from the change in write size. Each new file was
