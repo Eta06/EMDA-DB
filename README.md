@@ -172,6 +172,8 @@ The [TLS readiness comparison](benchmarks/results/2026-11-29-tls-ready-io/README
 measures deadline-aware I/O that waits only when the socket would block.
 The [TLS reply and close comparison](benchmarks/results/2026-11-29-tls-reply-close/README.md)
 measures socket writes, server CPU and peak memory when the reply and TLS close alert flush together.
+The [document allocation comparison](benchmarks/results/2026-11-29-document-key-allocation/README.md)
+reports allocation, CPU, peak RSS and a Raspberry Pi comparison with SQLite WAL/FULL.
 
 EMDA-DB supports embedded and client–server deployment. The server uses
 the EMDA protocol, and SQL follows the documented subset. The
