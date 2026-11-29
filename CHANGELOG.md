@@ -4,6 +4,8 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 ## [Unreleased]
 
+- Decode four-field SQL scan rows directly and store the log generation
+  once per checkpoint range observation.
 - Decode analytical SQL rows into typed column slots. Reuse scan buffers
   and reduce grouping, join and checkpoint observation overhead.
 - Store only the columns SQL joins need in bounded arena chunks to reduce

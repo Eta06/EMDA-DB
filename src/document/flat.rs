@@ -815,6 +815,19 @@ struct RowField {
     slot: usize,
 }
 
+impl RowField {
+    #[inline(always)]
+    fn read<'a>(&self, cursor: &mut Cursor<'a, false>, slots: &mut [FlatScalar<'a>]) -> Option<()> {
+        cursor.pos = self.prefix.matches(cursor.bytes, cursor.pos)?;
+        if self.slot == usize::MAX {
+            cursor.skip_typed(self.kind, self.nullable).then_some(())
+        } else {
+            slots[self.slot] = cursor.parse_typed(self.kind, self.nullable)?;
+            Some(())
+        }
+    }
+}
+
 /// Schema-guided flat parser that writes validated scalars directly into SQL
 /// column slots in O(1), avoiding `FlatDocument` construction and name lookups.
 pub(crate) struct FlatRowLayout {
@@ -910,18 +923,20 @@ impl FlatRowLayout {
             pos: 1,
         };
         if self.all_required && !self.fields.is_empty() {
+            if let [a, b, c, d] = self.fields.as_slice() {
+                return a.read(&mut cursor, slots).is_some()
+                    && cursor.eat(b',').is_some()
+                    && b.read(&mut cursor, slots).is_some()
+                    && cursor.eat(b',').is_some()
+                    && c.read(&mut cursor, slots).is_some()
+                    && cursor.eat(b',').is_some()
+                    && d.read(&mut cursor, slots).is_some()
+                    && cursor.eat(b'}').is_some()
+                    && cursor.pos == bytes.len();
+            }
             let last = self.fields.len() - 1;
             for (idx, field) in self.fields.iter().enumerate() {
-                let Some(after_prefix) = field.prefix.matches(bytes, cursor.pos) else {
-                    return false;
-                };
-                cursor.pos = after_prefix;
-                if field.slot != usize::MAX {
-                    let Some(value) = cursor.parse_typed(field.kind, field.nullable) else {
-                        return false;
-                    };
-                    slots[field.slot] = value;
-                } else if !cursor.skip_typed(field.kind, field.nullable) {
+                if field.read(&mut cursor, slots).is_none() {
                     return false;
                 }
                 if idx < last {

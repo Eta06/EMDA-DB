@@ -43,7 +43,7 @@ impl ValidationBudget {
 
 pub(super) struct RangeEntry {
     end: usize,
-    location: GenerationLocation,
+    location: ValueLocation,
 }
 
 pub(super) struct Range {
@@ -52,6 +52,8 @@ pub(super) struct Range {
     // Every key strictly between these bounds has their shared prefix.
     // The lower bound already owns those bytes; retain only the suffixes.
     prefix_len: usize,
+    // A range is observed under one state guard, so its entries share a generation.
+    generation: Option<GenerationId>,
     suffixes: Vec<u8>,
     entries: Vec<RangeEntry>,
 }
@@ -90,7 +92,12 @@ impl Range {
             match self.suffix(middle).cmp(suffix) {
                 std::cmp::Ordering::Less => low = middle + 1,
                 std::cmp::Ordering::Greater => high = middle,
-                std::cmp::Ordering::Equal => return Some(self.entries[middle].location),
+                std::cmp::Ordering::Equal => {
+                    return Some(GenerationLocation {
+                        generation: self.generation,
+                        location: self.entries[middle].location,
+                    });
+                }
             }
         }
         None
@@ -111,7 +118,7 @@ impl Range {
             let rest = &self.entries[index + 1..];
             let mut peek = |push: &mut dyn FnMut(ValueLocation) -> bool| {
                 for next in rest {
-                    if !push(next.location.location) {
+                    if !push(next.location) {
                         break;
                     }
                 }
@@ -124,7 +131,7 @@ impl Range {
                 full_key.extend_from_slice(suffix);
                 &full_key
             };
-            if visit(key, entry.location.location, &mut peek)?.is_break() {
+            if visit(key, entry.location, &mut peek)?.is_break() {
                 break;
             }
             start = entry.end;
@@ -282,7 +289,12 @@ impl ReadSet {
                     "checkpoint transaction range observation limit exceeded",
                 ));
             }
-            let charge = suffix.len() + std::mem::size_of::<RangeEntry>();
+            let generation_bytes = if entries.is_empty() {
+                std::mem::size_of_val(&state.log_generation)
+            } else {
+                0
+            };
+            let charge = suffix.len() + std::mem::size_of::<RangeEntry>() + generation_bytes;
             let needed = charged + charge;
             if needed > reserved {
                 let deficit = needed - reserved;
@@ -302,10 +314,7 @@ impl ReadSet {
             suffixes.extend_from_slice(suffix);
             entries.push(RangeEntry {
                 end: suffixes.len(),
-                location: GenerationLocation {
-                    generation: state.log_generation,
-                    location,
-                },
+                location,
             });
             Ok(ControlFlow::Continue(()))
         })?;
@@ -315,6 +324,7 @@ impl ReadSet {
             after: after.map(<[u8]>::to_vec),
             before: before.map(<[u8]>::to_vec),
             prefix_len: prefix.len(),
+            generation: state.log_generation,
             suffixes,
             entries,
         });
@@ -380,11 +390,8 @@ impl ReadSet {
                         ));
                     }
                     if key.strip_prefix(range.prefix()) != Some(range.suffix(index))
-                        || previous.location
-                            != (GenerationLocation {
-                                generation: state.log_generation,
-                                location,
-                            })
+                        || range.generation != state.log_generation
+                        || previous.location != location
                     {
                         same = false;
                         return Ok(ControlFlow::Break(()));
