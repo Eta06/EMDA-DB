@@ -11,6 +11,7 @@
 //! runs in one read-set document transaction.
 use super::catalog::{self, ColumnDef, IndexState, TableDef};
 use super::exec::{self, SqlCache};
+use super::int_map::IntMap;
 use super::lexer::{Token, TokenKind};
 use super::parser::{AggregateKind, CompareOp, LimitValue, SqlStatement};
 use super::plan::AccessPlan;
@@ -24,7 +25,7 @@ use super::value::{
     compare_i64_f64, encode_i64_pk_bytes,
 };
 use crate::MAX_SCAN_ENTRIES;
-use crate::document::flat::FlatScalar;
+use crate::document::flat::{FlatRowLayout, FlatScalar};
 use crate::document::{DocumentDatabase, DocumentTransaction, IndexValue, StoredDocument};
 pub(crate) use derived::is_derived_select;
 use parking_lot::RwLock;
@@ -1304,7 +1305,17 @@ fn eval_cmp_op(op: CompareOp, ordering: Ordering) -> bool {
     }
 }
 
-fn choose_access(table: usize, def: &TableDef, on: &[BExpr], preserve_build: bool) -> Access {
+/// Returns the chosen access path and, when the access path strictly proves
+/// the chosen equality conjunct for every matched row pair (exact non-float
+/// column equality via `Point` or `Hash`), that conjunct's index so it need
+/// not be re-evaluated per candidate.
+fn choose_access(
+    table: usize,
+    defs: &[Arc<TableDef>],
+    on: &[BExpr],
+    preserve_build: bool,
+) -> (Access, Option<usize>) {
+    let def = &defs[table];
     // Prefer a primary-key equality, then any column equality.
     let mut best: Option<(usize, bool, usize)> = None; // (conjunct, is_pk, column)
     for (index, conjunct) in on.iter().enumerate() {
@@ -1322,10 +1333,8 @@ fn choose_access(table: usize, def: &TableDef, on: &[BExpr], preserve_build: boo
         }
     }
     let Some((index, is_pk, column)) = best else {
-        return Access::Loop;
+        return (Access::Loop, None);
     };
-    // The equality stays in `on` and is re-evaluated on every candidate;
-    // the access path only narrows the candidates.
     let BExpr::Compare(_, left, right) = &on[index] else {
         unreachable!()
     };
@@ -1337,11 +1346,22 @@ fn choose_access(table: usize, def: &TableDef, on: &[BExpr], preserve_build: boo
         }
         _ => unreachable!(),
     };
+    let same_exact_scalar_col = matches!(
+        &key,
+        BExpr::Column(other)
+            if matches!(
+                (def.columns[column].col_type, defs[other.table].columns[other.column].col_type),
+                (SqlType::Integer, SqlType::Integer)
+                    | (SqlType::Text { .. }, SqlType::Text { .. })
+                    | (SqlType::Boolean, SqlType::Boolean)
+            )
+    );
+    let elide = same_exact_scalar_col.then_some(index);
     if preserve_build {
-        return Access::Hash { column, key };
+        return (Access::Hash { column, key }, elide);
     }
     if is_pk {
-        return Access::Point(key);
+        return (Access::Point(key), elide);
     }
     match def.indexes.iter().find(|index| {
         // Documents missing any indexed field are not indexed, so a
@@ -1353,13 +1373,16 @@ fn choose_access(table: usize, def: &TableDef, on: &[BExpr], preserve_build: boo
                 .iter()
                 .all(|&other| def.columns[other].not_null)
     }) {
-        Some(index) => Access::Index {
-            name: index.name.clone(),
-            column,
-            single_column: index.columns.len() == 1,
-            key,
-        },
-        None => Access::Hash { column, key },
+        Some(index) => (
+            Access::Index {
+                name: index.name.clone(),
+                column,
+                single_column: index.columns.len() == 1,
+                key,
+            },
+            None,
+        ),
+        None => (Access::Hash { column, key }, elide),
     }
 }
 
@@ -2014,6 +2037,101 @@ fn decode_borrowed_stored<'a>(
     }
 }
 
+#[inline(always)]
+fn flat_scalar_to_val_ref(scalar: FlatScalar<'_>, col_type: SqlType) -> ValRef<'_> {
+    match (col_type, scalar) {
+        (_, FlatScalar::Null) => ValRef::Null,
+        (SqlType::Integer, FlatScalar::Int(n)) => ValRef::Integer(n),
+        (SqlType::Real, FlatScalar::Int(n)) => ValRef::Real(n as f64),
+        (SqlType::Real, FlatScalar::UInt(n)) => ValRef::Real(n as f64),
+        (SqlType::Real, FlatScalar::Float(f)) => ValRef::Real(f),
+        (SqlType::Text { .. }, FlatScalar::Str(s)) => ValRef::Text(s),
+        (SqlType::Boolean, FlatScalar::Bool(b)) => ValRef::Boolean(b),
+        _ => unreachable!("FlatRowLayout validated column type"),
+    }
+}
+
+#[inline(always)]
+fn verify_join_pk(def: &TableDef, id: &str, out: &[ValRef<'_>]) -> Result<(), SqlError> {
+    let matches = if def.has_scalar_pk() {
+        pk_val_matches_id(out[def.primary_key_index], id)
+    } else {
+        let compound = exec::compound_row_id(def, |index| {
+            Ok(match out[index] {
+                ValRef::Integer(n) => exec::SqlValueRef::Integer(n),
+                ValRef::Text(s) => exec::SqlValueRef::Text(s),
+                _ => exec::SqlValueRef::Null,
+            })
+        });
+        compound.is_ok_and(|compound| compound == id)
+    };
+    if !matches {
+        return Err(corrupt(format!(
+            "row ID does not match its primary key in table '{}'",
+            def.name
+        )));
+    }
+    Ok(())
+}
+
+#[inline]
+fn with_decoded_raw<R>(
+    def: &TableDef,
+    schema: &crate::CollectionSchema,
+    row_layout: Option<&FlatRowLayout>,
+    id: &str,
+    bytes: &[u8],
+    f: impl FnOnce(&[ValRef<'_>]) -> Result<R, SqlError>,
+) -> Result<R, SqlError> {
+    if let Some(layout) = row_layout {
+        let cols = def.columns.len();
+        if cols <= 4 {
+            let mut slots = [FlatScalar::Null; 4];
+            if layout.parse_into(bytes, &mut slots[..cols]) {
+                let mut vals = [ValRef::Null; 4];
+                for i in 0..cols {
+                    vals[i] = flat_scalar_to_val_ref(slots[i], def.columns[i].col_type);
+                }
+                verify_join_pk(def, id, &vals[..cols])?;
+                return f(&vals[..cols]);
+            }
+        } else if cols <= 8 {
+            let mut slots = [FlatScalar::Null; 8];
+            if layout.parse_into(bytes, &mut slots[..cols]) {
+                let mut vals = [ValRef::Null; 8];
+                for i in 0..cols {
+                    vals[i] = flat_scalar_to_val_ref(slots[i], def.columns[i].col_type);
+                }
+                verify_join_pk(def, id, &vals[..cols])?;
+                return f(&vals[..cols]);
+            }
+        } else if cols <= 16 {
+            let mut slots = [FlatScalar::Null; 16];
+            if layout.parse_into(bytes, &mut slots[..cols]) {
+                let mut vals = [ValRef::Null; 16];
+                for i in 0..cols {
+                    vals[i] = flat_scalar_to_val_ref(slots[i], def.columns[i].col_type);
+                }
+                verify_join_pk(def, id, &vals[..cols])?;
+                return f(&vals[..cols]);
+            }
+        } else {
+            let mut slots = [FlatScalar::Null; MAX_SQL_COLUMNS];
+            if layout.parse_into(bytes, &mut slots[..cols]) {
+                let mut vals = [ValRef::Null; MAX_SQL_COLUMNS];
+                for i in 0..cols {
+                    vals[i] = flat_scalar_to_val_ref(slots[i], def.columns[i].col_type);
+                }
+                verify_join_pk(def, id, &vals[..cols])?;
+                return f(&vals[..cols]);
+            }
+        }
+    }
+    let stored =
+        DocumentTransaction::decode_stored(bytes, schema).map_err(exec::classify_io_error)?;
+    with_decoded_stored(def, id, &stored, f)
+}
+
 /// Decodes a stored document into a right-sized stack buffer (avoiding zeroing
 /// all 64 column slots for narrow tables) and passes the borrowed slice to `f`.
 #[inline]
@@ -2236,15 +2354,21 @@ fn plan(
             };
             conjuncts(binder.bind_predicate(&join.on, "ON")?)
         };
-        let access = choose_access(
+        let (access, elided_on) = choose_access(
             table,
-            &defs[table],
+            &defs,
             &on,
             join.kind.preserves_right() || statement.tables[table].query.is_some(),
         );
+        let residual_on = on
+            .into_iter()
+            .enumerate()
+            .filter(|(idx, _)| Some(*idx) != elided_on)
+            .map(|(_, expr)| FastPred::compile(expr))
+            .collect();
         steps.push(Step {
             kind: join.kind,
-            on: on.into_iter().map(FastPred::compile).collect(),
+            on: residual_on,
             access,
         });
     }
@@ -2338,7 +2462,7 @@ fn plan(
 
     let first_is_stored = statement.tables[0].query.is_none();
     let first = if first_is_stored {
-        choose_access(0, &defs[0], &early_exprs, false)
+        choose_access(0, &defs, &early_exprs, false).0
     } else {
         Access::Loop
     };
@@ -2471,7 +2595,7 @@ fn plan(
 // Hash tables, point/index caches, and output sinks
 
 enum HashBuckets {
-    Integer(HashMap<i64, (RowIdx, RowIdx)>),
+    Integer(IntMap<(RowIdx, RowIdx)>),
     Real(HashMap<NumHashKey, (RowIdx, RowIdx)>),
     Text(HashMap<String, (RowIdx, RowIdx)>),
     Boolean([Option<(RowIdx, RowIdx)>; 2]),
@@ -2485,7 +2609,7 @@ struct BuiltHash {
 impl BuiltHash {
     fn new(col_type: SqlType) -> Self {
         let buckets = match col_type {
-            SqlType::Integer => HashBuckets::Integer(HashMap::new()),
+            SqlType::Integer => HashBuckets::Integer(IntMap::new()),
             SqlType::Real => HashBuckets::Real(HashMap::new()),
             SqlType::Text { .. } => HashBuckets::Text(HashMap::new()),
             SqlType::Boolean => HashBuckets::Boolean([None, None]),
@@ -2506,7 +2630,11 @@ impl BuiltHash {
         };
         match (&mut self.buckets, key) {
             (HashBuckets::Integer(map), ValRef::Integer(n)) => {
-                map.entry(n).and_modify(append).or_insert((idx, idx));
+                if let Some(entry) = map.get_mut(n) {
+                    append(entry);
+                } else {
+                    map.insert(n, (idx, idx));
+                }
             }
             (HashBuckets::Real(map), ValRef::Real(_) | ValRef::Integer(_)) => {
                 if let Some(k) = num_hash_key(key) {
@@ -2534,9 +2662,9 @@ impl BuiltHash {
     #[inline]
     fn probe(&self, key: ValRef<'_>) -> Option<RowIdx> {
         match (&self.buckets, key) {
-            (HashBuckets::Integer(map), ValRef::Integer(n)) => map.get(&n).map(|&(head, _)| head),
+            (HashBuckets::Integer(map), ValRef::Integer(n)) => map.get(n).map(|(head, _)| head),
             (HashBuckets::Integer(map), ValRef::Real(f)) => {
-                real_as_exact_i64(f).and_then(|n| map.get(&n).map(|&(head, _)| head))
+                real_as_exact_i64(f).and_then(|n| map.get(n).map(|(head, _)| head))
             }
             (HashBuckets::Real(map), ValRef::Integer(_) | ValRef::Real(_)) => {
                 num_hash_key(key).and_then(|k| map.get(&k).map(|&(head, _)| head))
@@ -2566,7 +2694,7 @@ enum CacheSlot {
 
 enum PointCache {
     Disabled,
-    Integer(HashMap<i64, CacheSlot>),
+    Integer(IntMap<CacheSlot>),
     Text(HashMap<String, CacheSlot>),
 }
 
@@ -2576,7 +2704,7 @@ impl PointCache {
             return Self::Disabled;
         }
         match pk_type {
-            SqlType::Integer => Self::Integer(HashMap::new()),
+            SqlType::Integer => Self::Integer(IntMap::new()),
             SqlType::Text { .. } => Self::Text(HashMap::new()),
             _ => Self::Disabled,
         }
@@ -3179,7 +3307,7 @@ impl Executor<'_, '_, '_, '_> {
         self.budget.visit(1)?;
         match (&self.point_caches[table - 1], pk) {
             (PointCache::Integer(map), PkKey::Int(n)) => {
-                if let Some(&slot) = map.get(&n) {
+                if let Some(slot) = map.get(n) {
                     return Ok(match slot {
                         CacheSlot::Present(idx) => Some(idx),
                         CacheSlot::Absent | CacheSlot::Pending => None,
@@ -3280,6 +3408,98 @@ impl Executor<'_, '_, '_, '_> {
             if let Access::Point(key_expr) = &step.access {
                 let def = &self.plan.defs[table];
                 let pk_type = def.columns[def.primary_key_index].col_type;
+                // Fast single-pass path when probing an integer primary key
+                // from an already-warmed point cache (e.g., dimension lookup).
+                if pk_type == SqlType::Integer && batch.len() <= MAX_SCAN_ENTRIES {
+                    if let BExpr::Column(key_slot) = *key_expr {
+                        if let PointCache::Integer(map) = &self.point_caches[done] {
+                            let mut resolved = [NULL_ROW; MAX_SCAN_ENTRIES];
+                            let mut n_visits = 0_usize;
+                            let mut all_cached_int = true;
+                            let arena = &self.arenas[key_slot.table];
+                            for (i, comb) in batch.iter().enumerate() {
+                                let src_idx = comb[key_slot.table];
+                                if src_idx == NULL_ROW {
+                                    continue;
+                                }
+                                match *arena.cell(src_idx, key_slot.column) {
+                                    SqlValue::Integer(n) => {
+                                        n_visits += 1;
+                                        match map.get(n) {
+                                            Some(CacheSlot::Present(row_idx)) => {
+                                                resolved[i] = row_idx;
+                                            }
+                                            Some(CacheSlot::Absent) => {}
+                                            Some(CacheSlot::Pending) | None => {
+                                                all_cached_int = false;
+                                                break;
+                                            }
+                                        }
+                                    }
+                                    SqlValue::Null => {}
+                                    _ => {
+                                        all_cached_int = false;
+                                        break;
+                                    }
+                                }
+                            }
+                            if all_cached_int
+                                && self.budget.visited + n_visits
+                                    <= self.budget.limits.max_visited_rows
+                            {
+                                self.budget.visit(n_visits)?;
+                                if table == self.plan.steps.len()
+                                    && step.on.is_empty()
+                                    && self.plan.late.is_empty()
+                                    && !step.kind.preserves_left()
+                                {
+                                    for (mut comb, &row_idx) in batch.into_iter().zip(&resolved[..])
+                                    {
+                                        if row_idx != NULL_ROW {
+                                            self.budget.combine()?;
+                                            comb[table] = row_idx;
+                                            self.sink.push(comb, &mut self.arenas, self.plan)?;
+                                            if self.sink.is_done() {
+                                                return Ok(());
+                                            }
+                                        }
+                                    }
+                                    return Ok(());
+                                }
+                                let mut next_batch = Vec::with_capacity(batch.len());
+                                for (mut comb, &row_idx) in batch.into_iter().zip(&resolved[..]) {
+                                    let mut matched = false;
+                                    if row_idx != NULL_ROW {
+                                        self.budget.combine()?;
+                                        comb[table] = row_idx;
+                                        let mut keep = true;
+                                        for conjunct in &step.on {
+                                            if !truthy_fast_pred(
+                                                conjunct,
+                                                &comb,
+                                                &self.arenas,
+                                                self.params,
+                                            )? {
+                                                keep = false;
+                                                break;
+                                            }
+                                        }
+                                        if keep {
+                                            matched = true;
+                                            next_batch.push(comb);
+                                        }
+                                    }
+                                    if !matched && step.kind.preserves_left() {
+                                        self.budget.combine()?;
+                                        comb[table] = NULL_ROW;
+                                        next_batch.push(comb);
+                                    }
+                                }
+                                return self.extend_batch(table, next_batch);
+                            }
+                        }
+                    }
+                }
                 let mut n_visits = 0_usize;
                 for comb in &batch {
                     let val = eval_ref(key_expr, comb, &self.arenas, self.params)?;
@@ -3304,7 +3524,7 @@ impl Executor<'_, '_, '_, '_> {
                             self.budget.visit(1)?;
                             let cached = if is_int {
                                 match &self.point_caches[done] {
-                                    PointCache::Integer(map) => map.get(&n).copied(),
+                                    PointCache::Integer(map) => map.get(n),
                                     _ => None,
                                 }
                             } else {
@@ -3374,8 +3594,7 @@ impl Executor<'_, '_, '_, '_> {
                     for comb in batch {
                         let val = eval_ref(key_expr, comb, &self.arenas, self.params)?;
                         if let Some(PkKey::Int(n)) = coerce_pk_key(val, pk_type) {
-                            if let std::collections::hash_map::Entry::Vacant(e) = map.entry(n) {
-                                e.insert(CacheSlot::Pending);
+                            if map.insert_if_vacant(n, CacheSlot::Pending) {
                                 to_fetch.push(n);
                             }
                         }
@@ -3876,6 +4095,14 @@ fn run_join_rows<'a>(
                 let mut hash = BuiltHash::new(def.columns[*column].col_type);
                 let mut after: Option<String> = None;
                 let mut page_size = 256;
+                let mut hash_needed = vec![false; def.columns.len()];
+                hash_needed[*column] = true;
+                for &col in retained {
+                    hash_needed[col] = true;
+                }
+                let mut row_layout: Option<Option<FlatRowLayout>> = None;
+                let mut scan_buf = Vec::new();
+                let mut seen = 0_usize;
                 loop {
                     let rem_visit = limits.max_visited_rows.saturating_sub(budget.visited);
                     let fetch = page_size
@@ -3884,23 +4111,42 @@ fn run_join_rows<'a>(
                     let mut failure: Option<SqlError> = None;
                     let arena = &mut arenas[table];
                     let (count, last) = tx
-                        .visit_stored_documents_with_meta(
+                        .visit_raw_documents_with_meta(
                             &def.name,
                             metas[table].as_ref(),
                             after.as_deref(),
                             fetch,
-                            |id, stored| match with_decoded_stored(def, id, &stored, |vals| {
-                                let key_val = vals[*column];
-                                if step.kind.preserves_right() || !matches!(key_val, ValRef::Null) {
-                                    let row_idx = arena.push_borrowed(vals, retained);
-                                    hash.insert(key_val, row_idx);
-                                }
-                                Ok(())
-                            }) {
-                                Ok(()) => true,
-                                Err(err) => {
-                                    failure = Some(err);
-                                    false
+                            &mut scan_buf,
+                            |schema, id, bytes| {
+                                seen += 1;
+                                let lay = if seen > 8 {
+                                    row_layout
+                                        .get_or_insert_with(|| {
+                                            exec::build_flat_row_layout(
+                                                schema,
+                                                def,
+                                                Some(&hash_needed),
+                                            )
+                                        })
+                                        .as_ref()
+                                } else {
+                                    None
+                                };
+                                match with_decoded_raw(def, schema, lay, id, bytes, |vals| {
+                                    let key_val = vals[*column];
+                                    if step.kind.preserves_right()
+                                        || !matches!(key_val, ValRef::Null)
+                                    {
+                                        let row_idx = arena.push_borrowed(vals, retained);
+                                        hash.insert(key_val, row_idx);
+                                    }
+                                    Ok(())
+                                }) {
+                                    Ok(()) => true,
+                                    Err(err) => {
+                                        failure = Some(err);
+                                        false
+                                    }
                                 }
                             },
                         )
@@ -3920,6 +4166,13 @@ fn run_join_rows<'a>(
             Access::Loop => {
                 let mut after: Option<String> = None;
                 let mut page_size = 256;
+                let mut hash_needed = vec![false; def.columns.len()];
+                for &col in retained {
+                    hash_needed[col] = true;
+                }
+                let mut row_layout: Option<Option<FlatRowLayout>> = None;
+                let mut scan_buf = Vec::new();
+                let mut seen = 0_usize;
                 loop {
                     let rem_visit = limits.max_visited_rows.saturating_sub(budget.visited);
                     let fetch = page_size
@@ -3928,19 +4181,36 @@ fn run_join_rows<'a>(
                     let mut failure: Option<SqlError> = None;
                     let arena = &mut arenas[table];
                     let (count, last) = tx
-                        .visit_stored_documents_with_meta(
+                        .visit_raw_documents_with_meta(
                             &def.name,
                             metas[table].as_ref(),
                             after.as_deref(),
                             fetch,
-                            |id, stored| match with_decoded_stored(def, id, &stored, |vals| {
-                                arena.push_borrowed(vals, retained);
-                                Ok(())
-                            }) {
-                                Ok(()) => true,
-                                Err(err) => {
-                                    failure = Some(err);
-                                    false
+                            &mut scan_buf,
+                            |schema, id, bytes| {
+                                seen += 1;
+                                let lay = if seen > 8 {
+                                    row_layout
+                                        .get_or_insert_with(|| {
+                                            exec::build_flat_row_layout(
+                                                schema,
+                                                def,
+                                                Some(&hash_needed),
+                                            )
+                                        })
+                                        .as_ref()
+                                } else {
+                                    None
+                                };
+                                match with_decoded_raw(def, schema, lay, id, bytes, |vals| {
+                                    arena.push_borrowed(vals, retained);
+                                    Ok(())
+                                }) {
+                                    Ok(()) => true,
+                                    Err(err) => {
+                                        failure = Some(err);
+                                        false
+                                    }
                                 }
                             },
                         )
@@ -4132,6 +4402,15 @@ fn run_join_rows<'a>(
                 None => 256,
             };
             let mut match_cap_scale = 1_usize;
+            let mut table0_needed = vec![false; def0.columns.len()];
+            for &col in retained0 {
+                table0_needed[col] = true;
+            }
+            let table0_need_all = !join_plan.early.is_empty();
+            let table0_mask = (!table0_need_all).then_some(table0_needed.as_slice());
+            let mut row_layout: Option<Option<FlatRowLayout>> = None;
+            let mut scan_buf = Vec::new();
+            let mut seen = 0_usize;
             loop {
                 let rem_visit = limits
                     .max_visited_rows
@@ -4147,26 +4426,39 @@ fn run_join_rows<'a>(
                 let mut batch: Vec<Combined> = Vec::new();
                 let arena0 = &mut executor.arenas[0];
                 let (count, last) = tx
-                    .visit_stored_documents_with_meta(
+                    .visit_raw_documents_with_meta(
                         &def0.name,
                         metas[0].as_ref(),
                         after.as_deref(),
                         fetch,
-                        |id, stored| match with_decoded_stored(def0, id, &stored, |vals| {
-                            if passes_early(&join_plan.early, vals, params)? {
-                                let row_idx = arena0.push_borrowed(vals, retained0);
-                                let mut comb = empty_comb;
-                                comb[0] = row_idx;
-                                batch.push(comb);
-                                Ok(match_cap.is_none_or(|cap| batch.len() < cap))
+                        &mut scan_buf,
+                        |schema, id, bytes| {
+                            seen += 1;
+                            let lay = if seen > 8 {
+                                row_layout
+                                    .get_or_insert_with(|| {
+                                        exec::build_flat_row_layout(schema, def0, table0_mask)
+                                    })
+                                    .as_ref()
                             } else {
-                                Ok(true)
-                            }
-                        }) {
-                            Ok(go_on) => go_on,
-                            Err(err) => {
-                                failure = Some(err);
-                                false
+                                None
+                            };
+                            match with_decoded_raw(def0, schema, lay, id, bytes, |vals| {
+                                if passes_early(&join_plan.early, vals, params)? {
+                                    let row_idx = arena0.push_borrowed(vals, retained0);
+                                    let mut comb = empty_comb;
+                                    comb[0] = row_idx;
+                                    batch.push(comb);
+                                    Ok(match_cap.is_none_or(|cap| batch.len() < cap))
+                                } else {
+                                    Ok(true)
+                                }
+                            }) {
+                                Ok(go_on) => go_on,
+                                Err(err) => {
+                                    failure = Some(err);
+                                    false
+                                }
                             }
                         },
                     )

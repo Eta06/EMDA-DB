@@ -24,6 +24,83 @@ const SCAN_READ_AHEAD_MAX_PEEK: usize = 512;
 
 pub(crate) type LocationPeek<'a> = &'a mut dyn FnMut(&mut dyn FnMut(ValueLocation) -> bool);
 
+/// Computes the IEEE CRC-32 checksum of `bytes`.
+///
+/// On `aarch64` with hardware CRC support, slices shorter than `crc32fast`'s
+/// 3-way parallel threshold run over unaligned 8/4/2/1-byte CRC instructions
+/// directly, avoiding alignment preludes and byte-by-byte head/tail loops.
+/// Larger slices and other targets delegate to `crc32fast::hash`.
+#[inline]
+pub(crate) fn crc32_ieee(bytes: &[u8]) -> u32 {
+    #[cfg(target_arch = "aarch64")]
+    {
+        if bytes.len() < 1536 && has_aarch64_crc() {
+            // SAFETY: `has_aarch64_crc()` checked that the CPU supports `crc`.
+            return unsafe { crc32_aarch64_short(bytes) };
+        }
+    }
+    crc32fast::hash(bytes)
+}
+
+#[cfg(target_arch = "aarch64")]
+#[inline]
+fn has_aarch64_crc() -> bool {
+    if cfg!(target_feature = "crc") {
+        return true;
+    }
+    use std::sync::atomic::{AtomicU8, Ordering};
+    static CACHED: AtomicU8 = AtomicU8::new(0);
+    match CACHED.load(Ordering::Relaxed) {
+        1 => false,
+        2 => true,
+        _ => {
+            let detected = std::arch::is_aarch64_feature_detected!("crc");
+            CACHED.store(if detected { 2 } else { 1 }, Ordering::Relaxed);
+            detected
+        }
+    }
+}
+
+#[cfg(target_arch = "aarch64")]
+#[target_feature(enable = "crc")]
+unsafe fn crc32_aarch64_short(mut bytes: &[u8]) -> u32 {
+    use core::arch::aarch64::{__crc32b, __crc32d, __crc32h, __crc32w};
+    let mut crc = !0_u32;
+    // Rust 1.85 requires `unsafe` for target-feature intrinsics under edition
+    // 2024 `unsafe_op_in_unsafe_fn`, while newer Rust treats them as safe here.
+    #[allow(unused_unsafe)]
+    // SAFETY: Caller verified the `crc` target feature is available.
+    unsafe {
+        while bytes.len() >= 32 {
+            let (head, rest) = bytes.split_at(32);
+            crc = __crc32d(crc, u64::from_le_bytes(head[0..8].try_into().unwrap()));
+            crc = __crc32d(crc, u64::from_le_bytes(head[8..16].try_into().unwrap()));
+            crc = __crc32d(crc, u64::from_le_bytes(head[16..24].try_into().unwrap()));
+            crc = __crc32d(crc, u64::from_le_bytes(head[24..32].try_into().unwrap()));
+            bytes = rest;
+        }
+        while bytes.len() >= 8 {
+            let (head, rest) = bytes.split_at(8);
+            crc = __crc32d(crc, u64::from_le_bytes(head.try_into().unwrap()));
+            bytes = rest;
+        }
+        if bytes.len() >= 4 {
+            let (head, rest) = bytes.split_at(4);
+            crc = __crc32w(crc, u32::from_le_bytes(head.try_into().unwrap()));
+            bytes = rest;
+        }
+        if bytes.len() >= 2 {
+            let (head, rest) = bytes.split_at(2);
+            crc = __crc32h(crc, u16::from_le_bytes(head.try_into().unwrap()));
+            bytes = rest;
+        }
+        if let Some(&byte) = bytes.first() {
+            crc = __crc32b(crc, byte);
+        }
+    }
+    !crc
+}
+
 /// Bounded, ephemeral read-ahead buffer for sequential and batched log reads.
 ///
 /// Coalesces nearby `pread` calls into a single read of at most 64 KiB spanning
@@ -38,12 +115,20 @@ pub(crate) struct LogReadAhead<'a> {
 
 impl<'a> LogReadAhead<'a> {
     pub(crate) fn new(log: &'a Log) -> Self {
+        Self::with_buf(log, Vec::new())
+    }
+
+    pub(crate) fn with_buf(log: &'a Log, buf: Vec<u8>) -> Self {
         Self {
             log,
-            buf: Vec::new(),
+            buf,
             start: 0,
             end: 0,
         }
+    }
+
+    pub(crate) fn into_buf(self) -> Vec<u8> {
+        self.buf
     }
 
     pub(crate) fn read_with_peek(
@@ -126,8 +211,14 @@ impl<'a> LogReadAhead<'a> {
         // leaves partial or stale bytes visible as a valid window.
         self.start = 0;
         self.end = 0;
-        self.buf.resize(span_len, 0);
-        if let Err(error) = self.log.file.read_exact_at(&mut self.buf, span_start) {
+        if self.buf.len() < span_len {
+            self.buf.resize(span_len, 0);
+        }
+        if let Err(error) = self
+            .log
+            .file
+            .read_exact_at(&mut self.buf[..span_len], span_start)
+        {
             // Only fall back to an exact read of `location` when the file was
             // truncated inside the speculatively peeked tail beyond `loc_end`.
             // Real I/O errors and short reads covering `location` propagate.
@@ -151,7 +242,7 @@ impl<'a> LogReadAhead<'a> {
         let from = (location.offset - self.start) as usize;
         let to = (loc_end - self.start) as usize;
         let bytes = &self.buf[from..to];
-        if crc32fast::hash(bytes) != location.checksum {
+        if crc32_ieee(bytes) != location.checksum {
             return Err(record::invalid_data("stored value checksum mismatch"));
         }
         Ok(bytes)
@@ -1062,7 +1153,7 @@ impl Log {
             return Err(record::invalid_data("stored value buffer length mismatch"));
         }
         self.file.read_exact_at(value, location.offset)?;
-        if crc32fast::hash(value) != location.checksum {
+        if crc32_ieee(value) != location.checksum {
             return Err(record::invalid_data("stored value checksum mismatch"));
         }
         Ok(())
@@ -1145,13 +1236,16 @@ impl Log {
             }
             let span = &small[span_idx..end_idx];
             if span.len() >= 2 {
-                buf.resize((span_end - span_start) as usize, 0);
-                self.file.read_exact_at(&mut buf, span_start)?;
+                let span_len = (span_end - span_start) as usize;
+                if buf.len() < span_len {
+                    buf.resize(span_len, 0);
+                }
+                self.file.read_exact_at(&mut buf[..span_len], span_start)?;
                 for &(offset, end, orig_idx, location) in span {
                     let from = (offset - span_start) as usize;
                     let to = (end - span_start) as usize;
                     let slice = &buf[from..to];
-                    if crc32fast::hash(slice) != location.checksum {
+                    if crc32_ieee(slice) != location.checksum {
                         return Err(record::invalid_data("stored value checksum mismatch"));
                     }
                     results[orig_idx] = Some(slice.to_vec());

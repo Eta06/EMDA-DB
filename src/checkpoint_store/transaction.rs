@@ -189,6 +189,19 @@ impl CheckpointTransaction<'_> {
         admit: impl FnMut(&[u8], usize) -> bool,
         visit: impl FnMut(&[u8], &[u8]) -> bool,
     ) -> io::Result<()> {
+        let mut scan_buf = Vec::new();
+        self.visit_admitted_with_buf(after, before, limit, &mut scan_buf, admit, visit)
+    }
+
+    pub(crate) fn visit_admitted_with_buf(
+        &self,
+        after: Option<&[u8]>,
+        before: Option<&[u8]>,
+        limit: usize,
+        scan_buf: &mut Vec<u8>,
+        admit: impl FnMut(&[u8], usize) -> bool,
+        visit: impl FnMut(&[u8], &[u8]) -> bool,
+    ) -> io::Result<()> {
         for key in [after, before].into_iter().flatten() {
             record::validate_key(key)?;
         }
@@ -206,9 +219,13 @@ impl CheckpointTransaction<'_> {
             after.map_or(Unbounded, Excluded),
             before.map_or(Unbounded, Excluded),
         );
+        let has_staged = !self.staged.is_empty();
         let mut pending = self.staged.range::<[u8], _>(bounds).peekable();
         let mut page = ScanPage {
-            read_ahead: crate::log::LogReadAhead::new(&state.view.base.log),
+            read_ahead: crate::log::LogReadAhead::with_buf(
+                &state.view.base.log,
+                std::mem::take(scan_buf),
+            ),
             count: 0,
             bytes: 0,
             limit,
@@ -216,64 +233,75 @@ impl CheckpointTransaction<'_> {
             visit,
         };
         let mut stopped = false;
-        let merge = |key: &[u8], location, peek: crate::log::LocationPeek<'_>| {
-            while pending
-                .peek()
-                .is_some_and(|(pending_key, _)| pending_key.as_slice() < key)
-            {
-                let (pending_key, value) = pending.next().expect("peeked staged entry");
-                if let Some(value) = value {
-                    if !page.push_value(pending_key, value) {
+        let result: io::Result<()> = (|| {
+            let merge = |key: &[u8], location, peek: crate::log::LocationPeek<'_>| {
+                if !has_staged {
+                    if !page.push_location(key, location, peek)? {
                         stopped = true;
                         return Ok(ControlFlow::Break(()));
                     }
+                    return Ok(ControlFlow::Continue(()));
                 }
-            }
-            let admitted = if pending
-                .peek()
-                .is_some_and(|(pending_key, _)| pending_key.as_slice() == key)
-            {
-                let (pending_key, value) = pending.next().expect("peeked staged entry");
-                value
-                    .as_ref()
-                    .is_none_or(|value| page.push_value(pending_key, value))
-            } else {
-                page.push_location(key, location, peek)?
+                while pending
+                    .peek()
+                    .is_some_and(|(pending_key, _)| pending_key.as_slice() < key)
+                {
+                    let (pending_key, value) = pending.next().expect("peeked staged entry");
+                    if let Some(value) = value {
+                        if !page.push_value(pending_key, value) {
+                            stopped = true;
+                            return Ok(ControlFlow::Break(()));
+                        }
+                    }
+                }
+                let admitted = if pending
+                    .peek()
+                    .is_some_and(|(pending_key, _)| pending_key.as_slice() == key)
+                {
+                    let (pending_key, value) = pending.next().expect("peeked staged entry");
+                    value
+                        .as_ref()
+                        .is_none_or(|value| page.push_value(pending_key, value))
+                } else {
+                    page.push_location(key, location, peek)?
+                };
+                if !admitted {
+                    stopped = true;
+                    return Ok(ControlFlow::Break(()));
+                }
+                Ok(ControlFlow::Continue(()))
             };
-            if !admitted {
-                stopped = true;
-                return Ok(ControlFlow::Break(()));
+            let recorded = self
+                .read_set
+                .as_ref()
+                .map(|read_set| {
+                    read_set
+                        .lock()
+                        .map_err(|_| io::Error::other("checkpoint transaction read set poisoned"))?
+                        .record_scan(self.store, &state, after, before)
+                })
+                .transpose()?
+                .flatten();
+            if let Some(range) = recorded {
+                range.visit_entries_with_peek(merge)?;
+            } else {
+                // A range covered by a prior observation still needs fresh
+                // block checks for the entries read by this page.
+                state.view.visit_entries_with_peek(after, before, merge)?;
             }
-            Ok(ControlFlow::Continue(()))
-        };
-        let recorded = self
-            .read_set
-            .as_ref()
-            .map(|read_set| {
-                read_set
-                    .lock()
-                    .map_err(|_| io::Error::other("checkpoint transaction read set poisoned"))?
-                    .record_scan(self.store, &state, after, before)
-            })
-            .transpose()?
-            .flatten();
-        if let Some(range) = recorded {
-            range.visit_entries_with_peek(merge)?;
-        } else {
-            // A range covered by a prior observation still needs fresh
-            // block checks for the entries read by this page.
-            state.view.visit_entries_with_peek(after, before, merge)?;
-        }
-        if !stopped {
-            for (key, value) in pending {
-                if let Some(value) = value {
-                    if !page.push_value(key, value) {
-                        break;
+            if !stopped && has_staged {
+                for (key, value) in pending {
+                    if let Some(value) = value {
+                        if !page.push_value(key, value) {
+                            break;
+                        }
                     }
                 }
             }
-        }
-        Ok(())
+            Ok(())
+        })();
+        *scan_buf = page.read_ahead.into_buf();
+        result
     }
 
     /// Counts live keys in the exclusive range, merging staged writes, and

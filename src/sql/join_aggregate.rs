@@ -11,11 +11,11 @@ use super::{
 use crate::document::DocumentTransaction;
 use crate::sql::catalog::{self, ColumnDef};
 use crate::sql::exec::{AggAcc, BoundAggregate, SqlCache, SqlValueRef, compare_order_cell_ref};
+use crate::sql::int_map::{HashGroupIndex, IntGroupIndex};
 use crate::sql::parser::{AggregateKind, CompareOp};
 use crate::sql::value::{SqlError, SqlLimits, SqlOutcome, SqlType, SqlValue};
 use parking_lot::RwLock;
 use std::cmp::Ordering;
-use std::collections::HashMap;
 use std::collections::hash_map::RandomState;
 use std::hash::{BuildHasher, Hash, Hasher};
 
@@ -653,7 +653,8 @@ struct GroupRows<'a> {
     limits: &'a SqlLimits,
     hash_builder: RandomState,
     total_distinct: usize,
-    buckets: HashMap<u64, Vec<usize>>,
+    int_index: IntGroupIndex,
+    hash_index: HashGroupIndex,
     groups: Vec<(Vec<SqlValue>, Vec<AggAcc>)>,
 }
 
@@ -672,7 +673,8 @@ impl<'a> GroupRows<'a> {
             limits,
             hash_builder: RandomState::new(),
             total_distinct: 0,
-            buckets: HashMap::new(),
+            int_index: IntGroupIndex::new(),
+            hash_index: HashGroupIndex::new(),
             groups,
         }
     }
@@ -685,60 +687,124 @@ impl<'a> GroupRows<'a> {
             .collect()
     }
 
-    fn push<'row>(&mut self, cell: impl Fn(usize) -> &'row SqlValue) -> Result<(), SqlError> {
-        let slot = if self.bound.group_cols.is_empty() {
-            0
-        } else {
-            let mut hasher = self.hash_builder.build_hasher();
-            for &i in &self.bound.group_cols {
-                Key::of(cell(i)).hash(&mut hasher);
+    #[cold]
+    fn insert_single_group(&mut self, key_val: &SqlValue) -> Result<usize, SqlError> {
+        if self.groups.len() >= self.limits.max_groups {
+            return Err(SqlError::Bounds(format!(
+                "GROUP BY group count exceeds max_groups ({})",
+                self.limits.max_groups
+            )));
+        }
+        let slot = self.groups.len();
+        self.groups.push((
+            vec![key_val.clone()],
+            self.bound
+                .aggs
+                .iter()
+                .map(|(_, b)| AggAcc::new(b))
+                .collect(),
+        ));
+        match *key_val {
+            SqlValue::Integer(n) => self.int_index.insert(n, slot),
+            SqlValue::Null => self.int_index.set_null(slot),
+            _ => {
+                let hash = self.hash_builder.hash_one(Key::of(key_val));
+                self.hash_index.insert(hash, slot);
             }
-            let hash = hasher.finish();
-            if let Some(&slot) = self
-                .buckets
-                .get(&hash)
-                .into_iter()
-                .flatten()
-                .find(|&&slot| {
-                    self.groups[slot]
+        }
+        Ok(slot)
+    }
+
+    #[inline(always)]
+    fn push<'row>(&mut self, cell: impl Fn(usize) -> &'row SqlValue) -> Result<(), SqlError> {
+        let slot = match self.bound.group_cols.as_slice() {
+            [] => 0,
+            &[col] => {
+                let key_val = cell(col);
+                match *key_val {
+                    SqlValue::Integer(n) => match self.int_index.get(n) {
+                        Some(slot) => slot,
+                        None => self.insert_single_group(key_val)?,
+                    },
+                    SqlValue::Null => match self.int_index.get_null() {
+                        Some(slot) => slot,
+                        None => self.insert_single_group(key_val)?,
+                    },
+                    _ => {
+                        let key = Key::of(key_val);
+                        let hash = self.hash_builder.hash_one(&key);
+                        let groups = &self.groups;
+                        match self
+                            .hash_index
+                            .find(hash, |s| Key::of(&groups[s].0[0]) == key)
+                        {
+                            Some(slot) => slot,
+                            None => self.insert_single_group(key_val)?,
+                        }
+                    }
+                }
+            }
+            group_cols => {
+                let mut hasher = self.hash_builder.build_hasher();
+                for &i in group_cols {
+                    Key::of(cell(i)).hash(&mut hasher);
+                }
+                let hash = hasher.finish();
+                let groups = &self.groups;
+                if let Some(slot) = self.hash_index.find(hash, |slot| {
+                    groups[slot]
                         .0
                         .iter()
-                        .zip(&self.bound.group_cols)
+                        .zip(group_cols)
                         .all(|(key, &i)| Key::of(key) == Key::of(cell(i)))
-                })
-            {
-                slot
-            } else {
-                if self.groups.len() >= self.limits.max_groups {
-                    return Err(SqlError::Bounds(format!(
-                        "GROUP BY group count exceeds max_groups ({})",
-                        self.limits.max_groups
-                    )));
+                }) {
+                    slot
+                } else {
+                    if self.groups.len() >= self.limits.max_groups {
+                        return Err(SqlError::Bounds(format!(
+                            "GROUP BY group count exceeds max_groups ({})",
+                            self.limits.max_groups
+                        )));
+                    }
+                    let slot = self.groups.len();
+                    self.groups.push((
+                        group_cols.iter().map(|&i| cell(i).clone()).collect(),
+                        self.bound
+                            .aggs
+                            .iter()
+                            .map(|(_, b)| AggAcc::new(b))
+                            .collect(),
+                    ));
+                    self.hash_index.insert(hash, slot);
+                    slot
                 }
-                let slot = self.groups.len();
-                self.groups.push((
-                    self.bound
-                        .group_cols
-                        .iter()
-                        .map(|&i| cell(i).clone())
-                        .collect(),
-                    self.bound
-                        .aggs
-                        .iter()
-                        .map(|(_, b)| AggAcc::new(b))
-                        .collect(),
-                ));
-                self.buckets.entry(hash).or_default().push(slot);
-                slot
             }
         };
         for (acc, (_, spec)) in self.groups[slot].1.iter_mut().zip(&self.bound.aggs) {
-            acc.update(
-                spec.col_idx.map(|i| value_ref(cell(i))),
-                &self.hash_builder,
-                &mut self.total_distinct,
-                self.limits.max_distinct_values,
-            )?;
+            match spec.col_idx {
+                None => acc.update_count_star(),
+                Some(i) => match *cell(i) {
+                    SqlValue::Integer(n) => {
+                        if !acc.update_i64_fast(n) {
+                            acc.update(
+                                Some(SqlValueRef::Integer(n)),
+                                &self.hash_builder,
+                                &mut self.total_distinct,
+                                self.limits.max_distinct_values,
+                            )?;
+                        }
+                    }
+                    SqlValue::Null => {}
+                    ref v => {
+                        acc.update(
+                            Some(value_ref(v)),
+                            &self.hash_builder,
+                            &mut self.total_distinct,
+                            self.limits.max_distinct_values,
+                        )?;
+                    }
+                },
+            }
         }
         Ok(())
     }
@@ -755,10 +821,12 @@ impl<'a> GroupRows<'a> {
             bound,
             limits,
             groups,
-            buckets,
+            int_index,
+            hash_index,
             ..
         } = self;
-        drop(buckets);
+        drop(int_index);
+        drop(hash_index);
         let mut finished = Vec::with_capacity(groups.len());
         for (keys, accs) in groups {
             let aggs = accs

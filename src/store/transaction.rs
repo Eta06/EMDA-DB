@@ -245,6 +245,21 @@ impl Transaction<'_> {
         after: Option<&[u8]>,
         before: Option<&[u8]>,
         limit: usize,
+        admit: impl FnMut(&[u8], usize) -> bool,
+        visit: impl FnMut(&[u8], &[u8]) -> bool,
+    ) -> io::Result<()> {
+        let mut scan_buf = Vec::new();
+        self.visit_admitted_with_buf(after, before, limit, &mut scan_buf, None, admit, visit)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn visit_admitted_with_buf(
+        &self,
+        after: Option<&[u8]>,
+        before: Option<&[u8]>,
+        limit: usize,
+        scan_buf: &mut Vec<u8>,
+        last_key_out: Option<&mut Vec<u8>>,
         mut admit: impl FnMut(&[u8], usize) -> bool,
         mut visit: impl FnMut(&[u8], &[u8]) -> bool,
     ) -> io::Result<()> {
@@ -276,65 +291,110 @@ impl Transaction<'_> {
             .log
             .as_ref()
             .expect("active snapshot retains its log");
-        let mut read_ahead = crate::log::LogReadAhead::new(log);
-        let mut base = snapshot.index.range::<[u8], _>(bounds).peekable();
-        let mut pending = self.staged.range::<[u8], _>(bounds).peekable();
+        let mut read_ahead = crate::log::LogReadAhead::with_buf(log, std::mem::take(scan_buf));
+        let commits = &self.snapshot.borrowed_store().commits;
         let mut count = 0_usize;
         let mut bytes = 0_usize;
-        while count < limit {
-            if self.snapshot.borrowed_store().commits.failed() {
-                return Err(uncertain_error());
-            }
-            let choice = match (base.peek(), pending.peek()) {
-                (None, None) => break,
-                (Some(_), None) => std::cmp::Ordering::Less,
-                (None, Some(_)) => std::cmp::Ordering::Greater,
-                (Some((base_key, _)), Some((pending_key, _))) => base_key.cmp(pending_key),
-            };
-            if choice == std::cmp::Ordering::Less {
-                let (key, location) = base.next().expect("peeked base entry");
-                let size = key.len() + location.length;
-                if bytes + size > MAX_SCAN_BYTES {
-                    break;
-                }
-                if !admit(key, location.length) {
-                    break;
-                }
-                let remaining = limit - count - 1;
-                let value = read_ahead.read_slice_with_peek(*location, |push| {
-                    for (_, next_loc) in base.clone().take(remaining) {
-                        if !push(*next_loc) {
-                            break;
-                        }
+        let mut last_key: Option<&[u8]> = None;
+        let result: io::Result<()> = (|| {
+            if self.staged.is_empty() {
+                let mut base = snapshot.index.range::<[u8], _>(bounds);
+                while count < limit {
+                    if commits.failed() {
+                        return Err(uncertain_error());
                     }
-                })?;
-                bytes += size;
-                count += 1;
-                if !visit(key, &value) {
-                    break;
-                }
-            } else {
-                if choice == std::cmp::Ordering::Equal {
-                    base.next();
-                }
-                let (key, value) = pending.next().expect("peeked staged entry");
-                if let Some(value) = value {
-                    let size = key.len() + value.len();
+                    let Some((key, location)) = base.next() else {
+                        break;
+                    };
+                    let size = key.len() + location.length;
                     if bytes + size > MAX_SCAN_BYTES {
                         break;
                     }
-                    if !admit(key, value.len()) {
+                    if !admit(key, location.length) {
                         break;
                     }
+                    let remaining = limit - count - 1;
+                    let value = read_ahead.read_slice_with_peek(*location, |push| {
+                        for (_, next_loc) in base.clone().take(remaining) {
+                            if !push(*next_loc) {
+                                break;
+                            }
+                        }
+                    })?;
                     bytes += size;
                     count += 1;
-                    if !visit(key, value) {
+                    last_key = Some(key);
+                    if !visit(key, &value) {
                         break;
                     }
                 }
+                return Ok(());
             }
+            let mut base = snapshot.index.range::<[u8], _>(bounds).peekable();
+            let mut pending = self.staged.range::<[u8], _>(bounds).peekable();
+            while count < limit {
+                if commits.failed() {
+                    return Err(uncertain_error());
+                }
+                let choice = match (base.peek(), pending.peek()) {
+                    (None, None) => break,
+                    (Some(_), None) => std::cmp::Ordering::Less,
+                    (None, Some(_)) => std::cmp::Ordering::Greater,
+                    (Some((base_key, _)), Some((pending_key, _))) => base_key.cmp(pending_key),
+                };
+                if choice == std::cmp::Ordering::Less {
+                    let (key, location) = base.next().expect("peeked base entry");
+                    let size = key.len() + location.length;
+                    if bytes + size > MAX_SCAN_BYTES {
+                        break;
+                    }
+                    if !admit(key, location.length) {
+                        break;
+                    }
+                    let remaining = limit - count - 1;
+                    let value = read_ahead.read_slice_with_peek(*location, |push| {
+                        for (_, next_loc) in base.clone().take(remaining) {
+                            if !push(*next_loc) {
+                                break;
+                            }
+                        }
+                    })?;
+                    bytes += size;
+                    count += 1;
+                    last_key = Some(key);
+                    if !visit(key, &value) {
+                        break;
+                    }
+                } else {
+                    if choice == std::cmp::Ordering::Equal {
+                        base.next();
+                    }
+                    let (key, value) = pending.next().expect("peeked staged entry");
+                    if let Some(value) = value {
+                        let size = key.len() + value.len();
+                        if bytes + size > MAX_SCAN_BYTES {
+                            break;
+                        }
+                        if !admit(key, value.len()) {
+                            break;
+                        }
+                        bytes += size;
+                        count += 1;
+                        last_key = Some(key);
+                        if !visit(key, value) {
+                            break;
+                        }
+                    }
+                }
+            }
+            Ok(())
+        })();
+        *scan_buf = read_ahead.into_buf();
+        if let (Some(out), Some(key)) = (last_key_out, last_key) {
+            out.clear();
+            out.extend_from_slice(key);
         }
-        Ok(())
+        result
     }
 
     /// Counts live keys in the exclusive range, merging staged writes, and

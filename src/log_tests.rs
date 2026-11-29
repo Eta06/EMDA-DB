@@ -1892,3 +1892,29 @@ fn macos_v2_fixture_uses_ordered_barrier_preserves_format_and_detects_truncation
         witness_before
     );
 }
+
+#[test]
+fn crc32_ieee_matches_crc32fast_across_lengths_and_alignments() {
+    let mut data = vec![0_u8; 2064];
+    for (i, byte) in data.iter_mut().enumerate() {
+        *byte = (i.wrapping_mul(131).wrapping_add(17) & 0xff) as u8;
+    }
+    for align in 0..16 {
+        for len in 0..=256 {
+            let slice = &data[align..align + len];
+            assert_eq!(
+                crc32_ieee(slice),
+                crc32fast::hash(slice),
+                "mismatch at align={align} len={len}"
+            );
+        }
+        for len in [511, 512, 513, 1535, 1536, 1537, 2048] {
+            let slice = &data[align..align + len];
+            assert_eq!(
+                crc32_ieee(slice),
+                crc32fast::hash(slice),
+                "mismatch at align={align} len={len}"
+            );
+        }
+    }
+}

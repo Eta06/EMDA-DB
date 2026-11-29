@@ -1071,23 +1071,46 @@ impl CheckpointView {
             let bytes = lookup.block(position)?;
             // Blocks after the first are strictly above the lower bound.
             let lower = after.take();
+            // When the next verified block starts strictly below `before`,
+            // every key in this block is strictly below `before` as well.
+            let block_before = before.filter(|bound| {
+                position + 1 >= self.index.blocks.len()
+                    || self.index.compare_first_key_prefix(position + 1, bound)
+                        != Some(std::cmp::Ordering::Less)
+            });
             let mut cursor = match lower {
                 Some(key) => {
                     BlockCursor::at_key(bytes, self.prefix, self.index.landmarks(position), key)?
                 }
                 None => BlockCursor::new(bytes, self.prefix),
             };
+            if lower.is_none() && block_before.is_none() {
+                while let Some((key, location)) = cursor.next()? {
+                    let mut peek = |push: &mut dyn FnMut(ValueLocation) -> bool| {
+                        let mut ahead = cursor.clone();
+                        while let Ok(Some((_, next_location))) = ahead.next() {
+                            if !push(next_location) {
+                                break;
+                            }
+                        }
+                    };
+                    if visit(key, location, &mut peek)?.is_break() {
+                        return Ok(());
+                    }
+                }
+                continue;
+            }
             while let Some((key, location)) = cursor.next()? {
                 if lower.is_some_and(|bound| key <= bound) {
                     continue;
                 }
-                if before.is_some_and(|bound| key >= bound) {
+                if block_before.is_some_and(|bound| key >= bound) {
                     return Ok(());
                 }
                 let mut peek = |push: &mut dyn FnMut(ValueLocation) -> bool| {
                     let mut ahead = cursor.clone();
                     while let Ok(Some((next_key, next_location))) = ahead.next() {
-                        if before.is_some_and(|bound| next_key >= bound) {
+                        if block_before.is_some_and(|bound| next_key >= bound) {
                             break;
                         }
                         if !push(next_location) {
@@ -1285,41 +1308,31 @@ impl<'a> BlockCursor<'a> {
         Ok(Self::at(bytes, prefix, offset))
     }
 
+    #[inline(always)]
     fn next(&mut self) -> io::Result<Option<(&'a [u8], ValueLocation)>> {
-        if self.offset == self.bytes.len() {
+        let remaining = self.bytes.len() - self.offset;
+        if remaining == 0 {
             return Ok(None);
         }
-        let key_header_end = self
-            .offset
-            .checked_add(2)
-            .ok_or_else(|| record::invalid_data("checkpoint block offset overflow"))?;
-        let key_len = u16::from_le_bytes(
-            self.bytes
-                .get(self.offset..key_header_end)
-                .ok_or_else(|| record::invalid_data("truncated checkpoint block"))?
-                .try_into()
-                .expect("two bytes"),
-        ) as usize;
+        if remaining < 18 {
+            return Err(record::invalid_data("truncated checkpoint block"));
+        }
+        let pos = self.offset;
+        let key_len = u16::from_le_bytes([self.bytes[pos], self.bytes[pos + 1]]) as usize;
         if key_len == 0 || key_len > 1024 {
             return Err(record::invalid_data("invalid checkpoint block key length"));
         }
-        let key_end = key_header_end
-            .checked_add(key_len)
-            .ok_or_else(|| record::invalid_data("checkpoint block offset overflow"))?;
-        let end = key_end
-            .checked_add(16)
-            .ok_or_else(|| record::invalid_data("checkpoint block offset overflow"))?;
-        let key = self
-            .bytes
-            .get(key_header_end..key_end)
-            .ok_or_else(|| record::invalid_data("truncated checkpoint block"))?;
-        let tail = self
-            .bytes
-            .get(key_end..end)
-            .ok_or_else(|| record::invalid_data("truncated checkpoint block"))?;
+        let key_header_end = pos + 2;
+        let key_end = key_header_end + key_len;
+        let end = key_end + 16;
+        if end > self.bytes.len() {
+            return Err(record::invalid_data("truncated checkpoint block"));
+        }
+        let key = &self.bytes[key_header_end..key_end];
+        let tail = &self.bytes[key_end..end];
         let offset = u64::from_le_bytes(tail[..8].try_into().expect("eight bytes"));
         let length = u32::from_le_bytes(tail[8..12].try_into().expect("four bytes")) as usize;
-        let checksum = u32::from_le_bytes(tail[12..].try_into().expect("four bytes"));
+        let checksum = u32::from_le_bytes(tail[12..16].try_into().expect("four bytes"));
         if length > record::MAX_VALUE
             || offset < crate::witness::LOG_HEADER_SIZE as u64
             || offset

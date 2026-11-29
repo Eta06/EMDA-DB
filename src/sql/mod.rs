@@ -10,6 +10,7 @@ mod catalog;
 mod ddl;
 mod exec;
 mod foreign_key;
+mod int_map;
 mod join;
 mod lexer;
 mod parser;

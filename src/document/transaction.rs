@@ -554,6 +554,21 @@ impl<'a, 'store> DocumentTransaction<'a, 'store> {
         after: &[u8],
         before: &[u8],
         limit: usize,
+        admit: impl FnMut(&[u8], usize) -> bool,
+        visit: impl FnMut(&[u8], &[u8]) -> bool,
+    ) -> io::Result<()> {
+        let mut scan_buf = Vec::new();
+        self.visit_admitted_with_buf(after, before, limit, &mut scan_buf, None, admit, visit)
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn visit_admitted_with_buf(
+        &self,
+        after: &[u8],
+        before: &[u8],
+        limit: usize,
+        scan_buf: &mut Vec<u8>,
+        last_key_out: Option<&mut Vec<u8>>,
         mut admit: impl FnMut(&[u8], usize) -> bool,
         mut visit: impl FnMut(&[u8], &[u8]) -> bool,
     ) -> io::Result<()> {
@@ -562,12 +577,70 @@ impl<'a, 'store> DocumentTransaction<'a, 'store> {
             BackendTransaction::Ordinary(_) | BackendTransaction::Checkpoint(_)
         );
         if !direct {
-            for (key, value) in self.scan_admitted(after, before, limit, admit)? {
-                if !visit(&key, &value) {
+            let page = self.scan_admitted(after, before, limit, admit)?;
+            let mut last_idx = None;
+            for (i, (key, value)) in page.iter().enumerate() {
+                last_idx = Some(i);
+                if !visit(key, value) {
                     break;
                 }
             }
+            if let (Some(out), Some(idx)) = (last_key_out, last_idx) {
+                out.clear();
+                out.extend_from_slice(&page[idx].0);
+            }
             return Ok(());
+        }
+        if self.read_budget.is_none() {
+            // Accumulate read usage locally and flush once per page instead of
+            // issuing two atomic fetch_add operations on every visited row.
+            struct UsageFlush<'a> {
+                units_atomic: &'a std::sync::atomic::AtomicUsize,
+                bytes_atomic: &'a std::sync::atomic::AtomicUsize,
+                units: usize,
+                bytes: usize,
+            }
+            impl Drop for UsageFlush<'_> {
+                fn drop(&mut self) {
+                    use std::sync::atomic::Ordering::Relaxed;
+                    self.units_atomic.fetch_add(self.units, Relaxed);
+                    self.bytes_atomic.fetch_add(self.bytes, Relaxed);
+                }
+            }
+            let mut flush = UsageFlush {
+                units_atomic: &self.read_units,
+                bytes_atomic: &self.read_bytes,
+                units: 1,
+                bytes: 0,
+            };
+            let admit = |key: &[u8], bytes: usize| {
+                if !admit(key, bytes) {
+                    return false;
+                }
+                flush.units += 1;
+                flush.bytes += key.len() + bytes;
+                true
+            };
+            return match &self.backend {
+                BackendTransaction::Ordinary(tx) => tx.visit_admitted_with_buf(
+                    Some(after),
+                    Some(before),
+                    limit,
+                    scan_buf,
+                    last_key_out,
+                    admit,
+                    visit,
+                ),
+                BackendTransaction::Checkpoint(tx) => tx.visit_admitted_with_buf(
+                    Some(after),
+                    Some(before),
+                    limit,
+                    scan_buf,
+                    admit,
+                    visit,
+                ),
+                _ => unreachable!("checked above"),
+            };
         }
         self.charge_read(1, 0)?;
         let mut budget_error = None;
@@ -579,11 +652,17 @@ impl<'a, 'store> DocumentTransaction<'a, 'store> {
             budget_error.is_none()
         };
         match &self.backend {
-            BackendTransaction::Ordinary(tx) => {
-                tx.visit_admitted(Some(after), Some(before), limit, admit, visit)
-            }
+            BackendTransaction::Ordinary(tx) => tx.visit_admitted_with_buf(
+                Some(after),
+                Some(before),
+                limit,
+                scan_buf,
+                last_key_out,
+                admit,
+                visit,
+            ),
             BackendTransaction::Checkpoint(tx) => {
-                tx.visit_admitted(Some(after), Some(before), limit, admit, visit)
+                tx.visit_admitted_with_buf(Some(after), Some(before), limit, scan_buf, admit, visit)
             }
             _ => unreachable!("checked above"),
         }?;
@@ -947,10 +1026,7 @@ impl<'a, 'store> DocumentTransaction<'a, 'store> {
                     error = Some(invalid_data("invalid document key"));
                     return false;
                 };
-                let Some(id) = std::str::from_utf8(id)
-                    .ok()
-                    .filter(|id| key::id(id).is_ok())
-                else {
+                let Some(id) = super::flat::fast_utf8(id).filter(|id| key::id(id).is_ok()) else {
                     error = Some(invalid_data("invalid document ID"));
                     return false;
                 };
@@ -1757,17 +1833,27 @@ impl<'a, 'store> DocumentTransaction<'a, 'store> {
         })
     }
 
-    /// Visits one bounded page of stored documents using previously loaded
-    /// collection metadata, lending each ID and decoded `StoredDocument`.
-    /// `visit` runs while the backend snapshot is borrowed and must not call
-    /// back into this transaction.
-    pub(crate) fn visit_stored_documents_with_meta(
+    /// Loads collection metadata once so multi-page scans avoid re-reading and
+    /// re-parsing collection metadata on every page.
+    pub(crate) fn load_collection_meta(
+        &self,
+        collection: &str,
+    ) -> io::Result<Arc<dyn std::any::Any + Send + Sync>> {
+        let meta = self.metadata(collection)?;
+        Ok(meta)
+    }
+
+    /// Visits one bounded page of raw stored documents using previously loaded
+    /// collection metadata and a reusable read-ahead scratch buffer, lending
+    /// each validated document ID, schema, and raw JSON bytes.
+    pub(crate) fn visit_raw_documents_with_meta(
         &self,
         collection: &str,
         meta: &dyn std::any::Any,
         after_id: Option<&str>,
         limit: usize,
-        mut visit: impl FnMut(&str, StoredDocument<'_>) -> bool,
+        scan_buf: &mut Vec<u8>,
+        mut visit: impl FnMut(&CollectionSchema, &str, &[u8]) -> bool,
     ) -> io::Result<(usize, Option<String>)> {
         if limit == 0 || limit > crate::MAX_SCAN_ENTRIES {
             return Err(key::invalid("scan limit must be between 1 and 1024"));
@@ -1795,14 +1881,17 @@ impl<'a, 'store> DocumentTransaction<'a, 'store> {
         };
         let mut oversized = false;
         let mut error = None;
-        let mut count = 0;
+        let mut count = 0_usize;
+        let track_last_in_backend = matches!(&self.backend, BackendTransaction::Ordinary(_));
+        let mut last_key_buf = Vec::new();
         let mut last_id = [0u8; key::MAX_ID_BYTES];
-        let mut last_id_len = 0;
-        let mut layout = None;
-        self.visit_admitted(
+        let mut last_id_len = 0_usize;
+        self.visit_admitted_with_buf(
             &after_buf[..after_len],
             &end_buf[..end_len],
             limit,
+            scan_buf,
+            track_last_in_backend.then_some(&mut last_key_buf),
             |_, len| {
                 oversized = len > MAX_DOCUMENT_BYTES;
                 !oversized
@@ -1812,30 +1901,29 @@ impl<'a, 'store> DocumentTransaction<'a, 'store> {
                     error = Some(invalid_data("invalid document key"));
                     return false;
                 };
-                let Some(id) = std::str::from_utf8(id_bytes)
-                    .ok()
-                    .filter(|id| key::id(id).is_ok())
-                else {
+                if id_bytes.is_empty() || id_bytes.len() > key::MAX_ID_BYTES {
+                    error = Some(invalid_data("invalid document ID"));
+                    return false;
+                }
+                let Some(id) = super::flat::fast_utf8(id_bytes) else {
                     error = Some(invalid_data("invalid document ID"));
                     return false;
                 };
                 count += 1;
-                last_id_len = id.len();
-                last_id[..last_id_len].copy_from_slice(id.as_bytes());
-                if count > 8 {
-                    let layout = layout
-                        .get_or_insert_with(|| super::flat::FlatLayout::new(&metadata.schema));
-                    if let Some(flat) = layout.as_ref().and_then(|layout| layout.parse(value)) {
-                        return visit(id, StoredDocument::Flat(flat));
+                if !track_last_in_backend {
+                    let len = id_bytes.len();
+                    last_id_len = len;
+                    if len <= 32 {
+                        let mut i = 0;
+                        while i < len {
+                            last_id[i] = id_bytes[i];
+                            i += 1;
+                        }
+                    } else {
+                        last_id[..len].copy_from_slice(id_bytes);
                     }
                 }
-                match Self::decode_stored(value, &metadata.schema) {
-                    Ok(stored) => visit(id, stored),
-                    Err(err) => {
-                        error = Some(err);
-                        false
-                    }
-                }
+                visit(&metadata.schema, id, value)
             },
         )?;
         if oversized {
@@ -1844,8 +1932,16 @@ impl<'a, 'store> DocumentTransaction<'a, 'store> {
         if let Some(error) = error {
             return Err(error);
         }
-        let last_id = (count > 0)
-            .then(|| String::from_utf8(last_id[..last_id_len].to_vec()).expect("checked as UTF-8"));
+        let last_id = if count == 0 {
+            None
+        } else if track_last_in_backend {
+            let id_bytes = last_key_buf
+                .strip_prefix(prefix)
+                .expect("last key verified with prefix");
+            Some(String::from_utf8(id_bytes.to_vec()).expect("checked as UTF-8"))
+        } else {
+            Some(String::from_utf8(last_id[..last_id_len].to_vec()).expect("checked as UTF-8"))
+        };
         Ok((count, last_id))
     }
 

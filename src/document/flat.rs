@@ -51,7 +51,7 @@ impl FlatScalar<'_> {
         }
     }
 
-    fn to_value(self) -> Value {
+    pub(crate) fn to_value(self) -> Value {
         match self {
             Self::Null => Value::Null,
             Self::Bool(b) => Value::Bool(b),
@@ -151,6 +151,18 @@ impl<'a> FlatDocument<'a> {
     }
 }
 
+/// Fast UTF-8 validation that avoids the non-inlined `from_utf8` call on
+/// pure-ASCII slices (which make up almost all document IDs and SQL strings).
+#[inline(always)]
+pub(crate) fn fast_utf8(bytes: &[u8]) -> Option<&str> {
+    if bytes.is_ascii() {
+        // SAFETY: Every byte is < 0x80, so `bytes` is valid UTF-8.
+        Some(unsafe { std::str::from_utf8_unchecked(bytes) })
+    } else {
+        std::str::from_utf8(bytes).ok()
+    }
+}
+
 /// Generic rows validate the entire input. Schema-guided rows match known
 /// field names and validate only the value slices converted to strings.
 struct Cursor<'a, const VALIDATED: bool> {
@@ -160,11 +172,12 @@ struct Cursor<'a, const VALIDATED: bool> {
 }
 
 impl<'a, const VALIDATED: bool> Cursor<'a, VALIDATED> {
+    #[inline(always)]
     fn text(&self, range: std::ops::Range<usize>) -> Option<&'a str> {
         if VALIDATED {
             Some(&self.text[range])
         } else {
-            std::str::from_utf8(&self.bytes[range]).ok()
+            fast_utf8(&self.bytes[range])
         }
     }
 
@@ -174,8 +187,22 @@ impl<'a, const VALIDATED: bool> Cursor<'a, VALIDATED> {
         }
     }
 
+    #[inline(always)]
     fn eat(&mut self, byte: u8) -> Option<()> {
         (self.bytes.get(self.pos) == Some(&byte)).then(|| self.pos += 1)
+    }
+
+    #[inline(always)]
+    fn null_literal(&mut self) -> Option<FlatScalar<'a>> {
+        if self.pos + 4 <= self.bytes.len()
+            && u32::from_le_bytes(self.bytes[self.pos..self.pos + 4].try_into().unwrap())
+                == u32::from_le_bytes(*b"null")
+        {
+            self.pos += 4;
+            Some(FlatScalar::Null)
+        } else {
+            None
+        }
     }
 
     fn literal(&mut self, text: &[u8]) -> Option<()> {
@@ -183,6 +210,159 @@ impl<'a, const VALIDATED: bool> Cursor<'a, VALIDATED> {
             .get(self.pos..self.pos + text.len())
             .filter(|slice| *slice == text)
             .map(|_| self.pos += text.len())
+    }
+
+    #[inline(always)]
+    fn skip_typed(&mut self, kind: CompiledFieldKind, nullable: bool) -> bool {
+        match kind {
+            CompiledFieldKind::Integer => {
+                let Some(&first) = self.bytes.get(self.pos) else {
+                    return false;
+                };
+                if first == b'n' {
+                    return nullable && self.null_literal().is_some();
+                }
+                let negative = first == b'-';
+                if negative {
+                    self.pos += 1;
+                }
+                let Some(&b0) = self.bytes.get(self.pos) else {
+                    return false;
+                };
+                match b0 {
+                    b'0' => {
+                        self.pos += 1;
+                        if negative {
+                            return false;
+                        }
+                    }
+                    b'1'..=b'9' => {
+                        self.pos += 1;
+                        let limit = (self.pos + 17).min(self.bytes.len());
+                        while self.pos < limit && self.bytes[self.pos].wrapping_sub(b'0') <= 9 {
+                            self.pos += 1;
+                        }
+                    }
+                    _ => return false,
+                }
+                matches!(self.bytes.get(self.pos), Some(b',' | b'}'))
+            }
+            _ => self.parse_typed(kind, nullable).is_some(),
+        }
+    }
+
+    #[inline(always)]
+    fn parse_typed(&mut self, kind: CompiledFieldKind, nullable: bool) -> Option<FlatScalar<'a>> {
+        let first = *self.bytes.get(self.pos)?;
+        match kind {
+            CompiledFieldKind::Boolean => match first {
+                b't' => {
+                    if self.pos + 4 <= self.bytes.len()
+                        && u32::from_le_bytes(
+                            self.bytes[self.pos..self.pos + 4].try_into().unwrap(),
+                        ) == u32::from_le_bytes(*b"true")
+                    {
+                        self.pos += 4;
+                        Some(FlatScalar::Bool(true))
+                    } else {
+                        None
+                    }
+                }
+                b'f' => {
+                    if self.pos + 5 <= self.bytes.len()
+                        && u32::from_le_bytes(
+                            self.bytes[self.pos..self.pos + 4].try_into().unwrap(),
+                        ) == u32::from_le_bytes(*b"fals")
+                        && self.bytes[self.pos + 4] == b'e'
+                    {
+                        self.pos += 5;
+                        Some(FlatScalar::Bool(false))
+                    } else {
+                        None
+                    }
+                }
+                b'n' if nullable => self.null_literal(),
+                _ => None,
+            },
+            CompiledFieldKind::Integer | CompiledFieldKind::IntegerRange { .. } => {
+                if first == b'n' {
+                    return nullable.then(|| self.null_literal()).flatten();
+                }
+                let negative = first == b'-';
+                if negative {
+                    self.pos += 1;
+                }
+                let b0 = *self.bytes.get(self.pos)?;
+                let value = match b0 {
+                    b'0' => {
+                        self.pos += 1;
+                        if negative {
+                            // serde_json decodes "-0" as float, not integer.
+                            return None;
+                        }
+                        0_i64
+                    }
+                    b'1'..=b'9' => {
+                        let mut mag = i64::from(b0 - b'0');
+                        self.pos += 1;
+                        let limit = (self.pos + 17).min(self.bytes.len());
+                        while self.pos < limit {
+                            let digit = self.bytes[self.pos].wrapping_sub(b'0');
+                            if digit > 9 {
+                                break;
+                            }
+                            mag = mag * 10 + i64::from(digit);
+                            self.pos += 1;
+                        }
+                        if negative { -mag } else { mag }
+                    }
+                    _ => return None,
+                };
+                // Decline anything other than an immediate ',' or '}' delimiter
+                // (19-digit i64::MAX/MIN, floats, whitespace, invalid tokens)
+                // so the full decoder accepts or rejects it identically.
+                if !matches!(self.bytes.get(self.pos), Some(b',' | b'}')) {
+                    return None;
+                }
+                if let CompiledFieldKind::IntegerRange { min, max } = kind {
+                    if value < min || value > max {
+                        return None;
+                    }
+                }
+                Some(FlatScalar::Int(value))
+            }
+            CompiledFieldKind::Number => {
+                if first == b'n' {
+                    return nullable.then(|| self.null_literal()).flatten();
+                }
+                if !matches!(first, b'-' | b'0'..=b'9') {
+                    return None;
+                }
+                self.number()
+            }
+            CompiledFieldKind::String => {
+                if first == b'n' {
+                    return nullable.then(|| self.null_literal()).flatten();
+                }
+                self.string().map(FlatScalar::Str)
+            }
+            CompiledFieldKind::StringBytes { min, max } => {
+                if first == b'n' {
+                    return nullable.then(|| self.null_literal()).flatten();
+                }
+                let text = self.string()?;
+                (min..=max)
+                    .contains(&text.len())
+                    .then_some(FlatScalar::Str(text))
+            }
+            CompiledFieldKind::Other => {
+                if first == b'n' && nullable {
+                    self.null_literal()
+                } else {
+                    None
+                }
+            }
+        }
     }
 
     /// A string without escapes or control characters, as valid UTF-8.
@@ -354,16 +534,176 @@ fn exact_float(text: &str) -> Option<f64> {
     Some(if negative { -value } else { value })
 }
 
+#[derive(Clone, Copy)]
+enum CompiledFieldKind {
+    Boolean,
+    Integer,
+    IntegerRange { min: i64, max: i64 },
+    Number,
+    String,
+    StringBytes { min: usize, max: usize },
+    Other,
+}
+
+impl CompiledFieldKind {
+    fn from_field_type(field_type: &super::FieldType) -> Self {
+        match *field_type {
+            super::FieldType::Boolean => Self::Boolean,
+            super::FieldType::Integer => Self::Integer,
+            super::FieldType::IntegerRange { min, max } => Self::IntegerRange { min, max },
+            super::FieldType::Number => Self::Number,
+            super::FieldType::String => Self::String,
+            super::FieldType::StringBytes { min, max } => Self::StringBytes { min, max },
+            super::FieldType::Object | super::FieldType::Array => Self::Other,
+        }
+    }
+}
+
+/// Encoded JSON field prefix `"{name}":` optimized for inline comparison
+/// without calling libc `memcmp` on short SQL column names.
+enum FieldPrefix {
+    Short8 {
+        word: u64,
+        mask: u64,
+        len: u8,
+        bytes: [u8; 8],
+    },
+    Short16 {
+        word0: u64,
+        word1: u64,
+        mask1: u64,
+        len: u8,
+        bytes: [u8; 16],
+    },
+    Heap(Box<[u8]>),
+}
+
+impl FieldPrefix {
+    fn new(name: &str) -> Self {
+        let mut raw = Vec::with_capacity(name.len() + 3);
+        raw.push(b'"');
+        raw.extend_from_slice(name.as_bytes());
+        raw.extend_from_slice(b"\":");
+        if raw.len() <= 8 {
+            let mut bytes = [0_u8; 8];
+            bytes[..raw.len()].copy_from_slice(&raw);
+            let word = u64::from_le_bytes(bytes);
+            let mask = if raw.len() == 8 {
+                u64::MAX
+            } else {
+                (1_u64 << (raw.len() * 8)) - 1
+            };
+            Self::Short8 {
+                word,
+                mask,
+                len: raw.len() as u8,
+                bytes,
+            }
+        } else if raw.len() <= 16 {
+            let mut bytes = [0_u8; 16];
+            bytes[..raw.len()].copy_from_slice(&raw);
+            let word0 = u64::from_le_bytes(bytes[0..8].try_into().unwrap());
+            let word1 = u64::from_le_bytes(bytes[8..16].try_into().unwrap());
+            let rem = raw.len() - 8;
+            let mask1 = if rem == 8 {
+                u64::MAX
+            } else {
+                (1_u64 << (rem * 8)) - 1
+            };
+            Self::Short16 {
+                word0,
+                word1,
+                mask1,
+                len: raw.len() as u8,
+                bytes,
+            }
+        } else {
+            Self::Heap(raw.into_boxed_slice())
+        }
+    }
+
+    #[inline(always)]
+    fn matches(&self, hay: &[u8], pos: usize) -> Option<usize> {
+        match self {
+            Self::Short8 {
+                word,
+                mask,
+                len,
+                bytes,
+            } => {
+                let n = usize::from(*len);
+                let end = pos + n;
+                if pos + 8 <= hay.len() {
+                    let w = u64::from_le_bytes(hay[pos..pos + 8].try_into().unwrap());
+                    return ((w & *mask) == *word).then_some(end);
+                }
+                if end > hay.len() {
+                    return None;
+                }
+                let slice = &hay[pos..end];
+                let mut i = 0;
+                while i < n {
+                    if slice[i] != bytes[i] {
+                        return None;
+                    }
+                    i += 1;
+                }
+                Some(end)
+            }
+            Self::Short16 {
+                word0,
+                word1,
+                mask1,
+                len,
+                bytes,
+            } => {
+                let n = usize::from(*len);
+                let end = pos + n;
+                if pos + 16 <= hay.len() {
+                    let w0 = u64::from_le_bytes(hay[pos..pos + 8].try_into().unwrap());
+                    let w1 = u64::from_le_bytes(hay[pos + 8..pos + 16].try_into().unwrap());
+                    return (w0 == *word0 && (w1 & *mask1) == *word1).then_some(end);
+                }
+                if end > hay.len() {
+                    return None;
+                }
+                let slice = &hay[pos..end];
+                let mut i = 0;
+                while i < n {
+                    if slice[i] != bytes[i] {
+                        return None;
+                    }
+                    i += 1;
+                }
+                Some(end)
+            }
+            Self::Heap(prefix) => {
+                let end = pos + prefix.len();
+                (hay.get(pos..end) == Some(prefix.as_ref())).then_some(end)
+            }
+        }
+    }
+}
+
+struct CompiledField {
+    prefix: FieldPrefix,
+    name: Box<str>,
+    kind: CompiledFieldKind,
+    required: bool,
+    nullable: bool,
+}
+
 /// Recognizes the compact, sorted JSON emitted for SQL rows. It checks the
 /// schema as each scalar is decoded, avoiding a second search for every rule.
 /// Any other representation goes through the normal stored-document decoder.
 pub(crate) struct FlatLayout {
-    fields: Vec<(String, super::FieldRule)>,
+    fields: Vec<CompiledField>,
+    all_required: bool,
 }
 
 impl FlatLayout {
     pub(crate) fn new(schema: &super::CollectionSchema) -> Option<Self> {
-        let mut fields = Vec::with_capacity(schema.fields.len());
+        let mut raw_fields = Vec::with_capacity(schema.fields.len());
         for rule in &schema.fields {
             let [name] = rule.path.as_slice() else {
                 return None;
@@ -371,43 +711,71 @@ impl FlatLayout {
             if name.bytes().any(|b| matches!(b, b'"' | b'\\' | 0..=31)) {
                 return None;
             }
-            fields.push((format!("\"{name}\":"), rule.clone()));
+            raw_fields.push((name.as_str(), rule));
         }
-        fields.sort_unstable_by(|a, b| a.1.path.cmp(&b.1.path));
-        if fields.windows(2).any(|pair| pair[0].0 == pair[1].0) {
+        raw_fields.sort_unstable_by(|a, b| a.0.cmp(b.0));
+        if raw_fields.windows(2).any(|pair| pair[0].0 == pair[1].0) {
             return None;
         }
-        Some(Self { fields })
+        let mut all_required = true;
+        let fields = raw_fields
+            .into_iter()
+            .map(|(name, rule)| {
+                if !rule.required {
+                    all_required = false;
+                }
+                CompiledField {
+                    prefix: FieldPrefix::new(name),
+                    name: name.into(),
+                    kind: CompiledFieldKind::from_field_type(&rule.field_type),
+                    required: rule.required,
+                    nullable: rule.nullable,
+                }
+            })
+            .collect();
+        Some(Self {
+            fields,
+            all_required,
+        })
     }
 
     pub(crate) fn parse<'a>(&'a self, bytes: &'a [u8]) -> Option<FlatDocument<'a>> {
-        if bytes.len() > MAX_FLAT_BYTES {
+        if bytes.len() > MAX_FLAT_BYTES || bytes.first() != Some(&b'{') {
             return None;
         }
         let mut cursor = Cursor::<false> {
             text: "",
             bytes,
-            pos: 0,
+            pos: 1,
         };
-        cursor.eat(b'{')?;
         let mut document = FlatDocument::default();
-        for (prefix, rule) in &self.fields {
-            if cursor.literal(prefix.as_bytes()).is_none() {
-                if rule.required {
+        if self.all_required && !self.fields.is_empty() {
+            let last = self.fields.len() - 1;
+            for (idx, field) in self.fields.iter().enumerate() {
+                cursor.pos = field.prefix.matches(bytes, cursor.pos)?;
+                let value = cursor.parse_typed(field.kind, field.nullable)?;
+                document.push((&field.name, value));
+                if idx < last {
+                    if bytes.get(cursor.pos) != Some(&b',') {
+                        return None;
+                    }
+                    cursor.pos += 1;
+                } else if bytes.get(cursor.pos) != Some(&b'}') || cursor.pos + 1 != bytes.len() {
+                    return None;
+                }
+            }
+            return Some(document);
+        }
+        for field in &self.fields {
+            let Some(after_prefix) = field.prefix.matches(bytes, cursor.pos) else {
+                if field.required {
                     return None;
                 }
                 continue;
-            }
-            let name = rule.path[0].as_str();
-            let value = cursor.scalar()?;
-            let valid = match value {
-                FlatScalar::Null => rule.nullable,
-                _ => rule.field_type.accepts_flat(value),
             };
-            if !valid {
-                return None;
-            }
-            document.push((name, value));
+            cursor.pos = after_prefix;
+            let value = cursor.parse_typed(field.kind, field.nullable)?;
+            document.push((&field.name, value));
             if bytes.get(cursor.pos) != Some(&b'}') {
                 cursor.eat(b',')?;
                 if bytes.get(cursor.pos) != Some(&b'"') {
@@ -417,6 +785,180 @@ impl FlatLayout {
         }
         cursor.eat(b'}')?;
         (cursor.pos == bytes.len()).then_some(document)
+    }
+}
+
+/// Column type expectation for aligning a [`FlatRowLayout`] directly with a
+/// SQL table's column indices.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum FlatColumnKind {
+    Integer,
+    Real,
+    Text,
+    Boolean,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct FlatColumnSpec<'a> {
+    pub(crate) name: &'a str,
+    pub(crate) kind: FlatColumnKind,
+    pub(crate) not_null: bool,
+    pub(crate) needed: bool,
+}
+
+struct RowField {
+    prefix: FieldPrefix,
+    kind: CompiledFieldKind,
+    required: bool,
+    nullable: bool,
+    /// Target SQL column index, or `usize::MAX` for an extra schema field.
+    slot: usize,
+}
+
+/// Schema-guided flat parser that writes validated scalars directly into SQL
+/// column slots in O(1), avoiding `FlatDocument` construction and name lookups.
+pub(crate) struct FlatRowLayout {
+    fields: Vec<RowField>,
+    col_count: usize,
+    all_required: bool,
+}
+
+impl FlatRowLayout {
+    pub(crate) fn new(
+        schema: &super::CollectionSchema,
+        columns: &[FlatColumnSpec<'_>],
+    ) -> Option<Self> {
+        let mut raw_fields = Vec::with_capacity(schema.fields.len());
+        for rule in &schema.fields {
+            let [name] = rule.path.as_slice() else {
+                return None;
+            };
+            if name.bytes().any(|b| matches!(b, b'"' | b'\\' | 0..=31)) {
+                return None;
+            }
+            raw_fields.push((name.as_str(), rule));
+        }
+        raw_fields.sort_unstable_by(|a, b| a.0.cmp(b.0));
+        if raw_fields.windows(2).any(|pair| pair[0].0 == pair[1].0) {
+            return None;
+        }
+        // Verify every SQL column has a compatible schema rule so direct slot
+        // reads preserve exact type and NOT NULL validation.
+        let mut matched_cols = 0_usize;
+        let mut all_required = true;
+        let mut fields = Vec::with_capacity(raw_fields.len());
+        for (name, rule) in raw_fields {
+            if !rule.required {
+                all_required = false;
+            }
+            let slot = match columns.iter().position(|col| col.name == name) {
+                Some(col_idx) => {
+                    let col = columns[col_idx];
+                    let type_ok = match col.kind {
+                        FlatColumnKind::Integer => matches!(
+                            rule.field_type,
+                            super::FieldType::Integer | super::FieldType::IntegerRange { .. }
+                        ),
+                        FlatColumnKind::Real => {
+                            matches!(rule.field_type, super::FieldType::Number)
+                        }
+                        FlatColumnKind::Text => matches!(
+                            rule.field_type,
+                            super::FieldType::String | super::FieldType::StringBytes { .. }
+                        ),
+                        FlatColumnKind::Boolean => {
+                            matches!(rule.field_type, super::FieldType::Boolean)
+                        }
+                    };
+                    if !type_ok || (col.not_null && (!rule.required || rule.nullable)) {
+                        return None;
+                    }
+                    matched_cols += 1;
+                    if col.needed { col_idx } else { usize::MAX }
+                }
+                None => usize::MAX,
+            };
+            fields.push(RowField {
+                prefix: FieldPrefix::new(name),
+                kind: CompiledFieldKind::from_field_type(&rule.field_type),
+                required: rule.required,
+                nullable: rule.nullable,
+                slot,
+            });
+        }
+        if matched_cols != columns.len() {
+            return None;
+        }
+        Some(Self {
+            fields,
+            col_count: columns.len(),
+            all_required,
+        })
+    }
+
+    /// Parses `bytes` directly into `slots[..col_count]`, validating every
+    /// schema rule. Returns `false` to decline to the full decoder.
+    #[inline]
+    pub(crate) fn parse_into<'a>(&self, bytes: &'a [u8], slots: &mut [FlatScalar<'a>]) -> bool {
+        debug_assert!(slots.len() >= self.col_count);
+        if bytes.len() > MAX_FLAT_BYTES || bytes.first() != Some(&b'{') {
+            return false;
+        }
+        let mut cursor = Cursor::<false> {
+            text: "",
+            bytes,
+            pos: 1,
+        };
+        if self.all_required && !self.fields.is_empty() {
+            let last = self.fields.len() - 1;
+            for (idx, field) in self.fields.iter().enumerate() {
+                let Some(after_prefix) = field.prefix.matches(bytes, cursor.pos) else {
+                    return false;
+                };
+                cursor.pos = after_prefix;
+                if field.slot != usize::MAX {
+                    let Some(value) = cursor.parse_typed(field.kind, field.nullable) else {
+                        return false;
+                    };
+                    slots[field.slot] = value;
+                } else if !cursor.skip_typed(field.kind, field.nullable) {
+                    return false;
+                }
+                if idx < last {
+                    if bytes.get(cursor.pos) != Some(&b',') {
+                        return false;
+                    }
+                    cursor.pos += 1;
+                } else {
+                    return bytes.get(cursor.pos) == Some(&b'}') && cursor.pos + 1 == bytes.len();
+                }
+            }
+            return true;
+        }
+        slots[..self.col_count].fill(FlatScalar::Null);
+        for field in &self.fields {
+            let Some(after_prefix) = field.prefix.matches(bytes, cursor.pos) else {
+                if field.required {
+                    return false;
+                }
+                continue;
+            };
+            cursor.pos = after_prefix;
+            if field.slot != usize::MAX {
+                let Some(value) = cursor.parse_typed(field.kind, field.nullable) else {
+                    return false;
+                };
+                slots[field.slot] = value;
+            } else if !cursor.skip_typed(field.kind, field.nullable) {
+                return false;
+            }
+            if bytes.get(cursor.pos) != Some(&b'}')
+                && (cursor.eat(b',').is_none() || bytes.get(cursor.pos) != Some(&b'"'))
+            {
+                return false;
+            }
+        }
+        cursor.eat(b'}').is_some() && cursor.pos == bytes.len()
     }
 }
 
@@ -853,5 +1395,103 @@ mod schema_tests {
             "{accepted} {rejected}"
         );
         assert!(layout_rows > 100);
+    }
+
+    #[test]
+    fn flat_row_layout_validates_all_fields_and_maps_slots() {
+        use super::{FlatColumnKind, FlatColumnSpec, FlatRowLayout, FlatScalar};
+        let schema = CollectionSchema {
+            fields: vec![
+                rule("id", FieldType::Integer, true, false),
+                rule("active", FieldType::Boolean, true, false),
+                rule("kind", FieldType::Integer, true, false),
+                rule("val", FieldType::Integer, true, false),
+                rule(
+                    "very_long_column_name_over_sixteen",
+                    FieldType::StringBytes { min: 0, max: 16 },
+                    true,
+                    true,
+                ),
+            ],
+        };
+        let specs = [
+            FlatColumnSpec {
+                name: "id",
+                kind: FlatColumnKind::Integer,
+                not_null: true,
+                needed: true,
+            },
+            FlatColumnSpec {
+                name: "kind",
+                kind: FlatColumnKind::Integer,
+                not_null: true,
+                needed: false,
+            },
+            FlatColumnSpec {
+                name: "val",
+                kind: FlatColumnKind::Integer,
+                not_null: true,
+                needed: true,
+            },
+            FlatColumnSpec {
+                name: "active",
+                kind: FlatColumnKind::Boolean,
+                not_null: true,
+                needed: false,
+            },
+            FlatColumnSpec {
+                name: "very_long_column_name_over_sixteen",
+                kind: FlatColumnKind::Text,
+                not_null: false,
+                needed: true,
+            },
+        ];
+        let layout = FlatRowLayout::new(&schema, &specs).unwrap();
+        let mut slots = [FlatScalar::Null; 5];
+        let valid = br#"{"active":true,"id":42,"kind":-7,"val":999,"very_long_column_name_over_sixteen":"hi"}"#;
+        assert!(layout.parse_into(valid, &mut slots));
+        assert_eq!(slots[0], FlatScalar::Int(42));
+        assert_eq!(slots[2], FlatScalar::Int(999));
+        assert_eq!(slots[4], FlatScalar::Str("hi"));
+
+        // Invalid unneeded fields must still be declined so full decoder rejects them.
+        for bad in [
+            br#"{"active":1,"id":42,"kind":7,"val":999,"very_long_column_name_over_sixteen":null}"#
+                .as_slice(),
+            br#"{"active":true,"id":42,"kind":-0,"val":999,"very_long_column_name_over_sixteen":null}"#,
+            br#"{"active":true,"id":42,"kind":01,"val":999,"very_long_column_name_over_sixteen":null}"#,
+            br#"{"active":true,"id":42,"kind":1.5,"val":999,"very_long_column_name_over_sixteen":null}"#,
+            br#"{"active":true,"id":42,"kind":9223372036854775807,"val":999,"very_long_column_name_over_sixteen":null}"#,
+            br#"{"active":true,"id":42,"kind":7,"val":999,"very_long_column_name_over_sixteen":"0123456789abcdefX"}"#,
+            b"{\"active\":true,\"id\":42,\"kind\":7,\"val\":999,\"very_long_column_name_over_sixteen\":\"\xff\"}",
+        ] {
+            assert!(!layout.parse_into(bad, &mut slots));
+        }
+
+        // Nullable/optional schema initializes absent slots to Null.
+        let opt_schema = CollectionSchema {
+            fields: vec![
+                rule("id", FieldType::Integer, true, false),
+                rule("note", FieldType::String, false, true),
+            ],
+        };
+        let opt_specs = [
+            FlatColumnSpec {
+                name: "id",
+                kind: FlatColumnKind::Integer,
+                not_null: true,
+                needed: true,
+            },
+            FlatColumnSpec {
+                name: "note",
+                kind: FlatColumnKind::Text,
+                not_null: false,
+                needed: true,
+            },
+        ];
+        let opt_layout = FlatRowLayout::new(&opt_schema, &opt_specs).unwrap();
+        let mut opt_slots = [FlatScalar::Int(123); 2];
+        assert!(opt_layout.parse_into(br#"{"id":5}"#, &mut opt_slots));
+        assert_eq!(opt_slots, [FlatScalar::Int(5), FlatScalar::Null]);
     }
 }

@@ -13,6 +13,7 @@ use std::ops::ControlFlow;
 use std::sync::Arc;
 
 const RANGE_RESERVATION_QUANTUM: usize = 4 * 1024;
+const RANGE_RESERVATION_MAX_QUANTUM: usize = 64 * 1024;
 
 pub(super) enum ValidationBudget {
     Unlimited,
@@ -269,6 +270,7 @@ impl ReadSet {
         };
         let mut suffixes = Vec::new();
         let mut entries = Vec::new();
+        let mut quantum = RANGE_RESERVATION_QUANTUM;
         state.view.visit_entries(after, before, |key, location| {
             let suffix = key.strip_prefix(prefix).ok_or_else(|| {
                 crate::record::invalid_data("checkpoint range returned a key outside its bounds")
@@ -284,9 +286,10 @@ impl ReadSet {
             let needed = charged + charge;
             if needed > reserved {
                 let deficit = needed - reserved;
-                let increment = deficit.max(RANGE_RESERVATION_QUANTUM);
+                let increment = deficit.max(quantum);
                 if reservation.grow(increment).is_ok() {
                     reserved += increment;
+                    quantum = (quantum * 2).min(RANGE_RESERVATION_MAX_QUANTUM);
                 } else {
                     // Near a tight shared limit, admit an exact reservation
                     // instead of rejecting solely because of the quantum.
@@ -296,6 +299,10 @@ impl ReadSet {
             }
             charged = needed;
             key_bytes += suffix.len();
+            if entries.is_empty() {
+                entries.reserve(256);
+                suffixes.reserve(256 * suffix.len().max(16));
+            }
             suffixes.extend_from_slice(suffix);
             entries.push(RangeEntry {
                 end: suffixes.len(),

@@ -1,5 +1,6 @@
 //! Statement binding, expression evaluation, and transactional execution over `DocumentDatabase`.
 use super::catalog::{self, CachedTable, ColumnDef, IndexDef, IndexState, TableCache, TableDef};
+use super::int_map::{HashGroupIndex, IntGroupIndex};
 use super::parser::{
     self, AggregateCall, AggregateKind, Assignment, CompareOp, CreateIndexStmt, CreateTableStmt,
     DeleteStmt, DropIndexStmt, Expr, InsertStmt, LimitValue, LiteralValue, NullsOrder,
@@ -15,7 +16,9 @@ use super::value::{
     MAX_SQL_INDEXES_PER_TABLE, MAX_SQL_TEXT_PK_BYTES, SqlError, SqlLimits, SqlOutcome, SqlType,
     SqlValue, coerce_for_column, compare_i64_f64, encode_i64_pk_bytes, exact_i64_to_f64,
 };
-use crate::document::flat::{FlatDocument, FlatLayout, FlatScalar};
+use crate::document::flat::{
+    FlatColumnKind, FlatColumnSpec, FlatDocument, FlatLayout, FlatRowLayout, FlatScalar,
+};
 use crate::document::{
     DocumentDatabase, DocumentTransaction, DocumentTransactionMode, IndexBound, IndexQuery,
     IndexValue, StoredDocument,
@@ -4320,6 +4323,49 @@ impl AggAcc {
         }
     }
 
+    #[inline(always)]
+    pub(crate) fn update_count_star(&mut self) {
+        if let Self::Count(c) = self {
+            *c += 1;
+        }
+    }
+
+    /// Fast inline update for a non-null integer value on the common aggregate
+    /// accumulators. Returns `false` when the general `update` path is needed
+    /// (first `Min`/`Max`, `CountDistinct`, or `Real` accumulators).
+    #[inline(always)]
+    pub(crate) fn update_i64_fast(&mut self, n: i64) -> bool {
+        match self {
+            Self::Count(c) => {
+                *c += 1;
+                true
+            }
+            Self::SumInt { sum, has_value } => {
+                *sum += i128::from(n);
+                *has_value = true;
+                true
+            }
+            Self::AvgInt { sum, count } => {
+                *sum += i128::from(n);
+                *count += 1;
+                true
+            }
+            Self::Min(Some(ScalarKey::Integer(cur))) => {
+                if n < *cur {
+                    *cur = n;
+                }
+                true
+            }
+            Self::Max(Some(ScalarKey::Integer(cur))) => {
+                if n > *cur {
+                    *cur = n;
+                }
+                true
+            }
+            _ => false,
+        }
+    }
+
     pub(crate) fn update(
         &mut self,
         val: Option<SqlValueRef<'_>>,
@@ -4451,7 +4497,8 @@ struct GroupEntry {
 
 struct GroupTable {
     entries: Vec<GroupEntry>,
-    buckets: HashMap<u64, Vec<usize>>,
+    int_index: IntGroupIndex,
+    hash_index: HashGroupIndex,
     hash_builder: RandomState,
     max_groups: usize,
 }
@@ -4460,10 +4507,58 @@ impl GroupTable {
     fn new(max_groups: usize, hash_builder: RandomState) -> Self {
         Self {
             entries: Vec::new(),
-            buckets: HashMap::new(),
+            int_index: IntGroupIndex::new(),
+            hash_index: HashGroupIndex::new(),
             hash_builder,
             max_groups,
         }
+    }
+
+    #[inline(always)]
+    fn get_or_insert_int(
+        &mut self,
+        key: Option<i64>,
+        agg_specs: &[BoundAggregate],
+    ) -> Result<&mut Vec<AggAcc>, SqlError> {
+        let existing = match key {
+            Some(n) => self.int_index.get(n),
+            None => self.int_index.get_null(),
+        };
+        if let Some(idx) = existing {
+            return Ok(&mut self.entries[idx].accs);
+        }
+        self.insert_int_cold(key, agg_specs)
+    }
+
+    #[cold]
+    fn insert_int_cold(
+        &mut self,
+        key: Option<i64>,
+        agg_specs: &[BoundAggregate],
+    ) -> Result<&mut Vec<AggAcc>, SqlError> {
+        if self.entries.len() >= self.max_groups {
+            return Err(SqlError::Bounds(format!(
+                "group count exceeds max_groups ({})",
+                self.max_groups
+            )));
+        }
+        let idx = self.entries.len();
+        let scalar = match key {
+            Some(n) => {
+                self.int_index.insert(n, idx);
+                ScalarKey::Integer(n)
+            }
+            None => {
+                self.int_index.set_null(idx);
+                ScalarKey::Null
+            }
+        };
+        let accs = agg_specs.iter().map(AggAcc::new).collect();
+        self.entries.push(GroupEntry {
+            keys: vec![scalar],
+            accs,
+        });
+        Ok(&mut self.entries[idx].accs)
     }
 
     fn get_or_insert(
@@ -4476,17 +4571,15 @@ impl GroupTable {
             hash_value_ref(v, &mut hasher);
         }
         let h = hasher.finish();
-        if let Some(bucket) = self.buckets.get(&h) {
-            for &idx in bucket {
-                if self.entries[idx]
-                    .keys
-                    .iter()
-                    .zip(row_keys.iter())
-                    .all(|(k, &v)| value_ref_eq_scalar(v, k))
-                {
-                    return Ok(&mut self.entries[idx].accs);
-                }
-            }
+        let entries = &self.entries;
+        if let Some(idx) = self.hash_index.find(h, |idx| {
+            entries[idx]
+                .keys
+                .iter()
+                .zip(row_keys.iter())
+                .all(|(k, &v)| value_ref_eq_scalar(v, k))
+        }) {
+            return Ok(&mut self.entries[idx].accs);
         }
         if self.entries.len() >= self.max_groups {
             return Err(SqlError::Bounds(format!(
@@ -4501,7 +4594,7 @@ impl GroupTable {
             .collect();
         let accs = agg_specs.iter().map(AggAcc::new).collect();
         self.entries.push(GroupEntry { keys, accs });
-        self.buckets.entry(h).or_default().push(idx);
+        self.hash_index.insert(h, idx);
         Ok(&mut self.entries[idx].accs)
     }
 }
@@ -4578,7 +4671,7 @@ fn decode_col_with_pk<'a>(
             return Ok(SqlValueRef::Integer(n));
         }
     }
-    obj.col(&table.columns[col_idx])
+    obj.col(table, col_idx)
 }
 
 struct DistinctBudget<'a> {
@@ -4587,6 +4680,7 @@ struct DistinctBudget<'a> {
     max_distinct: usize,
 }
 
+#[inline(always)]
 fn update_group_accs(
     accs: &mut [AggAcc],
     agg_specs: &[BoundAggregate],
@@ -4595,6 +4689,36 @@ fn update_group_accs(
     verified_pk: Option<i64>,
     distinct: &mut DistinctBudget<'_>,
 ) -> Result<(), SqlError> {
+    if let RowRef::Slots(slots) = obj {
+        for (acc, spec) in accs.iter_mut().zip(agg_specs.iter()) {
+            match spec.col_idx {
+                None => acc.update_count_star(),
+                Some(col_idx) => match slots[col_idx] {
+                    FlatScalar::Int(n) if spec.col_type == Some(SqlType::Integer) => {
+                        if !acc.update_i64_fast(n) {
+                            acc.update(
+                                Some(SqlValueRef::Integer(n)),
+                                distinct.hash_builder,
+                                &mut distinct.total_distinct,
+                                distinct.max_distinct,
+                            )?;
+                        }
+                    }
+                    FlatScalar::Null => {}
+                    scalar => {
+                        let val = slot_to_value_ref(scalar, table.columns[col_idx].col_type);
+                        acc.update(
+                            Some(val),
+                            distinct.hash_builder,
+                            &mut distinct.total_distinct,
+                            distinct.max_distinct,
+                        )?;
+                    }
+                },
+            }
+        }
+        return Ok(());
+    }
     for (acc, spec) in accs.iter_mut().zip(agg_specs.iter()) {
         let val = match spec.col_idx {
             None => None,
@@ -4796,6 +4920,19 @@ fn exec_aggregate_select_into(
         max_distinct: limits.max_distinct_values,
     };
 
+    let mut needed_cols = vec![false; table.columns.len()];
+    if let Some(expr) = bound_filter {
+        mark_expr_columns(expr, &mut needed_cols);
+    }
+    for &col_idx in &plan.group_cols {
+        needed_cols[col_idx] = true;
+    }
+    for agg in &plan.aggregates {
+        if let Some(col_idx) = agg.col_idx {
+            needed_cols[col_idx] = true;
+        }
+    }
+
     let raw_groups: Vec<GroupEntry> = if plan.group_cols.is_empty() {
         let mut accs: Vec<AggAcc> = plan.aggregates.iter().map(AggAcc::new).collect();
         // MIN(x), MAX(x), SUM(x), for example, can share one borrowed
@@ -4806,6 +4943,8 @@ fn exec_aggregate_select_into(
                 .filter(|&col| rest.iter().all(|agg| agg.col_idx == Some(col))),
             _ => None,
         };
+        let shared_int =
+            shared_col.is_some_and(|col| table.columns[col].col_type == SqlType::Integer);
         if !matches!(access, AccessPlan::Empty) {
             visit_access_rows_ref(
                 tx,
@@ -4814,17 +4953,52 @@ fn exec_aggregate_select_into(
                 bound_filter,
                 params,
                 limits,
+                Some(&needed_cols),
                 stream_cap,
                 |_doc_id, verified_pk, obj| {
                     if let Some(col) = shared_col {
-                        let value = Some(decode_col_with_pk(obj, table, col, verified_pk)?);
-                        for acc in &mut accs {
-                            acc.update(
-                                value,
-                                distinct.hash_builder,
-                                &mut distinct.total_distinct,
-                                distinct.max_distinct,
-                            )?;
+                        if let RowRef::Slots(slots) = obj {
+                            if shared_int {
+                                match slots[col] {
+                                    FlatScalar::Int(n) => {
+                                        for acc in &mut accs {
+                                            if !acc.update_i64_fast(n) {
+                                                acc.update(
+                                                    Some(SqlValueRef::Integer(n)),
+                                                    distinct.hash_builder,
+                                                    &mut distinct.total_distinct,
+                                                    distinct.max_distinct,
+                                                )?;
+                                            }
+                                        }
+                                    }
+                                    FlatScalar::Null => {}
+                                    _ => unreachable!("FlatRowLayout validated Integer"),
+                                }
+                            } else {
+                                let value = Some(slot_to_value_ref(
+                                    slots[col],
+                                    table.columns[col].col_type,
+                                ));
+                                for acc in &mut accs {
+                                    acc.update(
+                                        value,
+                                        distinct.hash_builder,
+                                        &mut distinct.total_distinct,
+                                        distinct.max_distinct,
+                                    )?;
+                                }
+                            }
+                        } else {
+                            let value = Some(decode_col_with_pk(obj, table, col, verified_pk)?);
+                            for acc in &mut accs {
+                                acc.update(
+                                    value,
+                                    distinct.hash_builder,
+                                    &mut distinct.total_distinct,
+                                    distinct.max_distinct,
+                                )?;
+                            }
                         }
                     } else {
                         update_group_accs(
@@ -4850,6 +5024,8 @@ fn exec_aggregate_select_into(
         }]
     } else {
         let mut table_groups = GroupTable::new(limits.max_groups, hash_builder.clone());
+        let single_int_group = plan.group_cols.len() == 1
+            && table.columns[plan.group_cols[0]].col_type == SqlType::Integer;
         if !matches!(access, AccessPlan::Empty) {
             visit_access_rows_ref(
                 tx,
@@ -4858,9 +5034,25 @@ fn exec_aggregate_select_into(
                 bound_filter,
                 params,
                 limits,
+                Some(&needed_cols),
                 None,
                 |_doc_id, verified_pk, obj| {
-                    let accs = if plan.group_cols.len() == 1 {
+                    let accs = if single_int_group {
+                        let col = plan.group_cols[0];
+                        let int_key = match obj {
+                            RowRef::Slots(slots) => match slots[col] {
+                                FlatScalar::Int(n) => Some(n),
+                                FlatScalar::Null => None,
+                                _ => unreachable!("FlatRowLayout validated Integer"),
+                            },
+                            _ => match decode_col_with_pk(obj, table, col, verified_pk)? {
+                                SqlValueRef::Integer(n) => Some(n),
+                                SqlValueRef::Null => None,
+                                _ => unreachable!("validated Integer group column"),
+                            },
+                        };
+                        table_groups.get_or_insert_int(int_key, &plan.aggregates)?
+                    } else if plan.group_cols.len() == 1 {
                         let key = decode_col_with_pk(obj, table, plan.group_cols[0], verified_pk)?;
                         table_groups.get_or_insert(&[key], &plan.aggregates)?
                     } else {
@@ -5044,6 +5236,7 @@ fn exec_streaming_select(
         bound_filter,
         params,
         limits,
+        None,
         stream_cap,
         |_doc_id, verified_pk, row| {
             if skipped < offset {
@@ -5089,6 +5282,7 @@ fn exec_pk_sorted_select(
             RowRef::Flat(doc) => {
                 doc.to_map_where(|name| table.column_index(name).is_some_and(|index| wanted[index]))
             }
+            RowRef::Slots(slots) => slots_to_map(table, slots, Some(wanted)),
             RowRef::Map(obj) => obj.clone(),
         };
         visit_access_rows_ref(
@@ -5098,6 +5292,7 @@ fn exec_pk_sorted_select(
             bound_filter,
             params,
             limits,
+            None,
             None,
             |doc_id, verified_pk, row| {
                 if (heap.len() as u128) < keep_cap {
@@ -5170,6 +5365,7 @@ fn exec_pk_sorted_select(
             bound_filter,
             params,
             limits,
+            None,
             None,
             |doc_id, verified_pk, obj| {
                 let count = usize::from(first.is_some()) + rest.len();
@@ -5764,6 +5960,7 @@ fn visit_access_rows_ref(
     filter: Option<&BoundExpr>,
     params: &[SqlValue],
     limits: &SqlLimits,
+    needed_cols: Option<&[bool]>,
     stream_cap: Option<usize>,
     mut on_row: impl FnMut(&str, Option<i64>, RowRef<'_>) -> Result<ControlFlow<()>, SqlError>,
 ) -> Result<(), SqlError> {
@@ -5778,6 +5975,7 @@ fn visit_access_rows_ref(
             filter,
             params,
             limits,
+            needed_cols,
             after_id,
             &upper,
             max_exact_rows,
@@ -5811,6 +6009,7 @@ fn visit_access_rows_ref(
             filter,
             params,
             limits,
+            needed_cols,
             None,
             &UpperBound::Unbounded,
             None,
@@ -5848,6 +6047,7 @@ fn project_simple_row_ref(
     if !all_columns {
         let obj = match row {
             RowRef::Flat(doc) => doc.to_map(),
+            RowRef::Slots(slots) => slots_to_map(table, slots, None),
             RowRef::Map(obj) => obj.clone(),
         };
         return project_simple_row(obj, table, outputs, params, verified_int_pk);
@@ -5860,7 +6060,7 @@ fn project_simple_row_ref(
                 projected.push(SqlValue::Integer(n));
                 continue;
             }
-            projected.push(row.col(&table.columns[*col_idx])?.into_owned());
+            projected.push(row.col(table, *col_idx)?.into_owned());
         }
     }
     Ok(projected)
@@ -5994,11 +6194,279 @@ fn visit_index_rows(
                     }),
                     None => doc.to_map(),
                 },
+                RowRef::Slots(slots) => slots_to_map(table, slots, wanted),
                 RowRef::Map(obj) => obj.clone(),
             };
             on_match(id.to_owned(), verified_pk, obj)
         },
     )
+}
+
+fn mark_expr_columns(expr: &BoundExpr, needed: &mut [bool]) {
+    match expr {
+        BoundExpr::Column(idx) => needed[*idx] = true,
+        BoundExpr::Not(inner)
+        | BoundExpr::IsNull { expr: inner, .. }
+        | BoundExpr::InSet { expr: inner, .. }
+        | BoundExpr::InSubquery { expr: inner, .. } => mark_expr_columns(inner, needed),
+        BoundExpr::And(items) | BoundExpr::Or(items) => {
+            for item in items {
+                mark_expr_columns(item, needed);
+            }
+        }
+        BoundExpr::Compare { left, right, .. } => {
+            mark_expr_columns(left, needed);
+            mark_expr_columns(right, needed);
+        }
+        BoundExpr::Literal(_)
+        | BoundExpr::ScalarValue(_)
+        | BoundExpr::Param(_)
+        | BoundExpr::Aggregate(_)
+        | BoundExpr::Exists(_)
+        | BoundExpr::ScalarSubquery(_) => {}
+    }
+}
+
+/// Pre-compiled conjunction of simple column predicates evaluated directly on
+/// `FlatRowLayout` slots without recursive AST traversal.
+enum FlatClause {
+    IntCmp { col: usize, op: CompareOp, rhs: i64 },
+    BoolEq { col: usize, expected: bool },
+    IsNull { col: usize, negated: bool },
+}
+
+struct FlatFilter {
+    clauses: Vec<FlatClause>,
+}
+
+impl FlatFilter {
+    fn compile(expr: &BoundExpr, table: &TableDef, params: &[SqlValue]) -> Option<Self> {
+        let mut clauses = Vec::new();
+        Self::push_conjunct(expr, table, params, &mut clauses)?;
+        Some(Self { clauses })
+    }
+
+    fn flip_op(op: CompareOp) -> CompareOp {
+        match op {
+            CompareOp::Eq => CompareOp::Eq,
+            CompareOp::Ne => CompareOp::Ne,
+            CompareOp::Lt => CompareOp::Gt,
+            CompareOp::Le => CompareOp::Ge,
+            CompareOp::Gt => CompareOp::Lt,
+            CompareOp::Ge => CompareOp::Le,
+        }
+    }
+
+    fn resolve_const<'a>(expr: &'a BoundExpr, params: &'a [SqlValue]) -> Option<&'a SqlValue> {
+        match expr {
+            BoundExpr::Literal(v) | BoundExpr::ScalarValue(v) => Some(v),
+            BoundExpr::Param(idx) => params.get(*idx),
+            _ => None,
+        }
+    }
+
+    fn push_conjunct(
+        expr: &BoundExpr,
+        table: &TableDef,
+        params: &[SqlValue],
+        out: &mut Vec<FlatClause>,
+    ) -> Option<()> {
+        match expr {
+            BoundExpr::And(items) => {
+                for item in items {
+                    Self::push_conjunct(item, table, params, out)?;
+                }
+                Some(())
+            }
+            BoundExpr::Column(col) if table.columns[*col].col_type == SqlType::Boolean => {
+                out.push(FlatClause::BoolEq {
+                    col: *col,
+                    expected: true,
+                });
+                Some(())
+            }
+            BoundExpr::Not(inner) => match inner.as_ref() {
+                BoundExpr::Column(col) if table.columns[*col].col_type == SqlType::Boolean => {
+                    out.push(FlatClause::BoolEq {
+                        col: *col,
+                        expected: false,
+                    });
+                    Some(())
+                }
+                _ => None,
+            },
+            BoundExpr::IsNull { expr, negated } => match expr.as_ref() {
+                BoundExpr::Column(col) => {
+                    out.push(FlatClause::IsNull {
+                        col: *col,
+                        negated: *negated,
+                    });
+                    Some(())
+                }
+                _ => None,
+            },
+            BoundExpr::Compare { op, left, right } => {
+                let (col, eff_op, rhs) = match (left.as_ref(), right.as_ref()) {
+                    (BoundExpr::Column(col), other) => {
+                        (*col, *op, Self::resolve_const(other, params)?)
+                    }
+                    (other, BoundExpr::Column(col)) => (
+                        *col,
+                        Self::flip_op(*op),
+                        Self::resolve_const(other, params)?,
+                    ),
+                    _ => return None,
+                };
+                match (table.columns[col].col_type, rhs) {
+                    (SqlType::Integer, SqlValue::Integer(n)) => {
+                        out.push(FlatClause::IntCmp {
+                            col,
+                            op: eff_op,
+                            rhs: *n,
+                        });
+                        Some(())
+                    }
+                    (SqlType::Boolean, SqlValue::Boolean(b))
+                        if matches!(eff_op, CompareOp::Eq | CompareOp::Ne) =>
+                    {
+                        out.push(FlatClause::BoolEq {
+                            col,
+                            expected: if eff_op == CompareOp::Eq { *b } else { !*b },
+                        });
+                        Some(())
+                    }
+                    _ => None,
+                }
+            }
+            _ => None,
+        }
+    }
+
+    #[inline(always)]
+    fn matches(&self, slots: &[FlatScalar<'_>]) -> bool {
+        for clause in &self.clauses {
+            let ok = match *clause {
+                FlatClause::IntCmp { col, op, rhs } => match slots[col] {
+                    FlatScalar::Int(v) => match op {
+                        CompareOp::Eq => v == rhs,
+                        CompareOp::Ne => v != rhs,
+                        CompareOp::Lt => v < rhs,
+                        CompareOp::Le => v <= rhs,
+                        CompareOp::Gt => v > rhs,
+                        CompareOp::Ge => v >= rhs,
+                    },
+                    FlatScalar::Null => false,
+                    _ => unreachable!("FlatRowLayout validated Integer"),
+                },
+                FlatClause::BoolEq { col, expected } => match slots[col] {
+                    FlatScalar::Bool(b) => b == expected,
+                    FlatScalar::Null => false,
+                    _ => unreachable!("FlatRowLayout validated Boolean"),
+                },
+                FlatClause::IsNull { col, negated } => {
+                    matches!(slots[col], FlatScalar::Null) ^ negated
+                }
+            };
+            if !ok {
+                return false;
+            }
+        }
+        true
+    }
+}
+
+pub(crate) fn build_flat_row_layout(
+    schema: &crate::CollectionSchema,
+    table: &TableDef,
+    needed: Option<&[bool]>,
+) -> Option<FlatRowLayout> {
+    let specs: Vec<FlatColumnSpec<'_>> = table
+        .columns
+        .iter()
+        .enumerate()
+        .map(|(idx, col)| {
+            let is_pk = if table.has_scalar_pk() {
+                idx == table.primary_key_index
+            } else {
+                table.primary_key_columns().any(|pk| pk == idx)
+            };
+            FlatColumnSpec {
+                name: &col.name,
+                kind: match col.col_type {
+                    SqlType::Integer => FlatColumnKind::Integer,
+                    SqlType::Real => FlatColumnKind::Real,
+                    SqlType::Text { .. } => FlatColumnKind::Text,
+                    SqlType::Boolean => FlatColumnKind::Boolean,
+                },
+                not_null: col.not_null,
+                needed: is_pk || needed.is_none_or(|mask| mask[idx]),
+            }
+        })
+        .collect();
+    FlatRowLayout::new(schema, &specs)
+}
+
+#[inline(always)]
+fn slot_to_value_ref(scalar: FlatScalar<'_>, col_type: SqlType) -> SqlValueRef<'_> {
+    match (col_type, scalar) {
+        (_, FlatScalar::Null) => SqlValueRef::Null,
+        (SqlType::Integer, FlatScalar::Int(n)) => SqlValueRef::Integer(n),
+        (SqlType::Real, FlatScalar::Int(n)) => SqlValueRef::Real(n as f64),
+        (SqlType::Real, FlatScalar::UInt(n)) => SqlValueRef::Real(n as f64),
+        (SqlType::Real, FlatScalar::Float(f)) => SqlValueRef::Real(f),
+        (SqlType::Text { .. }, FlatScalar::Str(s)) => SqlValueRef::Text(s),
+        (SqlType::Boolean, FlatScalar::Bool(b)) => SqlValueRef::Boolean(b),
+        _ => unreachable!("FlatRowLayout validated column type"),
+    }
+}
+
+fn slots_to_map(
+    table: &TableDef,
+    slots: &[FlatScalar<'_>],
+    wanted: Option<&[bool]>,
+) -> Map<String, Value> {
+    let mut map = Map::new();
+    for (idx, (&scalar, col)) in slots.iter().zip(&table.columns).enumerate() {
+        if wanted.is_none_or(|w| w[idx]) {
+            map.insert(col.name.clone(), scalar.to_value());
+        }
+    }
+    map
+}
+
+#[inline(always)]
+fn verify_slot_pk(
+    table: &TableDef,
+    id: &str,
+    slots: &[FlatScalar<'_>],
+) -> Result<Option<i64>, SqlError> {
+    if table.has_scalar_pk() {
+        let pk_idx = table.primary_key_index;
+        let pk_col = &table.columns[pk_idx];
+        if pk_col.col_type == SqlType::Integer {
+            if let FlatScalar::Int(n) = slots[pk_idx] {
+                let mut buf = [0u8; 18];
+                encode_i64_pk_bytes(n, &mut buf);
+                if id.as_bytes() == buf {
+                    return Ok(Some(n));
+                }
+            }
+            return Err(SqlError::Io(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!(
+                    "stored row in table '{}' has document ID '{}' that does not match primary key",
+                    table.name, id
+                ),
+            )));
+        }
+        return verify_pk_value(table, id, slot_to_value_ref(slots[pk_idx], pk_col.col_type));
+    }
+    verify_row_key(table, id, |index| {
+        Ok(slot_to_value_ref(
+            slots[index],
+            table.columns[index].col_type,
+        ))
+    })
 }
 
 /// Reads rows of a primary-key range in place, page by page. `on_match` runs
@@ -6011,13 +6479,28 @@ fn scan_range_rows_ref(
     filter: Option<&BoundExpr>,
     params: &[SqlValue],
     limits: &SqlLimits,
+    needed_cols: Option<&[bool]>,
     mut after_id: Option<String>,
     upper: &UpperBound,
     max_exact_rows: Option<usize>,
     mut stream_cap: Option<usize>,
     mut on_match: impl FnMut(&str, Option<i64>, RowRef<'_>) -> Result<ControlFlow<()>, SqlError>,
 ) -> Result<(), SqlError> {
+    let meta = tx
+        .load_collection_meta(&table.name)
+        .map_err(classify_io_error)?;
+    let flat_filter = filter.and_then(|expr| FlatFilter::compile(expr, table, params));
     let mut visited = 0usize;
+    let mut row_layout: Option<Option<FlatRowLayout>> = None;
+    let mut flat_layout: Option<Option<FlatLayout>> = None;
+    let mut scan_buf = Vec::new();
+    struct SubqueryVisitedFlush(usize);
+    impl Drop for SubqueryVisitedFlush {
+        fn drop(&mut self) {
+            subquery::record_visited_rows(self.0);
+        }
+    }
+    let mut subquery_visited = SubqueryVisitedFlush(0);
 
     loop {
         let remaining_visit = limits.max_visited_rows.saturating_sub(visited);
@@ -6034,33 +6517,48 @@ fn scan_range_rows_ref(
         // Rows are read in place from the page; the visitor records why it
         // stopped, and an error, since it can only return whether to go on.
         let mut outcome: Result<bool, SqlError> = Ok(false);
-        // The visitor supplies the same collection schema throughout this page.
-        // Short ranges can use the generic decoder without building a layout.
-        let mut layout = None;
         let mut row = |schema: &crate::CollectionSchema, id: &str, bytes: &[u8]| {
-            let layout = if visited >= 8 && page_limit >= 8 {
-                layout
-                    .get_or_insert_with(|| FlatLayout::new(schema))
-                    .as_ref()
+            let (row_lay, flat_lay) = if visited >= 8 && (page_limit >= 8 || row_layout.is_some()) {
+                let rl = row_layout
+                    .get_or_insert_with(|| build_flat_row_layout(schema, table, needed_cols))
+                    .as_ref();
+                let fl = if rl.is_none() {
+                    flat_layout
+                        .get_or_insert_with(|| FlatLayout::new(schema))
+                        .as_ref()
+                } else {
+                    None
+                };
+                (rl, fl)
             } else {
-                None
+                (None, None)
             };
             outcome = scan_row(
                 table,
                 filter,
+                flat_filter.as_ref(),
                 params,
                 limits,
                 upper,
                 &mut visited,
+                &mut subquery_visited.0,
                 &mut stream_cap,
                 &mut on_match,
-                layout,
+                row_lay,
+                flat_lay,
                 (schema, id, bytes),
             );
             matches!(outcome, Ok(false))
         };
         let (count, last_id) = tx
-            .visit_stored_documents(&table.name, after_id.as_deref(), page_limit, &mut row)
+            .visit_raw_documents_with_meta(
+                &table.name,
+                meta.as_ref(),
+                after_id.as_deref(),
+                page_limit,
+                &mut scan_buf,
+                &mut row,
+            )
             .map_err(classify_io_error)?;
         if outcome? || count == 0 {
             return Ok(());
@@ -6075,13 +6573,16 @@ fn scan_range_rows_ref(
 fn scan_row(
     table: &TableDef,
     filter: Option<&BoundExpr>,
+    flat_filter: Option<&FlatFilter>,
     params: &[SqlValue],
     limits: &SqlLimits,
     upper: &UpperBound,
     visited: &mut usize,
+    subquery_visited: &mut usize,
     stream_cap: &mut Option<usize>,
     on_match: &mut impl FnMut(&str, Option<i64>, RowRef<'_>) -> Result<ControlFlow<()>, SqlError>,
-    layout: Option<&FlatLayout>,
+    row_layout: Option<&FlatRowLayout>,
+    flat_layout: Option<&FlatLayout>,
     (schema, id, bytes): (&crate::CollectionSchema, &str, &[u8]),
 ) -> Result<bool, SqlError> {
     if upper.is_past(id) {
@@ -6095,9 +6596,77 @@ fn scan_row(
         )));
     }
     let at_inclusive_end = upper.is_at_inclusive(id);
+    if let Some(layout) = row_layout {
+        let cols = table.columns.len();
+        if cols <= 4 {
+            let mut slots = [FlatScalar::Null; 4];
+            if layout.parse_into(bytes, &mut slots[..cols]) {
+                return scan_slot_row(
+                    table,
+                    filter,
+                    flat_filter,
+                    params,
+                    subquery_visited,
+                    stream_cap,
+                    on_match,
+                    id,
+                    &slots[..cols],
+                    at_inclusive_end,
+                );
+            }
+        } else if cols <= 8 {
+            let mut slots = [FlatScalar::Null; 8];
+            if layout.parse_into(bytes, &mut slots[..cols]) {
+                return scan_slot_row(
+                    table,
+                    filter,
+                    flat_filter,
+                    params,
+                    subquery_visited,
+                    stream_cap,
+                    on_match,
+                    id,
+                    &slots[..cols],
+                    at_inclusive_end,
+                );
+            }
+        } else if cols <= 16 {
+            let mut slots = [FlatScalar::Null; 16];
+            if layout.parse_into(bytes, &mut slots[..cols]) {
+                return scan_slot_row(
+                    table,
+                    filter,
+                    flat_filter,
+                    params,
+                    subquery_visited,
+                    stream_cap,
+                    on_match,
+                    id,
+                    &slots[..cols],
+                    at_inclusive_end,
+                );
+            }
+        } else {
+            let mut slots = [FlatScalar::Null; super::value::MAX_SQL_COLUMNS];
+            if layout.parse_into(bytes, &mut slots[..cols]) {
+                return scan_slot_row(
+                    table,
+                    filter,
+                    flat_filter,
+                    params,
+                    subquery_visited,
+                    stream_cap,
+                    on_match,
+                    id,
+                    &slots[..cols],
+                    at_inclusive_end,
+                );
+            }
+        }
+    }
     // A flat row is checked and filtered from borrowed members; only a
     // matching row is turned into an owned object.
-    let decoded = match layout.and_then(|layout| layout.parse(bytes)) {
+    let decoded = match flat_layout.and_then(|layout| layout.parse(bytes)) {
         Some(doc) => StoredDocument::Flat(doc),
         None => DocumentTransaction::decode_stored(bytes, schema).map_err(classify_io_error)?,
     };
@@ -6106,7 +6675,8 @@ fn scan_row(
             let verified_pk = verify_row_key(table, id, |index| {
                 decode_flat_col(&doc, &table.columns[index])
             })?;
-            if eval_where_flat(filter, table, &doc, params)? {
+            *subquery_visited += 1;
+            if eval_where_flat_no_count(filter, table, &doc, params)? {
                 if let Some(cap) = stream_cap {
                     *cap = cap.saturating_sub(1);
                 }
@@ -6118,7 +6688,8 @@ fn scan_row(
         StoredDocument::Full(document) => {
             let obj = doc_into_object(document)?;
             let verified_pk = verify_doc_pk_id(table, id, &obj)?;
-            if eval_where_doc(filter, table, &obj, params)? {
+            *subquery_visited += 1;
+            if eval_where_doc_no_count(filter, table, &obj, params)? {
                 if let Some(cap) = stream_cap {
                     *cap = cap.saturating_sub(1);
                 }
@@ -6127,6 +6698,40 @@ fn scan_row(
                 None
             }
         }
+    };
+    Ok(flow.is_some_and(|flow| flow.is_break()) || at_inclusive_end)
+}
+
+#[inline(always)]
+#[allow(clippy::too_many_arguments)]
+fn scan_slot_row(
+    table: &TableDef,
+    filter: Option<&BoundExpr>,
+    flat_filter: Option<&FlatFilter>,
+    params: &[SqlValue],
+    subquery_visited: &mut usize,
+    stream_cap: &mut Option<usize>,
+    on_match: &mut impl FnMut(&str, Option<i64>, RowRef<'_>) -> Result<ControlFlow<()>, SqlError>,
+    id: &str,
+    slots: &[FlatScalar<'_>],
+    at_inclusive_end: bool,
+) -> Result<bool, SqlError> {
+    let verified_pk = verify_slot_pk(table, id, slots)?;
+    *subquery_visited += 1;
+    let matched = if let Some(fast) = flat_filter {
+        fast.matches(slots)
+    } else if let Some(expr) = filter {
+        eval_where_slots(expr, table, slots, params)?
+    } else {
+        true
+    };
+    let flow = if matched {
+        if let Some(cap) = stream_cap {
+            *cap = cap.saturating_sub(1);
+        }
+        Some(on_match(id, verified_pk, RowRef::Slots(slots))?)
+    } else {
+        None
     };
     Ok(flow.is_some_and(|flow| flow.is_break()) || at_inclusive_end)
 }
@@ -6155,6 +6760,7 @@ fn scan_range_rows(
         filter,
         params,
         limits,
+        None,
         after_id,
         upper,
         max_exact_rows,
@@ -6169,6 +6775,7 @@ fn scan_range_rows(
                     }),
                     None => doc.to_map(),
                 },
+                RowRef::Slots(slots) => slots_to_map(table, slots, wanted),
                 RowRef::Map(obj) => obj.clone(),
             };
             on_match(id.to_owned(), verified_pk, obj)
@@ -6176,19 +6783,25 @@ fn scan_range_rows(
     )
 }
 
-/// A row being read: an owned object, or the borrowed members of a flat
-/// stored document. Both decode columns with the same rules and errors.
+/// A row being read: an owned object, the borrowed members of a flat stored
+/// document, or schema-validated scalars indexed directly by column position.
 #[derive(Clone, Copy)]
 enum RowRef<'r> {
     Map(&'r Map<String, Value>),
     Flat(&'r FlatDocument<'r>),
+    Slots(&'r [FlatScalar<'r>]),
 }
 
 impl<'r> RowRef<'r> {
-    fn col(self, col: &ColumnDef) -> Result<SqlValueRef<'r>, SqlError> {
+    #[inline(always)]
+    fn col(self, table: &TableDef, col_idx: usize) -> Result<SqlValueRef<'r>, SqlError> {
         match self {
-            Self::Map(obj) => decode_col_ref(obj, col),
-            Self::Flat(doc) => decode_flat_col(doc, col),
+            Self::Map(obj) => decode_col_ref(obj, &table.columns[col_idx]),
+            Self::Flat(doc) => decode_flat_col(doc, &table.columns[col_idx]),
+            Self::Slots(slots) => Ok(slot_to_value_ref(
+                slots[col_idx],
+                table.columns[col_idx].col_type,
+            )),
         }
     }
 }
@@ -6639,6 +7252,10 @@ enum EvalContext<'a> {
         table: &'a TableDef,
         doc: &'a FlatDocument<'a>,
     },
+    Slots {
+        table: &'a TableDef,
+        slots: &'a [FlatScalar<'a>],
+    },
     Group {
         keys: &'a [ScalarKey],
         aggs: &'a [SqlValue],
@@ -6683,6 +7300,15 @@ fn eval_where_doc(
     params: &[SqlValue],
 ) -> Result<bool, SqlError> {
     subquery::record_visited_rows(1);
+    eval_where_doc_no_count(filter, table, obj, params)
+}
+
+fn eval_where_doc_no_count(
+    filter: Option<&BoundExpr>,
+    table: &TableDef,
+    obj: &Map<String, Value>,
+    params: &[SqlValue],
+) -> Result<bool, SqlError> {
     let Some(expr) = filter else {
         return Ok(true);
     };
@@ -6703,10 +7329,36 @@ fn eval_where_flat(
     params: &[SqlValue],
 ) -> Result<bool, SqlError> {
     subquery::record_visited_rows(1);
+    eval_where_flat_no_count(filter, table, doc, params)
+}
+
+fn eval_where_flat_no_count(
+    filter: Option<&BoundExpr>,
+    table: &TableDef,
+    doc: &FlatDocument<'_>,
+    params: &[SqlValue],
+) -> Result<bool, SqlError> {
     let Some(expr) = filter else {
         return Ok(true);
     };
     match eval_expr_ref(expr, EvalContext::Flat { table, doc }, params)? {
+        SqlValueRef::Boolean(b) => Ok(b),
+        SqlValueRef::Null => Ok(false),
+        other => Err(SqlError::Type(format!(
+            "WHERE clause must evaluate to BOOLEAN, got {}",
+            other.kind_name()
+        ))),
+    }
+}
+
+#[inline(always)]
+fn eval_where_slots(
+    expr: &BoundExpr,
+    table: &TableDef,
+    slots: &[FlatScalar<'_>],
+    params: &[SqlValue],
+) -> Result<bool, SqlError> {
+    match eval_expr_ref(expr, EvalContext::Slots { table, slots }, params)? {
         SqlValueRef::Boolean(b) => Ok(b),
         SqlValueRef::Null => Ok(false),
         other => Err(SqlError::Type(format!(
@@ -6746,6 +7398,9 @@ fn eval_expr_ref<'a>(
         BoundExpr::Column(idx) => match ctx {
             EvalContext::Doc { table, obj } => decode_col_ref(obj, &table.columns[*idx]),
             EvalContext::Flat { table, doc } => decode_flat_col(doc, &table.columns[*idx]),
+            EvalContext::Slots { table, slots } => {
+                Ok(slot_to_value_ref(slots[*idx], table.columns[*idx].col_type))
+            }
             EvalContext::Group { keys, .. } => Ok(keys[*idx].as_value_ref()),
             EvalContext::None => unreachable!("column expression requires a row or group context"),
         },
