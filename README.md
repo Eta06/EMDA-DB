@@ -139,7 +139,7 @@ Progress on `main` on 2026-11-29, from [roadmap progress](docs/ROADMAP_PROGRESS.
 | 3 | Document model and queries | 100% |
 | 4 | Embedded SQL subset | 100% |
 | 5 | Secure service and project isolation | 100% |
-| 6 | Performance and scalability | 91% |
+| 6 | Performance and scalability | 92% |
 | 7 | Replication and operations | 100% |
 | 8 | Broader features and tooling | 99% |
 
@@ -180,6 +180,8 @@ The [cold log-cache comparison](benchmarks/results/2026-11-29-sql-cold-log-cache
 measures NVMe reads and analytical latency with the same open store on Raspberry Pi.
 The [shared aggregate column comparison](benchmarks/results/2026-11-29-shared-aggregate-column/README.md)
 measures repeated single-column SQL aggregates on macOS and Raspberry Pi.
+The [cold PostgreSQL comparison](benchmarks/results/2026-11-29-sql-cold-postgres/README.md)
+compares four verified cold and warm analytical queries on the same Pi and NVMe filesystem.
 
 EMDA-DB supports embedded and client–server deployment. The server uses
 the EMDA protocol, and SQL follows the documented subset. The
