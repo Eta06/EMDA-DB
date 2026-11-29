@@ -139,7 +139,7 @@ Progress on `main` on 2026-11-29, from [roadmap progress](docs/ROADMAP_PROGRESS.
 | 3 | Document model and queries | 100% |
 | 4 | Embedded SQL subset | 100% |
 | 5 | Secure service and project isolation | 100% |
-| 6 | Performance and scalability | 87% |
+| 6 | Performance and scalability | 88% |
 | 7 | Replication and operations | 100% |
 | 8 | Broader features and tooling | 99% |
 
@@ -170,6 +170,8 @@ The [vectored TLS comparison](benchmarks/results/2026-11-29-tls-vectored-writes/
 measures socket calls and CPU after sending queued TLS records together.
 The [TLS readiness comparison](benchmarks/results/2026-11-29-tls-ready-io/README.md)
 measures deadline-aware I/O that waits only when the socket would block.
+The [TLS reply and close comparison](benchmarks/results/2026-11-29-tls-reply-close/README.md)
+measures socket writes, server CPU and peak memory when the reply and TLS close alert flush together.
 
 EMDA-DB supports embedded and client–server deployment. The server uses
 the EMDA protocol, and SQL follows the documented subset. The

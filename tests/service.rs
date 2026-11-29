@@ -470,6 +470,7 @@ extendedKeyUsage=serverAuth
             stream.conn.negotiated_cipher_suite().unwrap().suite(),
             rustls::CipherSuite::TLS13_AES_256_GCM_SHA384
         );
+        assert_eq!(stream.read(&mut [0; 1]).unwrap(), 0);
         response
     }
 }

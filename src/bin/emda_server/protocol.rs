@@ -134,7 +134,7 @@ pub fn write_frame(stream: &mut impl Write, body: &[u8]) -> io::Result<()> {
     stream.flush()
 }
 
-pub fn write_response(stream: &mut impl Write, result: Result<Value, Failure>) -> io::Result<()> {
+pub fn response_frame(result: Result<Value, Failure>) -> io::Result<Vec<u8>> {
     let response = match result {
         Ok(result) => Response::Success { ok: true, result },
         Err(failure) => error_body(failure),
@@ -146,8 +146,7 @@ pub fn write_response(stream: &mut impl Write, result: Result<Value, Failure>) -
     }
     let len = (body.0.len() - 4) as u32;
     body.0[..4].copy_from_slice(&len.to_be_bytes());
-    stream.write_all(&body.0)?;
-    stream.flush()
+    Ok(body.0)
 }
 
 #[derive(Serialize)]
@@ -258,8 +257,7 @@ mod tests {
         let overhead = br#"{"ok":true,"result":""}"#.len();
         for extra in [0, 1] {
             let value = Value::String("x".repeat(MAX_FRAME - overhead + extra));
-            let mut frame = Vec::new();
-            write_response(&mut frame, Ok(value)).unwrap();
+            let frame = response_frame(Ok(value)).unwrap();
             let size = u32::from_be_bytes(frame[..4].try_into().unwrap()) as usize;
             assert_eq!(size, frame.len() - 4);
             if extra == 0 {

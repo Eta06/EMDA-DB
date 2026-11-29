@@ -4,7 +4,7 @@ use super::Admission;
 use super::{
     Config, CredentialConfig, CredentialScope, Role, config_error, decode_secret, keys, validate_id,
 };
-use crate::DeadlineSocket;
+use crate::{DeadlineSocket, finish_tls_reply};
 use fs2::FileExt;
 use rustix::event::{PollFd, PollFlags, poll};
 use rustix::fs::{Mode, OFlags};
@@ -412,9 +412,7 @@ fn serve_tls(
     let mut stream = StreamOwned::new(connection, DeadlineSocket { socket, deadline });
     let body = response_body(authority, deadline, true, |buf| stream.read_exact(buf))?;
     stream.sock.deadline = Instant::now() + Duration::from_secs(1);
-    write_frame(&mut stream, &body)?;
-    stream.conn.send_close_notify();
-    stream.flush()
+    finish_tls_reply(&mut stream, &[&(body.len() as u32).to_be_bytes(), &body])
 }
 
 fn write_frame(stream: &mut impl Write, body: &[u8]) -> io::Result<()> {

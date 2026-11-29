@@ -180,7 +180,7 @@ impl Server {
                 });
                 // Allow a short response window for mutations completing at the deadline.
                 stream.sock.deadline = Instant::now() + Duration::from_secs(1);
-                protocol::write_response(&mut stream, result)?;
+                finish_tls_reply(&mut stream, &[&protocol::response_frame(result)?])
             }
             Backend::Harbor(ingress) => {
                 stream.sock.deadline = deadline.min(Instant::now() + Duration::from_secs(5));
@@ -191,13 +191,15 @@ impl Server {
                     .and_then(|request| request.forward(deadline));
                 stream.sock.deadline = Instant::now() + Duration::from_secs(1);
                 match result {
-                    Ok(body) => protocol::write_frame(&mut stream, &body)?,
-                    Err(error) => protocol::write_response(&mut stream, Err(error))?,
+                    Ok(body) => {
+                        finish_tls_reply(&mut stream, &[&(body.len() as u32).to_be_bytes(), &body])
+                    }
+                    Err(error) => {
+                        finish_tls_reply(&mut stream, &[&protocol::response_frame(Err(error))?])
+                    }
                 }
             }
         }
-        stream.conn.send_close_notify();
-        stream.flush()
     }
 
     fn reload_credentials(&self, path: &Path) -> Result<(), &'static str> {
@@ -210,6 +212,31 @@ impl Server {
                 .map_err(|_| "credential reload rejected; ingress access disabled"),
         }
     }
+}
+
+fn finish_tls_reply(
+    stream: &mut StreamOwned<ServerConnection, impl Read + Write>,
+    parts: &[&[u8]],
+) -> io::Result<()> {
+    if stream.conn.is_handshaking() {
+        stream.conn.complete_io(&mut stream.sock)?;
+    }
+    for mut bytes in parts.iter().copied() {
+        while !bytes.is_empty() {
+            let written = stream.conn.writer().write(bytes)?;
+            bytes = &bytes[written..];
+            if !bytes.is_empty() {
+                if written == 0 && !stream.conn.wants_write() {
+                    return Err(io::ErrorKind::WriteZero.into());
+                }
+                stream.flush()?;
+            }
+        }
+    }
+    // The TLS stream can send the final application record and the close
+    // alert in a single vectored write, keeping that order on the wire.
+    stream.conn.send_close_notify();
+    stream.flush()
 }
 
 // The transport must be nonblocking. An operation waits only after WouldBlock.
