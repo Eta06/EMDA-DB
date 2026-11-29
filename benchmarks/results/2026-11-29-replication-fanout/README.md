@@ -341,3 +341,43 @@ The [apply archive](page-apply-results.tar.gz) contains the
 exact patch, binary and input hashes, counters, fixture drivers,
 verification results and test logs. The encrypted archives and
 archive key stayed on the test hosts.
+
+## Growing-log replication with the faster archive apply
+
+The same AtlasServer leader and two follower hosts repeated the
+unpaced 4,800-sequence workload. Every case wrote the same 75.65 MiB
+data log. The 1 MiB page cap, 200 ms follower delay, SSH reuse and
+signed checkpoint remained part of the fixture. Two pairs reversed the
+case order. In the optimized cases, only the follower command
+binary changed. AydinServer ran an x86 release build and Raspberry Pi 5
+ran its ARM release build. The leader and restore tool used the
+baseline releases in every case to check interoperability.
+
+The table shows medians across two runs per variant, with a pooled
+three-write sequence p95. Catch-up measures from the controller's
+receipt of the source report to its receipt of the last durable cursor.
+Write plus catch-up adds the source-local write duration to that
+controller-observed interval. The follower CPU samples include the data
+and SQL followers and their reaped child processes through drain.
+This includes apply, verification and SSH client work. Logical data
+sealed sums the published archive payload lengths for confirmed data
+pages. Host-pair columns are AydinServer / Raspberry Pi 5.
+
+| Follower implementation | Source writes/s | Write sequence p95 (ms) | Slower data offset at source report | Catch-up (s) | Write plus catch-up (s) | Follower CPU (s) | Logical data sealed (GiB) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| baseline | 271.7 | 15.67 | 76.9% | 22.72 | 76.05 | 24.01 / 41.44 | 3.06 / 2.96 |
+| optimized | 283.6 | 14.00 | 82.5% | 15.63 | 66.44 | 20.96 / 33.04 | 2.99 / 2.94 |
+
+Median catch-up fell 31.2%, and the write-plus-catch-up estimate
+fell 12.6%. Follower CPU fell 12.7% on AydinServer and 20.3%
+on the Pi. Each data follower still sealed about 3 GiB of logical
+archive data over the full case. The faster copies used the same
+authenticated cursor and checkpoint procedure.
+
+The four runs acknowledged 57,600 writes. The baseline restore
+tool accepted each final data and SQL archive pair against its
+signed checkpoint. All eight restored projects returned all 6,144
+expected terminal KV values, documents and SQL rows. The
+[pipeline archive](apply-pipeline-results.tar.gz) includes the
+four measurements, CPU counter reader, fixture drivers, source
+and binary hashes, and table validator.
