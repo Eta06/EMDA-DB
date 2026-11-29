@@ -214,6 +214,8 @@ The [packed SQL rollover experiment](benchmarks/results/2026-11-29-sql-block-rol
 measures steady-state latency and the cost of rebuilding when the overlay fills.
 The [managed SQL block experiment](benchmarks/results/2026-11-29-sql-managed-blocks/README.md)
 verifies authenticated replacement, restart, and disk-full behavior after a rebuild.
+The [embedded packed SQL comparison](benchmarks/results/2026-11-29-sql-packed-api/README.md)
+measures the opt-in API against SQLite on warm macOS and cold and warm Raspberry Pi NVMe.
 The [join group-key comparison](benchmarks/results/2026-11-29-join-group-key-reuse/README.md)
 measures grouping after joins on both storage backends on macOS and Raspberry Pi.
 The [streamed aggregate join comparison](benchmarks/results/2026-11-29-streamed-aggregate-joins/README.md)

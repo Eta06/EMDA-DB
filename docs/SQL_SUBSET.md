@@ -643,9 +643,10 @@ file, the query can still use its validated in-memory projection.
 while that projection remains attached.
 
 The analytical benchmark's `--packed` mode uses this API and reports
-activation time and artifact size separately from warm query latency.
-Run the same generated workload with `--ordinary` and `--sqlite` for
-matched controls.
+activation time and artifact size separately from query latency. On Linux,
+`--compare-log-cache` evicts both the projection and the canonical log
+before each cold sample and records physical reads. Run the same generated
+workload with `--ordinary` and `--sqlite` for matched controls.
 
 ## Error classes (`SqlError`)
 
