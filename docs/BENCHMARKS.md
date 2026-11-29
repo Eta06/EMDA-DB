@@ -70,6 +70,8 @@ Raspberry Pi and includes a local model's schema-only SQL suggestions.
   for the [paired row-store benchmark](../benchmarks/results/2026-11-29-pgrust-row-store/README.md).
 - [x] Measure the [borrowed SQL point projection](../benchmarks/results/2026-11-29-sql-point-projection/README.md)
   on warm prepared reads, with escaped rows as a fallback control.
+- [x] Run a [matched warm analytical fixture](../benchmarks/results/2026-11-29-pgrust-analytical/README.md)
+  on pgrust row and columnar storage, PostgreSQL and EMDA.
 - [ ] Reproduce a representative subset of the analytical comparison.
   The pgrust project reports a per-query maximum of 1,600× over published
   PostgreSQL results for cold ClickBench queries on AWS Graviton4 with
@@ -85,6 +87,28 @@ and warm cache conditions, verify query results and report latency,
 throughput, CPU and peak memory with raw samples. Record CPU target and
 whether JIT was used. Profile batching, operator fusion and SIMD on
 applicable EMDA-DB workloads before selecting engine changes.
+
+### Cross-engine workload and resource matrix
+
+Compare SQL operations with SQLite and PostgreSQL, document operations
+with MongoDB, and key-value operations with relevant engines such as Redis
+and LMDB. Include other supported competitors where the operation and
+consistency guarantees can be paired. Record an unsupported case as an
+explicit gap. Keep embedded, local server and network runs labeled.
+
+For reads and writes, measure one operation, 1,000 independent operations,
+and a 1,000-item atomic request where the engine supports it. Run one and
+three clients with both independent keys and shared-key contention. Include
+warm and cold recovery, selective and full scans, aggregation, compound
+indexes, batch commit and mixed transactions. Record every configured
+durability mode separately. Verify results, acknowledged writes on reopen,
+errors, and retries before using a sample in a comparison.
+
+Publish p50, p95, p99, operations per second, CPU time per completed
+operation, peak memory and idle footprint. Attribute client and server
+costs separately and record how memory is accounted for across worker
+processes. Record log bytes and physical I/O where measurable. Use profiles
+to pick the next change and rerun the same cases after each optimization.
 
 ## Concurrent writable recovery gate
 

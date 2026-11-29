@@ -15,6 +15,7 @@ the p50 is taken from pgbench's per-transaction latency log. Tables,
 indexes and rows match the Rust harnesses (10,000 rows; 2,000 users).
 """
 import argparse
+from contextlib import contextmanager
 import json
 import os
 import pathlib
@@ -113,13 +114,21 @@ def main():
     pg = args.server_bin.resolve(strict=True)
     client = (args.client_bin or pg).resolve(strict=True)
     work = args.work.resolve()
+    with server_cluster(pg, client, work, args.backend) as conn:
+        result = measure(client, conn, work, args.backend)
+        with args.out.open("a") as output:
+            output.write(json.dumps(result) + "\n")
+
+
+@contextmanager
+def server_cluster(pg, client, work, backend):
     data = work / "data"
     work.mkdir(parents=True, exist_ok=True)
     # Unix socket paths are limited to about 100 bytes, so the socket lives
     # in a short private directory (mode 0700) rather than under <work_dir>.
     run = lambda *cmd, **kw: subprocess.run(cmd, check=True, **kw)
     env = os.environ.copy()
-    if args.backend == "pgrust":
+    if backend == "pgrust":
         env["RUST_MIN_STACK"] = "33554432"
     run(pg / "initdb", "-D", data, "-A", "trust", "-U", "bench", "--no-sync",
         "--no-locale", "--encoding=UTF8", env=env, stdout=subprocess.DEVNULL)
@@ -141,9 +150,7 @@ def main():
                     if server.poll() is not None or time.monotonic() >= deadline:
                         raise RuntimeError(f"server could not start; see {work / 'server.log'}")
                     time.sleep(0.1)
-                result = measure(client, conn, work, args.backend)
-                with args.out.open("a") as output:
-                    output.write(json.dumps(result) + "\n")
+                yield conn
             finally:
                 if server.poll() is None:
                     server.terminate()
