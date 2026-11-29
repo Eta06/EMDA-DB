@@ -234,6 +234,8 @@ The [packed worker wakeup comparison](benchmarks/results/2026-11-29-tls-packed-w
 measures the publication phases and how promptly background rebuilds begin.
 The [Linux rollover contention comparison](benchmarks/results/2026-11-29-tls-packed-contention/README.md)
 measures publication and request tails with two simultaneous writers.
+The [witnessed-range comparison](benchmarks/results/2026-11-29-tls-packed-witness-boundary/README.md)
+measures write contention after moving packed log inspection outside the writer barrier.
 The [join group-key comparison](benchmarks/results/2026-11-29-join-group-key-reuse/README.md)
 measures grouping after joins on both storage backends on macOS and Raspberry Pi.
 The [streamed aggregate join comparison](benchmarks/results/2026-11-29-streamed-aggregate-joins/README.md)
