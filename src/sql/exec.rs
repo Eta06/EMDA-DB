@@ -47,6 +47,8 @@ pub(crate) struct SqlCache {
     stmts: RwLock<HashMap<String, Arc<SqlStatement>>>,
     #[cfg(feature = "packed-sql")]
     pub(super) reusable_scan: RwLock<Option<super::packed_scan::ReusableScan>>,
+    #[cfg(feature = "packed-sql")]
+    packed_refresh: parking_lot::Mutex<()>,
     select_plans: RwLock<HashMap<(u64, u64), Arc<SelectPlan>>>,
     insert_plans: RwLock<HashMap<(u64, u64), Arc<BoundInsertPlan>>>,
     update_plans: RwLock<HashMap<(u64, u64), Arc<BoundUpdatePlan>>>,
@@ -64,6 +66,8 @@ impl SqlCache {
             stmts: RwLock::new(HashMap::new()),
             #[cfg(feature = "packed-sql")]
             reusable_scan: RwLock::new(None),
+            #[cfg(feature = "packed-sql")]
+            packed_refresh: parking_lot::Mutex::new(()),
             select_plans: RwLock::new(HashMap::new()),
             insert_plans: RwLock::new(HashMap::new()),
             update_plans: RwLock::new(HashMap::new()),
@@ -185,16 +189,34 @@ fn execute_with_packed_scan(
     params: &[SqlValue],
     limits: &SqlLimits,
     cache: &SqlCache,
-    prior: super::packed_scan::ReusableScan,
+    mut prior: super::packed_scan::ReusableScan,
 ) -> Result<SqlOutcome, SqlError> {
     let mut refresh = Refresh::Keep;
+    let mut refresh_guard = None;
     let result = run_tx(db, |tx| {
-        if tx.packed_snapshot_token() == Some(prior.token) {
+        let token = tx.packed_snapshot_token();
+        if token != Some(prior.token) {
+            // Let one reader validate and install a refresh for this handle.
+            // Readers that already match its snapshot never take this lock.
+            refresh_guard = Some(cache.packed_refresh.lock());
+            let current = cache.reusable_scan.read().clone();
+            let Some(current) =
+                current.filter(|current| Arc::ptr_eq(&current.managed, &prior.managed))
+            else {
+                drop(refresh_guard.take());
+                return execute_statement_in_validated_tx(tx, stmt, params, limits, cache, false);
+            };
+            prior = current;
+        }
+        if token == Some(prior.token) {
             tx.reusable_scan = Some(prior.clone());
+            drop(refresh_guard.take());
         } else {
             refresh = refresh_packed_scan(tx, &prior, limits, cache)?;
-            if let Refresh::Apply(next, _) = &refresh {
-                tx.reusable_scan = Some(next.clone());
+            match &refresh {
+                Refresh::Apply(next, _) => tx.reusable_scan = Some(next.clone()),
+                Refresh::Keep => drop(refresh_guard.take()),
+                Refresh::Discard => {}
             }
         }
         execute_statement_in_validated_tx(tx, stmt, params, limits, cache, false)
@@ -216,6 +238,7 @@ fn execute_with_packed_scan(
                 false
             }
         };
+        drop(refresh_guard.take());
         if installed {
             if let (Some(binding), Some(next)) = (binding, replacement) {
                 let _ = next.managed.publish(&binding, &next.scan);

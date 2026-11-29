@@ -639,6 +639,58 @@ mod packed_refresh_tests {
     use crate::Store;
 
     #[test]
+    fn readers_overlapping_atomic_writes_get_complete_snapshots_or_conflict() {
+        let root = tempfile::tempdir().unwrap();
+        let store = Store::open(root.path().join("store")).unwrap();
+        let db = SqlDatabase::new(DocumentDatabase::new(&store));
+        db.execute(
+            "CREATE TABLE events (id INTEGER PRIMARY KEY, n INTEGER NOT NULL)",
+            &[],
+        )
+        .unwrap();
+        let rows = (0..64)
+            .map(|id| format!("({id},0)"))
+            .collect::<Vec<_>>()
+            .join(",");
+        db.execute(&format!("INSERT INTO events VALUES {rows}"), &[])
+            .unwrap();
+        assert!(
+            db.enable_packed_scans("events", &root.path().join("events.pack"), [51; 32])
+                .unwrap()
+        );
+        let query = db.prepare("SELECT SUM(n) FROM events").unwrap();
+        let write = db.prepare("UPDATE events SET n=?").unwrap();
+
+        for round in 0..12 {
+            let begin = std::sync::Barrier::new(5);
+            std::thread::scope(|scope| {
+                for _ in 0..4 {
+                    scope.spawn(|| {
+                        begin.wait();
+                        match db.execute_prepared(&query, &[]) {
+                            Ok(SqlOutcome::Rows { rows, .. }) => {
+                                let [SqlValue::Integer(total)] = rows[0].as_slice() else {
+                                    panic!("expected integer aggregate");
+                                };
+                                assert!(*total == 64 * round || *total == 64 * (round + 1));
+                            }
+                            Err(SqlError::Conflict(_)) => {}
+                            other => panic!("unexpected read result: {other:?}"),
+                        }
+                    });
+                }
+                begin.wait();
+                assert_eq!(
+                    db.execute_prepared(&write, &[SqlValue::Integer(round + 1)])
+                        .unwrap(),
+                    SqlOutcome::Updated { rows: 64 },
+                );
+            });
+            assert_eq!(sum(&db, "n"), 64 * (round + 1));
+        }
+    }
+
+    #[test]
     fn packed_filter_matches_canonical_rows_after_insert_update_and_delete() {
         let root = tempfile::tempdir().unwrap();
         let store = Store::open(root.path().join("store")).unwrap();
