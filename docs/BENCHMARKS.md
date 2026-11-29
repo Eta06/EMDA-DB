@@ -98,6 +98,10 @@ batches on EMDA, SQLite, PostgreSQL and pgrust with one and three clients.
 It reports embedded CPU and peak RSS and separately tests the servers'
 set-based batch path.
 
+The [SQL storage comparison](../benchmarks/results/2026-11-29-durable-sql-storage/README.md)
+adds file allocations, PostgreSQL and pgrust WAL counters, and Linux
+process I/O and sync-call counts on the Raspberry Pi NVMe drive.
+
 The [pending-key allocation comparison](../benchmarks/results/2026-11-29-commit-pending-keys/README.md)
 isolates an ordinary-store improvement of 1,000 fewer allocations and
 49,000 fewer requested bytes in a 1,000-row atomic insert.

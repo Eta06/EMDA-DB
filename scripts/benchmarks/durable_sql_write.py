@@ -28,6 +28,14 @@ def conn_psql(client, conn, sql):
                                     "-At", "-v", "ON_ERROR_STOP=1", "-c", sql], text=True).strip()
 
 
+def storage_counters(client, conn, table):
+    counters = conn_psql(client, conn,
+                         "SELECT pg_wal_lsn_diff(pg_current_wal_insert_lsn(), '0/0')::bigint,"
+                         f" pg_table_size('{table}'), pg_indexes_size('{table}')")
+    wal, table_size, index_size = map(int, counters.split("|"))
+    return {"wal_insert_position_bytes": wal, "table_bytes": table_size, "index_bytes": index_size}
+
+
 def run_servers(args):
     backend = args.backend
     result = []
@@ -43,12 +51,14 @@ def run_servers(args):
                 script = args.work / f"{table}.sql"
                 script.write_text(pg_script(table, requests, batch, set_based=args.set_based_only))
                 prefix = args.work / f"latency-{table}"
+                storage_before = storage_counters(args.client_bin, conn, table)
                 process = subprocess.run([args.client_bin / "pgbench", *conn, "-n", "-M", "prepared",
                                           "-c", str(clients), "-j", str(clients), "-t", str(requests),
                                           "-D", "i=-1", "-l", "--log-prefix", prefix, "-f", script,
                                           "postgres"], capture_output=True, text=True)
                 if process.returncode:
                     raise RuntimeError(f"{table}: pgbench failed\n{process.stderr}\n{process.stdout}")
+                storage_after = storage_counters(args.client_bin, conn, table)
                 samples = [[] for _ in range(clients)]
                 first_start, last_end = None, None
                 for log in args.work.glob(prefix.name + ".*"):
@@ -68,6 +78,7 @@ def run_servers(args):
                                "wall_ns": (last_end - first_start) * 1000,
                                "client_samples_ns": samples, "pgbench_report": process.stdout,
                                "settings": settings,
+                               "storage_before": storage_before, "storage_after": storage_after,
                                "set_based": args.set_based_only})
     with server_cluster(args.server_bin, args.client_bin, args.work, backend, initialize=False) as conn:
         for row in result:

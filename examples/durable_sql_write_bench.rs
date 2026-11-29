@@ -3,7 +3,10 @@
 //! durable_sql_write_bench <emda|sqlite> <clients> <requests-per-client> <rows-per-request>
 use database_engine::{DocumentDatabase, SqlDatabase, SqlOutcome, SqlValue, Store};
 use rusqlite::{Connection, params};
+use serde::Serialize;
 use serde_json::json;
+use std::collections::BTreeMap;
+use std::fs;
 use std::path::Path;
 use std::sync::Barrier;
 use std::thread;
@@ -27,7 +30,7 @@ fn main() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("data");
     let rows = clients * requests * batch;
-    let (wall_ns, samples) = match engine.as_str() {
+    let (stats, storage) = match engine.as_str() {
         "emda" => emda(&path, clients, requests, batch, rows),
         "sqlite" => sqlite(&path, clients, requests, batch, rows),
         _ => panic!("unknown engine"),
@@ -35,8 +38,105 @@ fn main() {
     println!(
         "{}",
         json!({"engine":engine,"clients":clients,"requests_per_client":requests,"rows_per_request":batch,
-        "verified_rows_after_reopen":rows,"wall_ns":wall_ns,"client_samples_ns":samples})
+        "verified_rows_after_reopen":rows,"wall_ns":stats.0,"client_samples_ns":stats.1,
+        "storage":storage})
     );
+}
+
+type Timing = (u128, Vec<Vec<u128>>);
+
+#[derive(Serialize)]
+struct FileUsage {
+    logical_bytes: u64,
+    allocated_bytes: Option<u64>,
+}
+
+#[derive(Serialize)]
+struct StorageUsage {
+    before_requests: BTreeMap<String, FileUsage>,
+    after_requests: BTreeMap<String, FileUsage>,
+    after_close: BTreeMap<String, FileUsage>,
+    linux_process_io_delta: Option<BTreeMap<String, u64>>,
+}
+
+fn file_usage(root: &Path) -> BTreeMap<String, FileUsage> {
+    fn visit(root: &Path, directory: &Path, files: &mut BTreeMap<String, FileUsage>) {
+        for entry in fs::read_dir(directory).unwrap() {
+            let entry = entry.unwrap();
+            let path = entry.path();
+            let metadata = entry.metadata().unwrap();
+            if metadata.is_dir() {
+                visit(root, &path, files);
+            } else if metadata.is_file() {
+                #[cfg(unix)]
+                let allocated_bytes = {
+                    use std::os::unix::fs::MetadataExt;
+                    Some(metadata.blocks() * 512)
+                };
+                #[cfg(not(unix))]
+                let allocated_bytes = None;
+                files.insert(
+                    path.strip_prefix(root).unwrap().display().to_string(),
+                    FileUsage {
+                        logical_bytes: metadata.len(),
+                        allocated_bytes,
+                    },
+                );
+            }
+        }
+    }
+
+    let mut files = BTreeMap::new();
+    visit(root, root, &mut files);
+    files
+}
+
+fn linux_process_io() -> Option<BTreeMap<String, u64>> {
+    if !cfg!(target_os = "linux") {
+        return None;
+    }
+    let contents = fs::read_to_string("/proc/self/io").ok()?;
+    ["read_bytes", "write_bytes", "cancelled_write_bytes"]
+        .into_iter()
+        .map(|field| {
+            let value = contents.lines().find_map(|line| {
+                let (name, value) = line.split_once(':')?;
+                (name == field).then_some(value)
+            })?;
+            Some((field.to_owned(), value.trim().parse().ok()?))
+        })
+        .collect()
+}
+
+fn measure_storage(
+    path: &Path,
+    before_requests: BTreeMap<String, FileUsage>,
+    before_io: Option<BTreeMap<String, u64>>,
+    timing: Timing,
+    close: impl FnOnce(),
+) -> (Timing, StorageUsage) {
+    let root = path.parent().unwrap();
+    let after_io = linux_process_io();
+    let after_requests = file_usage(root);
+    close();
+    let linux_process_io_delta = before_io.zip(after_io).map(|(before, after)| {
+        after
+            .into_iter()
+            .map(|(key, value)| {
+                let delta = value.checked_sub(before[&key]).unwrap();
+                (key, delta)
+            })
+            .collect()
+    });
+    (
+        timing,
+        StorageUsage {
+            before_requests,
+            after_requests,
+            after_close: file_usage(root),
+            linux_process_io_delta,
+        },
+    )
 }
 
 fn drive(
@@ -44,7 +144,7 @@ fn drive(
     requests: usize,
     batch: usize,
     worker: impl Fn(usize, &Barrier, &Barrier, usize, usize) -> Vec<u128> + Sync,
-) -> (u128, Vec<Vec<u128>>) {
+) -> Timing {
     let ready = Barrier::new(clients + 1);
     let start = Barrier::new(clients + 1);
     thread::scope(|scope| {
@@ -93,11 +193,13 @@ fn emda(
     requests: usize,
     batch: usize,
     rows: usize,
-) -> (u128, Vec<Vec<u128>>) {
+) -> (Timing, StorageUsage) {
     let store = Store::open(path).unwrap();
     let db = SqlDatabase::new(DocumentDatabase::new(&store));
     db.execute(DDL, &[]).unwrap();
-    let stats = drive(
+    let before = file_usage(path.parent().unwrap());
+    let io = linux_process_io();
+    let timing = drive(
         clients,
         requests,
         batch,
@@ -133,7 +235,7 @@ fn emda(
         },
     );
     drop(db);
-    drop(store);
+    let stats = measure_storage(path, before, io, timing, || drop(store));
     let store = Store::open(path).unwrap();
     let db = SqlDatabase::new(DocumentDatabase::new(&store));
     let SqlOutcome::Rows { rows: actual, .. } = db
@@ -171,11 +273,13 @@ fn sqlite(
     requests: usize,
     batch: usize,
     rows: usize,
-) -> (u128, Vec<Vec<u128>>) {
+) -> (Timing, StorageUsage) {
     let conn = sqlite_connection(path);
     conn.execute_batch("PRAGMA journal_mode=WAL;").unwrap();
     conn.execute_batch(DDL).unwrap();
-    let stats = drive(
+    let before = file_usage(path.parent().unwrap());
+    let io = linux_process_io();
+    let timing = drive(
         clients,
         requests,
         batch,
@@ -195,7 +299,7 @@ fn sqlite(
             })
         },
     );
-    drop(conn);
+    let stats = measure_storage(path, before, io, timing, || drop(conn));
     let conn = sqlite_connection(path);
     let mut query = conn
         .prepare("SELECT id, val FROM items ORDER BY id")
