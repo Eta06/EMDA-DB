@@ -34,8 +34,25 @@ rounds against the aligned control. The pooled median moved from
 550.3 to 540.9 µs. Direct writes on both files had the lowest pooled
 p99 (994.3 µs) and a marginally longer completion window than the
 aligned buffered control. These VM measurements do not establish
-enough latency headroom for an engine layout change. Pi NVMe is
-queued for independent verification.
+enough latency headroom for an engine layout change.
+
+## Raspberry Pi 5 NVMe
+
+The same driver and rotation ran on ARM64 with ext4 on NVMe and CPUs
+0–1. It verified another 12,000 data blocks and 25 boundary blocks
+after reopening. Direct writes on both files improved pooled p50
+from 493.8 to 483.1 µs relative to the aligned control. Pooled p99
+rose from 714.6 to 969.1 µs. The smaller buffered writes produced
+the lowest p99 of all five modes. The direct-write experiment did
+not justify an engine change.
+
+| Mode | P50 / p95 / p99 (µs) | Window (ms) | Pairs/s | CPU (s) | Peak RSS (MiB) | P50 wins vs aligned control |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| small-buffered | 491.0 / 526.9 / 623.2 | 245.55 | 1,955 | 0.093 | 16.88 | 3/5 |
+| aligned-buffered | 493.8 / 530.7 / 714.6 | 238.93 | 2,009 | 0.097 | 16.88 | — |
+| direct-log | 491.8 / 586.9 / 690.7 | 242.49 | 1,979 | 0.095 | 16.88 | 3/5 |
+| direct-marker | 484.5 / 536.5 / 839.6 | 235.29 | 2,040 | 0.091 | 16.34 | 4/5 |
+| direct-both | 483.1 / 639.4 / 969.1 | 233.05 | 2,060 | 0.090 | 16.88 | 3/5 |
 
 The [summary](summary.json) records the settings and the
 [raw archive](raw-results.tar.gz) contains the runner, exact

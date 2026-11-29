@@ -75,5 +75,84 @@
       "rss_mib": 19.24609375,
       "paired_p50_wins": 3
     }
-  ]
+  ],
+  "pi": {
+    "runner_sha256": "abea62dfcb01f2345ad365769923af91f1f1a42a9afa7dcb41f6df7e11219a8b",
+    "cpu_affinity": [
+      0,
+      1
+    ],
+    "kernel": "6.12.47+rpt-rpi-2712",
+    "machine": "aarch64",
+    "filesystem": "ext4",
+    "cases": 25,
+    "exact_blocks": 12025,
+    "rows": [
+      {
+        "mode": "small-buffered",
+        "p50_p95_p99_us": [
+          490.981,
+          526.925,
+          623.24
+        ],
+        "window_ms": 245.553914,
+        "writes_per_second": 1954.7641989530657,
+        "cpu_seconds": 0.093143,
+        "rss_mib": 16.875,
+        "paired_p50_wins": 3
+      },
+      {
+        "mode": "aligned-buffered",
+        "p50_p95_p99_us": [
+          493.814,
+          530.684,
+          714.591
+        ],
+        "window_ms": 238.927782,
+        "writes_per_second": 2008.9752475917599,
+        "cpu_seconds": 0.09726299999999999,
+        "rss_mib": 16.875,
+        "paired_p50_wins": 0
+      },
+      {
+        "mode": "direct-log",
+        "p50_p95_p99_us": [
+          491.795,
+          586.869,
+          690.72
+        ],
+        "window_ms": 242.493292,
+        "writes_per_second": 1979.4361981773911,
+        "cpu_seconds": 0.09529499999999999,
+        "rss_mib": 16.875,
+        "paired_p50_wins": 3
+      },
+      {
+        "mode": "direct-marker",
+        "p50_p95_p99_us": [
+          484.499,
+          536.517,
+          839.591
+        ],
+        "window_ms": 235.287938,
+        "writes_per_second": 2040.0535789471708,
+        "cpu_seconds": 0.090547,
+        "rss_mib": 16.34375,
+        "paired_p50_wins": 4
+      },
+      {
+        "mode": "direct-both",
+        "p50_p95_p99_us": [
+          483.11,
+          639.424,
+          969.109
+        ],
+        "window_ms": 233.048,
+        "writes_per_second": 2059.6615289554084,
+        "cpu_seconds": 0.089998,
+        "rss_mib": 16.875,
+        "paired_p50_wins": 3
+      }
+    ]
+  }
 }
