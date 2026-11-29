@@ -271,6 +271,13 @@ in the adjacent default and preallocated Store reports.
 [Default Store indexes](../benchmarks/results/2026-11-30-kv-default-store-index/README.md) ·
 [Pi compact indexes](../benchmarks/results/2026-11-30-kv-pi-compact-scale/README.md)
 
+The [Atlas inline-index comparison](../benchmarks/results/2026-11-30-kv-inline-index-atlas/README.md)
+measured both Store paths at 4,096,000 keys. Storing short keys
+inside the index lowered preallocated peak RSS from 617.01 to
+350.32 MiB and cut the sixteen-client mixed median in every paired
+round. Default Store three-client mixed p99 rose from 1.895 to
+2.904 ms.
+
 The [sync timing diagnostic](../benchmarks/results/2026-11-30-kv-pi-sync-cost/README.md)
 gauges the storage interval separately from request time. The
 [synchronized-write trials](../benchmarks/results/2026-11-30-kv-paired-dsync/README.md)
