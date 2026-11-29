@@ -256,9 +256,10 @@ def main():
                     raise ValueError("SQLite did not report the requested busy timeout")
                 report["cases"].append(dict(workload=workload, clients=clients, variant=variant,
                                             round=round_number, result=result, process=process))
-                if (position + 1) % len(variants) == 0:
-                    print(f"{workload} / {clients} clients / round {round_number} verified",
-                          file=sys.stderr, flush=True)
+                pairs = result["verified_after_reopen"]
+                print(f"Case {position + 1}/{len(order)} / {workload} / {clients} clients / "
+                      f"round {round_number} / {variant} exact reopen count {pairs:,}",
+                      file=sys.stderr, flush=True)
         finally:
             report["summary"] = list(summary(report["cases"]))
             json.dump(report, output, separators=(",", ":"))
