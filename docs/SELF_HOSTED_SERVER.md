@@ -1264,7 +1264,9 @@ stores closed and close them again after inactivity. Omit it or set it
 to `null` for an always-on project. The idle clock starts at the completion
 of the last operation. Active operations hold both store handles until
 their transaction result is known. The shared listener, credential table
-and idle monitor stay available while project stores are closed.
+and idle monitor stay available while project stores are closed. The idle
+monitor waits for the next deadline or a project wake. When all
+sleep-enabled projects are closed, it sleeps until a project opens.
 
 The server authenticates and authorizes an operation before it can wake a
 project. One operation opens and recovers both stores under exclusive locks,

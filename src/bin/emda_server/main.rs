@@ -9,7 +9,7 @@ mod protocol;
 mod replication;
 mod reshard;
 
-use project::{Admission, Config, HostedProjects, Project};
+use project::{Admission, Config, HostedProjects};
 use protocol::Failure;
 use rustix::event::{PollFd, PollFlags, poll};
 use rustls::crypto::aws_lc_rs;
@@ -98,29 +98,29 @@ impl Server {
         let Backend::Local(hosted) = &self.backend else {
             return Ok(());
         };
-        let Some(shortest) = hosted
-            .projects
-            .values()
-            .filter_map(Project::idle_timeout)
-            .min()
-        else {
+        let Some(reaper) = hosted.idle_reaper.clone() else {
             return Ok(());
         };
-        let interval = (shortest / 2).min(Duration::from_secs(1));
         let server = Arc::downgrade(self);
         std::thread::Builder::new()
             .name("emda-idle".into())
             .spawn(move || {
                 loop {
-                    std::thread::sleep(interval);
                     let Some(server) = server.upgrade() else {
                         break;
                     };
                     let now = Instant::now();
-                    if let Backend::Local(hosted) = &server.backend {
-                        for project in hosted.projects.values() {
-                            project.reap_idle(now);
-                        }
+                    let Backend::Local(hosted) = &server.backend else {
+                        break;
+                    };
+                    let next = hosted
+                        .projects
+                        .values()
+                        .filter_map(|p| p.reap_idle(now))
+                        .min();
+                    drop(server);
+                    if !reaper.wait(next) {
+                        break;
                     }
                 }
             })?;

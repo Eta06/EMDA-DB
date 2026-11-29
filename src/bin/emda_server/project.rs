@@ -345,6 +345,7 @@ struct CredentialProject {
 
 pub struct HostedProjects {
     pub projects: HashMap<String, Project>,
+    pub idle_reaper: Option<Arc<IdleReaper>>,
     credentials: Arc<RwLock<CredentialBook>>,
 }
 
@@ -364,6 +365,57 @@ impl HostedProjects {
         let previous = std::mem::replace(&mut *self.credentials.write(), book);
         drop(previous);
         Ok(())
+    }
+}
+
+impl Drop for HostedProjects {
+    fn drop(&mut self) {
+        if let Some(reaper) = &self.idle_reaper {
+            reaper.signal(IdleNotification::Stop);
+        }
+    }
+}
+
+#[derive(Default)]
+pub struct IdleReaper {
+    // A wake published during a scan must survive until the next wait.
+    notification: Mutex<IdleNotification>,
+    changed: Condvar,
+}
+
+#[derive(Default, PartialEq, Eq)]
+enum IdleNotification {
+    #[default]
+    Waiting,
+    Reschedule,
+    Stop,
+}
+
+impl IdleReaper {
+    fn signal(&self, notification: IdleNotification) {
+        let mut pending = self.notification.lock();
+        if *pending != IdleNotification::Stop {
+            *pending = notification;
+            self.changed.notify_one();
+        }
+    }
+
+    pub fn wait(&self, next: Option<Instant>) -> bool {
+        let mut pending = self.notification.lock();
+        while *pending == IdleNotification::Waiting {
+            if let Some(deadline) = next {
+                if self.changed.wait_until(&mut pending, deadline).timed_out() {
+                    break;
+                }
+            } else {
+                self.changed.wait(&mut pending);
+            }
+        }
+        if *pending == IdleNotification::Stop {
+            return false;
+        }
+        *pending = IdleNotification::Waiting;
+        true
     }
 }
 
@@ -454,6 +506,7 @@ struct ProjectStorage {
     store_key: Option<zeroize::Zeroizing<[u8; 32]>>,
     volume: Option<VolumeGuard>,
     idle_timeout: Option<Duration>,
+    idle_reaper: Option<Arc<IdleReaper>>,
     wake_weight: usize,
     waking: Arc<WakeScheduler>,
     state: Mutex<StorageState>,
@@ -763,6 +816,9 @@ impl ProjectStorage {
         match self.open_stores(Some(deadline)) {
             Ok(stores) => {
                 transition.finish(Lifecycle::Open(Arc::clone(&stores)));
+                if let Some(reaper) = &self.idle_reaper {
+                    reaper.signal(IdleNotification::Reschedule);
+                }
                 if Instant::now() >= deadline {
                     return Err(Failure::Timeout);
                 }
@@ -784,21 +840,25 @@ impl ProjectStorage {
         }
     }
 
-    fn reap_idle(&self, now: Instant) {
-        let Some(idle_timeout) = self.idle_timeout else {
-            return;
-        };
+    fn reap_idle(&self, now: Instant) -> Option<Instant> {
+        let idle_timeout = self.idle_timeout?;
         let mut state = self.state.lock();
-        if now.saturating_duration_since(state.last_use) < idle_timeout
-            || !matches!(&state.lifecycle, Lifecycle::Open(stores) if Arc::strong_count(stores) == 1)
-        {
-            return;
+        let Lifecycle::Open(stores) = &state.lifecycle else {
+            return None;
+        };
+        let deadline = state.last_use + idle_timeout;
+        if now < deadline {
+            return Some(deadline);
+        }
+        if Arc::strong_count(stores) != 1 {
+            return Some(now + (idle_timeout / 2).min(Duration::from_secs(1)));
         }
         let stores = std::mem::replace(&mut state.lifecycle, Lifecycle::Transitioning);
         drop(state);
         let transition = Transition::new(&self.state);
         drop(stores);
         transition.finish(Lifecycle::Closed { retry_at: None });
+        None
     }
 }
 
@@ -913,6 +973,10 @@ impl Config {
         let credentials = Arc::new(RwLock::new(book));
         let layouts = self.prepare_project_layouts()?;
         let mut opened = HashMap::new();
+        let idle_reaper = layouts
+            .iter()
+            .any(|(spec, ..)| spec.idle_timeout_ms.is_some())
+            .then(|| Arc::new(IdleReaper::default()));
         let waking = Arc::new(WakeScheduler::new(
             self.max_concurrent_wakes,
             self.max_queued_wakes,
@@ -938,6 +1002,7 @@ impl Config {
                     .transpose()?,
                 volume,
                 idle_timeout: spec.idle_timeout_ms.map(Duration::from_millis),
+                idle_reaper: spec.idle_timeout_ms.and(idle_reaper.clone()),
                 wake_weight: spec.wake_weight,
                 waking: Arc::clone(&waking),
                 state: Mutex::new(StorageState {
@@ -965,6 +1030,7 @@ impl Config {
         }
         Ok(HostedProjects {
             projects: opened,
+            idle_reaper,
             credentials,
         })
     }
@@ -1245,12 +1311,8 @@ impl Project {
         })
     }
 
-    pub fn idle_timeout(&self) -> Option<Duration> {
-        self.storage.idle_timeout
-    }
-
-    pub fn reap_idle(&self, now: Instant) {
-        self.storage.reap_idle(now);
+    pub fn reap_idle(&self, now: Instant) -> Option<Instant> {
+        self.storage.reap_idle(now)
     }
 
     pub fn execute(&self, request: Request, deadline: Instant) -> Result<Value, Failure> {
@@ -1648,7 +1710,8 @@ mod tests {
             credentials_poll_ms: None,
             projects: vec![project("alpha", 1), project("beta", 2)],
         };
-        let projects = config.open_projects().unwrap().projects;
+        let hosted = config.open_projects().unwrap();
+        let projects = &hosted.projects;
         let request = |id: &str, secret| Request {
             version: protocol::VERSION,
             project: id.into(),
@@ -1759,6 +1822,7 @@ mod tests {
             store_key: None,
             volume: None,
             idle_timeout: Some(Duration::from_millis(100)),
+            idle_reaper: Some(Arc::new(IdleReaper::default())),
             wake_weight: 1,
             waking: Arc::new(WakeScheduler::new(1, 0, 1)),
             state: Mutex::new(StorageState {
@@ -1776,6 +1840,12 @@ mod tests {
         assert!(matches!(storage.lease(deadline), Err(Failure::Busy)));
         drop(transitioning);
         let lease = storage.lease(deadline).unwrap();
+        let reaper = storage.idle_reaper.as_ref().unwrap();
+        assert!(
+            *reaper.notification.lock() == IdleNotification::Reschedule,
+            "a cold wake signals the reaper"
+        );
+        assert!(reaper.wait(Some(Instant::now())));
         let concurrent = storage.lease(deadline).unwrap();
         assert!(Arc::ptr_eq(&lease.stores, &concurrent.stores));
         std::thread::scope(|scope| {
@@ -1788,13 +1858,20 @@ mod tests {
                 });
             }
         });
-        storage.reap_idle(Instant::now() + Duration::from_secs(1));
+        let now = Instant::now() + Duration::from_secs(1);
+        assert_eq!(
+            storage.reap_idle(now),
+            Some(now + Duration::from_millis(50))
+        );
         assert!(matches!(storage.state.lock().lifecycle, Lifecycle::Open(_)));
         drop(lease);
         drop(concurrent);
-        storage.reap_idle(Instant::now());
+        assert!(storage.reap_idle(Instant::now()).is_some());
         assert!(matches!(storage.state.lock().lifecycle, Lifecycle::Open(_)));
-        storage.reap_idle(Instant::now() + Duration::from_secs(1));
+        assert_eq!(
+            storage.reap_idle(Instant::now() + Duration::from_secs(1)),
+            None
+        );
         assert!(matches!(
             storage.state.lock().lifecycle,
             Lifecycle::Closed { .. }

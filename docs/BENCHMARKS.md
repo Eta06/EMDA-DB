@@ -102,6 +102,10 @@ The [pending-key allocation comparison](../benchmarks/results/2026-11-29-commit-
 isolates an ordinary-store improvement of 1,000 fewer allocations and
 49,000 fewer requested bytes in a 1,000-row atomic insert.
 
+The [idle reaper comparison](../benchmarks/results/2026-11-29-idle-reaper/README.md)
+measures context switches, CPU and peak RSS with 128 sleeping projects
+and verifies TLS wake behavior separately.
+
 Compare SQL operations with SQLite and PostgreSQL, document operations
 with MongoDB, and key-value operations with relevant engines such as Redis
 and LMDB. Include other supported competitors where the operation and
