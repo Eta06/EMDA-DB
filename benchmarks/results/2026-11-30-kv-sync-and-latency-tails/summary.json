@@ -1,0 +1,738 @@
+{
+  "tails": [
+    {
+      "clients": 1,
+      "engine": "emda",
+      "write_p50_ns": 397497,
+      "write_p99_ns": 605924,
+      "write_p999_ns": 1005835,
+      "write_p9999_ns": 1774999,
+      "median_worst_write_ns": 859305,
+      "median_top_one_percent_fraction": 0.015613209655268924,
+      "rounds": [
+        {
+          "round": 1,
+          "top_one_percent_fraction": 0.01971565563731381,
+          "slowest_write_ns": 1228839,
+          "wall_ns": 411777377,
+          "worker_median_ns": [
+            396660.5
+          ]
+        },
+        {
+          "round": 2,
+          "top_one_percent_fraction": 0.026722954439382118,
+          "slowest_write_ns": 1774999,
+          "wall_ns": 437178899,
+          "worker_median_ns": [
+            410823.0
+          ]
+        },
+        {
+          "round": 3,
+          "top_one_percent_fraction": 0.014862419264434271,
+          "slowest_write_ns": 652924,
+          "wall_ns": 397682847,
+          "worker_median_ns": [
+            384381.5
+          ]
+        },
+        {
+          "round": 4,
+          "top_one_percent_fraction": 0.01494855045936989,
+          "slowest_write_ns": 692529,
+          "wall_ns": 415232491,
+          "worker_median_ns": [
+            401850.0
+          ]
+        },
+        {
+          "round": 5,
+          "top_one_percent_fraction": 0.015613209655268924,
+          "slowest_write_ns": 859305,
+          "wall_ns": 403332320,
+          "worker_median_ns": [
+            392031.5
+          ]
+        }
+      ]
+    },
+    {
+      "clients": 1,
+      "engine": "sqlite",
+      "write_p50_ns": 753556,
+      "write_p99_ns": 1405084,
+      "write_p999_ns": 3191305,
+      "write_p9999_ns": 38576983,
+      "median_worst_write_ns": 7485891,
+      "median_top_one_percent_fraction": 0.03504994213522262,
+      "rounds": [
+        {
+          "round": 1,
+          "top_one_percent_fraction": 0.07885805628414393,
+          "slowest_write_ns": 38576983,
+          "wall_ns": 803216649,
+          "worker_median_ns": [
+            815657.5
+          ]
+        },
+        {
+          "round": 2,
+          "top_one_percent_fraction": 0.036446540538584,
+          "slowest_write_ns": 7485891,
+          "wall_ns": 703145107,
+          "worker_median_ns": [
+            741386.5
+          ]
+        },
+        {
+          "round": 3,
+          "top_one_percent_fraction": 0.031198608221367045,
+          "slowest_write_ns": 3191305,
+          "wall_ns": 625382361,
+          "worker_median_ns": [
+            650929.0
+          ]
+        },
+        {
+          "round": 4,
+          "top_one_percent_fraction": 0.03504994213522262,
+          "slowest_write_ns": 10231005,
+          "wall_ns": 849126007,
+          "worker_median_ns": [
+            887544.0
+          ]
+        },
+        {
+          "round": 5,
+          "top_one_percent_fraction": 0.021365684573086127,
+          "slowest_write_ns": 2853872,
+          "wall_ns": 693351723,
+          "worker_median_ns": [
+            752567.5
+          ]
+        }
+      ]
+    },
+    {
+      "clients": 3,
+      "engine": "emda",
+      "write_p50_ns": 443634,
+      "write_p99_ns": 654195,
+      "write_p999_ns": 1016925,
+      "write_p9999_ns": 2492355,
+      "median_worst_write_ns": 2224555,
+      "median_top_one_percent_fraction": 0.01922609883882574,
+      "rounds": [
+        {
+          "round": 1,
+          "top_one_percent_fraction": 0.015961855573784618,
+          "slowest_write_ns": 997609,
+          "wall_ns": 418083127,
+          "worker_median_ns": [
+            403763.5,
+            405226.0,
+            404560.0
+          ]
+        },
+        {
+          "round": 2,
+          "top_one_percent_fraction": 0.020962424455002467,
+          "slowest_write_ns": 2494799,
+          "wall_ns": 431890400,
+          "worker_median_ns": [
+            416838.5,
+            417295.0,
+            417399.5
+          ]
+        },
+        {
+          "round": 3,
+          "top_one_percent_fraction": 0.014145725241480153,
+          "slowest_write_ns": 930562,
+          "wall_ns": 452684001,
+          "worker_median_ns": [
+            439456.5,
+            440804.0,
+            441119.5
+          ]
+        },
+        {
+          "round": 4,
+          "top_one_percent_fraction": 0.01922609883882574,
+          "slowest_write_ns": 2224555,
+          "wall_ns": 489128865,
+          "worker_median_ns": [
+            476197.0,
+            475655.5,
+            477604.0
+          ]
+        },
+        {
+          "round": 5,
+          "top_one_percent_fraction": 0.02164063408637665,
+          "slowest_write_ns": 2303595,
+          "wall_ns": 502643912,
+          "worker_median_ns": [
+            487773.0,
+            487457.5,
+            488279.5
+          ]
+        }
+      ]
+    },
+    {
+      "clients": 3,
+      "engine": "sqlite",
+      "write_p50_ns": 308498,
+      "write_p99_ns": 982020,
+      "write_p999_ns": 3608039,
+      "write_p9999_ns": 1131534579,
+      "median_worst_write_ns": 1031147780,
+      "median_top_one_percent_fraction": 0.5936597264087601,
+      "rounds": [
+        {
+          "round": 1,
+          "top_one_percent_fraction": 0.6051449321825737,
+          "slowest_write_ns": 1331890547,
+          "wall_ns": 1716973339,
+          "worker_median_ns": [
+            322038.0,
+            785651.0,
+            326211.0
+          ]
+        },
+        {
+          "round": 2,
+          "top_one_percent_fraction": 0.5936597264087601,
+          "slowest_write_ns": 1031147780,
+          "wall_ns": 1351970940,
+          "worker_median_ns": [
+            630365.0,
+            279662.0,
+            274337.5
+          ]
+        },
+        {
+          "round": 3,
+          "top_one_percent_fraction": 0.5828263282724943,
+          "slowest_write_ns": 935823937,
+          "wall_ns": 1291714108,
+          "worker_median_ns": [
+            647522.5,
+            287788.0,
+            283519.5
+          ]
+        },
+        {
+          "round": 4,
+          "top_one_percent_fraction": 0.576783253577305,
+          "slowest_write_ns": 931590320,
+          "wall_ns": 1246635790,
+          "worker_median_ns": [
+            273560.0,
+            603434.0,
+            284998.0
+          ]
+        },
+        {
+          "round": 5,
+          "top_one_percent_fraction": 0.6019642999086435,
+          "slowest_write_ns": 1131534579,
+          "wall_ns": 1464984363,
+          "worker_median_ns": [
+            684202.5,
+            291359.5,
+            288123.5
+          ]
+        }
+      ]
+    },
+    {
+      "clients": 16,
+      "engine": "emda",
+      "write_p50_ns": 668011,
+      "write_p99_ns": 1628490,
+      "write_p999_ns": 2700100,
+      "write_p9999_ns": 9262211,
+      "median_worst_write_ns": 7240883,
+      "median_top_one_percent_fraction": 0.029425777527370512,
+      "rounds": [
+        {
+          "round": 1,
+          "top_one_percent_fraction": 0.029425777527370512,
+          "slowest_write_ns": 7629754,
+          "wall_ns": 841853166,
+          "worker_median_ns": [
+            729985.0,
+            737754.0,
+            734558.0,
+            734894.0,
+            730406.0,
+            733707.5,
+            736361.5,
+            737603.5,
+            736982.5,
+            738115.0,
+            735676.0,
+            733721.5,
+            736045.5,
+            734397.5,
+            732939.5,
+            730606.0
+          ]
+        },
+        {
+          "round": 2,
+          "top_one_percent_fraction": 0.023804444029558686,
+          "slowest_write_ns": 2541388,
+          "wall_ns": 706887685,
+          "worker_median_ns": [
+            633105.0,
+            631963.0,
+            629674.0,
+            631696.5,
+            633190.5,
+            629734.5,
+            631251.5,
+            632764.0,
+            628612.0,
+            635830.5,
+            629663.5,
+            632579.0,
+            632489.0,
+            632859.5,
+            630505.5,
+            632303.5
+          ]
+        },
+        {
+          "round": 3,
+          "top_one_percent_fraction": 0.03343498012206735,
+          "slowest_write_ns": 9294954,
+          "wall_ns": 749181871,
+          "worker_median_ns": [
+            657406.5,
+            656450.0,
+            659224.0,
+            661905.0,
+            662130.5,
+            662336.5,
+            661314.0,
+            655217.5,
+            663032.0,
+            655843.0,
+            662325.5,
+            658142.0,
+            660982.5,
+            656990.5,
+            656494.5,
+            659505.0
+          ]
+        },
+        {
+          "round": 4,
+          "top_one_percent_fraction": 0.030272713712063016,
+          "slowest_write_ns": 5175862,
+          "wall_ns": 755064456,
+          "worker_median_ns": [
+            659334.5,
+            663063.0,
+            661950.0,
+            664765.0,
+            661073.0,
+            669098.0,
+            661959.5,
+            662035.5,
+            665542.5,
+            666108.0,
+            665572.0,
+            664590.0,
+            672014.0,
+            667596.0,
+            662841.5,
+            666468.5
+          ]
+        },
+        {
+          "round": 5,
+          "top_one_percent_fraction": 0.02941587771275079,
+          "slowest_write_ns": 7240883,
+          "wall_ns": 741392108,
+          "worker_median_ns": [
+            657662.0,
+            656319.5,
+            652728.0,
+            652652.0,
+            655402.5,
+            657562.0,
+            652507.0,
+            651676.0,
+            655458.5,
+            658889.0,
+            649506.5,
+            654771.0,
+            653769.5,
+            655137.5,
+            654551.0,
+            654090.0
+          ]
+        }
+      ]
+    },
+    {
+      "clients": 16,
+      "engine": "sqlite",
+      "write_p50_ns": 359234,
+      "write_p99_ns": 1311486,
+      "write_p999_ns": 931486018,
+      "write_p9999_ns": 6939390937,
+      "median_worst_write_ns": 7440670339,
+      "median_top_one_percent_fraction": 0.9040369975163225,
+      "rounds": [
+        {
+          "round": 1,
+          "top_one_percent_fraction": 0.9017361386752796,
+          "slowest_write_ns": 7639466547,
+          "wall_ns": 8059477872,
+          "worker_median_ns": [
+            323966.5,
+            373345.5,
+            343008.0,
+            348098.0,
+            335093.0,
+            354695.0,
+            332347.0,
+            410656.0,
+            367850.0,
+            337557.5,
+            342863.0,
+            802627.5,
+            373576.5,
+            381396.0,
+            336431.0,
+            380099.0
+          ]
+        },
+        {
+          "round": 2,
+          "top_one_percent_fraction": 0.9086189175303321,
+          "slowest_write_ns": 7339975654,
+          "wall_ns": 7736056717,
+          "worker_median_ns": [
+            389370.5,
+            368912.0,
+            490308.0,
+            337001.5,
+            336250.0,
+            319848.5,
+            368120.5,
+            338739.5,
+            417625.5,
+            370806.5,
+            311292.5,
+            294556.0,
+            389421.5,
+            388685.5,
+            374171.5,
+            341635.0
+          ]
+        },
+        {
+          "round": 3,
+          "top_one_percent_fraction": 0.906644023108282,
+          "slowest_write_ns": 6738938097,
+          "wall_ns": 7111179699,
+          "worker_median_ns": [
+            317569.5,
+            333104.5,
+            327238.0,
+            327163.0,
+            346254.0,
+            343454.0,
+            323606.0,
+            315946.5,
+            311317.0,
+            317635.5,
+            342020.5,
+            343253.0,
+            362900.5,
+            325976.5,
+            315871.0,
+            308091.5
+          ]
+        },
+        {
+          "round": 4,
+          "top_one_percent_fraction": 0.9032911856621558,
+          "slowest_write_ns": 7440670339,
+          "wall_ns": 7835443610,
+          "worker_median_ns": [
+            375479.5,
+            365986.5,
+            355361.0,
+            347400.5,
+            321156.0,
+            397647.0,
+            347401.5,
+            447402.0,
+            329216.5,
+            352821.5,
+            338825.5,
+            478761.0,
+            329753.0,
+            330989.5,
+            341605.5,
+            402110.5
+          ]
+        },
+        {
+          "round": 5,
+          "top_one_percent_fraction": 0.9040369975163225,
+          "slowest_write_ns": 7642855939,
+          "wall_ns": 8776918374,
+          "worker_median_ns": [
+            390063.0,
+            943756.5,
+            356949.5,
+            380855.0,
+            342281.5,
+            474563.5,
+            466909.5,
+            376352.0,
+            377674.0,
+            367669.5,
+            391585.0,
+            471808.5,
+            378384.5,
+            367284.0,
+            410126.5,
+            407005.0
+          ]
+        }
+      ]
+    }
+  ],
+  "sync_traces": [
+    {
+      "sync_pairs": {
+        "groups": 128,
+        "overlapping": 128,
+        "log_started_after_boundary_p50_us": 17.2
+      },
+      "clients": 1,
+      "engine": "emda",
+      "exact_pairs": 128,
+      "events": {
+        "fdatasync commit.boundary": {
+          "count": 128,
+          "p50_us": 531.0,
+          "total_seconds": 0.07091799999999998
+        },
+        "fdatasync records.preallocated": {
+          "count": 128,
+          "p50_us": 426.0,
+          "total_seconds": 0.056899000000000026
+        },
+        "fsync commit.boundary": {
+          "count": 1,
+          "p50_us": 1155.0,
+          "total_seconds": 0.001155
+        },
+        "fsync commit.state": {
+          "count": 1,
+          "p50_us": 1208.0,
+          "total_seconds": 0.001208
+        },
+        "fsync kv": {
+          "count": 3,
+          "p50_us": 706.0,
+          "total_seconds": 0.001806
+        },
+        "fsync other": {
+          "count": 12,
+          "p50_us": 20.5,
+          "total_seconds": 0.00029900000000000006
+        },
+        "fsync records.preallocated": {
+          "count": 1,
+          "p50_us": 4882.0,
+          "total_seconds": 0.004882
+        }
+      }
+    },
+    {
+      "sync_pairs": null,
+      "clients": 1,
+      "engine": "sqlite",
+      "exact_pairs": 128,
+      "events": {
+        "fsync kv": {
+          "count": 2,
+          "p50_us": 1117.0,
+          "total_seconds": 0.002234
+        },
+        "fsync kv-wal": {
+          "count": 131,
+          "p50_us": 884.0,
+          "total_seconds": 0.11860800000000005
+        },
+        "fsync other": {
+          "count": 5,
+          "p50_us": 37.0,
+          "total_seconds": 0.001975
+        }
+      }
+    },
+    {
+      "sync_pairs": {
+        "groups": 143,
+        "overlapping": 143,
+        "log_started_after_boundary_p50_us": 16.9
+      },
+      "clients": 3,
+      "engine": "emda",
+      "exact_pairs": 384,
+      "events": {
+        "fdatasync commit.boundary": {
+          "count": 143,
+          "p50_us": 417.0,
+          "total_seconds": 0.05896399999999997
+        },
+        "fdatasync records.preallocated": {
+          "count": 143,
+          "p50_us": 353.0,
+          "total_seconds": 0.052785000000000006
+        },
+        "fsync commit.boundary": {
+          "count": 1,
+          "p50_us": 829.0,
+          "total_seconds": 0.000829
+        },
+        "fsync commit.state": {
+          "count": 1,
+          "p50_us": 689.0,
+          "total_seconds": 0.000689
+        },
+        "fsync kv": {
+          "count": 3,
+          "p50_us": 608.0,
+          "total_seconds": 0.002767
+        },
+        "fsync other": {
+          "count": 12,
+          "p50_us": 19.5,
+          "total_seconds": 0.000237
+        },
+        "fsync records.preallocated": {
+          "count": 1,
+          "p50_us": 2013.0,
+          "total_seconds": 0.002013
+        }
+      }
+    },
+    {
+      "sync_pairs": null,
+      "clients": 3,
+      "engine": "sqlite",
+      "exact_pairs": 384,
+      "events": {
+        "clock_nanosleep": {
+          "count": 28,
+          "p50_us": 20136.0,
+          "total_seconds": 0.7613899999999999
+        },
+        "fsync kv": {
+          "count": 2,
+          "p50_us": 863.5,
+          "total_seconds": 0.0017269999999999998
+        },
+        "fsync kv-wal": {
+          "count": 387,
+          "p50_us": 902.0,
+          "total_seconds": 0.36876900000000007
+        },
+        "fsync other": {
+          "count": 7,
+          "p50_us": 27.0,
+          "total_seconds": 0.001812
+        }
+      }
+    },
+    {
+      "sync_pairs": {
+        "groups": 225,
+        "overlapping": 225,
+        "log_started_after_boundary_p50_us": 19.1
+      },
+      "clients": 16,
+      "engine": "emda",
+      "exact_pairs": 2048,
+      "events": {
+        "fdatasync commit.boundary": {
+          "count": 225,
+          "p50_us": 511.0,
+          "total_seconds": 0.119271
+        },
+        "fdatasync records.preallocated": {
+          "count": 225,
+          "p50_us": 433.0,
+          "total_seconds": 0.10355599999999995
+        },
+        "fsync commit.boundary": {
+          "count": 1,
+          "p50_us": 803.0,
+          "total_seconds": 0.000803
+        },
+        "fsync commit.state": {
+          "count": 1,
+          "p50_us": 753.0,
+          "total_seconds": 0.000753
+        },
+        "fsync kv": {
+          "count": 3,
+          "p50_us": 668.0,
+          "total_seconds": 0.0015539999999999998
+        },
+        "fsync other": {
+          "count": 12,
+          "p50_us": 20.0,
+          "total_seconds": 0.000264
+        },
+        "fsync records.preallocated": {
+          "count": 1,
+          "p50_us": 2012.0,
+          "total_seconds": 0.002012
+        }
+      }
+    },
+    {
+      "sync_pairs": null,
+      "clients": 16,
+      "engine": "sqlite",
+      "exact_pairs": 2048,
+      "events": {
+        "clock_nanosleep": {
+          "count": 1367,
+          "p50_us": 10199.0,
+          "total_seconds": 38.03431300000002
+        },
+        "fsync kv": {
+          "count": 110,
+          "p50_us": 910.0,
+          "total_seconds": 0.10605299999999997
+        },
+        "fsync kv-wal": {
+          "count": 2184,
+          "p50_us": 813.0,
+          "total_seconds": 1.7121870000000017
+        },
+        "fsync other": {
+          "count": 20,
+          "p50_us": 31.0,
+          "total_seconds": 0.003912
+        }
+      }
+    }
+  ]
+}
