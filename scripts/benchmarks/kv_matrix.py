@@ -93,6 +93,48 @@ def summary(cases):
         )
 
 
+def case_order(workloads, counts, rounds, variants):
+    for workload_index, workload in enumerate(workloads):
+        for client_index, clients in enumerate(counts):
+            for index in range(rounds):
+                offset = (workload_index + client_index + index) % len(variants)
+                for variant in variants[offset:] + variants[:offset]:
+                    yield [workload, clients, index + 1, variant]
+
+
+def load_verified_prefix(path, report, dimensions, engines):
+    raw = path.read_bytes()
+    previous = json.loads(raw)
+    # Runtime limits may change on retry. The SQLite lock wait is part of a
+    # measured request and remains part of the comparison settings.
+    excluded = {"cases", "summary", "case_timeout_seconds", "case_order", "resumed_from_sha256"}
+    current_settings = {key: value for key, value in report.items() if key not in excluded}
+    old_settings = {key: value for key, value in previous.items() if key not in excluded}
+    if old_settings != current_settings:
+        raise ValueError("Prior matrix engine revisions or fixture settings differ")
+    if "case_order" in previous and previous["case_order"] != report["case_order"]:
+        raise ValueError("Prior matrix case order differs")
+    existing = previous["cases"]
+    prior_order = [[case[key] for key in ("workload", "clients", "round", "variant")] for case in existing]
+    if prior_order != report["case_order"][:len(existing)]:
+        raise ValueError("Prior matrix cases are not a prefix of the requested rotation")
+    for case in existing:
+        work = case["workload"]
+        requests, batch = dimensions[work]
+        engine, _ = engines[case["variant"]]
+        result = case["result"]
+        validate(result, engine, case["clients"], requests, batch, work == "mixed", report["versions"])
+        sqlite_timeout = report["sqlite_busy_timeout_seconds"]
+        if (engine == "sqlite" and sqlite_timeout is not None
+                and result.get("sqlite_busy_timeout_seconds") != sqlite_timeout):
+            raise ValueError("Prior SQLite case used a different busy timeout")
+        cpu_seconds = case["process"]["cpu_seconds"]
+        if type(cpu_seconds) not in (float, int) or not math.isfinite(cpu_seconds) or cpu_seconds < 0:
+            raise ValueError("Prior matrix case has invalid process CPU time")
+    report["resumed_from_sha256"] = hashlib.sha256(raw).hexdigest()
+    return existing
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", required=True, type=Path)
@@ -101,6 +143,8 @@ def main():
     parser.add_argument("--candidate-preallocated", action="store_true")
     parser.add_argument("--directory", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
+    parser.add_argument("--resume-from", type=Path,
+                        help="reuse the verified prefix of a prior partial matrix")
     parser.add_argument("--revision", required=True)
     parser.add_argument("--candidate-revision")
     parser.add_argument("--clients", nargs="+", type=int, choices=(1, 3, 8, 16), default=(1, 3, 16))
@@ -160,6 +204,8 @@ def main():
         candidate = args.candidate.resolve(strict=True)
         variants.append(("candidate", "emda", candidate))
         binaries["candidate"] = (candidate, args.candidate_revision)
+    engines = {variant: (engine, executable) for variant, engine, executable in variants}
+    order = list(case_order(args.workloads, args.clients, args.rounds, list(engines)))
     report = dict(
         platform=platform.platform(),
         filesystem=subprocess.check_output(["findmnt", "-T", str(fixture), "-n", "-o", "FSTYPE"], text=True).strip(),
@@ -172,44 +218,47 @@ def main():
         scale_requests_per_client=args.scale_requests_per_client,
         case_timeout_seconds=args.case_timeout,
         sqlite_busy_timeout_seconds=args.sqlite_busy_timeout,
+        case_order=order,
     )
+    if args.resume_from:
+        report["cases"] = load_verified_prefix(args.resume_from, report, dimensions, engines)
+        print(f"Preserved {len(report['cases'])} verified cases", file=sys.stderr, flush=True)
     with args.output.open("x") as output:
         try:
-            for workload_index, workload in enumerate(args.workloads):
+            for position in range(len(report["cases"]), len(order)):
+                workload, clients, round_number, variant = order[position]
+                engine, executable = engines[variant]
                 requests, batch = dimensions[workload]
                 scaled = args.scale_requests_per_client is not None and workload != "single"
-                for client_index, clients in enumerate(args.clients):
-                    for round_index in range(args.rounds):
-                        offset = (workload_index + client_index + round_index) % len(variants)
-                        for variant, engine, executable in variants[offset:] + variants[:offset]:
-                            if executable:
-                                command = [str(executable), engine]
-                            else:
-                                command = [sys.executable, "-m", "scripts.benchmarks.durable_kv_write", engine, str(fixture)]
-                            command.extend(map(str, (clients, requests, batch)))
-                            if engine == "redis":
-                                command.extend(["--redis-image", args.redis_image, "--server-cpus", args.server_cpus])
-                            if engine == "lmdb":
-                                command.extend(["--lmdb-series", versions["lmdb"].split(".")[0]])
-                            if workload == "mixed":
-                                command.append("--read-after-write")
-                            if ((variant == "candidate" and args.candidate_preallocated)
-                                    or (variant == "emda" and args.baseline_preallocated)):
-                                command.append("--preallocated")
-                            if scaled:
-                                command.append("--scale")
-                            sqlite_timeout = args.sqlite_busy_timeout if engine == "sqlite" else None
-                            environment = None if sqlite_timeout is None else {
-                                "EMDA_BENCH_SQLITE_BUSY_TIMEOUT_SECONDS": str(sqlite_timeout),
-                            }
-                            result, process = run_case(command, fixture, args.case_timeout, environment)
-                            validate(result, engine, clients, requests, batch, workload == "mixed", versions)
-                            if sqlite_timeout is not None and result.get("sqlite_busy_timeout_seconds") != sqlite_timeout:
-                                raise ValueError("SQLite did not report the requested busy timeout")
-                            report["cases"].append(dict(workload=workload, clients=clients, variant=variant,
-                                                        round=round_index + 1, result=result, process=process))
-                        print(f"{workload} / {clients} clients / round {round_index + 1} verified",
-                              file=sys.stderr, flush=True)
+                if executable:
+                    command = [str(executable), engine]
+                else:
+                    command = [sys.executable, "-m", "scripts.benchmarks.durable_kv_write", engine, str(fixture)]
+                command.extend(map(str, (clients, requests, batch)))
+                if engine == "redis":
+                    command.extend(["--redis-image", args.redis_image, "--server-cpus", args.server_cpus])
+                if engine == "lmdb":
+                    command.extend(["--lmdb-series", versions["lmdb"].split(".")[0]])
+                if workload == "mixed":
+                    command.append("--read-after-write")
+                if ((variant == "candidate" and args.candidate_preallocated)
+                        or (variant == "emda" and args.baseline_preallocated)):
+                    command.append("--preallocated")
+                if scaled:
+                    command.append("--scale")
+                sqlite_timeout = args.sqlite_busy_timeout if engine == "sqlite" else None
+                environment = None if sqlite_timeout is None else {
+                    "EMDA_BENCH_SQLITE_BUSY_TIMEOUT_SECONDS": str(sqlite_timeout),
+                }
+                result, process = run_case(command, fixture, args.case_timeout, environment)
+                validate(result, engine, clients, requests, batch, workload == "mixed", versions)
+                if sqlite_timeout is not None and result.get("sqlite_busy_timeout_seconds") != sqlite_timeout:
+                    raise ValueError("SQLite did not report the requested busy timeout")
+                report["cases"].append(dict(workload=workload, clients=clients, variant=variant,
+                                            round=round_number, result=result, process=process))
+                if (position + 1) % len(variants) == 0:
+                    print(f"{workload} / {clients} clients / round {round_number} verified",
+                          file=sys.stderr, flush=True)
         finally:
             report["summary"] = list(summary(report["cases"]))
             json.dump(report, output, separators=(",", ":"))

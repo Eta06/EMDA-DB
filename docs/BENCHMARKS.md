@@ -52,6 +52,13 @@ its 2 MiB creation reserve and uses a larger ceiling sized from the
 fixture. File growth during the workload is part of the timed window.
 The maximum fixture size is 20 million keys per case.
 
+After a controlled failure, pass the partial report to `--resume-from`
+and choose a fresh `--output` path. The driver revalidates the
+completed prefix against the binary fingerprints, benchmark settings,
+case order and exact reopen counts before running the remaining cases.
+You can raise `--case-timeout` for the retry. Keep the SQLite lock wait
+and other measured settings consistent.
+
 ## Competitor benchmark records
 
 Keep every competitor speed-test attempt, including warmups when the
