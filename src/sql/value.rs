@@ -408,9 +408,9 @@ pub(crate) fn encode_i64_pk_bytes(n: i64, buf: &mut [u8; 18]) {
     fn hex_octets(word: u32) -> [u8; 8] {
         // Spread eight nibbles into separate bytes, most significant first.
         let digits = u64::from(word);
-        let digits = (digits | digits << 16) & 0x0000_ffff_0000_ffff;
-        let digits = (digits | digits << 8) & 0x00ff_00ff_00ff_00ff;
-        let digits = (digits | digits << 4) & 0x0f0f_0f0f_0f0f_0f0f;
+        let digits = (digits | (digits << 16)) & 0x0000_ffff_0000_ffff;
+        let digits = (digits | (digits << 8)) & 0x00ff_00ff_00ff_00ff;
+        let digits = (digits | (digits << 4)) & 0x0f0f_0f0f_0f0f_0f0f;
         // Adding six sets bit four only for digits 10 through 15.
         let letters = ((digits + 0x0606_0606_0606_0606) >> 4) & 0x0101_0101_0101_0101;
         (digits + 0x3030_3030_3030_3030 + letters * u64::from(b'a' - b'0' - 10)).to_be_bytes()
