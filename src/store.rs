@@ -187,9 +187,10 @@ impl Store {
                 "invalid preallocated log size limits",
             ));
         }
-        let store = Self::open_using(path.as_ref(), |path, initialize| {
+        let mut store = Self::open_using(path.as_ref(), |path, initialize| {
             Log::open_preallocated(path, initialize, initial_log_bytes, max_log_bytes)
         })?;
+        store.commits.enable_ready_collection();
         Self::set_open_limits(store, Some(max_log_bytes), None, None)
     }
 

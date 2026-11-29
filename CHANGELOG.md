@@ -11,6 +11,8 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 ### Changed
 
+- Wake the preallocated log's group leader when the expected small writes
+  arrive. See the [matched benchmark and repeat controls](benchmarks/results/2026-11-29-preallocated-ready-wake/README.md).
 - Collect small concurrent single-key writes into fewer synchronization
   rounds on Linux, preserving the existing log format and acknowledgement
   order. See the [matched KV benchmark](benchmarks/results/2026-11-29-v3-small-write-collection/README.md).

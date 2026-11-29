@@ -94,6 +94,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", required=True, type=Path)
     parser.add_argument("--candidate", type=Path)
+    parser.add_argument("--baseline-preallocated", action="store_true")
     parser.add_argument("--candidate-preallocated", action="store_true")
     parser.add_argument("--directory", required=True, type=Path)
     parser.add_argument("--output", required=True, type=Path)
@@ -138,6 +139,7 @@ def main():
                   for name, (path, revision) in binaries.items()},
         client_cpus=sorted(client_cpus), server_cpus=sorted(server_cpus),
         versions=versions, redis_image=args.redis_image, cases=[],
+        baseline_preallocated=args.baseline_preallocated,
         candidate_preallocated=args.candidate_preallocated,
     )
     with args.output.open("x") as output:
@@ -159,7 +161,8 @@ def main():
                                 command.extend(["--lmdb-series", versions["lmdb"].split(".")[0]])
                             if workload == "mixed":
                                 command.append("--read-after-write")
-                            if variant == "candidate" and args.candidate_preallocated:
+                            if ((variant == "candidate" and args.candidate_preallocated)
+                                    or (variant == "emda" and args.baseline_preallocated)):
                                 command.append("--preallocated")
                             result, process = run_case(command, fixture)
                             validate(result, engine, clients, requests, batch, workload == "mixed", versions)

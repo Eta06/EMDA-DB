@@ -30,6 +30,8 @@ const LEADER_RECHECK_INTERVAL: Duration = Duration::from_millis(10);
 const SMALL_RECORD_BYTES: usize = 4096;
 #[cfg(target_os = "linux")]
 const GROUP_COLLECTION_DELAY: Duration = Duration::from_micros(5);
+#[cfg(target_os = "linux")]
+const PREALLOCATED_COLLECTION_DELAY: Duration = Duration::from_micros(25);
 
 /// Process-local group-commit admission state for one ordinary store.
 ///
@@ -205,7 +207,9 @@ struct State {
     max_records: usize,
     active: bool,
     #[cfg(target_os = "linux")]
-    previous_group_was_small_writes: bool,
+    previous_small_group: usize,
+    #[cfg(target_os = "linux")]
+    collecting: bool,
     active_completions: Vec<Arc<Completion>>,
     failure: Option<Failure>,
     pending: BTreeMap<Vec<u8>, QueuedKey>,
@@ -216,6 +220,10 @@ struct State {
 pub(super) struct Coordinator {
     state: Mutex<State>,
     admission_changed: Condvar,
+    #[cfg(target_os = "linux")]
+    collection_changed: Condvar,
+    #[cfg(target_os = "linux")]
+    wake_collection_when_ready: bool,
     // Notified whenever pending writes are published.
     pending_changed: Condvar,
     failed: AtomicBool,
@@ -244,13 +252,19 @@ impl Coordinator {
                 max_records,
                 active: false,
                 #[cfg(target_os = "linux")]
-                previous_group_was_small_writes: false,
+                previous_small_group: 0,
+                #[cfg(target_os = "linux")]
+                collecting: false,
                 active_completions: Vec::new(),
                 failure: None,
                 pending: BTreeMap::new(),
                 projected_keys: None,
             }),
             admission_changed: Condvar::new(),
+            #[cfg(target_os = "linux")]
+            collection_changed: Condvar::new(),
+            #[cfg(target_os = "linux")]
+            wake_collection_when_ready: false,
             pending_changed: Condvar::new(),
             failed: AtomicBool::new(false),
             #[cfg(test)]
@@ -258,6 +272,11 @@ impl Coordinator {
             #[cfg(test)]
             sync_hook: Mutex::new(None),
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn enable_ready_collection(&mut self) {
+        self.wake_collection_when_ready = true;
     }
 
     #[cfg(test)]
@@ -411,6 +430,8 @@ impl Coordinator {
             entry.completion.changed.notify_one();
         }
         self.admission_changed.notify_all();
+        #[cfg(target_os = "linux")]
+        self.collection_changed.notify_one();
     }
 
     /// Waits while `blocked` holds for the pending writes, for example while
@@ -629,7 +650,16 @@ impl Coordinator {
             pending.writes += 1;
             pending.present = present;
         }
+        #[cfg(target_os = "linux")]
+        let end_collection = state.collecting
+            && (state.queue.len() + 1 >= state.previous_small_group
+                || !entry.is_small_single_write());
         state.queue.push_back(entry);
+        #[cfg(target_os = "linux")]
+        if end_collection {
+            state.collecting = false;
+            self.collection_changed.notify_one();
+        }
         reservation.active = false;
         // Still under the queue mutex, so no later record can be queued
         // ahead of this one.
@@ -645,21 +675,36 @@ impl Coordinator {
                 // Only one leader writes the log.
                 state.active = true;
                 #[cfg(target_os = "linux")]
-                if state.previous_group_was_small_writes
+                if state.previous_small_group > 1
                     && state.queue.len() < MAX_BATCH_RECORDS
                     && state.queue.iter().all(Entry::is_small_single_write)
                 {
-                    // Let small writes from recently woken clients join the
-                    // next sync. Keep the leader reservation and release the
-                    // mutex so they can queue.
-                    drop(state);
-                    let mut collecting = Leader {
-                        coordinator: self,
-                        active: true,
-                    };
-                    std::thread::sleep(GROUP_COLLECTION_DELAY);
-                    state = self.lock()?;
-                    collecting.active = false;
+                    if self.wake_collection_when_ready {
+                        if state.queue.len() < state.previous_small_group {
+                            state.collecting = true;
+                            state = self
+                                .collection_changed
+                                .wait_timeout_while(state, PREALLOCATED_COLLECTION_DELAY, |state| {
+                                    state.collecting && !self.failed()
+                                })
+                                .map_err(|poison| {
+                                    self.failed.store(true, Ordering::Release);
+                                    self.notify_failed(&poison.into_inner().0);
+                                    io::Error::other("write coordinator poisoned during collection")
+                                })?
+                                .0;
+                            state.collecting = false;
+                        }
+                    } else {
+                        drop(state);
+                        let mut collecting = Leader {
+                            coordinator: self,
+                            active: true,
+                        };
+                        std::thread::sleep(GROUP_COLLECTION_DELAY);
+                        state = self.lock()?;
+                        collecting.active = false;
+                    }
                     if self.failed() {
                         return Err(Self::failure(&state).into());
                     }
@@ -668,8 +713,11 @@ impl Coordinator {
                 let batch: Vec<_> = state.queue.drain(..ready).collect();
                 #[cfg(target_os = "linux")]
                 {
-                    state.previous_group_was_small_writes =
-                        batch.len() > 1 && batch.iter().all(Entry::is_small_single_write);
+                    state.previous_small_group = if batch.iter().all(Entry::is_small_single_write) {
+                        batch.len()
+                    } else {
+                        0
+                    };
                 }
                 // Track in-flight waiters as well as the queued ones so a
                 // sync failure or leader panic can wake both sets.
@@ -816,6 +864,19 @@ impl Coordinator {
         let bytes = batch.iter().map(|entry| entry.encoded.len()).sum::<usize>();
         state.buffered_bytes -= bytes;
         state.buffered_records -= batch.len();
+        #[cfg(target_os = "linux")]
+        if self.wake_collection_when_ready
+            && state.previous_small_group > 0
+            && state
+                .queue
+                .iter()
+                .take(MAX_BATCH_RECORDS)
+                .all(Entry::is_small_single_write)
+        {
+            // Queued requests and this group were both live during the sync.
+            // Use their total to avoid releasing the next group too early.
+            state.previous_small_group = (batch.len() + state.queue.len()).min(MAX_BATCH_RECORDS);
+        }
         // Wake completed requests individually and invite the queue head to
         // lead the next batch. Timed rechecks let other writers take over if
         // that head is delayed; this is not a latency or fairness guarantee.
