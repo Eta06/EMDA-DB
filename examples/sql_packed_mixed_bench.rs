@@ -14,6 +14,7 @@ const UPDATE: &str = "UPDATE events SET val=? WHERE id=?";
 const FILTER: &str = "SELECT COUNT(*), SUM(val) FROM events WHERE active=TRUE";
 const KEY: [u8; 32] = [53; 32];
 const READERS: usize = 4;
+const CONCURRENT_ROWS: i64 = 15_000;
 const WAVES: i64 = 72;
 const CHANGES_PER_WAVE: i64 = 32;
 
@@ -41,6 +42,7 @@ fn main() {
 fn emda(root: &Path, mode: &str) {
     let packed = mode.starts_with("packed");
     let concurrent = mode.ends_with("-concurrent");
+    let row_count = if concurrent { CONCURRENT_ROWS } else { ROWS };
     let path = root.join("store");
     let projection = root.join("events.pack");
     let store = Store::open(&path).unwrap();
@@ -50,7 +52,7 @@ fn emda(root: &Path, mode: &str) {
         &[],
     )
     .unwrap();
-    for base in (0..ROWS).step_by(250) {
+    for base in (0..row_count).step_by(250) {
         let rows = (base..base + 250)
             .map(|id| {
                 let value = if concurrent { 0 } else { id % 1024 };
@@ -79,7 +81,7 @@ fn emda(root: &Path, mode: &str) {
         }
         assert_eq!(
             query_emda(&db, &db.prepare(FILTER).unwrap()),
-            (ROWS / 5, WAVES * CHANGES_PER_WAVE),
+            (CONCURRENT_ROWS / 5, WAVES * CHANGES_PER_WAVE),
         );
         println!(
             "{}",
@@ -173,7 +175,7 @@ fn concurrent_waves(db: &SqlDatabase<'_>, projection: Option<&Path>) -> Vec<Wave
                     rows: CHANGES_PER_WAVE as usize
                 }
             );
-            let expected = (ROWS / 5, (wave + 1) * CHANGES_PER_WAVE);
+            let expected = (CONCURRENT_ROWS / 5, (wave + 1) * CHANGES_PER_WAVE);
             let begin = Barrier::new(READERS);
             let reads_us = std::thread::scope(|scope| {
                 let readers = std::array::from_fn::<_, READERS, _>(|_| {
