@@ -1,0 +1,147 @@
+"""Durable KV requests through Redis or LMDB, with full reopen checks."""
+
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+import json
+from pathlib import Path
+import tempfile
+from threading import Barrier
+import time
+
+from .document_contention import resources, server_scope
+from .services import LocalService
+
+
+def entry(index):
+    key = index.to_bytes(8, "big")
+    return key, key + b"x" * 56
+
+
+def drive(clients, requests, batch, writers, scope=None):
+    gate = Barrier(clients + 1, timeout=15)
+
+    def worker(index):
+        write = writers[index]
+        offset = index * requests * batch
+        entries = [entry(i) for i in range(offset, offset + requests * batch)]
+        samples = []
+        gate.wait()
+        for start in range(0, len(entries), batch):
+            begin = time.perf_counter_ns()
+            write(entries[start:start + batch])
+            samples.append(time.perf_counter_ns() - begin)
+        return samples
+
+    with ThreadPoolExecutor(clients) as pool:
+        handles = [pool.submit(worker, i) for i in range(clients)]
+        before = resources(scope)
+        begin = time.perf_counter_ns()
+        gate.wait()
+        samples = [handle.result() for handle in handles]
+        elapsed = time.perf_counter_ns() - begin
+        after = resources(scope)
+    return {"wall_ns": elapsed, "samples_ns": samples,
+            "resources_before": before, "resources_after": after}
+
+
+def run_redis(args):
+    from contextlib import ExitStack
+    import redis
+    from redis.backoff import NoBackoff
+    from redis.retry import Retry
+
+    service = LocalService("redis", args.directory, args.server_cpus, image=args.redis_image)
+
+    def connect():
+        return redis.Redis(host="127.0.0.1", port=service.port, socket_timeout=15,
+                           socket_connect_timeout=5, retry=Retry(NoBackoff(), 0))
+
+    def writer(client):
+        def write(entries):
+            if len(entries) == 1:
+                ok = client.set(*entries[0])
+            else:
+                ok = client.mset(dict(entries))
+            if ok is not True:
+                raise ValueError("Redis did not acknowledge the request")
+        return write
+
+    try:
+        service.start()
+        with ExitStack() as stack:
+            clients = [stack.enter_context(connect()) for _ in range(args.clients)]
+            settings = clients[0].config_get("appendonly", "appendfsync", "no-appendfsync-on-rewrite")
+            if settings != {"appendonly": "yes", "appendfsync": "always", "no-appendfsync-on-rewrite": "no"}:
+                raise ValueError(f"Redis durability settings differ: {settings}")
+            for client in clients:
+                client.ping()
+            version = clients[0].info("server")["redis_version"]
+            idle = clients[0].info("memory")["used_memory_rss"]
+            totals = drive(args.clients, args.requests, args.batch,
+                           [writer(client) for client in clients], server_scope(service))
+            totals.update(settings=settings, engine_version=version, driver_version=redis.__version__,
+                          server_idle_reported_rss=idle, service=service.metadata())
+        service.stop()
+        service.start()
+        count = args.clients * args.requests * args.batch
+        with connect() as reopened:
+            expected = [entry(i) for i in range(count)]
+            if reopened.dbsize() != count or reopened.mget([key for key, _ in expected]) != [
+                    value for _, value in expected]:
+                raise ValueError("Redis reopen differs from the fixture")
+        return totals
+    finally:
+        service.close()
+
+
+def run_lmdb(args):
+    import lmdb
+
+    def open_env(directory):
+        return lmdb.open(directory, map_size=32 * 1024 * 1024, sync=True, metasync=True,
+                         writemap=False, map_async=False)
+
+    with tempfile.TemporaryDirectory(prefix="lmdb-kv-", dir=args.directory) as directory:
+        env = open_env(directory)
+        try:
+            def write(entries):
+                with env.begin(write=True) as tx:
+                    for key, value in entries:
+                        if not tx.put(key, value, overwrite=False):
+                            raise ValueError("LMDB refused a unique key")
+
+            totals = drive(args.clients, args.requests, args.batch, [write] * args.clients)
+            totals.update(settings=env.flags(), engine_version=lmdb.version(),
+                          driver_version=lmdb.__version__)
+        finally:
+            env.close()
+        with open_env(directory) as reopened:
+            count = args.clients * args.requests * args.batch
+            with reopened.begin() as tx:
+                if tx.stat()["entries"] != count or any(
+                        tx.get(key) != value for key, value in map(entry, range(count))):
+                    raise ValueError("LMDB reopen differs from the fixture")
+    return totals
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("engine", choices=("redis", "lmdb"))
+    parser.add_argument("directory", type=Path)
+    parser.add_argument("clients", type=int, choices=(1, 3))
+    parser.add_argument("requests", type=int)
+    parser.add_argument("batch", type=int)
+    parser.add_argument("--server-cpus", default="2-3")
+    parser.add_argument("--redis-image", default="redis:8.12.0")
+    args = parser.parse_args()
+    args.directory = args.directory.resolve(strict=True)
+    if (args.requests, args.batch) not in ((1, 1), (1000, 1), (1, 1000)):
+        parser.error("unsupported request dimensions")
+    result = run_redis(args) if args.engine == "redis" else run_lmdb(args)
+    print(json.dumps(dict(result, engine=args.engine, clients=args.clients,
+                          requests_per_client=args.requests, keys_per_request=args.batch,
+                          verified_after_reopen=args.clients * args.requests * args.batch)))
+
+
+if __name__ == "__main__":
+    main()

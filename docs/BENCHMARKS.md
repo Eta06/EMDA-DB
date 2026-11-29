@@ -120,6 +120,11 @@ runs 1,000 durable replacements and indexed reads per client against
 MongoDB 9.0.8, PostgreSQL 19.0 and embedded controls on the Pi. It also
 records the separate Mac allocation trial for document key reuse.
 
+The [durable key-value matrix](../benchmarks/results/2026-11-29-durable-kv-matrix/README.md)
+compares EMDA, SQLite, LMDB and Redis 8.12.0 on the Pi for singleton,
+1,000-commit and 1,000-key atomic workloads. It includes reopen checks,
+client and server CPU, and a separate single-record append trial.
+
 The [pending-key allocation comparison](../benchmarks/results/2026-11-29-commit-pending-keys/README.md)
 isolates an ordinary-store improvement of 1,000 fewer allocations and
 49,000 fewer requested bytes in a 1,000-row atomic insert.

@@ -1333,12 +1333,12 @@ impl Log {
 
     pub(crate) fn append_batch_unsynced<'a>(
         &self,
-        records: impl ExactSizeIterator<Item = AppendRecord<'a>>,
+        mut records: impl ExactSizeIterator<Item = AppendRecord<'a>>,
     ) -> io::Result<Vec<ValueLocation>> {
         let mut offset = self.checked_append_offset()?;
-        let mut locations = Vec::with_capacity(records.len());
-        let mut buffers = Vec::with_capacity(records.len());
-        for record in records {
+        let count = records.len();
+        let mut locations = Vec::with_capacity(count);
+        let mut locate = |record: &AppendRecord<'_>| {
             let value_offset = offset
                 .checked_add(HEADER_SIZE as u64)
                 .and_then(|value| value.checked_add(record.key_len as u64))
@@ -1346,18 +1346,24 @@ impl Log {
             offset = offset
                 .checked_add(record.encoded.len() as u64)
                 .ok_or_else(|| io::Error::other("log offset overflow"))?;
-            locations.push(ValueLocation {
+            Ok::<_, io::Error>(ValueLocation {
                 offset: value_offset,
                 length: record.value_len,
                 checksum: record.checksum,
-            });
+            })
+        };
+        if count == 1 {
+            let record = records.next().expect("exact-size iterator with one record");
+            locations.push(locate(&record)?);
+            self.file.append_all(record.encoded)?;
+            return Ok(locations);
+        }
+        let mut buffers = Vec::with_capacity(count);
+        for record in records {
+            locations.push(locate(&record)?);
             buffers.push(IoSlice::new(record.encoded));
         }
-        if buffers.len() == 1 {
-            self.file.append_all(&buffers[0])?;
-        } else {
-            self.file.append_vectored(&mut buffers)?;
-        }
+        self.file.append_vectored(&mut buffers)?;
         Ok(locations)
     }
 

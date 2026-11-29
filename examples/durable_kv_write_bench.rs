@@ -1,0 +1,182 @@
+//! Matched durable key-value writes, with verified reopen.
+use database_engine::{BatchOperation, Store};
+use rusqlite::{Connection, params};
+use serde_json::json;
+use std::path::Path;
+use std::sync::Barrier;
+use std::thread;
+use std::time::{Duration, Instant};
+
+type Entry = ([u8; 8], [u8; 64]);
+type Timing = (u128, Vec<Vec<u128>>);
+
+fn entry(index: usize) -> Entry {
+    let key = (index as u64).to_be_bytes();
+    let mut value = [b'x'; 64];
+    value[..8].copy_from_slice(&key);
+    (key, value)
+}
+
+fn sample(
+    clients: usize,
+    requests: usize,
+    batch: usize,
+    write: impl Fn(usize, &Barrier, &Barrier, &[Entry]) -> Vec<u128> + Sync,
+) -> Timing {
+    let ready = Barrier::new(clients + 1);
+    let start = Barrier::new(clients + 1);
+    thread::scope(|scope| {
+        let handles: Vec<_> = (0..clients)
+            .map(|client| {
+                let per_client = requests * batch;
+                let (ready, start, write) = (&ready, &start, &write);
+                scope.spawn(move || {
+                    let begin = client * per_client;
+                    let entries: Vec<Entry> = (begin..begin + per_client).map(entry).collect();
+                    write(batch, ready, start, &entries)
+                })
+            })
+            .collect();
+        ready.wait();
+        let begin = Instant::now();
+        start.wait();
+        let samples = handles
+            .into_iter()
+            .map(|handle| handle.join().unwrap())
+            .collect();
+        (begin.elapsed().as_nanos(), samples)
+    })
+}
+
+fn measure(
+    ready: &Barrier,
+    start: &Barrier,
+    entries: &[Entry],
+    batch: usize,
+    mut write: impl FnMut(&[Entry]),
+) -> Vec<u128> {
+    let mut samples = Vec::with_capacity(entries.len() / batch);
+    ready.wait();
+    start.wait();
+    for request in entries.chunks_exact(batch) {
+        let begin = Instant::now();
+        write(request);
+        samples.push(begin.elapsed().as_nanos());
+    }
+    samples
+}
+
+fn emda(path: &Path, clients: usize, requests: usize, batch: usize) -> Timing {
+    let store = Store::open(path).unwrap();
+    let result = sample(clients, requests, batch, |batch, ready, start, entries| {
+        measure(ready, start, entries, batch, |request| {
+            if let [(key, value)] = request {
+                store.put(key, value).unwrap();
+            } else {
+                let writes: Vec<_> = request
+                    .iter()
+                    .map(|(key, value)| BatchOperation::Put { key, value })
+                    .collect();
+                store.write_batch(&writes).unwrap();
+            }
+        })
+    });
+    drop(store);
+    let store = Store::open(path).unwrap();
+    let mut verified = 0;
+    let mut after: Option<Vec<u8>> = None;
+    loop {
+        let page = store.scan(after.as_deref(), None, 256).unwrap();
+        if page.is_empty() {
+            break;
+        }
+        for (key, value) in page {
+            let (expected_key, expected_value) = entry(verified);
+            assert_eq!(key, expected_key);
+            assert_eq!(value, expected_value);
+            verified += 1;
+            after = Some(key);
+        }
+    }
+    assert_eq!(verified, clients * requests * batch);
+    result
+}
+
+fn sqlite_connection(path: &Path) -> rusqlite::Result<Connection> {
+    let conn = Connection::open(path)?;
+    conn.busy_timeout(Duration::from_secs(15))?;
+    conn.execute_batch(
+        "PRAGMA synchronous=FULL; PRAGMA fullfsync=ON; PRAGMA checkpoint_fullfsync=ON;",
+    )?;
+    Ok(conn)
+}
+
+fn sqlite(path: &Path, clients: usize, requests: usize, batch: usize) -> Timing {
+    let keeper = sqlite_connection(path).unwrap();
+    keeper
+        .execute_batch("PRAGMA journal_mode=WAL; CREATE TABLE kv (k BLOB PRIMARY KEY, v BLOB NOT NULL) WITHOUT ROWID;")
+        .unwrap();
+    let result = sample(clients, requests, batch, |batch, ready, start, entries| {
+        // Always reach both barriers, including when a client fails to open.
+        let connection = sqlite_connection(path);
+        let mut prepared = connection
+            .as_ref()
+            .map(|conn| conn.prepare("INSERT INTO kv VALUES (?, ?)"));
+        measure(ready, start, entries, batch, |request| {
+            let connection = connection.as_ref().unwrap();
+            let prepared = prepared.as_mut().unwrap().as_mut().unwrap();
+            if batch > 1 {
+                connection.execute_batch("BEGIN IMMEDIATE").unwrap();
+            }
+            for (key, value) in request {
+                assert_eq!(
+                    prepared
+                        .execute(params![key.as_slice(), value.as_slice()])
+                        .unwrap(),
+                    1
+                );
+            }
+            if batch > 1 {
+                connection.execute_batch("COMMIT").unwrap();
+            }
+        })
+    });
+    drop(keeper);
+    let conn = sqlite_connection(path).unwrap();
+    let mut statement = conn.prepare("SELECT k,v FROM kv ORDER BY k").unwrap();
+    let mut rows = statement.query([]).unwrap();
+    for i in 0..clients * requests * batch {
+        let row = rows.next().unwrap().unwrap();
+        let (key, value) = entry(i);
+        assert_eq!(row.get_ref(0).unwrap().as_blob().unwrap(), key);
+        assert_eq!(row.get_ref(1).unwrap().as_blob().unwrap(), value);
+    }
+    assert!(rows.next().unwrap().is_none());
+    result
+}
+
+fn main() {
+    let args: Vec<_> = std::env::args().skip(1).collect();
+    let [engine, clients, requests, batch] = args.as_slice() else {
+        panic!("expected engine, clients, requests per client and keys per request")
+    };
+    let (clients, requests, batch): (usize, usize, usize) = (
+        clients.parse().unwrap(),
+        requests.parse().unwrap(),
+        batch.parse().unwrap(),
+    );
+    assert!(matches!(clients, 1 | 3));
+    assert!(matches!((requests, batch), (1, 1) | (1000, 1) | (1, 1000)));
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("kv");
+    let (elapsed, samples) = match engine.as_str() {
+        "emda" => emda(&path, clients, requests, batch),
+        "sqlite" => sqlite(&path, clients, requests, batch),
+        _ => panic!("unknown engine"),
+    };
+    println!(
+        "{}",
+        json!({"engine":engine,"clients":clients,"requests_per_client":requests,"keys_per_request":batch,
+               "verified_after_reopen":clients * requests * batch,"wall_ns":elapsed,"samples_ns":samples})
+    );
+}
