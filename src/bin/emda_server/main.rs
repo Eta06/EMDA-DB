@@ -152,6 +152,9 @@ impl Server {
     fn start_packed_maintenance(self: &Arc<Self>) -> io::Result<Option<PackedMaintenance>> {
         use std::sync::atomic::{AtomicBool, Ordering};
 
+        const RETRY_INTERVAL: Duration = Duration::from_millis(5);
+        const POLL_INTERVAL: Duration = Duration::from_millis(250);
+
         let Backend::Local(hosted) = &self.backend else {
             return Ok(None);
         };
@@ -168,6 +171,7 @@ impl Server {
         let thread = std::thread::Builder::new()
             .name("emda-packed".into())
             .spawn(move || {
+                let mut retry_delay = RETRY_INTERVAL;
                 while !stopping.load(Ordering::Acquire) {
                     let Some(server) = server.upgrade() else {
                         break;
@@ -175,14 +179,21 @@ impl Server {
                     let Backend::Local(hosted) = &server.backend else {
                         break;
                     };
+                    let mut retry = false;
                     for project in hosted.projects.values() {
                         if stopping.load(Ordering::Acquire) {
                             break;
                         }
-                        project.maintain_packed_sql();
+                        retry |= project.maintain_packed_sql();
                     }
                     drop(server);
-                    std::thread::park_timeout(Duration::from_millis(250));
+                    if retry {
+                        std::thread::park_timeout(retry_delay);
+                        retry_delay = (retry_delay * 2).min(POLL_INTERVAL);
+                    } else {
+                        std::thread::park_timeout(POLL_INTERVAL);
+                        retry_delay = RETRY_INTERVAL;
+                    }
                 }
             })?;
         for project in hosted.projects.values() {

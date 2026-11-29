@@ -1484,30 +1484,33 @@ impl Project {
     }
 
     #[cfg(feature = "packed-sql")]
-    pub fn maintain_packed_sql(&self) {
+    pub fn maintain_packed_sql(&self) -> bool {
         let Some(packed) = &self.storage.packed_sql else {
-            return;
+            return false;
         };
         let Some(stores) = self.replication_stores() else {
-            return;
+            return false;
         };
         let artifact = self.storage.directory.join("sql").join(PACKED_SQL_FILE);
-        if let Err(error) =
+        let Err(error) =
             stores
                 .sql
                 .rebuild_pending_packed_scan(&packed.table, &artifact, *packed.key)
+        else {
+            return false;
+        };
+        if matches!(error, SqlError::Conflict(_))
+            || error
+                .as_io_error()
+                .is_some_and(|error| error.kind() == io::ErrorKind::WouldBlock)
         {
-            if !matches!(error, SqlError::Conflict(_))
-                && error
-                    .as_io_error()
-                    .is_none_or(|error| error.kind() != io::ErrorKind::WouldBlock)
-            {
-                eprintln!(
-                    "emda-server packed SQL maintenance failed for {}: {error}",
-                    self.id
-                );
-            }
+            return true;
         }
+        eprintln!(
+            "emda-server packed SQL maintenance failed for {}: {error}",
+            self.id
+        );
+        false
     }
 
     pub fn reap_idle(&self, now: Instant) -> Option<Instant> {
