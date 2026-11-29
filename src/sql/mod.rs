@@ -1045,12 +1045,12 @@ mod packed_refresh_tests {
         let db = SqlDatabase::new(DocumentDatabase::new(&store));
         let canonical = SqlDatabase::new(DocumentDatabase::new(&store));
         db.execute(
-            "CREATE TABLE events (id INTEGER PRIMARY KEY, n INTEGER NOT NULL, active BOOLEAN NOT NULL)",
+            "CREATE TABLE events (unused BOOLEAN NOT NULL, id INTEGER PRIMARY KEY, n INTEGER NOT NULL, active BOOLEAN NOT NULL)",
             &[],
         )
         .unwrap();
         db.execute(
-            "INSERT INTO events VALUES (-2,512,TRUE), (0,511,TRUE), (1,600,FALSE)",
+            "INSERT INTO events VALUES (TRUE,-2,512,TRUE), (FALSE,0,511,TRUE), (TRUE,1,600,FALSE)",
             &[],
         )
         .unwrap();
@@ -1063,7 +1063,7 @@ mod packed_refresh_tests {
         let statement = db.prepare(filter).unwrap();
         let params = [SqlValue::Integer(512)];
         for mutation in [
-            "INSERT INTO events VALUES (-3,700,TRUE)",
+            "INSERT INTO events VALUES (FALSE,-3,700,TRUE)",
             "UPDATE events SET active=TRUE WHERE id=1",
             "DELETE FROM events WHERE id=-2",
         ] {
@@ -1071,6 +1071,12 @@ mod packed_refresh_tests {
             assert_eq!(
                 db.execute_prepared(&statement, &params).unwrap(),
                 canonical.execute(filter, &params).unwrap(),
+            );
+            assert_eq!(
+                db.execute("SELECT * FROM events ORDER BY id", &[]).unwrap(),
+                canonical
+                    .execute("SELECT * FROM events ORDER BY id", &[])
+                    .unwrap(),
             );
         }
     }

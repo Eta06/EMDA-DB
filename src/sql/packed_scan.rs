@@ -34,9 +34,10 @@ impl PackedScan {
         self.table == table
     }
 
-    pub(super) fn visit(
+    fn visit_blocks<const PROJECTED: bool>(
         &self,
         table: &TableDef,
+        indices: &[usize],
         deadline: Option<Instant>,
         mut visit: impl FnMut(&[FlatScalar<'_>]) -> Result<ControlFlow<()>, SqlError>,
     ) -> Result<(), SqlError> {
@@ -84,8 +85,15 @@ impl PackedScan {
                 return Err(SqlError::Io(invalid()));
             }
             for row in 0..block.rows {
-                for (column, slot) in columns.iter().zip(&mut slots) {
-                    *slot = column.at(row);
+                // Block validation covers all columns, including unprojected values.
+                if PROJECTED {
+                    for &index in indices {
+                        slots[index] = columns[index].at(row);
+                    }
+                } else {
+                    for (column, slot) in columns.iter().zip(&mut slots) {
+                        *slot = column.at(row);
+                    }
                 }
                 if visit(&slots[..columns.len()])?.is_break() {
                     return Ok(());
@@ -126,28 +134,50 @@ impl ReusableScan {
     pub(super) fn visit(
         &self,
         table: &TableDef,
+        needed: Option<&[bool]>,
         deadline: Option<Instant>,
         visit: impl FnMut(&[FlatScalar<'_>]) -> Result<ControlFlow<()>, SqlError>,
     ) -> Result<(), SqlError> {
+        if let Some(mask) = needed {
+            let mut selected = [0; MAX_SQL_COLUMNS];
+            let mut count = 0;
+            for (index, &wanted) in mask.iter().enumerate() {
+                // The update overlay needs the primary key for its ordered merge.
+                if wanted || index == table.primary_key_index {
+                    selected[count] = index;
+                    count += 1;
+                }
+            }
+            if count < table.columns.len() {
+                return self.scan.visit_with_updates::<true>(
+                    table,
+                    &self.updates,
+                    &selected[..count],
+                    deadline,
+                    visit,
+                );
+            }
+        }
         self.scan
-            .visit_with_updates(table, &self.updates, deadline, visit)
+            .visit_with_updates::<false>(table, &self.updates, &[], deadline, visit)
     }
 }
 
 impl PackedScan {
-    pub(super) fn visit_with_updates(
+    pub(super) fn visit_with_updates<const PROJECTED: bool>(
         &self,
         table: &TableDef,
         updates: &[PackedUpdate],
+        indices: &[usize],
         deadline: Option<Instant>,
         mut visit: impl FnMut(&[FlatScalar<'_>]) -> Result<ControlFlow<()>, SqlError>,
     ) -> Result<(), SqlError> {
         if updates.is_empty() {
-            return self.visit(table, deadline, visit);
+            return self.visit_blocks::<PROJECTED>(table, indices, deadline, visit);
         }
         let mut updates = updates.iter().peekable();
         let mut stopped = false;
-        self.visit(table, deadline, |slots| {
+        self.visit_blocks::<PROJECTED>(table, indices, deadline, |slots| {
             let FlatScalar::Int(id) = slots[table.primary_key_index] else {
                 unreachable!("integer primary key")
             };
@@ -404,17 +434,20 @@ mod tests {
         let root = tempfile::tempdir().unwrap();
         let store = Store::open(root.path()).unwrap();
         let db = SqlDatabase::new(DocumentDatabase::new(&store));
-        db.execute("CREATE TABLE numbers (id INTEGER PRIMARY KEY)", &[])
-            .unwrap();
+        db.execute(
+            "CREATE TABLE numbers (id INTEGER PRIMARY KEY, unused INTEGER NOT NULL)",
+            &[],
+        )
+        .unwrap();
         db.document_database()
             .transaction(|tx| {
                 let cache = catalog::TableCache::new();
                 let table = catalog::load_table_cached(tx, "numbers", &cache).unwrap();
                 let mut builder = Builder::new(&table.def).unwrap();
-                builder.push(|_| Ok(0)).unwrap();
+                builder.push(|index| Ok(index as i64)).unwrap();
                 let mut packed = builder.finish().unwrap();
                 let expired = packed
-                    .visit(&table.def, Some(Instant::now()), |_| {
+                    .visit_blocks::<true>(&table.def, &[0], Some(Instant::now()), |_| {
                         panic!("expired packed scan visited a row")
                     })
                     .unwrap_err();
@@ -423,11 +456,11 @@ mod tests {
                     io::ErrorKind::TimedOut
                 );
                 let file = &mut packed.file;
-                file.seek(SeekFrom::Start(0))?;
+                file.seek(SeekFrom::Start(packed.data_start + packed.bytes as u64 - 1))?;
                 file.write_all(&[0xff])?;
                 let mut visited = 0;
                 let error = packed
-                    .visit(&table.def, None, |_| {
+                    .visit_blocks::<true>(&table.def, &[0], None, |_| {
                         visited += 1;
                         Ok(ControlFlow::Continue(()))
                     })

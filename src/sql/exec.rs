@@ -6792,7 +6792,7 @@ fn repack_verified_rows(
 ) -> Result<Arc<super::packed_scan::PackedScan>, SqlError> {
     let mut builder = super::packed_scan::Builder::new(table)?;
     let mut visited = 0;
-    prior.visit_with_updates(table, updates, None, |row| {
+    prior.visit_with_updates::<false>(table, updates, &[], None, |row| {
         if visited == limits.max_visited_rows {
             return Err(SqlError::Bounds(
                 "packed rebuild exceeds max_visited_rows".into(),
@@ -7001,7 +7001,7 @@ fn scan_range_rows_ref(
                 }
                 on_match(id, Some(pk), RowRef::Slots(slots))
             };
-            let result = scan.visit(table, tx.packed_scan_deadline, visit);
+            let result = scan.visit(table, needed_cols, tx.packed_scan_deadline, visit);
             subquery::record_visited_rows(visited);
             return result;
         }
