@@ -44,6 +44,28 @@ pub struct SchemaStep {
     pub complete: bool,
 }
 
+/// A stored document's first validation error under a proposed schema.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct SchemaMigrationViolation {
+    /// ID of the document that would fail validation.
+    pub id: String,
+    /// The same reason that migration validation would report.
+    pub reason: String,
+}
+
+/// A read-only page of schema compatibility results, ordered by document ID.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct SchemaMigrationReview {
+    /// Number of documents validated, including documents with violations.
+    pub checked: usize,
+    /// First proposed schema violation per affected document.
+    pub violations: Vec<SchemaMigrationViolation>,
+    /// Continue after this ID. An empty page has no continuation.
+    pub next_after: Option<String>,
+}
+
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct SchemaJob {
@@ -68,6 +90,51 @@ fn invalid_data(message: &'static str) -> io::Error {
 }
 
 impl DocumentTransaction<'_, '_> {
+    /// Checks at most 128 existing documents against a proposed schema without
+    /// recording a migration or changing the schema. Pass `None` to begin and
+    /// keep the same view, collection and schema for every continuation.
+    /// An invalid stored document fails the page instead of being reported as
+    /// a compatibility violation.
+    pub fn review_schema_migration(
+        &self,
+        collection: &str,
+        schema: &CollectionSchema,
+        after: Option<&str>,
+        limit: usize,
+    ) -> io::Result<SchemaMigrationReview> {
+        if limit == 0 || limit > MAX_STEP {
+            return Err(key::invalid("schema review page must be between 1 and 128"));
+        }
+        schema.validate_definition()?;
+        let mut violations = Vec::new();
+        let mut stored_error = None;
+        let (checked, next_after) =
+            self.visit_stored_documents(collection, after, limit, |active, id, bytes| {
+                let document = match Self::decode_document(bytes, active) {
+                    Ok(document) => document,
+                    Err(error) => {
+                        stored_error = Some(error);
+                        return false;
+                    }
+                };
+                if let Err(error) = schema.validate_document(&document) {
+                    violations.push(SchemaMigrationViolation {
+                        id: id.to_owned(),
+                        reason: error.to_string(),
+                    });
+                }
+                true
+            })?;
+        if let Some(error) = stored_error {
+            return Err(error);
+        }
+        Ok(SchemaMigrationReview {
+            checked,
+            violations,
+            next_after,
+        })
+    }
+
     /// Starts a durable migration. New and changed documents must satisfy both
     /// the current and pending schemas until publication or cancellation.
     pub fn start_schema_migration(

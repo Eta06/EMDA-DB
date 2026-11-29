@@ -86,7 +86,7 @@ pub use document::{
     MAX_LOOKUP_MANY_RESPONSE_BYTES, MAX_MATCHED_DOCUMENTS, MaintenanceKey, MaintenanceProgress,
     MatchOptions, MatchSelection, NumericFieldStats, PartialFilter, PlannedAggregateStatsResult,
     PlannedDocumentQueryResult, PlannedLookupManyResult, PlannedLookupResult, QueryPlan,
-    SchemaMigrationStatus, SchemaStep,
+    SchemaMigrationReview, SchemaMigrationStatus, SchemaMigrationViolation, SchemaStep,
 };
 pub use log::{PeakVerificationLimits, StoreRecoveryLimits};
 pub use publication_outcome::{

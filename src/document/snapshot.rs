@@ -1,8 +1,9 @@
 use super::{
     AggregateRequest, AggregateResult, AggregateStatsRequest, AggregateStatsResult,
-    DocumentIndexRecommendation, DocumentPage, DocumentQuery, DocumentQueryExplanation,
-    DocumentQueryResult, DocumentReadLimits, DocumentTransaction, IndexQuery,
-    PlannedAggregateStatsResult, PlannedDocumentQueryResult, PlannedLookupResult,
+    CollectionSchema, DocumentIndexRecommendation, DocumentPage, DocumentQuery,
+    DocumentQueryExplanation, DocumentQueryResult, DocumentReadLimits, DocumentTransaction,
+    IndexQuery, PlannedAggregateStatsResult, PlannedDocumentQueryResult, PlannedLookupResult,
+    SchemaMigrationReview,
 };
 use crate::retained_candidate::{AuthorizedRetainedStore, ManagedRetainedStore, RetainedAuthority};
 use crate::{CheckpointSnapshot, CheckpointView, Snapshot};
@@ -103,6 +104,18 @@ impl<'a> DocumentSnapshot<'a> {
         query: &DocumentQuery,
     ) -> io::Result<Option<DocumentIndexRecommendation>> {
         self.view.recommend_query_index(collection, query)
+    }
+
+    /// Reviews a proposed schema against a page of this captured snapshot.
+    pub fn review_schema_migration(
+        &self,
+        collection: &str,
+        schema: &CollectionSchema,
+        after: Option<&str>,
+        limit: usize,
+    ) -> io::Result<SchemaMigrationReview> {
+        self.view
+            .review_schema_migration(collection, schema, after, limit)
     }
 
     /// Executes a bounded, optionally indexed query over the captured view.

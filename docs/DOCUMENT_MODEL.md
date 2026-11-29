@@ -95,6 +95,13 @@ The initial marker uses collection metadata version 3. When a checkpoint-backed 
 
 ## Resumable schema migration
 
+`review_schema_migration` checks up to 128 documents in ID order against a
+proposed schema and returns the ID and first validation error of each
+affected document. Start without a cursor and continue with `next_after`
+until the page is empty. A document snapshot keeps the input stable across
+pages. The review leaves the migration state and schema intact. It checks
+only the captured data and cannot predict subsequent writes.
+
 `start_schema_migration` records a pending schema, and `advance_schema_migration` validates at most 128 documents per transaction until an empty page atomically publishes it. Progress and the proposed schema persist across reopen and can be inspected with `schema_migration`; `cancel_schema_migration` removes the job without changing the active schema. Each stored document must fit the 1 MiB size limit before its value is read. A failed validation does not advance the cursor. Correct or delete the failing document and retry. One-shot `set_schema` is unavailable while a migration is pending.
 
 From the start of a migration, every inserted or replaced document must satisfy **both** the active and pending schemas. This ensures that updates and insertions before a saved cursor cannot bypass validation. Deletions remain allowed. Incompatible old and new requirements may therefore prevent an in-place update until the migration is cancelled or conflicting documents are removed. As with index jobs, caller-scheduled steps can conflict and require retry, and existing backend transaction, memory and response limits apply. Incremental index jobs can run during a schema migration.

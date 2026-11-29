@@ -62,7 +62,9 @@ pub use relationship::{
     MAX_LOOKUP_MANY_RELATED, MAX_LOOKUP_MANY_RESPONSE_BYTES, PlannedLookupManyResult,
 };
 pub use schema::{CollectionSchema, FieldRule, FieldType};
-pub use schema_migration::{SchemaMigrationStatus, SchemaStep};
+pub use schema_migration::{
+    SchemaMigrationReview, SchemaMigrationStatus, SchemaMigrationViolation, SchemaStep,
+};
 pub use snapshot::DocumentSnapshot;
 pub(crate) use transaction::StoredDocument;
 pub use transaction::{DocumentReadLimits, DocumentRequestUsage, DocumentTransaction};
@@ -432,6 +434,18 @@ impl<'a> DocumentDatabase<'a> {
     /// Creates an empty collection and persists its schema atomically.
     pub fn create_collection(&self, collection: &str, schema: CollectionSchema) -> io::Result<()> {
         self.transaction(|tx| tx.create_collection(collection, schema))
+    }
+
+    /// Reviews one page against the current database view. For a stable
+    /// multi-page review while other writes run, use a document snapshot.
+    pub fn review_schema_migration(
+        &self,
+        collection: &str,
+        schema: &CollectionSchema,
+        after: Option<&str>,
+        limit: usize,
+    ) -> io::Result<SchemaMigrationReview> {
+        self.transaction(|tx| tx.review_schema_migration(collection, schema, after, limit))
     }
 
     /// Starts a durable incremental schema migration.

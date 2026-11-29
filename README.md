@@ -139,7 +139,7 @@ Progress on `main` on 2026-11-29, from [roadmap progress](docs/ROADMAP_PROGRESS.
 | 5 | Secure service and project isolation | 100% |
 | 6 | Performance and scalability | 60% |
 | 7 | Replication and operations | 100% |
-| 8 | Broader features and tooling | 20% |
+| 8 | Broader features and tooling | 30% |
 
 Steps 1–3 cover all 419 items in their acceptance checklists. Steps 4 and
 5 cover the documented SQL subset and service exit criteria. Percentages

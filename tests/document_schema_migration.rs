@@ -1,7 +1,7 @@
 mod support;
 use database_engine::{
-    CheckpointStore, CollectionSchema, DocumentDatabase, FieldRule, FieldType, IndexDefinition,
-    Store,
+    CheckpointStore, CollectionSchema, DocumentDatabase, DocumentSnapshot, FieldRule, FieldType,
+    IndexDefinition, Store,
 };
 use serde_json::json;
 use std::io;
@@ -33,6 +33,30 @@ fn exercise(db: &DocumentDatabase<'_>) {
         .unwrap();
     db.insert("c", "a", &json!({"email":"a"})).unwrap();
     db.insert("c", "b", &json!({"other":true})).unwrap();
+    let proposed = schema();
+    let first = db.review_schema_migration("c", &proposed, None, 1).unwrap();
+    assert_eq!(first.checked, 1);
+    assert_eq!(first.next_after.as_deref(), Some("a"));
+    assert!(first.violations.is_empty());
+    let second = db
+        .review_schema_migration("c", &proposed, first.next_after.as_deref(), 1)
+        .unwrap();
+    assert_eq!(second.checked, 1);
+    assert_eq!(second.next_after.as_deref(), Some("b"));
+    assert_eq!(second.violations[0].id, "b");
+    assert_eq!(second.violations[0].reason, "required field is missing");
+    let last = db
+        .review_schema_migration("c", &proposed, second.next_after.as_deref(), 1)
+        .unwrap();
+    assert_eq!(last.checked, 0);
+    assert_eq!(last.next_after, None);
+    assert_eq!(db.schema_migration("c").unwrap(), None);
+    assert_eq!(
+        db.review_schema_migration("c", &proposed, None, 129)
+            .unwrap_err()
+            .kind(),
+        io::ErrorKind::InvalidInput
+    );
     db.start_schema_migration("c", schema()).unwrap();
     assert_eq!(db.schema_migration("c").unwrap().unwrap().after, None);
     assert_eq!(db.advance_schema_migration("c", 1).unwrap().processed, 1);
@@ -63,14 +87,33 @@ fn exercise(db: &DocumentDatabase<'_>) {
 fn incremental_schema_validation_handles_writes_on_both_backends() {
     let root = tempfile::tempdir().unwrap();
     let store = Store::open(root.path().join("ordinary")).unwrap();
-    exercise(&DocumentDatabase::new(&store));
+    let db = DocumentDatabase::new(&store);
+    exercise(&db);
+    let snapshot = store.snapshot(32, 8192).unwrap();
+    assert_review_uses_pinned_view(&db, &DocumentSnapshot::new(&snapshot));
     let path = root.path().join("checkpoint");
     let base = root.path().join("base");
     let initial = Store::open(&path).unwrap();
     let digest = initial.checkpoint_to(&base).unwrap();
     drop(initial);
     let store = retry_lock(|| CheckpointStore::open(&path, &base, &digest)).unwrap();
-    exercise(&DocumentDatabase::with_checkpoint_store(&store));
+    let db = DocumentDatabase::with_checkpoint_store(&store);
+    exercise(&db);
+    let snapshot = store.snapshot().unwrap();
+    assert_review_uses_pinned_view(&db, &DocumentSnapshot::with_checkpoint_snapshot(&snapshot));
+}
+
+fn assert_review_uses_pinned_view(db: &DocumentDatabase<'_>, view: &DocumentSnapshot<'_>) {
+    db.insert("c", "new", &json!({"email":"new"})).unwrap();
+    let live = db
+        .review_schema_migration("c", &schema(), Some("b"), 1)
+        .unwrap();
+    assert_eq!(live.next_after.as_deref(), Some("new"));
+    let captured = view
+        .review_schema_migration("c", &schema(), Some("b"), 1)
+        .unwrap();
+    assert_eq!(captured.next_after, None);
+    assert_eq!(captured.checked, 0);
 }
 
 fn exercise_deleted_progress_cursor(db: &DocumentDatabase<'_>) {
