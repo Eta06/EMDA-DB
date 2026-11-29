@@ -130,6 +130,12 @@ assert send("alpha", put) == {"ok": True, "result": None}
 assert send("alpha", get) == {"ok": True, "result": "abcd"}
 assert send("beta", put) == {"ok": True, "result": None}
 
+usage_operation = {"op": "project_usage"}
+initial = send("alpha", usage_operation)
+assert initial["ok"], initial
+assert send("beta", usage_operation)["result"]["volume"] is None
+assert initial["result"]["volume"]["limit_bytes"] == 24 * 1024 * 1024
+
 chunk = {"op": "kv_put", "key": "fill", "value_hex": "aa" * (96 * 1024)}
 for acknowledged in range(300):
     reply = send("alpha", chunk)
@@ -143,6 +149,16 @@ else:
 fs = os.statvfs(alpha)
 assert acknowledged > 0
 assert fs.f_bavail * fs.f_frsize < 1024 * 1024, (reply, fs)
+final = send("alpha", usage_operation)
+assert final["ok"], final
+assert final["result"]["volume"] == {
+    "capacity_bytes": fs.f_blocks * fs.f_frsize,
+    "used_bytes": (fs.f_blocks - fs.f_bfree) * fs.f_frsize,
+    "available_bytes": fs.f_bavail * fs.f_frsize,
+    "limit_bytes": 24 * 1024 * 1024,
+}
+assert final["result"]["volume"]["used_bytes"] > initial["result"]["volume"]["used_bytes"]
+assert final["result"]["data"]["records_file_bytes"] == (alpha / "data" / "records.log").stat().st_size
 assert (alpha / "data" / "records.log").stat().st_size < 64 * 1024 * 1024
 assert reply["error"] in {"outcome_unknown", "limit"}, reply
 assert send("beta", get) == {"ok": True, "result": "abcd"}

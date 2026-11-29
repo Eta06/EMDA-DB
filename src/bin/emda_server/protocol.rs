@@ -20,6 +20,7 @@ pub struct Request {
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Operation {
     ProjectStatus,
+    ProjectUsage,
     KvGet {
         key: String,
     },

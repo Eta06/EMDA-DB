@@ -14,6 +14,8 @@ pub mod key_api;
 
 #[path = "keys.rs"]
 pub mod keys;
+mod usage;
+
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -236,7 +238,8 @@ impl CredentialScope {
             Operation::DocumentCreate { .. }
             | Operation::Sql { .. }
             | Operation::SqlRead { .. }
-            | Operation::ProjectStatus => None,
+            | Operation::ProjectStatus
+            | Operation::ProjectUsage => None,
         };
         Self::permits(access, required)
     }
@@ -499,6 +502,7 @@ struct RequestCounters {
 
 struct ProjectStorage {
     directory: PathBuf,
+    usage_identity: usage::Identity,
     data_log_bytes: u64,
     sql_log_bytes: u64,
     max_live_keys: usize,
@@ -1018,6 +1022,7 @@ impl Config {
                 .map(|_| crate::kv_freeze::Gate::load(&directory))
                 .transpose()?;
             let mut storage = ProjectStorage {
+                usage_identity: usage::Identity::capture(&directory)?,
                 directory,
                 data_log_bytes: spec.data_log_bytes,
                 sql_log_bytes: spec.sql_log_bytes,
@@ -1350,16 +1355,22 @@ impl Project {
             return Err(Failure::Timeout);
         }
         let role = credential.role;
-        if matches!(request.operation, Operation::ProjectStatus) {
-            if role != Role::Admin || credential.scope.is_some() {
-                return Err(Failure::Forbidden);
-            }
+        let is_status = matches!(request.operation, Operation::ProjectStatus);
+        let is_usage = matches!(request.operation, Operation::ProjectUsage);
+        if (is_status || is_usage) && (role != Role::Admin || credential.scope.is_some()) {
+            return Err(Failure::Forbidden);
+        }
+        if is_status {
             return Ok(self.status());
+        }
+        if is_usage && request.kv_layout.is_some() {
+            return Err(Failure::InvalidRequest);
         }
         if request.kv_layout.is_some() && self.storage.kv_shard.is_none() {
             return Err(Failure::WrongShard);
         }
         if self.storage.kv_shard.is_some()
+            && !is_usage
             && !matches!(
                 request.operation,
                 Operation::KvGet { .. } | Operation::KvPut { .. } | Operation::KvDelete { .. }
@@ -1380,6 +1391,14 @@ impl Project {
             return Err(Failure::RateLimited);
         }
         self.counters.admitted.fetch_add(1, Ordering::Relaxed);
+        if is_usage {
+            let usage = self.storage.usage_identity.measure(&self.storage);
+            if Instant::now() >= deadline {
+                return Err(Failure::Timeout);
+            }
+            return serde_json::to_value(usage.map_err(|_| Failure::Unavailable)?)
+                .map_err(|_| Failure::Unavailable);
+        }
         if let Operation::Sql { statement, params } = request.operation {
             return self.sql(statement, params, &credential, deadline, false);
         }
@@ -1395,7 +1414,10 @@ impl Project {
             | Operation::DocumentInsert { .. }
             | Operation::DocumentReplace { .. }
             | Operation::DocumentDelete { .. } => Role::Write,
-            Operation::Sql { .. } | Operation::SqlRead { .. } | Operation::ProjectStatus => {
+            Operation::Sql { .. }
+            | Operation::SqlRead { .. }
+            | Operation::ProjectStatus
+            | Operation::ProjectUsage => {
                 unreachable!("handled before data access")
             }
         };
@@ -1625,7 +1647,10 @@ fn execute_data(tx: &mut DocumentTransaction<'_, '_>, op: Operation) -> io::Resu
             Value::Null
         }
         Operation::DocumentDelete { collection, id } => json!(tx.delete(&collection, &id)?),
-        Operation::Sql { .. } | Operation::SqlRead { .. } | Operation::ProjectStatus => {
+        Operation::Sql { .. }
+        | Operation::SqlRead { .. }
+        | Operation::ProjectStatus
+        | Operation::ProjectUsage => {
             unreachable!("handled before data access")
         }
     })
@@ -1863,6 +1888,7 @@ mod tests {
         }
         let mut storage = ProjectStorage {
             directory: project.clone(),
+            usage_identity: usage::Identity::capture(&project).unwrap(),
             data_log_bytes: 4096,
             sql_log_bytes: 4096,
             max_live_keys: 32,

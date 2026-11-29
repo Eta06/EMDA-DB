@@ -94,6 +94,7 @@ extendedKeyUsage=serverAuth
     (error) => error instanceof ServerError && error.code === 'wrong_shard');
   assert.throws(() => sharded.kvGet('\uD800'), TypeError);
   await client.kvPut('key', bytes);
+  assert.ok((await client.projectUsage()).data.records_file_bytes > 0);
   assert.deepEqual(await client.kvGet('key'), bytes);
   await client.kvDelete('key');
   assert.equal(await client.kvGet('key'), null);

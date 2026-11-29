@@ -395,6 +395,7 @@ A response is `{"ok":true,"result":...}` or `{"ok":false,"error":"..."}`.
 | Operation | Fields in addition to `op` | Minimum role |
 | --- | --- | --- |
 | `project_status` | none | project-wide `admin` |
+| `project_usage` | none | project-wide `admin` |
 | `kv_get` | `key` | `read` |
 | `kv_put` | `key`, lowercase `value_hex` | `write` |
 | `kv_delete` | `key` | `write` |
@@ -796,6 +797,11 @@ On restart ingress opens the last durable active manifest.
   sampled independently. Only a project-wide administrator can call it.
   It uses the global TLS connection limit and does not consume project
   tokens or wake the stores.
+- `project_usage` samples disk usage for one project. It requires a
+  project-wide administrator and uses the project's admission and rate limits.
+  It reads filesystem metadata without opening the stores or extending their
+  idle deadline. Harbor can start a stopped worker when it forwards a request.
+  Query a running worker directly for per-shard usage.
 - Engine deadlines are cooperative. I/O already in progress can outlive them.
   Each SQL statement is limited to 4,096 visited rows and 128 returned rows,
   among other bounds. A response exceeding the frame size returns `limit`.
@@ -808,6 +814,28 @@ On restart ingress opens the last durable active manifest.
   connection pool. Provision independent processes and service accounts for
   OS-enforced access separation. See the [deployment
   boundaries](PROJECT_ISOLATION.md#deployment-boundaries).
+
+## Reading disk usage
+
+The Rust SDK accepts `Operation::ProjectUsage`. Python exposes
+`client.project_usage()` and Node.js exposes `client.projectUsage()`.
+
+The response contains `data` and `sql` objects. Each reports
+`records_file_bytes` (the current length of `records.log`),
+`records_allocated_bytes` (the filesystem's allocated blocks for that file in
+bytes), and `log_limit_bytes` (the configured engine log limit). A store that
+has never been initialized reports zero for both measured fields. The log's
+length includes on-disk encoding overhead and can include an unacknowledged
+tail. Concurrent writes can advance either log between samples.
+
+For a dedicated Linux volume, `volume` reports `capacity_bytes`,
+`used_bytes`, `available_bytes` for an unprivileged writer, and the configured
+`limit_bytes`. The filesystem's reserved blocks can make used plus available
+smaller than capacity. Otherwise, `volume` is null. The two log counters
+cover only the log files. Use the dedicated volume figures to account for
+other files and filesystem allocation within that volume. A missing
+initialized log, invalid file, or changed project or store directory
+identity returns `unavailable`.
 
 ## Dedicated project volumes on Linux
 

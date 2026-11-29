@@ -163,6 +163,7 @@ class ClientTest(unittest.TestCase):
                     self.assertEqual(client.project_status()["storage"], "open")
                     self.assertIsNone(client.kv_get("key"))
                     client.kv_put("key", b"\x00\xff")
+                    self.assertGreater(client.project_usage()["data"]["records_file_bytes"], 0)
                     self.assertEqual(client.kv_get("key"), b"\x00\xff")
                     client.kv_delete("key")
                     self.assertIsNone(client.kv_get("key"))

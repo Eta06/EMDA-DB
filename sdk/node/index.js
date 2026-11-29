@@ -191,6 +191,10 @@ export class Client {
     return this.request({ op: 'project_status' });
   }
 
+  projectUsage() {
+    return this.request({ op: 'project_usage' });
+  }
+
   async kvGet(key, kvLayout) {
     const result = await this.request({ op: 'kv_get', key }, kvLayout);
     if (result === null) return result;

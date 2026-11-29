@@ -88,7 +88,9 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 - **Self-hosted service.** [EMDA-DB Server](docs/SELF_HOSTED_SERVER.md) serves
   authenticated KV, document and SQL requests over hybrid TLS. Linux
   deployments support isolated project workers, request and disk limits,
-  scoped credentials, and bounded backup maintenance.
+  scoped credentials, and bounded backup maintenance. Administrators can
+  [read project disk usage](docs/SELF_HOSTED_SERVER.md#reading-disk-usage)
+  while the project's stores are asleep.
 - **Harbor.** The experimental [managed service](deploy/harbor/README.md)
   gates project wake on authentication and routes to an isolated worker.
   A private-fleet drill recovered acknowledged data after fencing the old
@@ -137,7 +139,7 @@ Progress on `main` on 2026-11-29, from [roadmap progress](docs/ROADMAP_PROGRESS.
 | 3 | Document model and queries | 100% |
 | 4 | Embedded SQL subset | 100% |
 | 5 | Secure service and project isolation | 100% |
-| 6 | Performance and scalability | 78% |
+| 6 | Performance and scalability | 79% |
 | 7 | Replication and operations | 100% |
 | 8 | Broader features and tooling | 99% |
 

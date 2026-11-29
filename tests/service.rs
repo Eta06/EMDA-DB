@@ -725,6 +725,117 @@ fn wait_for_store_release(path: &Path) {
 }
 
 #[test]
+fn project_usage_is_admin_only_and_measures_closed_stores_without_waking() {
+    use database_engine::remote::Operation;
+    use std::os::unix::fs::{DirBuilderExt, MetadataExt, symlink};
+
+    let fixture = Fixture::new();
+    let path = fixture.dir.path().join("server.json");
+    let mut config: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    config["projects"][0]["idle_timeout_ms"] = 400.into();
+    let mut scoped = config["projects"][0]["credentials"][3].clone();
+    scoped["expires_unix_seconds"] = u64::MAX.into();
+    scoped["scope"] = json!({"sql_tables":{"visible":"read"}});
+    config["projects"][0]["credentials"][3] = scoped;
+    fs::write(path, config.to_string()).unwrap();
+
+    let server = fixture.start();
+    let projects = fixture.dir.path().join("projects");
+    let alpha = projects.join("alpha");
+    let beta = projects.join("beta");
+    let operation = serde_json::to_value(Operation::ProjectUsage).unwrap();
+    let usage = || fixture.send(&server, "alpha", "admin", ADMIN, operation.clone());
+    let storage = || {
+        fixture.send(
+            &server,
+            "alpha",
+            "admin",
+            ADMIN,
+            json!({"op":"project_status"}),
+        )["result"]["storage"]
+            .clone()
+    };
+
+    assert_eq!(storage(), "closed");
+    assert_eq!(
+        usage()["result"],
+        json!({
+            "data":{"records_file_bytes":0,"records_allocated_bytes":0,"log_limit_bytes":4096},
+            "sql":{"records_file_bytes":0,"records_allocated_bytes":0,"log_limit_bytes":16384},
+            "volume":null
+        })
+    );
+    for (project, id, token, code) in [
+        ("alpha", "reader", READER, "forbidden"),
+        ("alpha", "writer", WRITER, "forbidden"),
+        ("alpha", "expired", EXPIRED, "forbidden"),
+        ("beta", "admin", ADMIN, "unauthorized"),
+    ] {
+        assert_eq!(
+            fixture.send(&server, project, id, token, operation.clone()),
+            error(code)
+        );
+    }
+    assert!(!alpha.join("data/store.lock").exists());
+    assert!(!alpha.join("sql/store.lock").exists());
+
+    for op in [
+        json!({"op":"kv_put","key":"metered","value_hex":"abcd"}),
+        json!({"op":"sql","statement":"CREATE TABLE numbers (id INT PRIMARY KEY)"}),
+        json!({"op":"sql","statement":"INSERT INTO numbers VALUES (99)"}),
+    ] {
+        assert_eq!(
+            fixture.send(&server, "alpha", "admin", ADMIN, op)["ok"],
+            true
+        );
+    }
+    let measured = usage();
+    for store in ["data", "sql"] {
+        let actual = fs::metadata(alpha.join(store).join("records.log")).unwrap();
+        assert!(actual.len() > 0);
+        assert_eq!(
+            measured["result"][store]["records_file_bytes"],
+            actual.len()
+        );
+        assert_eq!(
+            measured["result"][store]["records_allocated_bytes"],
+            actual.blocks() * 512
+        );
+    }
+    wait_for_store_release(&alpha.join("data/store.lock"));
+    assert_eq!(storage(), "closed");
+    assert_eq!(usage(), measured);
+    assert_eq!(storage(), "closed");
+
+    let log = alpha.join("data/records.log");
+    let backup = alpha.join("data/saved.log");
+    fs::rename(&log, &backup).unwrap();
+    assert_eq!(usage(), error("unavailable"));
+    fs::hard_link(beta.join("data/records.log"), &log).unwrap();
+    assert_eq!(usage(), error("unavailable"));
+    fs::remove_file(&log).unwrap();
+    fs::rename(&backup, &log).unwrap();
+
+    fs::rename(alpha.join("data"), alpha.join("saved")).unwrap();
+    symlink(beta.join("data"), alpha.join("data")).unwrap();
+    assert_eq!(usage(), error("unavailable"));
+    fs::remove_file(alpha.join("data")).unwrap();
+    fs::DirBuilder::new()
+        .mode(0o700)
+        .create(alpha.join("data"))
+        .unwrap();
+    assert_eq!(usage(), error("unavailable"));
+    fs::remove_dir(alpha.join("data")).unwrap();
+    fs::rename(alpha.join("saved"), alpha.join("data")).unwrap();
+    assert_eq!(usage(), measured);
+    assert_eq!(storage(), "closed");
+    assert_eq!(
+        fixture.send(&server, "beta", "admin", OTHER, operation)["ok"],
+        true
+    );
+}
+
+#[test]
 fn only_authorized_operations_wake_projects_and_idle_stores_reopen() {
     use fs2::FileExt;
 
@@ -2843,7 +2954,14 @@ fn a_project_rate_limit_preserves_other_projects_admission() {
     );
     let mut throttled = false;
     for _ in 0..5 {
-        if fixture.send(&server, "alpha", "admin", ADMIN, get.clone()) == error("rate_limited") {
+        if fixture.send(
+            &server,
+            "alpha",
+            "admin",
+            ADMIN,
+            json!({"op":"project_usage"}),
+        ) == error("rate_limited")
+        {
             throttled = true;
             break;
         }

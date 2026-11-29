@@ -149,6 +149,9 @@ class Client:
     def project_status(self):
         return self.request({"op": "project_status"})
 
+    def project_usage(self):
+        return self.request({"op": "project_usage"})
+
     def kv_get(self, key, *, kv_layout=None):
         result = self.request({"op": "kv_get", "key": key}, kv_layout=kv_layout)
         if result is None:
