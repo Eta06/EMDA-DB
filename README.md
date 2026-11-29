@@ -273,6 +273,12 @@ original 1,000-request-per-client matrix. See the
 and [short-workload results](benchmarks/results/2026-11-29-kv-selective-matched/README.md)
 for per-request percentiles, resource use, and exact reopen verification.
 
+At 262,144 mixed keys, the preallocated EMDA control finished in
+26.119 seconds. Redis over TCP was the closest competing completion
+time at 310.659 seconds. SQLite still led the per-write median.
+The [larger mixed report](benchmarks/results/2026-11-30-kv-mixed-scale-16384/README.md)
+covers both rounds and the verified resume.
+
 An [experimental compact index run](benchmarks/results/2026-11-30-kv-x86-index-scale/README.md)
 on Linux x86 cut peak process memory by 20% at 4,096,000 keys.
 Its 16-client mixed write p99 increased. Pi 5 NVMe validation is pending.
