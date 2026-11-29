@@ -32,9 +32,9 @@ The median sync intervals were roughly 2.4–2.5 ms for EMDA and
 5.0 ms for SQLite on this host. Their magnitudes track the respective
 write medians. At 16 clients, EMDA's median log-start lag was about
 10.5 µs. Host and timing-method differences limit comparison to the
-traced AtlasServer intervals. The separate Pi process and executable
-are queued after the index matrix, and the original Pi p50 targets
-remain open.
+traced AtlasServer intervals. The [Pi follow-up](../2026-11-30-kv-pi-sync-cost/README.md)
+measures the two original client counts on NVMe. The original Pi p50
+targets remain open.
 
 The table uses the median of each per-round percentile. The probe
 records sync and request timings and peak process RSS. It does not

@@ -1,0 +1,462 @@
+{
+  "case_count": 24,
+  "exact_pairs": 228000,
+  "trials": [
+    {
+      "clients": 3,
+      "engine": "emda",
+      "round": 1,
+      "control": {
+        "request": {
+          "p50_us": 1907.94,
+          "p95_us": 2058.384,
+          "p99_us": 4557.397
+        },
+        "wall_ms": 1978.93126
+      },
+      "probe": {
+        "request": {
+          "p50_us": 1811.255,
+          "p95_us": 1997.199,
+          "p99_us": 2058.162
+        },
+        "wall_ms": 1853.703549
+      },
+      "sync": {
+        "p50_us": 1775.908,
+        "p95_us": 1953.111,
+        "p99_us": 1979.982
+      },
+      "sync_count": 1004,
+      "median_log_start_lag_us": 5.889,
+      "resources": {
+        "control": {
+          "peak_rss_mib": 3.875,
+          "keys_per_second": 1515.9697866413005
+        },
+        "probe": {
+          "peak_rss_mib": 3.96875,
+          "keys_per_second": 1618.3817534461655
+        }
+      }
+    },
+    {
+      "clients": 3,
+      "engine": "emda",
+      "round": 2,
+      "control": {
+        "request": {
+          "p50_us": 476.74,
+          "p95_us": 492.629,
+          "p99_us": 553.387
+        },
+        "wall_ms": 488.802937
+      },
+      "probe": {
+        "request": {
+          "p50_us": 486.999,
+          "p95_us": 505.11,
+          "p99_us": 544.147
+        },
+        "wall_ms": 494.284944
+      },
+      "sync": {
+        "p50_us": 456.185,
+        "p95_us": 472.129,
+        "p99_us": 484.111
+      },
+      "sync_count": 1001,
+      "median_log_start_lag_us": 2.352,
+      "resources": {
+        "control": {
+          "peak_rss_mib": 3.84375,
+          "keys_per_second": 6137.442664343074
+        },
+        "probe": {
+          "peak_rss_mib": 3.921875,
+          "keys_per_second": 6069.373620249295
+        }
+      }
+    },
+    {
+      "clients": 3,
+      "engine": "emda",
+      "round": 3,
+      "control": {
+        "request": {
+          "p50_us": 477.98,
+          "p95_us": 494.628,
+          "p99_us": 510.61
+        },
+        "wall_ms": 480.731029
+      },
+      "probe": {
+        "request": {
+          "p50_us": 497.407,
+          "p95_us": 512.85,
+          "p99_us": 556.462
+        },
+        "wall_ms": 504.969495
+      },
+      "sync": {
+        "p50_us": 467.556,
+        "p95_us": 478.5,
+        "p99_us": 488.814
+      },
+      "sync_count": 1002,
+      "median_log_start_lag_us": 2.351,
+      "resources": {
+        "control": {
+          "peak_rss_mib": 3.90625,
+          "keys_per_second": 6240.495867804697
+        },
+        "probe": {
+          "peak_rss_mib": 3.921875,
+          "keys_per_second": 5940.952928255597
+        }
+      }
+    },
+    {
+      "clients": 3,
+      "engine": "sqlite",
+      "round": 1,
+      "control": {
+        "request": {
+          "p50_us": 2336.661,
+          "p95_us": 3986.009,
+          "p99_us": 4405.601
+        },
+        "wall_ms": 6706.160508
+      },
+      "probe": {
+        "request": {
+          "p50_us": 517.925,
+          "p95_us": 1258.923,
+          "p99_us": 2297.347
+        },
+        "wall_ms": 2395.542961
+      },
+      "sync": {
+        "p50_us": 489.593,
+        "p95_us": 1197.852,
+        "p99_us": 2095.63
+      },
+      "sync_count": 3011,
+      "median_log_start_lag_us": null,
+      "resources": {
+        "control": {
+          "peak_rss_mib": 5.078125,
+          "keys_per_second": 447.34986530984474
+        },
+        "probe": {
+          "peak_rss_mib": 5.21875,
+          "keys_per_second": 1252.3256935236404
+        }
+      }
+    },
+    {
+      "clients": 3,
+      "engine": "sqlite",
+      "round": 2,
+      "control": {
+        "request": {
+          "p50_us": 565.277,
+          "p95_us": 1344.552,
+          "p99_us": 3702.121
+        },
+        "wall_ms": 2598.969795
+      },
+      "probe": {
+        "request": {
+          "p50_us": 462.351,
+          "p95_us": 1189.96,
+          "p99_us": 1246.276
+        },
+        "wall_ms": 2226.982845
+      },
+      "sync": {
+        "p50_us": 450.129,
+        "p95_us": 1165.296,
+        "p99_us": 1197.13
+      },
+      "sync_count": 3011,
+      "median_log_start_lag_us": null,
+      "resources": {
+        "control": {
+          "peak_rss_mib": 5.078125,
+          "keys_per_second": 1154.3035266402549
+        },
+        "probe": {
+          "peak_rss_mib": 5.1875,
+          "keys_per_second": 1347.114104060375
+        }
+      }
+    },
+    {
+      "clients": 3,
+      "engine": "sqlite",
+      "round": 3,
+      "control": {
+        "request": {
+          "p50_us": 525.444,
+          "p95_us": 1207.312,
+          "p99_us": 2355.439
+        },
+        "wall_ms": 2360.075109
+      },
+      "probe": {
+        "request": {
+          "p50_us": 469.703,
+          "p95_us": 1187.053,
+          "p99_us": 1266.108
+        },
+        "wall_ms": 2196.353057
+      },
+      "sync": {
+        "p50_us": 457.426,
+        "p95_us": 1161.796,
+        "p99_us": 1203.13
+      },
+      "sync_count": 3011,
+      "median_log_start_lag_us": null,
+      "resources": {
+        "control": {
+          "peak_rss_mib": 5.078125,
+          "keys_per_second": 1271.145985379739
+        },
+        "probe": {
+          "peak_rss_mib": 5.21875,
+          "keys_per_second": 1365.900618954997
+        }
+      }
+    },
+    {
+      "clients": 16,
+      "engine": "emda",
+      "round": 1,
+      "control": {
+        "request": {
+          "p50_us": 552.054,
+          "p95_us": 604.332,
+          "p99_us": 646.054
+        },
+        "wall_ms": 569.103132
+      },
+      "probe": {
+        "request": {
+          "p50_us": 561.48,
+          "p95_us": 617.258,
+          "p99_us": 677.332
+        },
+        "wall_ms": 572.318366
+      },
+      "sync": {
+        "p50_us": 468.0,
+        "p95_us": 484.408,
+        "p99_us": 505.056
+      },
+      "sync_count": 1004,
+      "median_log_start_lag_us": 3.167,
+      "resources": {
+        "control": {
+          "peak_rss_mib": 9.09375,
+          "keys_per_second": 28114.412134354585
+        },
+        "probe": {
+          "peak_rss_mib": 9.1875,
+          "keys_per_second": 27956.467851671216
+        }
+      }
+    },
+    {
+      "clients": 16,
+      "engine": "emda",
+      "round": 2,
+      "control": {
+        "request": {
+          "p50_us": 1949.606,
+          "p95_us": 2452.661,
+          "p99_us": 5657.228
+        },
+        "wall_ms": 1913.225549
+      },
+      "probe": {
+        "request": {
+          "p50_us": 1862.07,
+          "p95_us": 2209.847,
+          "p99_us": 33471.686
+        },
+        "wall_ms": 2381.082469
+      },
+      "sync": {
+        "p50_us": 1758.981,
+        "p95_us": 2101.889,
+        "p99_us": 33349.129
+      },
+      "sync_count": 1005,
+      "median_log_start_lag_us": 3.333,
+      "resources": {
+        "control": {
+          "peak_rss_mib": 9.109375,
+          "keys_per_second": 8362.840444171803
+        },
+        "probe": {
+          "peak_rss_mib": 9.21875,
+          "keys_per_second": 6719.632859553845
+        }
+      }
+    },
+    {
+      "clients": 16,
+      "engine": "emda",
+      "round": 3,
+      "control": {
+        "request": {
+          "p50_us": 1836.7,
+          "p95_us": 2039.958,
+          "p99_us": 2111.162
+        },
+        "wall_ms": 1864.824969
+      },
+      "probe": {
+        "request": {
+          "p50_us": 1992.995,
+          "p95_us": 3645.881,
+          "p99_us": 4712.749
+        },
+        "wall_ms": 2176.527081
+      },
+      "sync": {
+        "p50_us": 1868.963,
+        "p95_us": 1978.222,
+        "p99_us": 3698.907
+      },
+      "sync_count": 1046,
+      "median_log_start_lag_us": 5.1115,
+      "resources": {
+        "control": {
+          "peak_rss_mib": 9.03125,
+          "keys_per_second": 8579.893698323813
+        },
+        "probe": {
+          "peak_rss_mib": 9.25,
+          "keys_per_second": 7351.160543634881
+        }
+      }
+    },
+    {
+      "clients": 16,
+      "engine": "sqlite",
+      "round": 1,
+      "control": {
+        "request": {
+          "p50_us": 460.128,
+          "p95_us": 1165.127,
+          "p99_us": 1514.867
+        },
+        "wall_ms": 10168.852337
+      },
+      "probe": {
+        "request": {
+          "p50_us": 466.128,
+          "p95_us": 1169.09,
+          "p99_us": 1555.126
+        },
+        "wall_ms": 10369.199661
+      },
+      "sync": {
+        "p50_us": 453.111,
+        "p95_us": 1125.666,
+        "p99_us": 1317.26
+      },
+      "sync_count": 16062,
+      "median_log_start_lag_us": null,
+      "resources": {
+        "control": {
+          "peak_rss_mib": 10.15625,
+          "keys_per_second": 1573.4322291005258
+        },
+        "probe": {
+          "peak_rss_mib": 10.078125,
+          "keys_per_second": 1543.031335405588
+        }
+      }
+    },
+    {
+      "clients": 16,
+      "engine": "sqlite",
+      "round": 2,
+      "control": {
+        "request": {
+          "p50_us": 3520.308,
+          "p95_us": 4455.712,
+          "p99_us": 35310.886
+        },
+        "wall_ms": 60073.990331
+      },
+      "probe": {
+        "request": {
+          "p50_us": 1700.218,
+          "p95_us": 3635.918,
+          "p99_us": 5934.784
+        },
+        "wall_ms": 26581.712117
+      },
+      "sync": {
+        "p50_us": 1679.667,
+        "p95_us": 3560.519,
+        "p99_us": 4089.629
+      },
+      "sync_count": 16159,
+      "median_log_start_lag_us": null,
+      "resources": {
+        "control": {
+          "peak_rss_mib": 9.625,
+          "keys_per_second": 266.33822577528224
+        },
+        "probe": {
+          "peak_rss_mib": 10.078125,
+          "keys_per_second": 601.9175864058584
+        }
+      }
+    },
+    {
+      "clients": 16,
+      "engine": "sqlite",
+      "round": 3,
+      "control": {
+        "request": {
+          "p50_us": 3625.64,
+          "p95_us": 4326.416,
+          "p99_us": 35371.349
+        },
+        "wall_ms": 61975.518268
+      },
+      "probe": {
+        "request": {
+          "p50_us": 3748.714,
+          "p95_us": 4515.657,
+          "p99_us": 35423.126
+        },
+        "wall_ms": 70077.343554
+      },
+      "sync": {
+        "p50_us": 3720.148,
+        "p95_us": 4323.981,
+        "p99_us": 35333.129
+      },
+      "sync_count": 16053,
+      "median_log_start_lag_us": null,
+      "resources": {
+        "control": {
+          "peak_rss_mib": 10.125,
+          "keys_per_second": 258.1664574519795
+        },
+        "probe": {
+          "peak_rss_mib": 10.078125,
+          "keys_per_second": 228.31915692795585
+        }
+      }
+    }
+  ]
+}
