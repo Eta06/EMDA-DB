@@ -134,16 +134,16 @@ impl Resolver<'_> {
 
 /// A group key cell, hashable and exact; `-0.0` and `0.0` are one key.
 #[derive(Clone, Debug, PartialEq, Eq, Hash)]
-enum Key {
+enum Key<'a> {
     Null,
     Integer(i64),
     Real(u64),
-    Text(String),
+    Text(&'a str),
     Boolean(bool),
 }
 
-impl Key {
-    fn of(value: &SqlValue) -> Self {
+impl<'a> Key<'a> {
+    fn of(value: &'a SqlValue) -> Self {
         match value {
             SqlValue::Null => Self::Null,
             SqlValue::Integer(n) => Self::Integer(*n),
@@ -152,7 +152,7 @@ impl Key {
             } else {
                 f.to_bits()
             }),
-            SqlValue::Text(s) => Self::Text(s.clone()),
+            SqlValue::Text(s) => Self::Text(s),
             SqlValue::Boolean(b) => Self::Boolean(*b),
         }
     }
@@ -626,7 +626,7 @@ pub(super) fn group_rows(
     let order = order_plan(&statement.order_by, bound, resolver, &group_keys)?;
     let hash_builder = RandomState::new();
     let mut total_distinct = 0usize;
-    let mut index: HashMap<Vec<Key>, usize> = HashMap::new();
+    let mut index: HashMap<Vec<Key<'_>>, usize> = HashMap::new();
     let mut groups: Vec<(Vec<SqlValue>, Vec<AggAcc>)> = Vec::new();
     if bound.group_cols.is_empty() {
         groups.push((
@@ -635,10 +635,13 @@ pub(super) fn group_rows(
         ));
         index.insert(Vec::new(), 0);
     }
+    // Reuse the lookup key for each row. The joined rows outlive the index,
+    // so even text key cells can borrow until grouping finishes.
+    let mut lookup = Vec::with_capacity(bound.group_cols.len());
     for row in rows {
-        let keys: Vec<SqlValue> = bound.group_cols.iter().map(|&i| row[i].clone()).collect();
-        let key: Vec<Key> = keys.iter().map(Key::of).collect();
-        let slot = match index.get(&key) {
+        lookup.clear();
+        lookup.extend(bound.group_cols.iter().map(|&i| Key::of(&row[i])));
+        let slot = match index.get(lookup.as_slice()) {
             Some(&slot) => slot,
             None => {
                 if groups.len() >= limits.max_groups {
@@ -648,10 +651,10 @@ pub(super) fn group_rows(
                     )));
                 }
                 groups.push((
-                    keys,
+                    bound.group_cols.iter().map(|&i| row[i].clone()).collect(),
                     bound.aggs.iter().map(|(_, b)| AggAcc::new(b)).collect(),
                 ));
-                index.insert(key, groups.len() - 1);
+                index.insert(lookup.clone(), groups.len() - 1);
                 groups.len() - 1
             }
         };
