@@ -60,8 +60,12 @@ def validate(result, engine, clients, requests, batch, mixed, versions):
 
 def summary(cases):
     dimensions = defaultdict(list)
+    paired = defaultdict(dict)
+    competitors = ("sqlite", "lmdb", "redis")
     for case in cases:
         dimensions[case["workload"], case["clients"], case["variant"]].append(case)
+        if case["variant"] in competitors:
+            paired[case["workload"], case["clients"], case["round"]][case["variant"]] = case["result"]
     for (workload, clients, variant), runs in dimensions.items():
         results = [case["result"] for case in runs]
         def latency_us(field):
@@ -86,7 +90,7 @@ def summary(cases):
                 server_cpu.append((after["usage_usec"] - before["usage_usec"]) / 1e6)
         requests = results[0]["requests_per_client"]
         batch = results[0]["keys_per_request"]
-        yield dict(
+        cell = dict(
             workload=workload, clients=clients, variant=variant,
             write_p50_p95_p99_us=write_latency,
             read_p50_p95_p99_us=read_latency,
@@ -99,6 +103,24 @@ def summary(cases):
             median_server_cpu_seconds=statistics.median(server_cpu) if len(server_cpu) == len(results) else None,
             median_server_peak_rss_kib=statistics.median(server_rss) if len(server_rss) == len(results) else None,
         )
+        if variant in ("emda", "candidate"):
+            comparisons = [paired.get((workload, clients, run["round"]), {}) for run in runs]
+            if all(len(engines) == len(competitors) for engines in comparisons):
+                def write_median(result):
+                    return statistics.median(value for client in result["samples_ns"] for value in client)
+
+                cell["paired_competitor_comparison"] = dict(
+                    rounds=len(runs),
+                    write_p50_wins=sum(
+                        write_median(result) < min(write_median(other) for other in engines.values())
+                        for result, engines in zip(results, comparisons)
+                    ),
+                    completion_wins=sum(
+                        result["wall_ns"] < min(other["wall_ns"] for other in engines.values())
+                        for result, engines in zip(results, comparisons)
+                    ),
+                )
+        yield cell
 
 
 def case_order(workloads, counts, rounds, variants):
