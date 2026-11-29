@@ -228,6 +228,8 @@ The [authenticated packed TLS comparison](benchmarks/results/2026-11-29-tls-pack
 measures the server opt-in for verified projections and checks fallback after writes.
 The [timed packed refresh comparison](benchmarks/results/2026-11-29-tls-packed-refresh/README.md)
 measures post-write reads with verified updates applied in memory.
+The [background packed rollover comparison](benchmarks/results/2026-11-29-tls-packed-rollover/README.md)
+measures recovery of packed reads after the overlay reaches its limit.
 The [join group-key comparison](benchmarks/results/2026-11-29-join-group-key-reuse/README.md)
 measures grouping after joins on both storage backends on macOS and Raspberry Pi.
 The [streamed aggregate join comparison](benchmarks/results/2026-11-29-streamed-aggregate-joins/README.md)

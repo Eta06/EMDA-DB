@@ -383,8 +383,17 @@ requests also use canonical rows.
 
 Timed requests use the existing artifact for refreshes. The artifact
 is derived data and can be prepared independently after restoring a
-backup. An overlay that exceeds the bounds requires a new verified
-activation before packed reads can resume.
+backup. When a read detects too many changed rows or logged operations,
+it queues a rebuild for the background maintenance worker and uses
+canonical rows. The worker verifies a new projection against the
+canonical store, publishes it atomically, and attaches it. A conflict
+or a busy publication lock leaves the work eligible for retry.
+
+The worker waits 250 ms between passes over open projects. It can hold an open
+store until a rebuild finishes, then releases it to the idle reaper.
+Sleeping projects stay closed until an authorized request wakes them.
+On wake, an existing stale artifact can queue a rebuild. Shutdown
+joins the maintenance worker before releasing the stores.
 
 ## Rust client
 
