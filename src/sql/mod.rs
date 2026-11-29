@@ -46,6 +46,20 @@ pub struct SqlDatabase<'a> {
     cache: exec::SqlCache,
 }
 
+/// A nonunique index the SQL planner could use to constrain a full scan.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct SqlIndexRecommendation {
+    /// Catalog table name.
+    pub table: String,
+    /// A proposed name that is available in this table's observed catalog.
+    pub name: String,
+    /// Columns in the proposed index order.
+    pub columns: Vec<String>,
+    /// Description of the access path the proposed index enables.
+    pub proposed_access: String,
+}
+
 /// An authorization decision for a physical table used by a scoped query.
 pub enum SqlQueryAccess<'a> {
     Denied,
@@ -163,6 +177,21 @@ impl<'a> SqlDatabase<'a> {
             });
         };
         ddl::review_alter(&self.db, alter, &self.limits, &self.cache)
+    }
+
+    /// Proposes a secondary index for a single-table `SELECT` that would
+    /// otherwise scan the table. The assessment uses the supplied parameter
+    /// values and reads catalog metadata only. Joins and subqueries are outside
+    /// the advisor's scope. It does not estimate selectivity or build an index.
+    pub fn recommend_index(
+        &self,
+        sql: &str,
+        params: &[SqlValue],
+    ) -> Result<Option<SqlIndexRecommendation>, SqlError> {
+        let stmt = self.prepare(sql)?;
+        exec::run_tx(&self.db, |tx| {
+            exec::recommend_index(tx, &stmt, params, &self.limits, &self.cache)
+        })
     }
 
     /// Executes a previously prepared [`SqlStatement`] in one atomic transaction.

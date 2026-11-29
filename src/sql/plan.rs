@@ -3,7 +3,8 @@ use super::catalog::{IndexDef, IndexState, TableDef};
 use super::exec::{self, BoundExpr, BoundOrderBy, SqlValueRef};
 use super::parser::CompareOp;
 use super::value::{
-    MAX_SQL_INDEX_TEXT_BYTES, MAX_SQL_TEXT_PK_BYTES, SqlType, SqlValue, encode_i64_pk,
+    MAX_SQL_INDEX_COLUMNS, MAX_SQL_INDEX_TEXT_BYTES, MAX_SQL_TEXT_PK_BYTES, SqlType, SqlValue,
+    encode_i64_pk,
 };
 use crate::document::{IndexBound, IndexValue};
 
@@ -631,6 +632,51 @@ pub(crate) fn plan_access(
     params: &[SqlValue],
 ) -> AccessPlan {
     plan_access_candidates(filter, table, order_by, has_limit, params, None)
+}
+
+pub(super) fn candidate_index_columns(
+    filter: &BoundExpr,
+    table: &TableDef,
+    params: &[SqlValue],
+) -> Vec<usize> {
+    let mut conjuncts = Vec::new();
+    collect_conjuncts(filter, &mut conjuncts);
+    let mut equalities = Vec::new();
+    let mut ranges = Vec::new();
+    for conjunct in conjuncts {
+        let BoundExpr::Compare { op, left, right } = conjunct else {
+            continue;
+        };
+        let Some((column, op, value)) = extract_col_predicate(*op, left, right, params) else {
+            continue;
+        };
+        let col_type = table.columns[column].col_type;
+        if matches!(col_type, SqlType::Real) || matches!(value, SqlValue::Null) {
+            continue;
+        }
+        let mut bounds = ColBounds::for_type(col_type);
+        if !tighten_col_bound(&mut bounds, false, op, value) {
+            continue;
+        }
+        if matches!(extract_exact_index_value(&bounds), Some(Some(_))) {
+            equalities.push(column);
+        } else if op != CompareOp::Ne && extract_index_range(&bounds) != (None, None) {
+            ranges.push(column);
+        }
+    }
+    equalities.sort_unstable();
+    equalities.dedup();
+    if equalities.len() < MAX_SQL_INDEX_COLUMNS {
+        if let Some(range) = ranges
+            .into_iter()
+            .filter(|col| !equalities.contains(col))
+            .min()
+        {
+            equalities.push(range);
+        }
+    }
+    equalities.truncate(MAX_SQL_INDEX_COLUMNS);
+    equalities
 }
 
 pub(super) fn plan_access_candidates(

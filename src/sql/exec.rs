@@ -6873,6 +6873,79 @@ fn describe_access(access: &AccessPlan, table: &TableDef) -> String {
     }
 }
 
+pub(super) fn recommend_index(
+    tx: &DocumentTransaction<'_, '_>,
+    stmt: &SqlStatement,
+    params: &[SqlValue],
+    limits: &SqlLimits,
+    cache: &SqlCache,
+) -> Result<Option<super::SqlIndexRecommendation>, SqlError> {
+    let Statement::Select(select) = &stmt.inner else {
+        return Err(SqlError::Unsupported {
+            feature: "index advisor requires a single-table SELECT".into(),
+            offset: None,
+        });
+    };
+    validate_params(stmt, params, limits)?;
+    let cached = catalog::load_table_cached(tx, &select.table, cache.tables())?;
+    let plan = get_or_build_select_plan(stmt.stmt_id, select, &cached, limits, cache)?;
+    plan.validate_params(params)?;
+    if !plan.subquery_metadata().0.is_empty() {
+        return Err(SqlError::Unsupported {
+            feature: "index advisor for a SELECT with subqueries".into(),
+            offset: None,
+        });
+    }
+    let limit = resolve_limit_value(select.limit, params, "LIMIT")?;
+    resolve_limit_value(select.offset, params, "OFFSET")?;
+    let (filter, order_by) = match plan.as_ref() {
+        SelectPlan::Simple(simple) => (&simple.filter, simple.order_by.as_slice()),
+        SelectPlan::Aggregate(aggregate) => (&aggregate.filter, &[][..]),
+    };
+    let Some(filter) = filter.as_ref().map(|filter| &filter.expr) else {
+        return Ok(None);
+    };
+    let table = cached.def.as_ref();
+    let has_limit = limit.is_some();
+    if limit == Some(0)
+        || table.indexes.len() >= MAX_SQL_INDEXES_PER_TABLE
+        || plan::plan_access(Some(filter), table, order_by, has_limit, params)
+            != AccessPlan::FullScan
+    {
+        return Ok(None);
+    }
+    let columns = plan::candidate_index_columns(filter, table, params);
+    if columns.is_empty() || table.indexes.iter().any(|index| index.columns == columns) {
+        return Ok(None);
+    }
+    let name = (1..=table.indexes.len() + 1)
+        .map(|number| format!("recommended_{number}"))
+        .find(|name| table.indexes.iter().all(|index| index.name != *name))
+        .expect("one candidate name more than the existing indexes");
+    let mut proposed = table.clone();
+    proposed.indexes.push(IndexDef {
+        name: name.clone(),
+        columns: columns.clone(),
+        unique: false,
+        state: IndexState::Ready,
+        is_constraint: false,
+    });
+    let access = plan::plan_access(Some(filter), &proposed, order_by, has_limit, params);
+    if !matches!(&access, AccessPlan::Index { index_idx, .. } if *index_idx == table.indexes.len())
+    {
+        return Ok(None);
+    }
+    Ok(Some(super::SqlIndexRecommendation {
+        table: table.name.clone(),
+        name,
+        columns: columns
+            .iter()
+            .map(|&i| table.columns[i].name.clone())
+            .collect(),
+        proposed_access: describe_access(&access, &proposed),
+    }))
+}
+
 const EXPLAIN_COUNT_CAP: usize = 256;
 
 fn scan_estimate(count: usize, cap: usize) -> String {

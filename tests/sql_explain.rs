@@ -30,6 +30,64 @@ fn access(db: &SqlDatabase<'_>, sql: &str, params: &[SqlValue]) -> String {
     explain(db, sql, params)[0][2].clone()
 }
 
+#[test]
+fn index_advisor_predicts_an_index_that_the_planner_uses() {
+    let dir = tempfile::tempdir().unwrap();
+    let log = dir.path().join("log");
+    let checkpoint = dir.path().join("checkpoint");
+    let store = Store::open(&log).unwrap();
+    let db = SqlDatabase::new(DocumentDatabase::new(&store));
+    db.execute(
+        "CREATE TABLE advised (id INTEGER PRIMARY KEY, price INTEGER, kind TEXT)",
+        &[],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO advised VALUES (1, 10, 'a'), (2, 20, 'a'), (3, 30, 'b'), (4, 40, NULL)",
+        &[],
+    )
+    .unwrap();
+    check_recommendation(&db);
+    let digest = store.checkpoint_to(&checkpoint).unwrap();
+    drop(db);
+    drop(store);
+    let store = CheckpointStore::open(&log, &checkpoint, &digest).unwrap();
+    check_recommendation(&SqlDatabase::new(DocumentDatabase::with_checkpoint_store(
+        &store,
+    )));
+}
+
+fn check_recommendation(db: &SqlDatabase<'_>) {
+    let query = "SELECT id FROM advised WHERE price > ? AND kind = ?";
+    let params = [SqlValue::Integer(10), SqlValue::Text("a".into())];
+    let original = db.execute(query, &params).unwrap();
+    let suggestion = db.recommend_index(query, &params).unwrap().unwrap();
+    assert_eq!(suggestion.table, "advised");
+    assert_eq!(suggestion.columns, ["kind", "price"]);
+    assert_eq!(access(db, query, &params), "full scan in primary-key order");
+    assert!(matches!(
+        db.recommend_index(query, &[]),
+        Err(SqlError::ParameterCount { .. })
+    ));
+    for sql in [
+        "SELECT id FROM advised WHERE id = 1",
+        "SELECT id FROM advised WHERE kind = 'a' OR price = 20",
+        "SELECT id FROM advised WHERE kind IS NULL",
+    ] {
+        assert!(db.recommend_index(sql, &[]).unwrap().is_none(), "{sql}");
+    }
+    db.execute(
+        &format!("CREATE INDEX {} ON advised (kind, price)", suggestion.name),
+        &[],
+    )
+    .unwrap();
+    assert_eq!(access(db, query, &params), suggestion.proposed_access);
+    assert_eq!(db.execute(query, &params).unwrap(), original);
+    assert!(db.recommend_index(query, &params).unwrap().is_none());
+    db.execute(&format!("DROP INDEX {} ON advised", suggestion.name), &[])
+        .unwrap();
+}
+
 fn setup(db: &SqlDatabase<'_>) {
     for sql in [
         "CREATE TABLE t (id INTEGER PRIMARY KEY, k INTEGER NOT NULL, code TEXT UNIQUE, v INTEGER)",

@@ -506,6 +506,13 @@ outside its scope. Other DDL is rejected before staging.
 
 ## `EXPLAIN`
 
+`SqlDatabase::recommend_index` considers a single-table `SELECT` with
+bound parameters and no subqueries. For a full scan, it proposes a nonunique
+index on required scalar equality columns and up to one range column, then
+reports the hypothetical access path. It reads catalog metadata. Verify
+field sizes, selectivity, index build cost and write amplification before
+applying a recommendation to a workload.
+
 `EXPLAIN SELECT ...` returns a plan instead of rows, for single-table, aggregate and join `SELECT`s, with columns `step`, `table`, `access` and `detail`. It uses the same planning functions as execution, takes the same parameters, and also runs inside `SqlDatabase::transaction`. `EXPLAIN` of any other statement returns `Unsupported`.
 
 - **Single table:** zero or more `subquery` rows (innermost-first when nested, naming the inner table/join, inner access path, and subquery role/strategy) followed by one `scan` row naming the access path (`primary-key lookup`, `primary-key lookup (N keys)`, `primary-key range`, `index NAME: equality on N column(s)` with an optional range, `unique index NAME lookup`, `full scan in primary-key order`, or `none` when the `WHERE` clause cannot match), whether `WHERE` is checked per row or answered by the index, and how ordering and `LIMIT` are handled. EXPLAIN validates schema and types and reports per-row bindings for correlated queries without executing subqueries.
