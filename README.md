@@ -184,6 +184,8 @@ The [cold PostgreSQL comparison](benchmarks/results/2026-11-29-sql-cold-postgres
 compares four verified cold and warm analytical queries on the same Pi and NVMe filesystem.
 The [cold SQLite comparison](benchmarks/results/2026-11-29-sql-cold-sqlite/README.md)
 measures the same queries in process and reports storage reads, CPU and peak RSS.
+The [selective UTF-8 validation experiment](benchmarks/results/2026-11-29-flat-utf8-scan/README.md)
+reduced Pi analytical CPU and slowed three-client document throughput.
 The [join group-key comparison](benchmarks/results/2026-11-29-join-group-key-reuse/README.md)
 measures grouping after joins on both storage backends on macOS and Raspberry Pi.
 The [streamed aggregate join comparison](benchmarks/results/2026-11-29-streamed-aggregate-joins/README.md)
