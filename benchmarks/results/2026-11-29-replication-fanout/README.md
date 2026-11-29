@@ -86,3 +86,44 @@ timings, cursor observations, SDK hash and runner variants. A Mac
 disk-full error interrupted the first attempt at the third case.
 The controller retained the two verified cases, reclaimed build-cache
 space and repeated the interrupted case on fresh fixture directories.
+
+## Pacing and export page capacity
+
+AtlasServer, AydinServer and the Pi repeated the two-follower test
+with the faster Python client. The source sent 360 three-write
+sequences at 50 ms intervals, about 60 durable operations/s. Each
+sequence wrote one 16 KiB KV value, one document and one SQL row.
+Both followers began from fresh authenticated seed archives.
+Three pairs alternated the 128 KiB and 1 MiB leader export caps.
+The follower archive cap, 96 MiB scan limit, 200 ms poll interval,
+workload and SSH relay stayed fixed.
+
+The catch-up column shows the median and maximum across three runs.
+It measures the interval from the controller's receipt of the source
+report to its receipt of the last durable cursor across the four
+streams. The data-offset column is the median of the lower of the
+two data offsets received by the source report, divided by the final
+authenticated data offset. Leader CPU covers the write window. Peak
+RSS is the process high-water mark measured at the end of that
+window. Both timestamps include their SSH delivery latency.
+
+| Leader page cap (KiB) | Source writes/s | Write sequence p95 (ms) | Leader CPU (ms) | Leader peak RSS (MiB) | Catch-up median / max (s) | Data / SQL pages per follower | Data offset at source report |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 128 | 60.1 | 16.86 | 1351.1 | 9.46 | 16.06 / 16.10 | 52–52 / 30–31 | 54.4% |
+| 1,024 | 60.1 | 16.54 | 1588.5 | 9.56 | 0.55 / 0.65 | 28–29 / 30–31 | 97.2% |
+
+At about 60 writes/s, the 1 MiB cap reduced median catch-up from
+16.06 s to 0.55 s. Each data follower advanced in 28–29 pages, down
+from 52. Leader CPU during the write window increased by 17.6%.
+Peak leader RSS increased by 0.10 MiB. The CPU measurement ends
+before any remaining backlog drains.
+
+The six runs acknowledged 6,480 writes. All 12 recovered projects
+matched their authenticated checkpoint and returned every expected
+KV value, document and SQL row, for 12,960 verified values. These
+results cover an 18-second stream with one write cadence and one
+relay topology.
+
+The [page-cap archive](page-cap-results.tar.gz) includes the exact
+workload drivers, settings, source and binary identities, samples,
+cursor receipts and the table validator.

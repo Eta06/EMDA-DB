@@ -1224,6 +1224,10 @@ for the largest record or batch and set the scan cap to cover the
 verified prefix and each page. If either cap cannot admit the next
 record, the follower stops with its current archive and cursor intact.
 SSH pulls reuse a private temporary slot in the follower directory.
+A smaller export cap can require more transfer and archive application
+rounds. The [paced replication comparison](../benchmarks/results/2026-11-29-replication-fanout/README.md#pacing-and-export-page-capacity)
+measured the catch-up and process resource costs of 128 KiB and 1 MiB
+leader caps with the same two followers.
 The continuous follower retries SSH disconnects, restarts of the leader
 worker and timeouts from its confirmed cursor with a delay of up to
 60 seconds. Archive validation failures stop the follower for operator
