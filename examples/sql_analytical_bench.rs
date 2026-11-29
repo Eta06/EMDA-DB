@@ -3,6 +3,7 @@ use database_engine::{
     CheckpointStore, DocumentDatabase, SqlDatabase, SqlError, SqlLimits, SqlOutcome, SqlStatement,
     SqlValue, Store,
 };
+use rusqlite::Connection;
 use serde::Deserialize;
 use serde_json::json;
 use std::fs::File;
@@ -18,17 +19,27 @@ struct Workload {
 fn main() {
     let mut args = std::env::args_os().skip(1);
     let manifest = args.next().expect("supply the generated workload manifest");
-    let compare_log_cache = args.next().is_some_and(|flag| {
-        assert_eq!(flag, "--compare-log-cache");
-        true
-    });
-    assert!(args.next().is_none(), "unexpected benchmark argument");
+    let mut compare_log_cache = false;
+    let mut backend = None;
+    for arg in args {
+        match arg.to_str() {
+            Some("--compare-log-cache") if !compare_log_cache => compare_log_cache = true,
+            Some("--ordinary" | "--checkpoint" | "--sqlite") if backend.is_none() => {
+                backend = arg.into_string().ok();
+            }
+            _ => panic!("unexpected benchmark argument: {arg:?}"),
+        }
+    }
     #[cfg(not(target_os = "linux"))]
     assert!(!compare_log_cache, "log cache comparison requires Linux");
     let workload: Workload =
         serde_json::from_reader(std::fs::File::open(manifest).unwrap()).unwrap();
     assert!((1..=50_000).contains(&workload.rows) && (1..=100).contains(&workload.samples));
     let root = tempfile::tempdir().unwrap();
+    if backend.as_deref() == Some("--sqlite") {
+        measure_sqlite(root.path(), &workload, compare_log_cache);
+        return;
+    }
     let path = root.path().join("store");
     let store = Store::open(&path).unwrap();
     store
@@ -67,7 +78,12 @@ fn main() {
         file.sync_all().unwrap();
         file
     });
-    measure(&db, &workload, "emda-ordinary", seed_ms, log.as_ref());
+    if backend.as_deref() != Some("--checkpoint") {
+        measure(&db, &workload, "emda-ordinary", seed_ms, log.as_ref());
+    }
+    if backend.as_deref() == Some("--ordinary") {
+        return;
+    }
     let checkpoint = root.path().join("checkpoint");
     let digest = store.checkpoint_to(&checkpoint).unwrap();
     drop(db);
@@ -86,55 +102,150 @@ fn measure(
     log: Option<&File>,
 ) {
     let mut results = Vec::new();
-    'queries: for (name, sql, expected) in &workload.queries {
+    for (name, sql, expected) in &workload.queries {
         let statement = db.prepare(sql).unwrap();
         let expected: Vec<Vec<SqlValue>> = expected
             .iter()
             .map(|row| row.iter().copied().map(SqlValue::Integer).collect())
             .collect();
-        let mut samples = Vec::with_capacity(workload.samples);
-        let mut cold_samples = Vec::new();
-        for sample in 0..=workload.samples {
-            let run = || time_query(db, &statement, &expected, name);
-            if let Some(log) = log.filter(|_| sample != 0) {
-                evict_log(log);
-                let before = storage_read_bytes();
-                let cold = run().unwrap();
-                let cold_bytes = storage_read_bytes() - before;
-                assert!(
-                    cold_bytes > 0,
-                    "{backend}/{name}: no storage reads after eviction"
-                );
-                let before = storage_read_bytes();
-                let warm = run().unwrap();
-                let warm_bytes = storage_read_bytes() - before;
-                cold_samples.push(json!({"elapsed_us":cold,"storage_read_bytes":cold_bytes,
-                                         "warm_storage_read_bytes":warm_bytes}));
-                samples.push(warm);
-                continue;
-            }
-            let elapsed = match run() {
-                Ok(elapsed) => elapsed,
-                Err(SqlError::Bounds(reason)) if sample == 0 => {
-                    results.push(json!({"case":name, "bounds":reason}));
-                    continue 'queries;
-                }
-                Err(error) => panic!("{backend}/{name}: {error}"),
-            };
-            if sample != 0 {
-                samples.push(elapsed);
-            }
+        let result = sample_query(
+            name,
+            expected.len(),
+            workload.samples,
+            log,
+            || {},
+            || time_query(db, &statement, &expected, name),
+        );
+        match result {
+            Ok(result) => results.push(result),
+            Err(error) => panic!("{backend}/{name}: {error}"),
         }
-        let mut result = json!({"case":name, "samples_us":samples, "result_rows":expected.len()});
-        if log.is_some() {
-            result["cold_log_samples"] = json!(cold_samples);
-        }
-        results.push(result);
     }
     println!(
         "{}",
         json!({"backend":backend, "rows":workload.rows, "seed_ms":seed_ms, "results":results})
     );
+}
+
+fn measure_sqlite(root: &std::path::Path, workload: &Workload, compare_cache: bool) {
+    let path = root.join("analytical.sqlite");
+    let mut conn = Connection::open(&path).unwrap();
+    let wal: String = conn
+        .query_row("PRAGMA journal_mode=WAL", [], |row| row.get(0))
+        .unwrap();
+    assert_eq!(wal, "wal");
+    conn.execute_batch("PRAGMA synchronous=FULL; PRAGMA mmap_size=0; PRAGMA cache_size=-8192;")
+        .unwrap();
+    let seed = Instant::now();
+    conn.execute_batch(
+        "CREATE TABLE events (id INTEGER PRIMARY KEY, kind INTEGER NOT NULL, val INTEGER NOT NULL, active BOOLEAN NOT NULL);
+         CREATE TABLE kinds (id INTEGER PRIMARY KEY, tier INTEGER NOT NULL);",
+    ).unwrap();
+    let tx = conn.transaction().unwrap();
+    {
+        let mut events = tx
+            .prepare("INSERT INTO events VALUES (?1, ?2, ?3, ?4)")
+            .unwrap();
+        for id in 0..workload.rows {
+            events
+                .execute((id, id % 64, id % 1024, id % 5 == 0))
+                .unwrap();
+        }
+        let mut kinds = tx.prepare("INSERT INTO kinds VALUES (?1, ?2)").unwrap();
+        for id in 0..64 {
+            kinds.execute((id, id % 8)).unwrap();
+        }
+    }
+    tx.commit().unwrap();
+    let (busy, _, _): (i64, i64, i64) = conn
+        .query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+        })
+        .unwrap();
+    assert_eq!(busy, 0, "SQLite seed WAL must be checkpointed");
+    let seed_ms = seed.elapsed().as_secs_f64() * 1000.0;
+    let file = compare_cache.then(|| File::open(&path).unwrap());
+    let mut results = Vec::new();
+    for (name, sql, expected) in &workload.queries {
+        let mut plan = conn.prepare(&format!("EXPLAIN QUERY PLAN {sql}")).unwrap();
+        let plan: Vec<String> = plan
+            .query_map([], |row| row.get(3))
+            .unwrap()
+            .collect::<rusqlite::Result<_>>()
+            .unwrap();
+        let mut statement = conn.prepare(sql).unwrap();
+        let columns = statement.column_count();
+        let mut result = sample_query(
+            name,
+            expected.len(),
+            workload.samples,
+            file.as_ref(),
+            || conn.execute_batch("PRAGMA shrink_memory").unwrap(),
+            || {
+                let begin = Instant::now();
+                let rows = statement
+                    .query_map([], |row| {
+                        (0..columns)
+                            .map(|column| row.get::<_, i64>(column))
+                            .collect::<rusqlite::Result<Vec<_>>>()
+                    })
+                    .unwrap()
+                    .collect::<rusqlite::Result<Vec<_>>>()
+                    .unwrap();
+                let elapsed = begin.elapsed().as_secs_f64() * 1e6;
+                assert_eq!(&rows, expected, "{name}");
+                Ok(elapsed)
+            },
+        )
+        .unwrap();
+        result["plan"] = json!(plan);
+        results.push(result);
+    }
+    println!(
+        "{}",
+        json!({"backend":"sqlite", "rows":workload.rows, "seed_ms":seed_ms, "results":results,
+               "version":rusqlite::version(), "journal_mode":wal, "synchronous":"FULL",
+               "mmap_size":0, "cache_kib":8192})
+    );
+}
+
+fn sample_query(
+    name: &str,
+    result_rows: usize,
+    count: usize,
+    file: Option<&File>,
+    mut release_cache: impl FnMut(),
+    mut run: impl FnMut() -> Result<f64, SqlError>,
+) -> Result<serde_json::Value, SqlError> {
+    match run() {
+        Ok(_) => (),
+        Err(SqlError::Bounds(reason)) => return Ok(json!({"case":name, "bounds":reason})),
+        Err(error) => return Err(error),
+    }
+    let mut samples = Vec::with_capacity(count);
+    let mut cold_samples = Vec::new();
+    for _ in 0..count {
+        if let Some(file) = file {
+            release_cache();
+            evict_file(file);
+            let before = storage_read_bytes();
+            let cold = run()?;
+            let cold_bytes = storage_read_bytes() - before;
+            assert!(cold_bytes > 0, "{name}: no storage reads after eviction");
+            let before = storage_read_bytes();
+            samples.push(run()?);
+            let warm_bytes = storage_read_bytes() - before;
+            cold_samples.push(json!({"elapsed_us":cold,"storage_read_bytes":cold_bytes,
+                                     "warm_storage_read_bytes":warm_bytes}));
+        } else {
+            samples.push(run()?);
+        }
+    }
+    let mut result = json!({"case":name, "samples_us":samples, "result_rows":result_rows});
+    if file.is_some() {
+        result["cold_log_samples"] = json!(cold_samples);
+    }
+    Ok(result)
 }
 
 fn time_query(
@@ -154,12 +265,12 @@ fn time_query(
 }
 
 #[cfg(target_os = "linux")]
-fn evict_log(file: &File) {
+fn evict_file(file: &File) {
     rustix::fs::fadvise(file, 0, None, rustix::fs::Advice::DontNeed).unwrap();
 }
 
 #[cfg(not(target_os = "linux"))]
-fn evict_log(_: &File) {
+fn evict_file(_: &File) {
     unreachable!("log cache comparison is available only on Linux");
 }
 
