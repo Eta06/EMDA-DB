@@ -272,7 +272,11 @@ group and small requests waiting through its sync estimate how many
 writers may join the next group. The next leader can request a 25 µs
 collection window. Collection ends when the expected requests queue,
 a large or atomic request arrives, or the wait expires. Actual wake
-time depends on the scheduler. Reopen checks the
+time depends on the scheduler. At an estimated group size of at least
+four, small writers can wait on a per-request signal and return after
+publication without reacquiring the queue lock. The wait is bounded and
+falls back to the queue condition variable if the kernel rejects it.
+Reopen checks the
 identity anchor, boundary and full log, including the zero-filled
 padding, and adopts a complete pending tail only after confirming it
 and synchronizing the new boundary. Incomplete and damaged tails fail

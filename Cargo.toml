@@ -39,6 +39,9 @@ serde_json = "1.0"
 tempfile = "3.20"
 zeroize = { version = "1.9", optional = true }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix = { version = "1.1", features = ["thread"] }
+
 # RustCrypto dispatches SHA-256 to the CPU extension when available.
 [target.'cfg(all(target_arch = "aarch64", target_endian = "little", any(target_os = "linux", target_os = "macos")))'.dependencies]
 sha2 = { version = "0.10", features = ["asm"] }

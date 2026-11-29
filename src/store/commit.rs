@@ -14,6 +14,8 @@ use live_keys::KeyUsage;
 use std::collections::{BTreeMap, VecDeque};
 use std::io;
 use std::ops::Range;
+#[cfg(target_os = "linux")]
+use std::sync::atomic::AtomicU32;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, RwLock};
 use std::time::Duration;
@@ -32,6 +34,8 @@ const SMALL_RECORD_BYTES: usize = 4096;
 const GROUP_COLLECTION_DELAY: Duration = Duration::from_micros(5);
 #[cfg(target_os = "linux")]
 const PREALLOCATED_COLLECTION_DELAY: Duration = Duration::from_micros(25);
+#[cfg(target_os = "linux")]
+const PREALLOCATED_PRIVATE_WAIT_MIN_GROUP: usize = 4;
 
 /// Process-local group-commit admission state for one ordinary store.
 ///
@@ -163,11 +167,7 @@ impl Entry {
             encoded,
             value_len,
             checksum,
-            completion: Arc::new(Completion {
-                done: AtomicBool::new(false),
-                waiting: AtomicBool::new(false),
-                changed: Condvar::new(),
-            }),
+            completion: Arc::new(Completion::new()),
             pending_keys: Vec::new(),
         }
     }
@@ -184,13 +184,57 @@ impl Entry {
     }
 }
 
-// A request has one waiter. All condition variables use the same state mutex,
-// so checking the predicate and going to sleep cannot miss a notification.
+// A request has one waiter. The coordinator mutex protects waiter selection
+// and prevents notifications racing either the condition wait or epoch read.
 struct Completion {
     done: AtomicBool,
     // Read and changed only while the coordinator state mutex is held.
     waiting: AtomicBool,
     changed: Condvar,
+    #[cfg(target_os = "linux")]
+    private_wait: AtomicBool,
+    #[cfg(target_os = "linux")]
+    epoch: AtomicU32,
+}
+
+impl Completion {
+    fn new() -> Self {
+        Self {
+            done: AtomicBool::new(false),
+            waiting: AtomicBool::new(false),
+            changed: Condvar::new(),
+            #[cfg(target_os = "linux")]
+            private_wait: AtomicBool::new(false),
+            #[cfg(target_os = "linux")]
+            epoch: AtomicU32::new(0),
+        }
+    }
+
+    fn notify(&self) {
+        #[cfg(target_os = "linux")]
+        if self.private_wait.load(Ordering::Relaxed) {
+            use rustix::thread::futex;
+            self.epoch.fetch_add(1, Ordering::Release);
+            // The bounded wait rechecks completion if the wake fails.
+            let _ = futex::wake(&self.epoch, futex::Flags::PRIVATE, 1);
+            return;
+        }
+        self.changed.notify_one();
+    }
+
+    #[cfg(target_os = "linux")]
+    fn wait_on_epoch(&self, epoch: u32) -> bool {
+        use rustix::io::Errno;
+        use rustix::thread::futex;
+        let timeout = futex::Timespec {
+            tv_sec: LEADER_RECHECK_INTERVAL.as_secs() as _,
+            tv_nsec: LEADER_RECHECK_INTERVAL.subsec_nanos() as _,
+        };
+        matches!(
+            futex::wait(&self.epoch, futex::Flags::PRIVATE, epoch, Some(&timeout)),
+            Ok(()) | Err(Errno::AGAIN | Errno::INTR | Errno::TIMEDOUT)
+        )
+    }
 }
 
 struct Failure {
@@ -343,11 +387,7 @@ impl Coordinator {
             encoded,
             value_len: value.len(),
             checksum: crc32fast::hash(value),
-            completion: Arc::new(Completion {
-                done: AtomicBool::new(false),
-                waiting: AtomicBool::new(false),
-                changed: Condvar::new(),
-            }),
+            completion: Arc::new(Completion::new()),
             pending_keys: Vec::new(),
         });
     }
@@ -356,7 +396,7 @@ impl Coordinator {
     pub(super) fn wake_queued_for_test(&self) {
         let state = self.state.lock().unwrap();
         for entry in &state.queue {
-            entry.completion.changed.notify_one();
+            entry.completion.notify();
         }
     }
 
@@ -369,6 +409,16 @@ impl Coordinator {
     pub(super) fn queued_or_active_len(&self) -> usize {
         let state = self.state.lock().unwrap();
         state.queue.len() + state.active_completions.len()
+    }
+
+    #[cfg(all(test, target_os = "linux"))]
+    pub(super) fn has_private_waiter(&self) -> bool {
+        let state = self.state.lock().unwrap();
+        state
+            .active_completions
+            .iter()
+            .chain(state.queue.iter().map(|entry| &entry.completion))
+            .any(|completion| completion.private_wait.load(Ordering::Relaxed))
     }
 
     pub(super) fn failed(&self) -> bool {
@@ -424,10 +474,10 @@ impl Coordinator {
     // locked, including when that lock is poisoned.
     fn notify_failed(&self, state: &State) {
         for completion in &state.active_completions {
-            completion.changed.notify_one();
+            completion.notify();
         }
         for entry in &state.queue {
-            entry.completion.changed.notify_one();
+            entry.completion.notify();
         }
         self.admission_changed.notify_all();
         #[cfg(target_os = "linux")]
@@ -620,6 +670,9 @@ impl Coordinator {
         ),
     ) -> Result<(), TimedTransactionError> {
         let completion = Arc::clone(&entry.completion);
+        #[cfg(target_os = "linux")]
+        let mut allow_private_wait =
+            self.wake_collection_when_ready && entry.is_small_single_write();
         let mut state = self.lock()?;
         if self.failed() {
             let error = Self::failure(&state);
@@ -744,6 +797,25 @@ impl Coordinator {
                 // Periodically recheck leadership in case a notified queue
                 // head is delayed or unavailable. This is not a latency SLA.
                 completion.waiting.store(true, Ordering::Relaxed);
+                #[cfg(target_os = "linux")]
+                if allow_private_wait
+                    && state.previous_small_group >= PREALLOCATED_PRIVATE_WAIT_MIN_GROUP
+                {
+                    completion.private_wait.store(true, Ordering::Relaxed);
+                    let epoch = completion.epoch.load(Ordering::Relaxed);
+                    drop(state);
+                    // If a notification raced the unlock, the epoch check
+                    // prevents sleeping on the old value. Done publishes the
+                    // result after durable sync and index publication.
+                    allow_private_wait = completion.wait_on_epoch(epoch);
+                    if completion.done.load(Ordering::Acquire) {
+                        return Ok(());
+                    }
+                    state = self.lock()?;
+                    completion.private_wait.store(false, Ordering::Relaxed);
+                    completion.waiting.store(false, Ordering::Relaxed);
+                    continue;
+                }
                 state = self.wait_request(&completion.changed, state)?;
                 completion.waiting.store(false, Ordering::Relaxed);
             }
@@ -892,7 +964,7 @@ impl Coordinator {
             }
             entry.completion.done.store(true, Ordering::Release);
             if entry.completion.waiting.load(Ordering::Relaxed) {
-                entry.completion.changed.notify_one();
+                entry.completion.notify();
             }
         }
         if state.pending.is_empty() {
@@ -902,7 +974,7 @@ impl Coordinator {
         state.active_completions.clear();
         state.active = false;
         if let Some(next) = state.queue.front() {
-            next.completion.changed.notify_one();
+            next.completion.notify();
         }
         if state.admission_waiters > 0 {
             self.admission_changed.notify_all();

@@ -7,7 +7,7 @@ use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::Duration;
 
-fn many_waiters_case(fault: GroupFault) {
+fn many_waiters_case(fault: GroupFault, ready_collection: bool) {
     const WRITERS: usize = 70; // More than the 64-record group limit.
     let dir = tempfile::tempdir().unwrap();
     let appends = Arc::new(std::sync::atomic::AtomicUsize::new(0));
@@ -16,27 +16,38 @@ fn many_waiters_case(fault: GroupFault) {
     let (resume_tx, resume_rx) = mpsc::channel();
     let (group_started_tx, group_started_rx) = mpsc::channel();
     let (group_resume_tx, group_resume_rx) = mpsc::channel();
-    let store = Arc::new(
-        Store::open_using(dir.path(), |path, _| {
-            let file = OpenOptions::new()
-                .read(true)
-                .append(true)
-                .create(true)
-                .open(path.join("records.log"))?;
-            File::open(path)?.sync_all()?;
-            Log::from_io(Box::new(GroupIo {
-                file,
-                appends,
-                syncs: Arc::clone(&syncs),
-                started: started_tx,
-                resume: Mutex::new(resume_rx),
-                group_started: group_started_tx,
-                group_resume: Mutex::new(group_resume_rx),
-                fault,
-            }))
-        })
-        .unwrap(),
-    );
+    let store = Store::open_using(dir.path(), |path, _| {
+        let file = OpenOptions::new()
+            .read(true)
+            .append(true)
+            .create(true)
+            .open(path.join("records.log"))?;
+        File::open(path)?.sync_all()?;
+        Log::from_io(Box::new(GroupIo {
+            file,
+            appends,
+            syncs: Arc::clone(&syncs),
+            started: started_tx,
+            resume: Mutex::new(resume_rx),
+            group_started: group_started_tx,
+            group_resume: Mutex::new(group_resume_rx),
+            fault,
+        }))
+    })
+    .unwrap();
+    let store = if ready_collection {
+        #[cfg(target_os = "linux")]
+        {
+            let mut store = store;
+            store.commits.enable_ready_collection();
+            store
+        }
+        #[cfg(not(target_os = "linux"))]
+        unreachable!();
+    } else {
+        store
+    };
+    let store = Arc::new(store);
     store.put(b"safe", b"committed").unwrap();
     let first_store = Arc::clone(&store);
     let first = thread::spawn(move || first_store.put(b"first", b"committed"));
@@ -68,6 +79,14 @@ fn many_waiters_case(fault: GroupFault) {
     group_started_rx
         .recv_timeout(Duration::from_secs(10))
         .unwrap();
+    #[cfg(target_os = "linux")]
+    if ready_collection {
+        let deadline = std::time::Instant::now() + Duration::from_secs(10);
+        while !store.commits.has_private_waiter() {
+            assert!(std::time::Instant::now() < deadline, "no private waiter");
+            thread::yield_now();
+        }
+    }
     assert!(
         done_rx.try_recv().is_err(),
         "a writer completed before the group's sync"
@@ -118,17 +137,24 @@ fn many_waiters_case(fault: GroupFault) {
 
 #[test]
 fn writers_beyond_a_single_batch_all_complete() {
-    many_waiters_case(GroupFault::None);
+    many_waiters_case(GroupFault::None, false);
 }
 
 #[test]
 fn group_sync_error_wakes_active_and_future_batches() {
-    many_waiters_case(GroupFault::SyncError);
+    many_waiters_case(GroupFault::SyncError, false);
 }
 
 #[test]
 fn group_sync_panic_wakes_active_and_future_batches() {
-    many_waiters_case(GroupFault::SyncPanic);
+    many_waiters_case(GroupFault::SyncPanic, false);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn private_waiters_complete_or_observe_the_sync_failure() {
+    many_waiters_case(GroupFault::None, true);
+    many_waiters_case(GroupFault::SyncError, true);
 }
 
 #[test]
