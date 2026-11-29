@@ -386,6 +386,26 @@ observed sessions using hybrid exchange. Certificate authentication, stored
 data and backups require their own protection. See the [isolation threat
 model](PROJECT_ISOLATION.md#cryptography-and-data-protection).
 
+For workloads with many short connections, use an ECDSA P-256 server
+certificate if your certificate authority and clients support it. The
+[certificate benchmark](../benchmarks/results/2026-11-29-tls-certificate-cpu/README.md)
+measured less server signing work with P-256. Keep hybrid key agreement
+enabled. RSA and named-curve ECDSA certificates are both supported.
+
+Generate a named-curve private key and certificate request for your DNS name.
+
+```sh
+umask 077
+openssl req -new -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 \
+  -pkeyopt ec_param_enc:named_curve -nodes -subj /CN=db.example.test \
+  -addext subjectAltName=DNS:db.example.test \
+  -keyout server-key.pem -out server.csr
+```
+
+Use the issued PEM chain as `tls_cert` and the matching key as `tls_key`.
+Named-curve encoding lets the server match the certificate and private key
+at startup. Some certificate tools emit explicit curve parameters by default.
+
 Each TLS connection accepts one request and emits at most one response. Encode
 both as a four-byte unsigned big-endian length followed by that many UTF-8 JSON
 bytes. Both bodies are bounded at 256 KiB. The request contains `version: 1`,

@@ -41,7 +41,8 @@ keyUsage=critical,digitalSignature
 extendedKeyUsage=serverAuth
 `);
   execFileSync('openssl', [
-    'req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-days', '1',
+    'req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1',
+    '-pkeyopt', 'ec_param_enc:named_curve', '-nodes', '-days', '1',
     '-config', tlsConfig, '-keyout', key, '-out', cert,
   ], { stdio: 'ignore' });
   const token = '01'.repeat(32);

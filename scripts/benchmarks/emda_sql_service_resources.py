@@ -17,12 +17,19 @@ from .cold_wakes import server
 from .macos_process_resources import ProcessResources
 
 
-def run(binary, root, status_control):
+CERTIFICATE_KEYS = {
+    "rsa2048": ["rsa:2048"],
+    "p256": ["ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-pkeyopt", "ec_param_enc:named_curve"],
+}
+
+
+def run(binary, root, status_control, certificate_key="rsa2048"):
     monitor = ProcessResources()
     data = root / "projects"
     data.mkdir(mode=0o700)
     cert, key = root / "cert.pem", root / "key.pem"
-    subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+    subprocess.run(["openssl", "req", "-x509", "-newkey", *CERTIFICATE_KEYS[certificate_key],
+                    "-nodes", "-days", "1",
                     "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost",
                     "-keyout", key, "-out", cert],
                    check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
@@ -94,7 +101,8 @@ def run(binary, root, status_control):
                 server_cpu = sum(after[key] - before[key] for key in ("user_ns", "system_ns"))
                 if server_cpu < 0:
                     raise RuntimeError("server CPU counter moved backward")
-                cases.append({"clients": clients, "requests_per_client": requests,
+                cases.append({"certificate_key": certificate_key,
+                              "clients": clients, "requests_per_client": requests,
                               "rows_per_request": batch, "wall_ns": elapsed,
                               "client_samples_ns": samples, "client_cpu_ns": client_cpu,
                               "server_cpu_ns": server_cpu, "server_idle": idle,
@@ -126,10 +134,11 @@ def main():
     parser.add_argument("server", type=Path)
     parser.add_argument("--status-control", action="store_true",
                         help="measure authenticated status calls without SQL or commits")
+    parser.add_argument("--certificate-key", choices=CERTIFICATE_KEYS, default="rsa2048")
     args = parser.parse_args()
     binary = args.server.resolve(strict=True)
     with tempfile.TemporaryDirectory() as root:
-        for case in run(binary, Path(root), args.status_control):
+        for case in run(binary, Path(root), args.status_control, args.certificate_key):
             print(json.dumps(case))
 
 

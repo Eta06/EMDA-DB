@@ -317,6 +317,10 @@ fn private_kv_freeze_preserves_the_final_checkpoint_across_worker_restart() {
 
 impl Fixture {
     fn new() -> Self {
+        Self::with_certificate_key(&["rsa:2048"])
+    }
+
+    fn with_certificate_key(key_options: &[&str]) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
         use std::os::unix::fs::PermissionsExt;
@@ -339,9 +343,11 @@ extendedKeyUsage=serverAuth
         .unwrap();
         let status = Command::new("openssl")
             .current_dir(root)
+            .args(["req", "-x509", "-newkey"])
+            .args(key_options)
             .args([
-                "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1", "-config",
-                "tls.cnf", "-keyout", "key.pem", "-out", "cert.pem",
+                "-nodes", "-days", "1", "-config", "tls.cnf", "-keyout", "key.pem", "-out",
+                "cert.pem",
             ])
             .stderr(Stdio::null())
             .status()
@@ -2355,7 +2361,13 @@ fn rust_client_verifies_the_peer_and_round_trips_all_data_models() {
     use database_engine::remote::{Client, ClientOptions, Error, Operation};
     use database_engine::{CollectionSchema, SqlValue};
 
-    let fixture = Fixture::new();
+    let fixture = Fixture::with_certificate_key(&[
+        "ec",
+        "-pkeyopt",
+        "ec_paramgen_curve:prime256v1",
+        "-pkeyopt",
+        "ec_param_enc:named_curve",
+    ]);
     let server = fixture.start();
     let opts = |name: &str, token: &str| ClientOptions {
         address: server.addr,

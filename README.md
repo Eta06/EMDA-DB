@@ -139,7 +139,7 @@ Progress on `main` on 2026-11-29, from [roadmap progress](docs/ROADMAP_PROGRESS.
 | 3 | Document model and queries | 100% |
 | 4 | Embedded SQL subset | 100% |
 | 5 | Secure service and project isolation | 100% |
-| 6 | Performance and scalability | 80% |
+| 6 | Performance and scalability | 81% |
 | 7 | Replication and operations | 100% |
 | 8 | Broader features and tooling | 99% |
 
@@ -155,6 +155,9 @@ compares EMDA with PostgreSQL 19.0 and pgrust 0.4-beta and publishes raw samples
 The [durable write matrix](benchmarks/results/2026-11-29-durable-sql-writes/README.md)
 adds SQLite, single and three-client commits, 1,000-row atomic batches,
 and embedded CPU and peak memory measurements.
+The [TLS certificate benchmark](benchmarks/results/2026-11-29-tls-certificate-cpu/README.md)
+compares RSA-2048 and ECDSA P-256 for authenticated requests and durable SQL
+writes over the same hybrid key exchange.
 
 EMDA-DB supports embedded and client–server deployment. The server uses
 the EMDA protocol, and SQL follows the documented subset. The
