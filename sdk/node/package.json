@@ -1,6 +1,6 @@
 {
   "name": "emda-db-client",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Node.js client for the EMDA-DB TLS service",
   "license": "Apache-2.0",
   "private": true,

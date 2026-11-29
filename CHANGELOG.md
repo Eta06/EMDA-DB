@@ -4,10 +4,19 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-11-29
+
 ### Fixed
 
 - Apply SQL primary-key upper bounds to storage range observations so
   independent updates beyond the bound can commit concurrently.
+- Strengthen the packed file publication test by explicitly releasing an
+  advisory lock and checking the specific injected filesystem errors.
+
+In the matched Linux fixture with four writers and twelve readers, the
+range fix reduced definite write conflicts from 359 to zero. Each build
+acknowledged 512 write batches, and every value matched after reopening.
+[Reproduction and results](https://github.com/Eta06/EMDA-DB/blob/v0.3.1/benchmarks/results/2026-11-29-sql-range-admission/README.md)
 
 ## [0.3.0] - 2026-11-29
 
