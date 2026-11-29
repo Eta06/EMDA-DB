@@ -52,6 +52,35 @@ fn migration_review_reports_staging_cost_and_keeps_rows_indexes_and_catalog() {
         db.execute("INSERT INTO t VALUES (1, 'kept', 4)", &[])
             .unwrap();
         let original = db.execute("SELECT * FROM t WHERE a = 'kept'", &[]).unwrap();
+        let preview = db
+            .review_migration_sequence(&[
+                "ALTER TABLE t RENAME TO replacement",
+                "ALTER TABLE replacement RENAME COLUMN a TO label",
+                "ALTER TABLE replacement DROP COLUMN b",
+            ])
+            .unwrap();
+        assert_eq!(preview.len(), 3);
+        assert!(
+            preview
+                .windows(2)
+                .all(|pair| pair[0].write_units < pair[1].write_units)
+        );
+        let blocked = db
+            .review_migration_sequence(&[
+                "ALTER TABLE t RENAME TO replacement",
+                "ALTER TABLE replacement DROP COLUMN a",
+            ])
+            .unwrap_err();
+        assert_eq!(blocked.step, Some(2));
+        assert!(matches!(blocked.error, SqlError::Constraint(_)));
+        let wrong_kind = db
+            .review_migration_sequence(&[
+                "ALTER TABLE t RENAME TO replacement",
+                "DELETE FROM replacement",
+            ])
+            .unwrap_err();
+        assert_eq!(wrong_kind.step, Some(2));
+        assert!(matches!(wrong_kind.error, SqlError::Unsupported { .. }));
         let add = db
             .review_migration("ALTER TABLE t ADD COLUMN extra TEXT")
             .unwrap();

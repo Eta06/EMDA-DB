@@ -3,8 +3,8 @@
 //! max_visited_rows, a query EXPLAIN reports as a lookup or narrow path runs,
 //! while one it reports as a full scan exceeds the bound.
 use database_engine::{
-    CheckpointStore, DocumentDatabase, SqlDatabase, SqlError, SqlLimits, SqlOutcome, SqlValue,
-    Store,
+    CheckpointStore, DocumentDatabase, SqlDatabase, SqlError, SqlIndexWorkloadSample, SqlLimits,
+    SqlOutcome, SqlValue, Store,
 };
 
 fn explain(db: &SqlDatabase<'_>, sql: &str, params: &[SqlValue]) -> Vec<Vec<String>> {
@@ -61,6 +61,57 @@ fn check_recommendation(db: &SqlDatabase<'_>) {
     let query = "SELECT id FROM advised WHERE price > ? AND kind = ?";
     let params = [SqlValue::Integer(10), SqlValue::Text("a".into())];
     let original = db.execute(query, &params).unwrap();
+    let workload = [
+        SqlIndexWorkloadSample {
+            sql: "SELECT id FROM advised WHERE price > 30",
+            params: &[],
+            executions: 25,
+        },
+        SqlIndexWorkloadSample {
+            sql: query,
+            params: &params,
+            executions: 10,
+        },
+        SqlIndexWorkloadSample {
+            sql: "SELECT id FROM advised WHERE kind = 'b' AND price <= 30",
+            params: &[],
+            executions: 15,
+        },
+        SqlIndexWorkloadSample {
+            sql: "SELECT id FROM advised WHERE id = 1",
+            params: &[],
+            executions: 100,
+        },
+    ];
+    let ranked = db.recommend_workload_indexes(&workload).unwrap();
+    assert_eq!(ranked.len(), 2);
+    assert_eq!(ranked[0].columns, ["kind", "price"]);
+    assert_eq!(ranked[0].executions, 25);
+    assert_eq!(ranked[0].sample_count, 2);
+    assert_eq!(ranked[1].columns, ["price"]);
+    let overflow = [
+        SqlIndexWorkloadSample {
+            executions: u64::MAX,
+            ..workload[0]
+        },
+        SqlIndexWorkloadSample {
+            executions: 1,
+            ..workload[0]
+        },
+    ];
+    assert!(matches!(
+        db.recommend_workload_indexes(&overflow),
+        Err(SqlError::Bounds(_))
+    ));
+    let invalid = [SqlIndexWorkloadSample {
+        sql: "DELETE FROM advised",
+        params: &[],
+        executions: 1,
+    }];
+    assert!(matches!(
+        db.recommend_workload_indexes(&invalid),
+        Err(SqlError::Unsupported { .. })
+    ));
     let suggestion = db.recommend_index(query, &params).unwrap().unwrap();
     assert_eq!(suggestion.table, "advised");
     assert_eq!(suggestion.columns, ["kind", "price"]);
@@ -84,6 +135,12 @@ fn check_recommendation(db: &SqlDatabase<'_>) {
     assert_eq!(access(db, query, &params), suggestion.proposed_access);
     assert_eq!(db.execute(query, &params).unwrap(), original);
     assert!(db.recommend_index(query, &params).unwrap().is_none());
+    assert!(
+        !db.recommend_workload_indexes(&workload)
+            .unwrap()
+            .iter()
+            .any(|rec| rec.columns == ["kind", "price"])
+    );
     db.execute(&format!("DROP INDEX {} ON advised", suggestion.name), &[])
         .unwrap();
 }

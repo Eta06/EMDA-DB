@@ -6888,7 +6888,7 @@ pub(super) fn recommend_index(
     };
     validate_params(stmt, params, limits)?;
     let cached = catalog::load_table_cached(tx, &select.table, cache.tables())?;
-    let plan = get_or_build_select_plan(stmt.stmt_id, select, &cached, limits, cache)?;
+    let plan = build_select_plan(select, &cached, &[], limits)?;
     plan.validate_params(params)?;
     if !plan.subquery_metadata().0.is_empty() {
         return Err(SqlError::Unsupported {

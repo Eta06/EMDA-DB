@@ -34,6 +34,7 @@ pub use value::{
 };
 
 use crate::document::{DocumentDatabase, DocumentRequestUsage};
+use std::collections::BTreeMap;
 
 /// Embedded SQL entry point wrapping a [`DocumentDatabase`].
 ///
@@ -58,6 +59,52 @@ pub struct SqlIndexRecommendation {
     pub columns: Vec<String>,
     /// Description of the access path the proposed index enables.
     pub proposed_access: String,
+}
+
+/// One explicitly supplied query and its observed execution frequency.
+pub struct SqlIndexWorkloadSample<'a> {
+    pub sql: &'a str,
+    pub params: &'a [SqlValue],
+    /// Positive number of executions represented by this sample.
+    pub executions: u64,
+}
+
+/// A secondary index recommended by multiple or frequently run samples.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct SqlWorkloadIndexRecommendation {
+    pub table: String,
+    /// Columns in the proposed index order.
+    pub columns: Vec<String>,
+    /// Sum of the execution counts of samples this index was proposed for.
+    pub executions: u64,
+    /// Number of input samples that independently proposed this index.
+    pub sample_count: usize,
+}
+
+/// The first failure while reviewing a SQL migration sequence.
+#[derive(Debug)]
+#[non_exhaustive]
+pub struct SqlMigrationReviewError {
+    /// One-based statement number, or `None` for a sequence-level failure.
+    pub step: Option<usize>,
+    /// Parser, migration or transaction error.
+    pub error: SqlError,
+}
+
+impl std::fmt::Display for SqlMigrationReviewError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        if let Some(step) = self.step {
+            write!(f, "migration step {step}: ")?;
+        }
+        std::fmt::Display::fmt(&self.error, f)
+    }
+}
+
+impl std::error::Error for SqlMigrationReviewError {
+    fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
+        Some(&self.error)
+    }
 }
 
 /// An authorization decision for a physical table used by a scoped query.
@@ -169,14 +216,27 @@ impl<'a> SqlDatabase<'a> {
     /// always aborted, so no catalog, row or index changes are committed.
     /// Commit-time validation and durability costs are outside this review.
     pub fn review_migration(&self, sql: &str) -> Result<DocumentRequestUsage, SqlError> {
-        let statement = self.prepare(sql)?;
-        let parser::Statement::AlterTable(alter) = &statement.inner else {
-            return Err(SqlError::Unsupported {
-                feature: "migration review requires ALTER TABLE".into(),
-                offset: None,
+        let mut usage = self
+            .review_migration_sequence(&[sql])
+            .map_err(|failure| failure.error)?;
+        Ok(usage.pop().expect("one result for one migration statement"))
+    }
+
+    /// Reviews 1 to 16 `ALTER TABLE` statements in one staging transaction.
+    /// Each statement sees prior changes. The result contains cumulative usage
+    /// after each step. An error identifies the failed step without publishing
+    /// partial results. The transaction is always discarded.
+    pub fn review_migration_sequence(
+        &self,
+        sql: &[&str],
+    ) -> Result<Vec<DocumentRequestUsage>, SqlMigrationReviewError> {
+        if !(1..=16).contains(&sql.len()) {
+            return Err(SqlMigrationReviewError {
+                step: None,
+                error: SqlError::Bounds("migration review requires 1 to 16 statements".into()),
             });
-        };
-        ddl::review_alter(&self.db, alter, &self.limits, &self.cache)
+        }
+        ddl::review_alters(&self.db, sql, &self.limits, &self.cache)
     }
 
     /// Proposes a secondary index for a single-table `SELECT` that would
@@ -191,6 +251,57 @@ impl<'a> SqlDatabase<'a> {
         let stmt = self.prepare(sql)?;
         exec::run_tx(&self.db, |tx| {
             exec::recommend_index(tx, &stmt, params, &self.limits, &self.cache)
+        })
+    }
+
+    /// Analyzes up to 64 caller-provided samples on one catalog view. Groups
+    /// identical index shapes and ranks them by total executions, then sample
+    /// count, then table and column names. Counts describe frequency, not
+    /// latency gains. No query results or parameters are included in the report.
+    /// Any invalid or unsupported sample fails the whole review.
+    pub fn recommend_workload_indexes(
+        &self,
+        samples: &[SqlIndexWorkloadSample<'_>],
+    ) -> Result<Vec<SqlWorkloadIndexRecommendation>, SqlError> {
+        if samples.len() > 64 || samples.iter().any(|sample| sample.executions == 0) {
+            return Err(SqlError::Bounds(
+                "index advisor accepts at most 64 samples with positive execution counts".into(),
+            ));
+        }
+        if samples.is_empty() {
+            return Ok(Vec::new());
+        }
+        exec::run_tx(&self.db, |tx| {
+            let mut grouped = BTreeMap::<_, (u64, usize)>::new();
+            for sample in samples {
+                let stmt = self.prepare(sample.sql)?;
+                if let Some(recommendation) =
+                    exec::recommend_index(tx, &stmt, sample.params, &self.limits, &self.cache)?
+                {
+                    let (executions, sample_count) = grouped
+                        .entry((recommendation.table, recommendation.columns))
+                        .or_default();
+                    *executions = executions.checked_add(sample.executions).ok_or_else(|| {
+                        SqlError::Bounds("index advisor execution count overflow".into())
+                    })?;
+                    *sample_count += 1;
+                }
+            }
+            let mut recommendations: Vec<_> = grouped
+                .into_iter()
+                .map(|((table, columns), (executions, sample_count))| {
+                    SqlWorkloadIndexRecommendation {
+                        table,
+                        columns,
+                        executions,
+                        sample_count,
+                    }
+                })
+                .collect();
+            // Stable sorting preserves the map's table and column order on a tie.
+            recommendations
+                .sort_by_key(|item| std::cmp::Reverse((item.executions, item.sample_count)));
+            Ok(recommendations)
         })
     }
 

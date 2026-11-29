@@ -11,6 +11,7 @@ use super::catalog::{self, ColumnDef, IndexState};
 use super::exec::{self, SqlCache};
 use super::foreign_key;
 use super::lexer::{Token, TokenKind};
+use super::parser::{self, Statement};
 use super::value::{SqlError, SqlLimits, SqlOutcome, SqlType};
 use crate::TransactionFailure;
 use crate::document::{
@@ -560,22 +561,46 @@ pub(crate) fn alter_in_tx(
 }
 
 /// Uses the same bounded staging path as ALTER TABLE, then discards it.
-pub(super) fn review_alter(
+pub(super) fn review_alters(
     db: &DocumentDatabase<'_>,
-    statement: &AlterTable,
+    statements: &[&str],
     limits: &SqlLimits,
     cache: &SqlCache,
-) -> Result<DocumentRequestUsage, SqlError> {
+) -> Result<Vec<DocumentRequestUsage>, super::SqlMigrationReviewError> {
     let mut review = None;
     let outcome = db.transaction_detailed(DocumentTransactionMode::ReadSet, None, None, |tx| {
-        review = Some(alter_in_tx(tx, statement, limits, cache).map(|_| tx.request_usage()));
+        review = Some(
+            statements
+                .iter()
+                .enumerate()
+                .map(|(index, sql)| {
+                    parser::parse_statement(sql, limits)
+                        .and_then(|statement| match statement.inner {
+                            Statement::AlterTable(alter) => alter_in_tx(tx, &alter, limits, cache),
+                            _ => Err(SqlError::Unsupported {
+                                feature: "migration review requires ALTER TABLE".into(),
+                                offset: None,
+                            }),
+                        })
+                        .map(|_| tx.request_usage())
+                        .map_err(|error| super::SqlMigrationReviewError {
+                            step: Some(index + 1),
+                            error,
+                        })
+                })
+                .collect(),
+        );
         Err::<(), _>(io::Error::other("SQL migration review discards staging"))
     });
     match outcome {
-        Err(TransactionFailure::Callback(error)) => {
-            review.unwrap_or_else(|| Err(exec::classify_io_error(error)))
-        }
-        Err(failure) => exec::map_transaction_outcome(Err(failure), None),
+        Err(TransactionFailure::Callback(error)) => review.unwrap_or_else(|| {
+            Err(super::SqlMigrationReviewError {
+                step: None,
+                error: exec::classify_io_error(error),
+            })
+        }),
+        Err(failure) => exec::map_transaction_outcome(Err(failure), None)
+            .map_err(|error| super::SqlMigrationReviewError { step: None, error }),
         Ok(()) => unreachable!("SQL migration review always aborts the transaction"),
     }
 }

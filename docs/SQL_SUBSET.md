@@ -504,6 +504,12 @@ blockers. A review exercises staging against the transaction's view.
 Commit-time validation, later concurrent changes and durability costs are
 outside its scope. Other DDL is rejected before staging.
 
+`SqlDatabase::review_migration_sequence` reviews 1 to 16 supported
+statements in the same staging transaction. Each later statement sees the
+earlier changes. It reports cumulative usage after each step, or the
+one-based number of the first statement that failed. The review always
+discards the transaction. This models a single-transaction migration plan.
+
 ## `EXPLAIN`
 
 `SqlDatabase::recommend_index` considers a single-table `SELECT` with
@@ -512,6 +518,14 @@ index on required scalar equality columns and up to one range column, then
 reports the hypothetical access path. It reads catalog metadata. Verify
 field sizes, selectivity, index build cost and write amplification before
 applying a recommendation to a workload.
+
+`SqlDatabase::recommend_workload_indexes` accepts up to 64 caller-supplied
+samples and their execution counts. It groups proposals by table and
+ordered columns, ranks by total execution count and breaks ties by sample
+count then name. The report contains table names, columns and counts.
+Review the candidates independently. The ranking measures frequency in the
+sampled workload and does not estimate latency or the interaction between
+multiple proposed indexes.
 
 `EXPLAIN SELECT ...` returns a plan instead of rows, for single-table, aggregate and join `SELECT`s, with columns `step`, `table`, `access` and `detail`. It uses the same planning functions as execution, takes the same parameters, and also runs inside `SqlDatabase::transaction`. `EXPLAIN` of any other statement returns `Unsupported`.
 
