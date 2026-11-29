@@ -461,25 +461,6 @@ impl<'a> SqlDatabase<'a> {
         Ok(true)
     }
 
-    #[cfg(feature = "packed-sql")]
-    fn use_matching_packed_scan(
-        &self,
-        tx: &mut crate::DocumentTransaction<'_, '_>,
-        stmt: &SqlStatement,
-        deadline: std::time::Instant,
-    ) {
-        let Some(table) = stmt.isolated_table() else {
-            return;
-        };
-        let cache = self.cache.reusable_scan.read();
-        if let Some(scan) = cache.as_ref().filter(|scan| {
-            scan.scan.applies_to(table) && tx.packed_snapshot_token() == Some(scan.token)
-        }) {
-            tx.reusable_scan = Some(scan.clone());
-            tx.packed_scan_deadline = Some(deadline);
-        }
-    }
-
     /// Reports the last rollover publication failure, if any.
     #[cfg(feature = "packed-sql")]
     pub fn packed_scan_publication_error(&self) -> Option<String> {
@@ -668,7 +649,10 @@ impl<'a> SqlDatabase<'a> {
             statement: stmt,
             row_filter,
         } = query;
-        if row_filter.is_some_and(|(_, _, value)| value.len() > self.limits.max_text_bytes) {
+        let Some((table, column, value)) = row_filter else {
+            return self.execute_read_until(stmt, params, deadline);
+        };
+        if value.len() > self.limits.max_text_bytes {
             return Err(dataset_denied());
         }
         exec::run_tx_until(
@@ -676,33 +660,32 @@ impl<'a> SqlDatabase<'a> {
             crate::DocumentTransactionMode::ReadSet,
             Some(deadline),
             |tx| {
-                let restricted;
-                let stmt = if let Some((table, column, value)) = row_filter {
-                    let cached = catalog::load_table_cached(tx, table, self.cache.tables())?;
-                    if !cached.def.columns.iter().any(|candidate| {
-                        candidate.name == column
-                            && matches!(candidate.col_type, value::SqlType::Text { .. })
-                    }) {
-                        return Err(dataset_denied());
-                    }
-                    restricted = stmt
-                        .with_text_row_filter(column, value)
-                        .ok_or_else(dataset_denied)?;
-                    &restricted
-                } else {
-                    #[cfg(feature = "packed-sql")]
-                    self.use_matching_packed_scan(tx, stmt, deadline);
-                    stmt
-                };
-                exec::execute_statement_in_tx(tx, stmt, params, &self.limits, &self.cache, false)
+                let cached = catalog::load_table_cached(tx, table, self.cache.tables())?;
+                if !cached.def.columns.iter().any(|candidate| {
+                    candidate.name == column
+                        && matches!(candidate.col_type, value::SqlType::Text { .. })
+                }) {
+                    return Err(dataset_denied());
+                }
+                let restricted = stmt
+                    .with_text_row_filter(column, value)
+                    .ok_or_else(dataset_denied)?;
+                exec::execute_statement_in_tx(
+                    tx,
+                    &restricted,
+                    params,
+                    &self.limits,
+                    &self.cache,
+                    false,
+                )
             },
         )
     }
 
     /// Executes a read-only statement with a cooperative deadline.
     ///
-    /// An attached packed projection may serve a matching snapshot. This path
-    /// uses canonical reads if the projection is stale.
+    /// The packed path can apply a bounded, verified change set in memory.
+    /// If a refresh requires rebuilding the projection, the query uses canonical rows.
     pub fn execute_read_until(
         &self,
         stmt: &SqlStatement,
@@ -715,16 +698,7 @@ impl<'a> SqlDatabase<'a> {
                 offset: None,
             });
         }
-        exec::run_tx_until(
-            &self.db,
-            crate::DocumentTransactionMode::ReadSet,
-            Some(deadline),
-            |tx| {
-                #[cfg(feature = "packed-sql")]
-                self.use_matching_packed_scan(tx, stmt, deadline);
-                exec::execute_statement_in_tx(tx, stmt, params, &self.limits, &self.cache, false)
-            },
-        )
+        exec::execute_read_until(&self.db, stmt, params, &self.limits, &self.cache, deadline)
     }
 
     /// Runs a serializable SQL transaction with a cooperative deadline.
@@ -779,6 +753,63 @@ impl<'a> SqlDatabase<'a> {
 mod packed_refresh_tests {
     use super::*;
     use crate::Store;
+
+    #[test]
+    fn timed_packed_refresh_drops_oversized_overlay_without_publication() {
+        use std::time::{Duration, Instant};
+
+        let root = tempfile::tempdir().unwrap();
+        let store = Store::open(root.path().join("store")).unwrap();
+        let path = root.path().join("events.pack");
+        let db = SqlDatabase::new(DocumentDatabase::new(&store));
+        db.execute(
+            "CREATE TABLE events (id INTEGER PRIMARY KEY, n INTEGER NOT NULL)",
+            &[],
+        )
+        .unwrap();
+        for start in (0..1025).step_by(200) {
+            let rows = (start..(start + 200).min(1025))
+                .map(|id| format!("({id},1)"))
+                .collect::<Vec<_>>()
+                .join(",");
+            db.execute(&format!("INSERT INTO events VALUES {rows}"), &[])
+                .unwrap();
+        }
+        assert!(db.enable_packed_scans("events", &path, [51; 32]).unwrap());
+        let artifact = std::fs::read(&path).unwrap();
+        let query = db.prepare("SELECT SUM(n) FROM events").unwrap();
+        let read = |expected| {
+            let outcome = db
+                .execute_read_until(&query, &[], Instant::now() + Duration::from_secs(5))
+                .unwrap();
+            let SqlOutcome::Rows { rows, .. } = outcome else {
+                panic!("expected aggregate");
+            };
+            assert_eq!(rows, vec![vec![SqlValue::Integer(expected)]]);
+        };
+        db.execute("UPDATE events SET n=2 WHERE id<1024", &[])
+            .unwrap();
+        assert!(matches!(
+            db.execute_read_until(&query, &[], Instant::now()),
+            Err(SqlError::Io(error)) if error.kind() == std::io::ErrorKind::TimedOut
+        ));
+        read(2049);
+        assert_eq!(
+            db.cache
+                .reusable_scan
+                .read()
+                .as_ref()
+                .unwrap()
+                .updates
+                .len(),
+            1024
+        );
+        db.execute("UPDATE events SET n=3 WHERE id=1024", &[])
+            .unwrap();
+        read(2051);
+        assert!(db.cache.reusable_scan.read().is_none());
+        assert_eq!(std::fs::read(&path).unwrap(), artifact);
+    }
 
     #[test]
     fn readers_overlapping_atomic_writes_get_complete_snapshots_or_conflict() {

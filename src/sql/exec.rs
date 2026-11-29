@@ -172,13 +172,46 @@ pub(crate) fn execute_statement(
                 .clone()
                 .filter(|prior| prior.scan.applies_to(&select.table));
             if let Some(prior) = prior {
-                return execute_with_packed_scan(db, stmt, params, limits, cache, prior);
+                return execute_with_packed_scan(db, stmt, params, limits, cache, prior, None);
             }
         }
     }
 
     run_tx(db, |tx| {
         execute_statement_in_validated_tx(tx, stmt, params, limits, cache, force_full_scan)
+    })
+}
+
+pub(super) fn execute_read_until(
+    db: &DocumentDatabase<'_>,
+    stmt: &SqlStatement,
+    params: &[SqlValue],
+    limits: &SqlLimits,
+    cache: &SqlCache,
+    deadline: std::time::Instant,
+) -> Result<SqlOutcome, SqlError> {
+    validate_params(stmt, params, limits)?;
+    #[cfg(feature = "packed-sql")]
+    if let Some(table) = stmt.isolated_table() {
+        let prior = cache
+            .reusable_scan
+            .read()
+            .clone()
+            .filter(|scan| scan.scan.applies_to(table));
+        if let Some(prior) = prior {
+            return execute_with_packed_scan(
+                db,
+                stmt,
+                params,
+                limits,
+                cache,
+                prior,
+                Some(deadline),
+            );
+        }
+    }
+    run_tx_until(db, DocumentTransactionMode::ReadSet, Some(deadline), |tx| {
+        execute_statement_in_validated_tx(tx, stmt, params, limits, cache, false)
     })
 }
 
@@ -190,15 +223,23 @@ fn execute_with_packed_scan(
     limits: &SqlLimits,
     cache: &SqlCache,
     mut prior: super::packed_scan::ReusableScan,
+    deadline: Option<std::time::Instant>,
 ) -> Result<SqlOutcome, SqlError> {
     let mut refresh = Refresh::Keep;
     let mut refresh_guard = None;
-    let result = run_tx(db, |tx| {
+    let result = run_tx_until(db, DocumentTransactionMode::ReadSet, deadline, |tx| {
         let token = tx.packed_snapshot_token();
         if token != Some(prior.token) {
             // Let one reader validate and install a refresh for this handle.
             // Readers that already match its snapshot never take this lock.
-            refresh_guard = Some(cache.packed_refresh.lock());
+            refresh_guard = if deadline.is_some() {
+                cache.packed_refresh.try_lock()
+            } else {
+                Some(cache.packed_refresh.lock())
+            };
+            if refresh_guard.is_none() {
+                return execute_statement_in_validated_tx(tx, stmt, params, limits, cache, false);
+            }
             let current = cache.reusable_scan.read().clone();
             let Some(current) =
                 current.filter(|current| Arc::ptr_eq(&current.managed, &prior.managed))
@@ -210,11 +251,15 @@ fn execute_with_packed_scan(
         }
         if token == Some(prior.token) {
             tx.reusable_scan = Some(prior.clone());
+            tx.packed_scan_deadline = deadline;
             drop(refresh_guard.take());
         } else {
-            refresh = refresh_packed_scan(tx, &prior, limits, cache)?;
+            refresh = refresh_packed_scan(tx, &prior, limits, cache, deadline)?;
             match &refresh {
-                Refresh::Apply(next, _) => tx.reusable_scan = Some(next.clone()),
+                Refresh::Apply(next, _) => {
+                    tx.reusable_scan = Some(next.clone());
+                    tx.packed_scan_deadline = deadline;
+                }
                 Refresh::Keep => drop(refresh_guard.take()),
                 Refresh::Discard => {}
             }
@@ -239,7 +284,7 @@ fn execute_with_packed_scan(
             }
         };
         drop(refresh_guard.take());
-        if installed {
+        if installed && deadline.is_none() {
             if let (Some(binding), Some(next)) = (binding, replacement) {
                 let _ = next.managed.publish(&binding, &next.scan);
             }
@@ -6606,6 +6651,7 @@ fn refresh_packed_scan(
     prior: &super::packed_scan::ReusableScan,
     limits: &SqlLimits,
     cache: &SqlCache,
+    deadline: Option<std::time::Instant>,
 ) -> Result<Refresh, SqlError> {
     let Some(token) = tx.packed_snapshot_token() else {
         return Ok(Refresh::Keep);
@@ -6616,7 +6662,9 @@ fn refresh_packed_scan(
     }
     let keys = projection_keys(&prior.scan.table)?;
     let Some(changes) = tx
-        .inspect_projection_log(|log| super::packed_file::refresh(log, &prior.tail, &keys))
+        .inspect_projection_log(|log| {
+            super::packed_file::refresh(log, &prior.tail, &keys, deadline)
+        })
         .map_err(classify_io_error)?
     else {
         return Ok(Refresh::Keep);
@@ -6625,6 +6673,7 @@ fn refresh_packed_scan(
     let changes = match changes {
         TailRefresh::Changes(changes) => changes,
         TailRefresh::Disable => return Ok(Refresh::Discard),
+        TailRefresh::Rebuild(_) if deadline.is_some() => return Ok(Refresh::Discard),
         TailRefresh::Rebuild(tail) => {
             return rebuild_packed_scan(tx, prior, token, tail, None, limits, cache);
         }
@@ -6632,7 +6681,7 @@ fn refresh_packed_scan(
     let updates = if changes.ids.is_empty() {
         Arc::clone(&prior.updates)
     } else {
-        let Some(next) = read_packed_updates(tx, &prior.scan.table, changes.ids, cache, None)?
+        let Some(next) = read_packed_updates(tx, &prior.scan.table, changes.ids, cache, deadline)?
         else {
             return Ok(Refresh::Discard);
         };
@@ -6640,6 +6689,9 @@ fn refresh_packed_scan(
         merged.extend(next);
         let merged: Vec<_> = merged.into_iter().collect();
         if merged.len() > super::packed_file::MAX_UPDATES {
+            if deadline.is_some() {
+                return Ok(Refresh::Discard);
+            }
             return rebuild_packed_scan(
                 tx,
                 prior,

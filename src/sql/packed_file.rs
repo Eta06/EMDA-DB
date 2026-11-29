@@ -112,12 +112,13 @@ pub(super) fn refresh(
     log: &Arc<Log>,
     prior: &VerifiedTail,
     keys: &ProjectionKeys,
+    deadline: Option<Instant>,
 ) -> io::Result<TailRefresh> {
     let end = log.len()?;
     if !Weak::ptr_eq(&prior.log, &Arc::downgrade(log)) || !can_read(log, prior.end, end) {
         return Ok(TailRefresh::Disable);
     }
-    read_changes(log, prior.end, end, keys, prior.hash.clone(), None)
+    read_changes(log, prior.end, end, keys, prior.hash.clone(), deadline)
 }
 
 fn can_read(log: &Log, start: u64, end: u64) -> bool {

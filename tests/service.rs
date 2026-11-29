@@ -21,7 +21,7 @@ const EXPIRED: &str = "050505050505050505050505050505050505050505050505050505050
 
 #[cfg(feature = "packed-sql")]
 #[test]
-fn tls_packed_projection_respects_scopes_and_falls_back_after_a_write() {
+fn tls_packed_projection_refreshes_writes_and_rejects_schema_changes() {
     use std::os::unix::fs::{FileExt, PermissionsExt};
 
     let fixture = Fixture::new();
@@ -86,19 +86,34 @@ fn tls_packed_projection_respects_scopes_and_falls_back_after_a_write() {
         }
         assert_eq!(fs::read(&projection).unwrap(), bytes);
 
-        // The attached file descriptor supplies the packed body. A corrupt
-        // block must fail before an aggregate can escape.
         let offset = bytes.len() - 33;
-        fs::OpenOptions::new()
-            .write(true)
-            .open(&projection)
-            .unwrap()
-            .write_all_at(&[bytes[offset] ^ 1], offset as u64)
-            .unwrap();
+        let set_last_payload_byte = |byte| {
+            fs::OpenOptions::new()
+                .write(true)
+                .open(&projection)
+                .unwrap()
+                .write_all_at(&[byte], offset as u64)
+                .unwrap();
+        };
+        set_last_payload_byte(bytes[offset] ^ 1);
         assert_eq!(read(&server, "writer", WRITER), error("forbidden"));
         assert_eq!(read(&server, "reader", READER), error("internal"));
+        set_last_payload_byte(bytes[offset]);
         assert_eq!(
             admin(&server, "UPDATE events SET n=27 WHERE id=1")["ok"],
+            true
+        );
+        assert_eq!(
+            read(&server, "reader", READER)["result"]["rows"],
+            json!([[34]])
+        );
+        assert_eq!(fs::read(&projection).unwrap(), bytes);
+        // A read after the write reused the original packed file plus its
+        // verified overlay. Damage confirms the refreshed path still uses it.
+        set_last_payload_byte(bytes[offset] ^ 1);
+        assert_eq!(read(&server, "reader", READER), error("internal"));
+        assert_eq!(
+            admin(&server, "ALTER TABLE events ADD COLUMN extra INT")["ok"],
             true
         );
         assert_eq!(
