@@ -6,19 +6,32 @@ use database_engine::sql::SqlQueryAccess;
 use database_engine::{DocumentDatabase, SqlDatabase, SqlError, SqlOutcome, SqlValue, Store};
 use serde_json::json;
 use std::io::{self, BufRead, BufReader, Write};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
+
+struct Provider(Child);
+
+impl Drop for Provider {
+    fn drop(&mut self) {
+        if !matches!(self.0.try_wait(), Ok(Some(_))) {
+            let _ = self.0.kill();
+            let _ = self.0.wait();
+        }
+    }
+}
 
 fn main() {
     let mut args = std::env::args_os().skip(1);
-    let mut provider = Command::new(args.next().expect("supply a local suggestion provider"))
-        .args(args)
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut input = provider.stdin.take().unwrap();
-    let mut output = BufReader::new(provider.stdout.take().unwrap());
+    let mut provider = Provider(
+        Command::new(args.next().expect("supply a local suggestion provider"))
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+    let mut input = provider.0.stdin.take().unwrap();
+    let mut output = BufReader::new(provider.0.stdout.take().unwrap());
     let root = tempfile::tempdir().unwrap();
     let store = Store::open(root.path().join("fixture")).unwrap();
     let db = SqlDatabase::new(DocumentDatabase::new(&store));
@@ -139,7 +152,7 @@ fn main() {
         );
     }
     drop(input);
-    assert!(provider.wait().unwrap().success());
+    assert!(provider.0.wait().unwrap().success());
     let SqlOutcome::Rows { rows, .. } = db.execute("SELECT COUNT(*) FROM items", &[]).unwrap()
     else {
         panic!("expected a count")
