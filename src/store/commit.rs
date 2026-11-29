@@ -26,6 +26,10 @@ const MAX_BATCH_RECORDS: usize = 64;
 /// Hard maximum records reserved by the ordinary store's group commit.
 pub const MAX_GROUP_COMMIT_BUFFERED_RECORDS: usize = 1024;
 const LEADER_RECHECK_INTERVAL: Duration = Duration::from_millis(10);
+#[cfg(target_os = "linux")]
+const SMALL_RECORD_BYTES: usize = 4096;
+#[cfg(target_os = "linux")]
+const GROUP_COLLECTION_DELAY: Duration = Duration::from_micros(5);
 
 /// Process-local group-commit admission state for one ordinary store.
 ///
@@ -171,6 +175,11 @@ impl Entry {
             .iter()
             .map(|change| (&self.encoded[change.range.clone()], change.present))
     }
+
+    #[cfg(target_os = "linux")]
+    fn is_small_single_write(&self) -> bool {
+        self.operation != Operation::Batch && self.encoded.len() <= SMALL_RECORD_BYTES
+    }
 }
 
 // A request has one waiter. All condition variables use the same state mutex,
@@ -195,6 +204,8 @@ struct State {
     max_bytes: usize,
     max_records: usize,
     active: bool,
+    #[cfg(target_os = "linux")]
+    previous_group_was_small_writes: bool,
     active_completions: Vec<Arc<Completion>>,
     failure: Option<Failure>,
     pending: BTreeMap<Vec<u8>, QueuedKey>,
@@ -232,6 +243,8 @@ impl Coordinator {
                 max_bytes,
                 max_records,
                 active: false,
+                #[cfg(target_os = "linux")]
+                previous_group_was_small_writes: false,
                 active_completions: Vec::new(),
                 failure: None,
                 pending: BTreeMap::new(),
@@ -629,11 +642,35 @@ impl Coordinator {
                 return Err(Self::failure(&state).into());
             }
             if !state.active {
-                // Only one leader writes the log. It takes records already
-                // queued without delaying an uncontended write to form a batch.
+                // Only one leader writes the log.
                 state.active = true;
+                #[cfg(target_os = "linux")]
+                if state.previous_group_was_small_writes
+                    && state.queue.len() < MAX_BATCH_RECORDS
+                    && state.queue.iter().all(Entry::is_small_single_write)
+                {
+                    // Let small writes from recently woken clients join the
+                    // next sync. Keep the leader reservation and release the
+                    // mutex so they can queue.
+                    drop(state);
+                    let mut collecting = Leader {
+                        coordinator: self,
+                        active: true,
+                    };
+                    std::thread::sleep(GROUP_COLLECTION_DELAY);
+                    state = self.lock()?;
+                    collecting.active = false;
+                    if self.failed() {
+                        return Err(Self::failure(&state).into());
+                    }
+                }
                 let ready = state.queue.len().min(MAX_BATCH_RECORDS);
                 let batch: Vec<_> = state.queue.drain(..ready).collect();
+                #[cfg(target_os = "linux")]
+                {
+                    state.previous_group_was_small_writes =
+                        batch.len() > 1 && batch.iter().all(Entry::is_small_single_write);
+                }
                 // Track in-flight waiters as well as the queued ones so a
                 // sync failure or leader panic can wake both sets.
                 state.active_completions.clear();

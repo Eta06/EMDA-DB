@@ -237,21 +237,20 @@ uses WAL with `synchronous=FULL`.
 
 | Engine | All clients finished (s) | Write p50 / p95 (µs) | Read p50 / p95 (µs) |
 | --- | ---: | ---: | ---: |
-| EMDA ordinary | 2.143 | 2,168.85 / 2,329.25 | 1.35 / 2.11 |
-| SQLite 3.49.1 | 10.002 | 462.67 / 1,120.55 | 4.52 / 7.59 |
-| LMDB 0.9.36 | 16.713 | 16,390.38 / 33,150.27 | 4.11 / 15.81 |
-| Redis 8.12.0 | 5.251 | 2,518.96 / 3,272.23 | 2,512.22 / 3,266.14 |
+| EMDA ordinary | 2.163 | 2,187.98 / 2,374.83 | 1.48 / 2.67 |
+| SQLite 3.54.1 | 9.954 | 463.07 / 1,119.03 | 4.33 / 7.04 |
+| LMDB 1.0.2 | 16.661 | 16,427.59 / 32,973.59 | 4.17 / 15.44 |
+| Redis 8.12.0 | 5.319 | 2,552.16 / 3,427.05 | 2,554.98 / 3,410.33 |
 
 EMDA finished the 16-client run first. SQLite had the lowest individual
-write median at 16 clients and finished the single-client run first. See the
-[KV report](benchmarks/results/2026-11-29-v031-documents-and-kv/README.md#key-value)
-for the other client counts, CPU, memory, and raw samples.
-
-The [current stable KV comparison](benchmarks/results/2026-11-29-current-durable-kv/README.md)
-adds Redis 8.12.0, SQLite 3.54.1, and LMDB 1.0.2 on NVMe, with write-only,
-atomic batch, and storage synchronization measurements.
-A [fixed-capacity KV prototype](benchmarks/results/2026-11-29-preallocated-kv-store/README.md)
-records follow-up measurements and recovery checks.
+write median at 16 clients and finished the single-client run first.
+The [version-pinned KV report](benchmarks/results/2026-11-29-current-durable-kv/README.md)
+includes other client counts, write-only and atomic batches, resource
+use, and raw samples. The [fixed-capacity KV experiment](benchmarks/results/2026-11-29-preallocated-kv-store/README.md)
+and [commit phase measurements](benchmarks/results/2026-11-29-kv-commit-phases/README.md)
+report follow-up benchmark and recovery results. The [Linux small-write collection update](benchmarks/results/2026-11-29-v3-small-write-collection/README.md)
+reduced the 16-client mixed window from 2.259 to 1.230 seconds in its
+paired test.
 
 The [full performance record](docs/PERFORMANCE.md) includes the benchmark
 index, historical comparisons, and additional write, recovery, and

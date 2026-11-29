@@ -4,6 +4,12 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 ## [Unreleased]
 
+### Changed
+
+- Collect small concurrent single-key writes into fewer synchronization
+  rounds on Linux, preserving the existing log format and acknowledgement
+  order. See the [matched KV benchmark](benchmarks/results/2026-11-29-v3-small-write-collection/README.md).
+
 ## [0.3.1] - 2026-11-29
 
 ### Fixed
