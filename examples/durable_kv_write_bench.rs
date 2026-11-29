@@ -174,9 +174,9 @@ fn emda(
     result
 }
 
-fn sqlite_connection(path: &Path) -> rusqlite::Result<Connection> {
+fn sqlite_connection(path: &Path, busy_timeout: Duration) -> rusqlite::Result<Connection> {
     let conn = Connection::open(path)?;
-    conn.busy_timeout(Duration::from_secs(15))?;
+    conn.busy_timeout(busy_timeout)?;
     conn.execute_batch(
         "PRAGMA synchronous=FULL; PRAGMA fullfsync=ON; PRAGMA checkpoint_fullfsync=ON;",
     )?;
@@ -190,8 +190,9 @@ fn sqlite(
     batch: usize,
     mixed: bool,
     streamed: bool,
+    busy_timeout: Duration,
 ) -> Timing {
-    let keeper = sqlite_connection(path).unwrap();
+    let keeper = sqlite_connection(path, busy_timeout).unwrap();
     keeper
         .execute_batch("PRAGMA journal_mode=WAL; CREATE TABLE kv (k BLOB PRIMARY KEY, v BLOB NOT NULL) WITHOUT ROWID;")
         .unwrap();
@@ -202,7 +203,7 @@ fn sqlite(
         streamed,
         |batch, ready, start, entries| {
             // Always reach both barriers, including when a client fails to open.
-            let connection = sqlite_connection(path);
+            let connection = sqlite_connection(path, busy_timeout);
             let mut prepared = connection
                 .as_ref()
                 .map(|conn| conn.prepare("INSERT INTO kv VALUES (?, ?)"));
@@ -247,7 +248,7 @@ fn sqlite(
         },
     );
     drop(keeper);
-    let conn = sqlite_connection(path).unwrap();
+    let conn = sqlite_connection(path, busy_timeout).unwrap();
     let mut statement = conn.prepare("SELECT k,v FROM kv ORDER BY k").unwrap();
     let mut rows = statement.query([]).unwrap();
     for i in 0..clients * requests * batch {
@@ -300,6 +301,18 @@ fn main() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("kv");
     assert!(!preallocated || engine == "emda");
+    let sqlite_busy_timeout = (engine == "sqlite").then(|| {
+        let seconds = match std::env::var("EMDA_BENCH_SQLITE_BUSY_TIMEOUT_SECONDS") {
+            Ok(value) => value
+                .parse::<u64>()
+                .ok()
+                .filter(|seconds| (1..=i32::MAX as u64 / 1000).contains(seconds))
+                .expect("invalid SQLite busy timeout in seconds"),
+            Err(std::env::VarError::NotPresent) => 15,
+            Err(error) => panic!("invalid SQLite busy timeout: {error}"),
+        };
+        Duration::from_secs(seconds)
+    });
     let (elapsed, samples) = match engine.as_str() {
         "emda" => emda(&path, clients, requests, batch, mixed, streamed, |path| {
             if preallocated {
@@ -317,7 +330,15 @@ fn main() {
             }
             Store::open(path)
         }),
-        "sqlite" => sqlite(&path, clients, requests, batch, mixed, streamed),
+        "sqlite" => sqlite(
+            &path,
+            clients,
+            requests,
+            batch,
+            mixed,
+            streamed,
+            sqlite_busy_timeout.expect("SQLite busy timeout"),
+        ),
         _ => panic!("unknown engine"),
     };
     #[cfg(target_os = "linux")]
@@ -341,6 +362,9 @@ fn main() {
                "peak_rss_kib":peak_rss_kib,"sqlite_version":(engine == "sqlite").then(rusqlite::version)});
     if mixed {
         result["read_samples_ns"] = json!(reads);
+    }
+    if let Some(timeout) = sqlite_busy_timeout {
+        result["sqlite_busy_timeout_seconds"] = json!(timeout.as_secs());
     }
     println!("{result}");
 }

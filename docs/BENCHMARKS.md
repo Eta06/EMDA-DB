@@ -40,6 +40,11 @@ For scaling, add `--scale-requests-per-client N` to set the request
 count for mixed writes, writes without reads, and atomic batch work.
 A batch request still contains 1,000 keys. The single-request control
 keeps one request. Use `--case-timeout SECONDS` for larger cases.
+Use `--sqlite-busy-timeout SECONDS` when a large concurrent fixture
+needs more than SQLite's default 15-second lock wait. The wait is part
+of the timed request and the driver checks the reported setting.
+`--sqlite-binary` and `--sqlite-revision` can pin that executable
+separately while retaining the exact EMDA binaries.
 Scaled requests generate one request of keys at a time and retain
 latency samples. After restart Redis verifies values in chunks and LMDB
 sizes its map from the fixture count. A scaled preallocated Store keeps

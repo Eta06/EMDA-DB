@@ -18,9 +18,11 @@ from .telemetry import parse_cpus
 WORKLOADS = {"mixed": (1000, 1), "writes": (1000, 1), "batch": (1, 1000), "single": (1, 1)}
 
 
-def run_case(command, fixture, timeout=240):
+def run_case(command, fixture, timeout=240, extra_env=None):
     command = ["timeout", "--kill-after=5", str(timeout), *command]
     environment = dict(os.environ, TMPDIR=str(fixture))
+    if extra_env:
+        environment.update(extra_env)
     with tempfile.TemporaryFile() as output:
         pid = os.posix_spawnp(command[0], command, environment,
                              file_actions=[(os.POSIX_SPAWN_DUP2, output.fileno(), 1)])
@@ -111,6 +113,11 @@ def main():
     parser.add_argument("--server-cpus", default="2-3")
     parser.add_argument("--redis-image", required=True)
     parser.add_argument("--sqlite-version", required=True)
+    parser.add_argument("--sqlite-binary", type=Path,
+                        help="use a separate pinned executable for SQLite")
+    parser.add_argument("--sqlite-revision", help="source revision for --sqlite-binary")
+    parser.add_argument("--sqlite-busy-timeout", type=int,
+                        help="SQLite lock wait in seconds, included in timed requests")
     parser.add_argument("--redis-version", required=True)
     parser.add_argument("--lmdb-version", required=True)
     args = parser.parse_args()
@@ -121,6 +128,10 @@ def main():
         parser.error("Invalid rounds, duplicate dimensions, or missing candidate revision")
     if args.case_timeout <= 0:
         parser.error("case timeout must be positive")
+    if bool(args.sqlite_binary) != bool(args.sqlite_revision):
+        parser.error("--sqlite-binary and --sqlite-revision must be supplied together")
+    if args.sqlite_busy_timeout is not None and not 1 <= args.sqlite_busy_timeout <= 2_147_483:
+        parser.error("SQLite busy timeout must be between 1 and 2147483 seconds")
     dimensions = {workload: WORKLOADS[workload] for workload in args.workloads}
     if args.scale_requests_per_client is not None:
         for workload, (_, batch) in dimensions.items():
@@ -139,9 +150,12 @@ def main():
         parser.error("Benchmark fixture path must be a directory")
     versions = {name: getattr(args, name + "_version") for name in ("sqlite", "redis", "lmdb")}
     binary = args.binary.resolve(strict=True)
-    variants = [("emda", "emda", binary), ("sqlite", "sqlite", binary),
+    sqlite_binary = args.sqlite_binary.resolve(strict=True) if args.sqlite_binary else binary
+    variants = [("emda", "emda", binary), ("sqlite", "sqlite", sqlite_binary),
                 ("lmdb", "lmdb", None), ("redis", "redis", None)]
     binaries = {"baseline": (binary, args.revision)}
+    if args.sqlite_binary:
+        binaries["sqlite"] = (sqlite_binary, args.sqlite_revision)
     if args.candidate:
         candidate = args.candidate.resolve(strict=True)
         variants.append(("candidate", "emda", candidate))
@@ -157,6 +171,7 @@ def main():
         candidate_preallocated=args.candidate_preallocated,
         scale_requests_per_client=args.scale_requests_per_client,
         case_timeout_seconds=args.case_timeout,
+        sqlite_busy_timeout_seconds=args.sqlite_busy_timeout,
     )
     with args.output.open("x") as output:
         try:
@@ -183,8 +198,14 @@ def main():
                                 command.append("--preallocated")
                             if scaled:
                                 command.append("--scale")
-                            result, process = run_case(command, fixture, args.case_timeout)
+                            sqlite_timeout = args.sqlite_busy_timeout if engine == "sqlite" else None
+                            environment = None if sqlite_timeout is None else {
+                                "EMDA_BENCH_SQLITE_BUSY_TIMEOUT_SECONDS": str(sqlite_timeout),
+                            }
+                            result, process = run_case(command, fixture, args.case_timeout, environment)
                             validate(result, engine, clients, requests, batch, workload == "mixed", versions)
+                            if sqlite_timeout is not None and result.get("sqlite_busy_timeout_seconds") != sqlite_timeout:
+                                raise ValueError("SQLite did not report the requested busy timeout")
                             report["cases"].append(dict(workload=workload, clients=clients, variant=variant,
                                                         round=round_index + 1, result=result, process=process))
                         print(f"{workload} / {clients} clients / round {round_index + 1} verified",
