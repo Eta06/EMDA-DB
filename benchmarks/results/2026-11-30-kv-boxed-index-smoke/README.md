@@ -26,10 +26,17 @@ The boxed candidate reduced median peak process RSS by
 19.0% in this debug diagnostic. The accompanying macOS
 all-target Clippy run passed. On macOS, 591 storage tests
 and 35 atomic batch, checkpoint view and read-set integration
-tests passed. The Linux release build, fault tests and NVMe
-latency and scale comparison are queued
-after the prior matched tiers. The
-[summary](summary.json) records individual process resources.
+tests passed. The Linux VM passed 12 focused preallocated-log and
+atomic-batch tests. In two 16-writer fixtures, the published baseline
+wrote the first 1,024 keys and the boxed candidate appended through
+8,192 keys. Both binaries independently reopened each cut in ext4
+block replay. The eight reopens verified 36,864 exact pairs, including
+after reserve growth. These cuts exercise the software device-flush
+model. The physical NVMe cut and Pi release latency and scaling
+comparison remain open.
+
+The [summary](summary.json) records the replay cuts and individual
+process resources.
 The [raw archive](raw-results.tar.gz) carries the overlay and
 reproduction scripts. Apply the archived cumulative source
 patch at `1ceb991b` for the boxed source.

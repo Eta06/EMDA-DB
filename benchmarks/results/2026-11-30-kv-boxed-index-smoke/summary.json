@@ -40,5 +40,52 @@
     "boxed": 16
   },
   "verified_pairs": 2561000,
-  "cross_open_verified_pairs": 513000
+  "cross_open_verified_pairs": 513000,
+  "linux_block_replay": {
+    "runs": 8,
+    "verified_pairs": 36864,
+    "writers": 16,
+    "cuts": [
+      {
+        "reader": "baseline",
+        "keys": 1024,
+        "entry": "408@22776"
+      },
+      {
+        "reader": "boxed",
+        "keys": 1024,
+        "entry": "408@22776"
+      },
+      {
+        "reader": "baseline",
+        "keys": 8192,
+        "entry": "2242@28774"
+      },
+      {
+        "reader": "boxed",
+        "keys": 8192,
+        "entry": "2242@28774"
+      },
+      {
+        "reader": "baseline",
+        "keys": 1024,
+        "entry": "408@22776"
+      },
+      {
+        "reader": "boxed",
+        "keys": 1024,
+        "entry": "408@22776"
+      },
+      {
+        "reader": "baseline",
+        "keys": 8192,
+        "entry": "2254@28798"
+      },
+      {
+        "reader": "boxed",
+        "keys": 8192,
+        "entry": "2254@28798"
+      }
+    ]
+  }
 }
