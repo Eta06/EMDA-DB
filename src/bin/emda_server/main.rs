@@ -79,7 +79,7 @@ fn load_server_tls(
 }
 
 impl Server {
-    fn open(config: &Config) -> Result<Self, Box<dyn std::error::Error>> {
+    fn open(config: &Config, single_project: bool) -> Result<Self, Box<dyn std::error::Error>> {
         let tls = load_server_tls(
             &config.tls_cert,
             &config.tls_key,
@@ -88,7 +88,7 @@ impl Server {
         )?;
         Ok(Self {
             tls: Arc::new(tls),
-            backend: Backend::Local(config.open_projects()?),
+            backend: Backend::Local(config.open_projects(single_project)?),
             connections: Arc::new(Admission::new(config.max_connections)),
             timeout: Duration::from_millis(config.timeout_ms),
         })
@@ -275,7 +275,7 @@ fn run(
         config.tls_key = parent.join(&config.tls_key);
     }
     run_listener(
-        Server::open(&config)?,
+        Server::open(&config, single_project)?,
         config.bind,
         config.credentials_file.as_deref(),
         config.credentials_poll_ms.map(Duration::from_millis),

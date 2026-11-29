@@ -762,7 +762,8 @@ fn project_usage_is_admin_only_and_measures_closed_stores_without_waking() {
         json!({
             "data":{"records_file_bytes":0,"records_allocated_bytes":0,"log_limit_bytes":4096},
             "sql":{"records_file_bytes":0,"records_allocated_bytes":0,"log_limit_bytes":16384},
-            "volume":null
+            "volume":null,
+            "worker":null
         })
     );
     for (project, id, token, code) in [
@@ -972,6 +973,84 @@ fn single_project_mode_rejects_multi_project_configuration_before_opening_stores
         String::from_utf8_lossy(&result.stderr).contains("requires exactly one configured project")
     );
     assert!(!root.join("projects/alpha").exists());
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
+fn single_project_usage_reports_worker_cpu_and_memory() {
+    let fixture = Fixture::new();
+    let root = fixture.dir.path();
+    let path = root.join("server.json");
+    let mut config: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    config["projects"].as_array_mut().unwrap().truncate(1);
+    config["projects"][0]["idle_timeout_ms"] = 200.into();
+    fs::write(&path, config.to_string()).unwrap();
+    let server = Fixture::wait_ready(
+        Command::new(env!("CARGO_BIN_EXE_emda-server"))
+            .arg("--single-project")
+            .arg(&path)
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+    let usage = || {
+        let reply = fixture.send(
+            &server,
+            "alpha",
+            "admin",
+            ADMIN,
+            json!({"op":"project_usage"}),
+        );
+        assert_eq!(reply["ok"], true);
+        reply["result"]["worker"].clone()
+    };
+    let cpu = |sample: &Value, field: &str| sample[field].as_u64().unwrap();
+    let log_lock = root.join("projects/alpha/data/store.lock");
+    let initial = usage();
+    assert!(initial["resident_bytes"].as_u64().unwrap() > 1_000_000);
+    assert!(initial["peak_resident_bytes"].as_u64().unwrap() > 1_000_000);
+    assert!(!log_lock.exists());
+    assert_eq!(
+        fixture.send(
+            &server,
+            "alpha",
+            "reader",
+            READER,
+            json!({"op":"project_usage"})
+        ),
+        error("forbidden")
+    );
+    for _ in 0..16 {
+        assert_eq!(
+            fixture.send(
+                &server,
+                "alpha",
+                "admin",
+                ADMIN,
+                json!({"op":"kv_get","key":"cpu"})
+            )["ok"],
+            true
+        );
+    }
+    wait_for_store_release(&log_lock);
+    let after = usage();
+    let user = "user_cpu_microseconds";
+    let system = "system_cpu_microseconds";
+    assert!(cpu(&after, user) >= cpu(&initial, user));
+    assert!(cpu(&after, system) >= cpu(&initial, system));
+    assert!(cpu(&after, user) + cpu(&after, system) > cpu(&initial, user) + cpu(&initial, system));
+    assert!(
+        after["peak_resident_bytes"].as_u64().unwrap()
+            >= initial["peak_resident_bytes"].as_u64().unwrap()
+    );
+    let status = fixture.send(
+        &server,
+        "alpha",
+        "admin",
+        ADMIN,
+        json!({"op":"project_status"}),
+    );
+    assert_eq!(status["result"]["storage"], "closed");
 }
 
 #[test]

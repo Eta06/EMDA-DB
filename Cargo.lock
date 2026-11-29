@@ -110,6 +110,7 @@ dependencies = [
  "crc32fast",
  "fs2",
  "hmac",
+ "libc",
  "parking_lot",
  "rusqlite",
  "rustix",

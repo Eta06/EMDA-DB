@@ -128,6 +128,15 @@ assert send(alpha, alpha_port, "01" * 32, put) == {"ok": True, "result": None}
 assert send(beta, beta_port, "02" * 32, key) == {"ok": True, "result": None}
 assert send(beta, beta_port, "01" * 32, key) == {"ok": False, "error": "unauthorized"}
 assert send(alpha, alpha_port, "01" * 32, key) == {"ok": True, "result": "abcd"}
+usage = {"op": "project_usage"}
+alpha_resources = send(alpha, alpha_port, "01" * 32, usage)["result"]["worker"]
+beta_resources = send(beta, beta_port, "02" * 32, usage)["result"]["worker"]
+assert send(beta, beta_port, "01" * 32, usage) == {"ok": False, "error": "unauthorized"}
+for worker in (alpha_resources, beta_resources):
+    assert worker["user_cpu_microseconds"] + worker["system_cpu_microseconds"] > 0
+    assert worker["resident_bytes"] > 1_000_000
+    assert worker["peak_resident_bytes"] > 1_000_000
+print("Isolated systemd workers reported CPU time and resident memory")
 project_dir = pathlib.Path(scratch) / alpha
 policy = project_dir / "live" / "credentials.json"
 new_token = subprocess.run([

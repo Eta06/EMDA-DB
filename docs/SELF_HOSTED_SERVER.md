@@ -797,8 +797,9 @@ On restart ingress opens the last durable active manifest.
   sampled independently. Only a project-wide administrator can call it.
   It uses the global TLS connection limit and does not consume project
   tokens or wake the stores.
-- `project_usage` samples disk usage for one project. It requires a
-  project-wide administrator and uses the project's admission and rate limits.
+- `project_usage` samples disk usage and, for a dedicated worker, CPU and RAM.
+  It requires a project-wide administrator and uses the project's admission
+  and rate limits.
   It reads filesystem metadata without opening the stores or extending their
   idle deadline. Harbor can start a stopped worker when it forwards a request.
   Query a running worker directly for per-shard usage.
@@ -836,6 +837,23 @@ cover only the log files. Use the dedicated volume figures to account for
 other files and filesystem allocation within that volume. A missing
 initialized log, invalid file, or changed project or store directory
 identity returns `unavailable`.
+
+### Dedicated-worker CPU and RAM
+
+On Linux and macOS, a server in dedicated-worker mode (`--single-project` or
+`--replication`) also reports a `worker` object. The `user_cpu_microseconds` and `system_cpu_microseconds`
+counters cover all threads in that process since launch, including TLS and
+background work. `resident_bytes` samples the current resident set and
+`peak_resident_bytes` is the process high-water mark. Linux current RSS is
+an OS estimate and is null if procfs is unavailable. Use deltas between CPU
+samples to calculate usage over a window. CPU totals and peak RSS reset when
+the worker process restarts. These counters describe the process. For total
+cgroup memory, filesystem cache charges and quota enforcement, use the host's
+cgroup counters.
+
+Shared-process deployments return `worker: null` to keep the process counters
+private from separate project administrators. The same value indicates that
+worker metrics are unavailable on the platform or process sampling failed.
 
 ## Dedicated project volumes on Linux
 

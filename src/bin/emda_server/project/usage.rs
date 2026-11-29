@@ -1,3 +1,5 @@
+mod worker;
+
 use super::{ProjectStorage, VolumeGuard, config_error};
 use rustix::fd::AsFd;
 use rustix::fs::{AtFlags, CWD, FileType, Mode, OFlags, openat, statat};
@@ -26,6 +28,7 @@ pub(super) struct Usage {
     data: LogUsage,
     sql: LogUsage,
     volume: Option<VolumeUsage>,
+    worker: Option<worker::Usage>,
 }
 
 #[derive(Serialize)]
@@ -54,7 +57,11 @@ impl Identity {
         })
     }
 
-    pub(super) fn measure(&self, storage: &ProjectStorage) -> io::Result<Usage> {
+    pub(super) fn measure(
+        &self,
+        storage: &ProjectStorage,
+        single_project: bool,
+    ) -> io::Result<Usage> {
         let (root_path, name) = project_path(&storage.directory)?;
         let project = {
             let root = self.root.reopen(CWD, root_path)?;
@@ -70,6 +77,7 @@ impl Identity {
                 .as_ref()
                 .map(|guard| measure_volume(&project, &self.project, guard))
                 .transpose()?,
+            worker: single_project.then(worker::sample).flatten(),
         })
     }
 }

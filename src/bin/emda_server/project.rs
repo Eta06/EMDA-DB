@@ -355,6 +355,7 @@ pub struct HostedProjects {
 
 pub struct Project {
     id: String,
+    single_project: bool,
     storage: ProjectStorage,
     credentials: Arc<RwLock<CredentialBook>>,
     admission: Arc<Admission>,
@@ -933,7 +934,10 @@ impl Config {
         Ok((path, spec.store_key_file.as_deref()))
     }
 
-    pub fn open_projects(&self) -> Result<HostedProjects, Box<dyn std::error::Error>> {
+    pub fn open_projects(
+        &self,
+        single_project: bool,
+    ) -> Result<HostedProjects, Box<dyn std::error::Error>> {
         let max_wake_weight = self
             .max_total_wake_weight
             .unwrap_or(self.max_concurrent_wakes);
@@ -946,6 +950,7 @@ impl Config {
             || self.max_queued_wakes > 128
             || max_wake_weight == 0
             || !(1..=128).contains(&self.projects.len())
+            || (single_project && self.projects.len() != 1)
         {
             return Err(config_error("invalid server limits").into());
         }
@@ -1052,6 +1057,7 @@ impl Config {
                 spec.id.clone(),
                 Project {
                     id: spec.id.clone(),
+                    single_project,
                     storage,
                     credentials: Arc::clone(&credentials),
                     admission: Arc::new(Admission::new(spec.max_in_flight)),
@@ -1392,7 +1398,10 @@ impl Project {
         }
         self.counters.admitted.fetch_add(1, Ordering::Relaxed);
         if is_usage {
-            let usage = self.storage.usage_identity.measure(&self.storage);
+            let usage = self
+                .storage
+                .usage_identity
+                .measure(&self.storage, self.single_project);
             if Instant::now() >= deadline {
                 return Err(Failure::Timeout);
             }
@@ -1784,7 +1793,7 @@ mod tests {
             credentials_poll_ms: None,
             projects: vec![project("alpha", 1), project("beta", 2)],
         };
-        let hosted = config.open_projects().unwrap();
+        let hosted = config.open_projects(false).unwrap();
         let projects = &hosted.projects;
         let request = |id: &str, secret| Request {
             version: protocol::VERSION,
