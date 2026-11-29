@@ -96,6 +96,24 @@ impl<'a> FlatDocument<'a> {
         }
     }
 
+    fn has_unique_names(&self) -> bool {
+        let fields = self.fields();
+        // Stored JSON normally has sorted keys, so adjacent comparisons suffice.
+        if fields.windows(2).all(|pair| pair[0].0 < pair[1].0) {
+            return true;
+        }
+        if fields.len() <= INLINE_FIELDS {
+            return fields.iter().enumerate().all(|(index, (name, _))| {
+                !fields[..index].iter().any(|(previous, _)| previous == name)
+            });
+        }
+        // Preserve encoded order in the document while bounding the work for
+        // wide, unordered input.
+        let mut names: Vec<_> = fields.iter().map(|(name, _)| *name).collect();
+        names.sort_unstable();
+        names.windows(2).all(|pair| pair[0] != pair[1])
+    }
+
     fn push(&mut self, field: Field<'a>) {
         if self.len < INLINE_FIELDS {
             self.inline[self.len] = field;
@@ -309,10 +327,11 @@ fn exact_float(text: &str) -> Option<f64> {
         return None;
     }
     let magnitude = mantissa as f64;
+    let power = *EXACT_POWERS.get(scale.unsigned_abs() as usize)?;
     let value = if scale >= 0 {
-        magnitude * *EXACT_POWERS.get(usize::try_from(scale).ok()?)?
+        magnitude * power
     } else {
-        magnitude / *EXACT_POWERS.get(usize::try_from(-scale).ok()?)?
+        magnitude / power
     };
     // serde_json reads "-0.0" as negative zero as well.
     Some(if negative { -value } else { value })
@@ -340,10 +359,6 @@ pub(crate) fn parse(bytes: &[u8]) -> Option<FlatDocument<'_>> {
             cursor.eat(b':')?;
             cursor.skip_ws();
             let value = cursor.scalar()?;
-            if document.get(name).is_some() {
-                // serde_json keeps the last duplicate; leave that to it.
-                return None;
-            }
             document.push((name, value));
             cursor.skip_ws();
             if cursor.eat(b',').is_some() {
@@ -354,7 +369,8 @@ pub(crate) fn parse(bytes: &[u8]) -> Option<FlatDocument<'_>> {
         }
     }
     cursor.skip_ws();
-    (cursor.pos == bytes.len()).then_some(document)
+    // serde_json keeps the last duplicate; leave duplicates to it.
+    (cursor.pos == bytes.len() && document.has_unique_names()).then_some(document)
 }
 
 #[cfg(test)]
@@ -372,6 +388,31 @@ mod tests {
             // Value equality treats -0.0 and 0.0 as equal; text does not.
             assert_eq!(flat.to_string(), full.to_string(), "{input:?}");
         }
+    }
+
+    #[test]
+    fn extreme_negative_exponents_preserve_signed_zero() {
+        let input = br#"{"x":1.0e-2147483647,"y":-1.0e-2147483647}"#;
+        let flat = parse(input).unwrap();
+        let full: Value = serde_json::from_slice(input).unwrap();
+        for key in ["x", "y"] {
+            assert_eq!(
+                flat.get(key).unwrap().as_f64().unwrap().to_bits(),
+                full[key].as_f64().unwrap().to_bits()
+            );
+        }
+    }
+
+    #[test]
+    fn wide_sorted_names_and_nonadjacent_duplicates() {
+        let members = (0..512)
+            .map(|i| format!(r#""m{i:03}":{i}"#))
+            .collect::<Vec<_>>()
+            .join(",");
+        let sorted = format!("{{{members}}}");
+        assert_eq!(parse(sorted.as_bytes()).unwrap().fields().len(), 512);
+        let duplicate = format!(r#"{{{members},"m003":0}}"#);
+        assert!(parse(duplicate.as_bytes()).is_none());
     }
 
     #[test]

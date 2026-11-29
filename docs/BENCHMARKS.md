@@ -68,6 +68,8 @@ Raspberry Pi and includes a local model's schema-only SQL suggestions.
 
 - [x] Pin [pgrust](https://github.com/malisper/pgrust) and stock PostgreSQL
   for the [paired row-store benchmark](../benchmarks/results/2026-11-29-pgrust-row-store/README.md).
+- [x] Measure the [borrowed SQL point projection](../benchmarks/results/2026-11-29-sql-point-projection/README.md)
+  on warm prepared reads, with escaped rows as a fallback control.
 - [ ] Reproduce a representative subset of the analytical comparison.
   The pgrust project reports a per-query maximum of 1,600× over published
   PostgreSQL results for cold ClickBench queries on AWS Graviton4 with

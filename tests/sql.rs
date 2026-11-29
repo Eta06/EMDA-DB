@@ -13,6 +13,56 @@ use std::io;
 use std::sync::{Arc, Barrier};
 
 #[test]
+fn point_projection_matches_scan_for_borrowed_and_escaped_rows() {
+    for_both_sql(|db| {
+        db.execute(
+            "CREATE TABLE n (id INTEGER PRIMARY KEY, label TEXT, score REAL)",
+            &[],
+        )
+        .unwrap();
+        db.execute("CREATE TABLE t (id TEXT PRIMARY KEY, label TEXT)", &[])
+            .unwrap();
+        db.execute(
+            "INSERT INTO n VALUES (1, 'plain', 1.5), (2, NULL, 0.5)",
+            &[],
+        )
+        .unwrap();
+        let escaped = SqlValue::Text("a\"b\nc".into());
+        db.execute(
+            "INSERT INTO t VALUES (?, ?)",
+            &[escaped.clone(), escaped.clone()],
+        )
+        .unwrap();
+        assert_eq!(
+            db.execute("SELECT label, label FROM n WHERE id = 1", &[])
+                .unwrap(),
+            SqlOutcome::Rows {
+                columns: vec!["label".into(), "label".into()],
+                rows: vec![vec![
+                    SqlValue::Text("plain".into()),
+                    SqlValue::Text("plain".into())
+                ]],
+            }
+        );
+        for (query, params) in [
+            ("SELECT * FROM n WHERE id = 1", vec![]),
+            (
+                "SELECT label, label, 7, score FROM n WHERE id = ?",
+                vec![SqlValue::Integer(2)],
+            ),
+            ("SELECT id, label FROM t WHERE id = ?", vec![escaped]),
+            ("SELECT id FROM n WHERE id = 1 LIMIT 1 OFFSET 1", vec![]),
+            ("SELECT id FROM n WHERE id = 404", vec![]),
+        ] {
+            assert_eq!(
+                db.execute(query, &params).unwrap(),
+                db.execute_force_full_scan_for_test(query, &params).unwrap()
+            );
+        }
+    });
+}
+
+#[test]
 fn sql_suggestion_provider_gets_only_explicit_schema_and_cannot_expand_query_scope() {
     for_both_sql(|db| {
         db.execute("CREATE TABLE hidden (id INTEGER PRIMARY KEY)", &[])

@@ -999,6 +999,29 @@ impl<'a, 'store> DocumentTransaction<'a, 'store> {
         self.read_document(collection, id, &metadata.schema)
     }
 
+    /// Visits one validated document with borrowed scalar fields when possible.
+    /// The visitor must not reenter this transaction while storage is borrowed.
+    pub(crate) fn visit_stored_document<R>(
+        &self,
+        collection: &str,
+        id: &str,
+        visit: impl FnOnce(Result<&super::flat::FlatDocument<'_>, &mut Value>) -> R,
+    ) -> io::Result<Option<R>> {
+        let metadata = self.metadata_fast(collection)?;
+        self.visit_document_bytes_single(
+            &key::document(collection, id)?,
+            |_| Ok(()),
+            |bytes| {
+                Self::visit_decoded_stored(bytes, &metadata.schema, |stored| {
+                    Ok(visit(match stored {
+                        StoredDocumentRef::Flat(doc) => Ok(doc),
+                        StoredDocumentRef::Full(doc) => Err(doc),
+                    }))
+                })
+            },
+        )
+    }
+
     fn check_old_index(&self, keys: &Keys, id: &str, allow_missing: bool) -> io::Result<bool> {
         let entry = self.has_index_entry(&keys.entry)?;
         let unique = keys

@@ -3678,67 +3678,67 @@ fn exec_simple_select_into(
                 PkEqSource::TextLit(s) => SqlValueRef::Text(s.as_str()),
                 PkEqSource::Param(p) => SqlValueRef::from_value(&params[*p]),
             };
-            match (pk_col.col_type, pk_val) {
+            let mut id_buf = [0u8; 256];
+            let id_bytes = match (pk_col.col_type, pk_val) {
                 (SqlType::Integer, SqlValueRef::Integer(n)) => {
-                    let mut id_buf = [0u8; 18];
-                    encode_i64_pk_bytes(n, &mut id_buf);
-                    let doc_id = std::str::from_utf8(&id_buf).expect("ASCII hex PK");
-                    let Some(doc) = tx.get(&table.name, doc_id).map_err(classify_io_error)? else {
-                        return Ok(());
-                    };
-                    if 1 > limits.max_visited_rows {
-                        return Err(SqlError::Bounds(format!(
-                            "visited row count exceeds max_visited_rows ({})",
-                            limits.max_visited_rows
-                        )));
-                    }
-                    subquery::record_visited_rows(1);
-                    let obj = doc_into_object(doc)?;
-                    let verified_pk = verify_doc_pk_id(table, doc_id, &obj)?;
-                    if offset < 1 {
-                        let _ = sink.push_row(project_simple_row(
-                            obj,
-                            table,
-                            outputs,
-                            params,
-                            verified_pk,
-                        )?)?;
-                    }
-                    return Ok(());
+                    let int_buf: &mut [u8; 18] =
+                        (&mut id_buf[..18]).try_into().expect("integer PK length");
+                    encode_i64_pk_bytes(n, int_buf);
+                    Some(&id_buf[..18])
                 }
                 (SqlType::Text { .. }, SqlValueRef::Text(s))
                     if s.len() <= MAX_SQL_TEXT_PK_BYTES =>
                 {
-                    let mut txt_buf = [0u8; 256];
-                    txt_buf[0] = b't';
-                    txt_buf[1] = b':';
-                    txt_buf[2..2 + s.len()].copy_from_slice(s.as_bytes());
-                    let doc_id =
-                        std::str::from_utf8(&txt_buf[..2 + s.len()]).expect("valid UTF-8 PK");
-                    let Some(doc) = tx.get(&table.name, doc_id).map_err(classify_io_error)? else {
-                        return Ok(());
-                    };
-                    if 1 > limits.max_visited_rows {
+                    id_buf[..2].copy_from_slice(b"t:");
+                    id_buf[2..2 + s.len()].copy_from_slice(s.as_bytes());
+                    Some(&id_buf[..2 + s.len()])
+                }
+                _ => None,
+            };
+            if let Some(id_bytes) = id_bytes {
+                let doc_id = std::str::from_utf8(id_bytes).expect("valid UTF-8 PK");
+                tx.visit_stored_document(&table.name, doc_id, |stored| -> Result<(), SqlError> {
+                    if limits.max_visited_rows == 0 {
                         return Err(SqlError::Bounds(format!(
                             "visited row count exceeds max_visited_rows ({})",
                             limits.max_visited_rows
                         )));
                     }
                     subquery::record_visited_rows(1);
-                    let obj = doc_into_object(doc)?;
-                    let verified_pk = verify_doc_pk_id(table, doc_id, &obj)?;
-                    if offset < 1 {
-                        let _ = sink.push_row(project_simple_row(
-                            obj,
-                            table,
-                            outputs,
-                            params,
-                            verified_pk,
-                        )?)?;
+                    match stored {
+                        Ok(doc) => {
+                            let verified_pk = verify_row_key(table, doc_id, |index| {
+                                decode_flat_col(doc, &table.columns[index])
+                            })?;
+                            if offset == 0 {
+                                let _ = sink.push_row(project_simple_row_ref(
+                                    RowRef::Flat(doc),
+                                    table,
+                                    outputs,
+                                    params,
+                                    verified_pk,
+                                )?)?;
+                            }
+                        }
+                        Err(doc) => {
+                            let obj = doc_into_object(std::mem::take(doc))?;
+                            let verified_pk = verify_doc_pk_id(table, doc_id, &obj)?;
+                            if offset == 0 {
+                                let _ = sink.push_row(project_simple_row(
+                                    obj,
+                                    table,
+                                    outputs,
+                                    params,
+                                    verified_pk,
+                                )?)?;
+                            }
+                        }
                     }
-                    return Ok(());
-                }
-                _ => {}
+                    Ok(())
+                })
+                .map_err(classify_io_error)?
+                .transpose()?;
+                return Ok(());
             }
         }
     }
