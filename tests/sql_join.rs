@@ -1148,3 +1148,148 @@ fn full_joins_match_sqlite() {
         assert!(matches!(&plan[1][3], SqlValue::Text(detail) if detail.starts_with("FULL JOIN")));
     });
 }
+
+/// Compact arena retention handles tables with zero retained columns, duplicate
+/// projections on move-out paths, shifted column types through derived tables,
+/// and hash joins whose build side spans multiple arena chunks.
+#[test]
+fn compact_arena_retention_invariants_match_sqlite() {
+    for_both(|db, backend| {
+        let sqlite = rusqlite::Connection::open_in_memory().unwrap();
+        for sql in [
+            "CREATE TABLE a (id INTEGER PRIMARY KEY, flag BOOLEAN NOT NULL, tag TEXT, score REAL)",
+            "CREATE TABLE b (id INTEGER PRIMARY KEY, label TEXT, a_key INTEGER, note TEXT)",
+            "INSERT INTO a VALUES (1, true, 'alpha', 1.5), (2, false, 'beta', 2.5), (3, true, 'gamma', 3.5)",
+            "INSERT INTO b VALUES (10, 'ten', 1, 'n1'), (20, 'twenty', 1, 'n2'), (30, 'thirty', 9, NULL)",
+        ] {
+            db.execute(sql, &[]).unwrap();
+            sqlite.execute(sql, []).unwrap();
+        }
+        for sql in [
+            // Zero retained columns on table 0 (a.flag checked only in early WHERE).
+            "SELECT b.id, b.label FROM a JOIN b ON b.id = 10 WHERE a.flag = true ORDER BY b.id",
+            // Zero retained columns on table 0 with satisfied ORDER BY a.id.
+            "SELECT b.id, b.label FROM a JOIN b ON b.id = 10 WHERE a.flag = true ORDER BY a.id",
+            // Zero retained columns on table 0 with LEFT JOIN null extension.
+            "SELECT b.id FROM a LEFT JOIN b ON b.id = 999 WHERE a.flag = true",
+            // Zero retained columns on joined loop table (INNER, LEFT, FULL, aggregate).
+            "SELECT a.id FROM a JOIN b ON a.id = 1 ORDER BY a.id",
+            "SELECT a.id FROM a LEFT JOIN b ON a.id = 999 ORDER BY a.id",
+            "SELECT a.id FROM a FULL JOIN b ON a.id = 1 ORDER BY a.id NULLS LAST",
+            "SELECT COUNT(*) FROM a JOIN b ON true",
+            // Duplicate projections on single-row point lookup (move_unique guard)
+            // and on SortAll with point step (move_table0 guard).
+            "SELECT a.tag, a.tag, b.label, b.label FROM a JOIN b ON b.id = 10 WHERE a.id = 1",
+            "SELECT a.tag, a.tag, b.label FROM a JOIN b ON b.id = 10 ORDER BY a.score DESC",
+            // Derived table over a join where compact slot indices differ from raw
+            // column indices and raw columns at those positions have different types.
+            "SELECT d.score, d.label FROM (SELECT a.score, b.label FROM a JOIN b ON b.a_key = a.id) AS d WHERE d.score > 1.0 ORDER BY d.label",
+        ] {
+            let ours = rows(db, sql, &[]);
+            let mut stmt = sqlite.prepare(sql).unwrap();
+            let n = stmt.column_count();
+            let theirs: Vec<Vec<SqlValue>> = stmt
+                .query_map([], |row| {
+                    (0..n).map(|i| row.get(i).map(from_sqlite)).collect()
+                })
+                .unwrap()
+                .collect::<Result<_, _>>()
+                .unwrap();
+            assert_eq!(ours, theirs, "{backend}: {sql}");
+        }
+    });
+}
+
+#[test]
+fn multi_chunk_hash_join_preserves_semantics_on_both_backends() {
+    for_both(|db, backend| {
+        db.execute(
+            "CREATE TABLE dims (id INTEGER PRIMARY KEY, bucket INTEGER NOT NULL, title TEXT NOT NULL)",
+            &[],
+        )
+        .unwrap();
+        db.execute(
+            "CREATE TABLE facts (id INTEGER PRIMARY KEY, dim_id INTEGER, amount INTEGER NOT NULL, payload TEXT NOT NULL)",
+            &[],
+        )
+        .unwrap();
+        let dims = (0..16)
+            .map(|id| format!("({id}, {}, 'dim-{id}')", id % 4))
+            .collect::<Vec<_>>()
+            .join(",");
+        db.execute(&format!("INSERT INTO dims VALUES {dims}"), &[])
+            .unwrap();
+        // 5,000 rows with 2 retained columns spans 3 chunks in TableArena (2,048 rows/chunk).
+        for start in (0..5_000).step_by(250) {
+            let chunk = (start..(start + 250).min(5_000))
+                .map(|id| {
+                    let dim = if id == 4_999 {
+                        "NULL".to_owned()
+                    } else if id == 4_998 {
+                        "999".to_owned()
+                    } else {
+                        (id % 16).to_string()
+                    };
+                    format!("({id}, {dim}, {}, 'p-{id}')", id % 100)
+                })
+                .collect::<Vec<_>>()
+                .join(",");
+            db.execute(&format!("INSERT INTO facts VALUES {chunk}"), &[])
+                .unwrap();
+        }
+        // Aggregate reverse hash join across chunks.
+        let agg = rows(
+            db,
+            "SELECT d.bucket, COUNT(*), SUM(f.amount) FROM dims d JOIN facts f ON f.dim_id = d.id GROUP BY d.bucket ORDER BY d.bucket",
+            &[],
+        );
+        let mut expected_counts = [0_i64; 4];
+        let mut expected_sums = [0_i64; 4];
+        for id in 0..4_998_i64 {
+            let b = ((id % 16) % 4) as usize;
+            expected_counts[b] += 1;
+            expected_sums[b] += id % 100;
+        }
+        assert_eq!(
+            agg,
+            (0..4)
+                .map(|b| vec![
+                    int(b as i64),
+                    int(expected_counts[b]),
+                    int(expected_sums[b])
+                ])
+                .collect::<Vec<_>>(),
+            "{backend}: aggregate reverse hash join"
+        );
+        // FULL JOIN preserves unmatched right rows at the tail of the last chunk
+        // (both NULL key and unmatched non-NULL key).
+        let unmatched = rows(
+            db,
+            "SELECT d.id, f.id, f.payload FROM dims d FULL JOIN facts f ON f.dim_id = d.id WHERE d.id IS NULL ORDER BY f.id",
+            &[],
+        );
+        assert_eq!(
+            unmatched,
+            vec![
+                vec![SqlValue::Null, int(4_998), text("p-4998")],
+                vec![SqlValue::Null, int(4_999), text("p-4999")],
+            ],
+            "{backend}: full join tail chunk"
+        );
+        // Top-K with extra ORDER BY slot not in projection across multi-chunk build.
+        let topk = rows(
+            db,
+            "SELECT d.title, f.payload FROM dims d JOIN facts f ON f.dim_id = d.id ORDER BY f.id DESC LIMIT 3",
+            &[],
+        );
+        assert_eq!(
+            topk,
+            vec![
+                vec![text(&format!("dim-{}", 4_997 % 16)), text("p-4997")],
+                vec![text(&format!("dim-{}", 4_996 % 16)), text("p-4996")],
+                vec![text(&format!("dim-{}", 4_995 % 16)), text("p-4995")],
+            ],
+            "{backend}: top-k over multi-chunk hash join"
+        );
+    });
+}

@@ -943,6 +943,27 @@ impl BExpr {
             }
         }
     }
+
+    fn remap_slots(&mut self, remap: &[Vec<Option<usize>>]) {
+        match self {
+            Self::Literal(_) | Self::Param(_) => {}
+            Self::Column(slot) => remap_slot(slot, remap),
+            Self::IsNull(inner, _) | Self::Not(inner) => inner.remap_slots(remap),
+            Self::Compare(_, left, right) => {
+                left.remap_slots(remap);
+                right.remap_slots(remap);
+            }
+            Self::And(items) | Self::Or(items) => {
+                for item in items {
+                    item.remap_slots(remap);
+                }
+            }
+        }
+    }
+}
+
+fn remap_slot(slot: &mut Slot, remap: &[Vec<Option<usize>>]) {
+    slot.column = remap[slot.table][slot.column].expect("every arena-read slot must be retained");
 }
 
 struct Binder<'a> {
@@ -1254,6 +1275,21 @@ impl FastPred {
             Self::Expr(expr) => expr.mark_needed(needed),
         }
     }
+
+    fn remap_slots(&mut self, remap: &[Vec<Option<usize>>]) {
+        match self {
+            Self::SlotCmpSlot { left, right, .. } => {
+                remap_slot(left, remap);
+                remap_slot(right, remap);
+            }
+            Self::SlotCmpParam { slot, .. }
+            | Self::SlotCmpLit { slot, .. }
+            | Self::SlotIsNull { slot, .. } => {
+                remap_slot(slot, remap);
+            }
+            Self::Expr(expr) => expr.remap_slots(remap),
+        }
+    }
 }
 
 #[inline]
@@ -1353,44 +1389,102 @@ const NO_NEXT: RowIdx = u32::MAX;
 /// extended the row with NULLs.
 type Combined = [RowIdx; MAX_JOIN_TABLES];
 
-/// Contiguous row storage for one table, avoiding a heap `Vec` and `Arc` per row.
+/// Target chunk ceiling for `TableArena`. Keeping each chunk <= 96 KiB avoids
+/// multi-megabyte `realloc` copies and prevents macOS `libmalloc` from
+/// accumulating grown buffers in its large-entry cache across repeated joins.
+const ARENA_TARGET_CHUNK_BYTES: usize = 96 * 1024;
+
+/// Chunked row storage for one table, retaining only columns needed by the
+/// plan while avoiding per-row heap allocations and multi-megabyte `realloc`s.
 struct TableArena {
     stride: usize,
-    data: Vec<SqlValue>,
+    rows: usize,
+    chunk_rows: usize,
+    chunk_shift: usize,
+    chunk_mask: usize,
+    chunks: Vec<Vec<SqlValue>>,
 }
 
 impl TableArena {
     fn new(stride: usize) -> Self {
+        let (chunk_rows, chunk_shift, chunk_mask) = if stride == 0 {
+            (0, 0, 0)
+        } else {
+            let row_bytes = stride.saturating_mul(std::mem::size_of::<SqlValue>());
+            let max_rows = (ARENA_TARGET_CHUNK_BYTES / row_bytes.max(1)).max(1);
+            let shift = (usize::BITS - 1 - max_rows.leading_zeros()) as usize;
+            let rows = 1usize << shift;
+            (rows, shift, rows - 1)
+        };
         Self {
             stride,
-            data: Vec::new(),
+            rows: 0,
+            chunk_rows,
+            chunk_shift,
+            chunk_mask,
+            chunks: Vec::new(),
         }
     }
 
     fn clear(&mut self) {
-        self.data.clear();
+        self.rows = 0;
+        self.chunks.truncate(1);
+        if let Some(first) = self.chunks.first_mut() {
+            first.clear();
+        }
     }
 
     fn len(&self) -> usize {
-        self.data.len().checked_div(self.stride).unwrap_or(0)
+        self.rows
     }
 
     #[inline]
-    fn row(&self, idx: RowIdx) -> &[SqlValue] {
-        let start = idx as usize * self.stride;
-        &self.data[start..start + self.stride]
+    fn cell(&self, idx: RowIdx, col: usize) -> &SqlValue {
+        debug_assert!(col < self.stride);
+        let row = idx as usize;
+        let chunk = row >> self.chunk_shift;
+        let offset = (row & self.chunk_mask) * self.stride + col;
+        &self.chunks[chunk][offset]
     }
 
     #[inline]
-    fn push_borrowed(&mut self, vals: &[ValRef<'_>], needed: &[bool]) -> RowIdx {
-        let idx = self.len() as RowIdx;
-        self.data.reserve(self.stride);
-        for (val, &need) in vals.iter().zip(needed) {
-            self.data.push(if need {
-                val.to_sql_value()
+    fn take_cell(&mut self, idx: RowIdx, col: usize) -> SqlValue {
+        debug_assert!(col < self.stride);
+        let row = idx as usize;
+        let chunk = row >> self.chunk_shift;
+        let offset = (row & self.chunk_mask) * self.stride + col;
+        std::mem::replace(&mut self.chunks[chunk][offset], SqlValue::Null)
+    }
+
+    #[inline]
+    fn push_borrowed(&mut self, vals: &[ValRef<'_>], retained: &[usize]) -> RowIdx {
+        debug_assert_eq!(retained.len(), self.stride);
+        let idx = self.rows as RowIdx;
+        self.rows += 1;
+        if self.stride == 0 {
+            return idx;
+        }
+        let chunk_idx = (idx as usize) >> self.chunk_shift;
+        if chunk_idx == self.chunks.len() {
+            let cap = if chunk_idx == 0 {
+                0
             } else {
-                SqlValue::Null
-            });
+                self.chunk_rows * self.stride
+            };
+            self.chunks.push(Vec::with_capacity(cap));
+        }
+        let chunk = &mut self.chunks[chunk_idx];
+        if chunk.len() + self.stride > chunk.capacity() {
+            let max_elems = self.chunk_rows * self.stride;
+            let next_cap = if chunk.capacity() == 0 {
+                (self.stride * 4).min(max_elems)
+            } else {
+                (chunk.capacity() * 2).min(max_elems)
+            };
+            chunk.reserve_exact(next_cap - chunk.len());
+        }
+        for &col in retained {
+            chunk.push(vals[col].to_sql_value());
         }
         idx
     }
@@ -1446,7 +1540,7 @@ fn slot_val<'a>(row: &Combined, arenas: &'a [TableArena], slot: Slot) -> ValRef<
     if idx == NULL_ROW {
         ValRef::Null
     } else {
-        ValRef::from_sql(&arenas[slot.table].row(idx)[slot.column])
+        ValRef::from_sql(arenas[slot.table].cell(idx, slot.column))
     }
 }
 
@@ -2003,7 +2097,9 @@ struct JoinPlan {
     sorted: bool,
     projection: Vec<Slot>,
     names: Vec<String>,
-    needed: Vec<Vec<bool>>,
+    /// Raw table column indices retained in each table's `TableArena`, in
+    /// compact arena slot order.
+    retained: Vec<Vec<usize>>,
     all_steps_point_from: [bool; MAX_JOIN_TABLES + 1],
     prefix_all_point: [bool; MAX_JOIN_TABLES],
     proj_unique: bool,
@@ -2070,11 +2166,14 @@ pub(super) fn read_columns(
         .projection
         .iter()
         .zip(&plan.names)
-        .map(|(slot, name)| ColumnDef {
-            name: name.clone(),
-            col_type: plan.defs[slot.table].columns[slot.column].col_type,
-            not_null: false,
-            default: None,
+        .map(|(slot, name)| {
+            let raw_column = plan.retained[slot.table][slot.column];
+            ColumnDef {
+                name: name.clone(),
+                col_type: plan.defs[slot.table].columns[raw_column].col_type,
+                not_null: false,
+                default: None,
+            }
         })
         .collect())
 }
@@ -2244,7 +2343,7 @@ fn plan(
         Access::Loop
     };
     let early: Vec<FastPred> = early_exprs.into_iter().map(FastPred::compile).collect();
-    let late: Vec<FastPred> = late_exprs.into_iter().map(FastPred::compile).collect();
+    let mut late: Vec<FastPred> = late_exprs.into_iter().map(FastPred::compile).collect();
     let mut all_steps_point_from = [false; MAX_JOIN_TABLES + 1];
     all_steps_point_from[steps.len()] = true;
     for i in (0..steps.len()).rev() {
@@ -2283,28 +2382,23 @@ fn plan(
                 || (all_steps_point_from[0]
                     && matches!(order.first(), Some((slot, false, _)) if *slot == first_key))));
     let sorted = !order_satisfied;
+    let mut order = if sorted { order } else { Vec::new() };
 
     let mut needed: Vec<Vec<bool>> = defs
         .iter()
         .map(|def| vec![false; def.columns.len()])
         .collect();
-    for expr in &early {
-        expr.mark_needed(&mut needed);
-    }
+    // `early` predicates run on raw decoded table-0 rows before arena
+    // insertion, so only columns read from arenas need to be retained.
     for expr in &late {
         expr.mark_needed(&mut needed);
     }
-    for (idx, step) in steps.iter().enumerate() {
+    for step in &steps {
         for expr in &step.on {
             expr.mark_needed(&mut needed);
         }
         match &step.access {
-            Access::Point(key) => {
-                needed[idx + 1][defs[idx + 1].primary_key_index] = true;
-                key.mark_needed(&mut needed);
-            }
-            Access::Index { column, key, .. } | Access::Hash { column, key } => {
-                needed[idx + 1][*column] = true;
+            Access::Point(key) | Access::Index { key, .. } | Access::Hash { key, .. } => {
                 key.mark_needed(&mut needed);
             }
             Access::Loop => {}
@@ -2315,6 +2409,40 @@ fn plan(
     }
     for &slot in &projection {
         needed[slot.table][slot.column] = true;
+    }
+    let mut retained: Vec<Vec<usize>> = Vec::with_capacity(defs.len());
+    let mut remap: Vec<Vec<Option<usize>>> = Vec::with_capacity(defs.len());
+    for table_needed in &needed {
+        let mut cols = Vec::new();
+        let mut map = vec![None; table_needed.len()];
+        for (col, &is_needed) in table_needed.iter().enumerate() {
+            if is_needed {
+                map[col] = Some(cols.len());
+                cols.push(col);
+            }
+        }
+        retained.push(cols);
+        remap.push(map);
+    }
+    for expr in &mut late {
+        expr.remap_slots(&remap);
+    }
+    for step in &mut steps {
+        for expr in &mut step.on {
+            expr.remap_slots(&remap);
+        }
+        match &mut step.access {
+            Access::Point(key) | Access::Index { key, .. } | Access::Hash { key, .. } => {
+                key.remap_slots(&remap);
+            }
+            Access::Loop => {}
+        }
+    }
+    for (slot, _, _) in &mut order {
+        remap_slot(slot, &remap);
+    }
+    for slot in &mut projection {
+        remap_slot(slot, &remap);
     }
     let proj_unique = (0..projection.len()).all(|i| !projection[..i].contains(&projection[i]));
 
@@ -2329,7 +2457,7 @@ fn plan(
         sorted,
         projection,
         names,
-        needed,
+        retained,
         all_steps_point_from,
         prefix_all_point,
         proj_unique,
@@ -2624,7 +2752,7 @@ impl<'a> JoinedRow<'a> {
         if row == NULL_ROW {
             &SqlValue::Null
         } else {
-            &self.arenas[slot.table].row(row)[slot.column]
+            self.arenas[slot.table].cell(row, slot.column)
         }
     }
 }
@@ -2791,12 +2919,7 @@ impl OutputSink<'_> {
                         if idx == NULL_ROW {
                             out_row.push(SqlValue::Null);
                         } else {
-                            let stride = arenas[slot.table].stride;
-                            let pos = idx as usize * stride + slot.column;
-                            out_row.push(std::mem::replace(
-                                &mut arenas[slot.table].data[pos],
-                                SqlValue::Null,
-                            ));
+                            out_row.push(arenas[slot.table].take_cell(idx, slot.column));
                         }
                     }
                 } else {
@@ -2805,7 +2928,7 @@ impl OutputSink<'_> {
                         if idx == NULL_ROW {
                             out_row.push(SqlValue::Null);
                         } else {
-                            out_row.push(arenas[slot.table].row(idx)[slot.column].clone());
+                            out_row.push(arenas[slot.table].cell(idx, slot.column).clone());
                         }
                     }
                 }
@@ -2847,7 +2970,7 @@ impl OutputSink<'_> {
                     if idx == NULL_ROW {
                         projected.push(SqlValue::Null);
                     } else {
-                        projected.push(arenas[slot.table].row(idx)[slot.column].clone());
+                        projected.push(arenas[slot.table].cell(idx, slot.column).clone());
                     }
                 }
                 let mut extra = Vec::with_capacity(extra_slots.len());
@@ -2856,7 +2979,7 @@ impl OutputSink<'_> {
                     if idx == NULL_ROW {
                         extra.push(SqlValue::Null);
                     } else {
-                        extra.push(arenas[slot.table].row(idx)[slot.column].clone());
+                        extra.push(arenas[slot.table].cell(idx, slot.column).clone());
                     }
                 }
                 heap.push(HeapRow {
@@ -2994,14 +3117,9 @@ impl OutputSink<'_> {
                             if idx == NULL_ROW {
                                 out_row.push(SqlValue::Null);
                             } else if move_table0 && slot.table == 0 {
-                                let stride = arenas[0].stride;
-                                let pos = idx as usize * stride + slot.column;
-                                out_row.push(std::mem::replace(
-                                    &mut arenas[0].data[pos],
-                                    SqlValue::Null,
-                                ));
+                                out_row.push(arenas[0].take_cell(idx, slot.column));
                             } else {
-                                out_row.push(arenas[slot.table].row(idx)[slot.column].clone());
+                                out_row.push(arenas[slot.table].cell(idx, slot.column).clone());
                             }
                         }
                         out_row
@@ -3080,7 +3198,7 @@ impl Executor<'_, '_, '_, '_> {
         }
 
         let def = &self.plan.defs[table];
-        let needed = &self.plan.needed[table];
+        let retained = &self.plan.retained[table];
         let mut id_buf = [0u8; 256];
         let id = write_pk_id(pk, &mut id_buf);
         let mut decode_result: Option<Result<RowIdx, SqlError>> = None;
@@ -3088,7 +3206,7 @@ impl Executor<'_, '_, '_, '_> {
         self.tx
             .read_stored_document_with_meta(&def.name, self.metas[table].as_ref(), id, |stored| {
                 decode_result = Some(with_decoded_stored(def, id, &stored, |vals| {
-                    Ok(arena.push_borrowed(vals, needed))
+                    Ok(arena.push_borrowed(vals, retained))
                 }));
             })
             .map_err(exec::classify_io_error)?;
@@ -3245,7 +3363,7 @@ impl Executor<'_, '_, '_, '_> {
         batch: &[Combined],
     ) -> Result<(), SqlError> {
         let def = &self.plan.defs[table];
-        let needed = &self.plan.needed[table];
+        let retained = &self.plan.retained[table];
         match pk_type {
             SqlType::Integer => {
                 if let PointCache::Integer(map) = &mut self.point_caches[done] {
@@ -3286,7 +3404,7 @@ impl Executor<'_, '_, '_, '_> {
                             |i, id, stored| {
                                 if let Some(stored) = stored {
                                     match with_decoded_stored(def, id, &stored, |vals| {
-                                        Ok(arena.push_borrowed(vals, needed))
+                                        Ok(arena.push_borrowed(vals, retained))
                                     }) {
                                         Ok(row_idx) => results[i] = CacheSlot::Present(row_idx),
                                         Err(err) => {
@@ -3349,7 +3467,7 @@ impl Executor<'_, '_, '_, '_> {
                             |i, id, stored| {
                                 if let Some(stored) = stored {
                                     match with_decoded_stored(def, id, &stored, |vals| {
-                                        Ok(arena.push_borrowed(vals, needed))
+                                        Ok(arena.push_borrowed(vals, retained))
                                     }) {
                                         Ok(row_idx) => results[i] = CacheSlot::Present(row_idx),
                                         Err(err) => {
@@ -3465,7 +3583,7 @@ impl Executor<'_, '_, '_, '_> {
                         loop {
                             let page_start = self.arenas[table].len() as RowIdx;
                             let mut failure: Option<SqlError> = None;
-                            let needed = &self.plan.needed[table];
+                            let retained = &self.plan.retained[table];
                             let arena = &mut self.arenas[table];
                             let (count, next) = self
                                 .tx
@@ -3480,7 +3598,7 @@ impl Executor<'_, '_, '_, '_> {
                                         id,
                                         &stored,
                                         |vals| {
-                                            arena.push_borrowed(vals, needed);
+                                            arena.push_borrowed(vals, retained);
                                             Ok(())
                                         },
                                     ) {
@@ -3711,9 +3829,8 @@ fn run_join_rows<'a>(
             .collect()
     };
 
-    let mut arenas: [TableArena; MAX_JOIN_TABLES] = std::array::from_fn(|i| {
-        TableArena::new(join_plan.defs.get(i).map_or(0, |d| d.columns.len()))
-    });
+    let mut arenas: [TableArena; MAX_JOIN_TABLES] =
+        std::array::from_fn(|i| TableArena::new(join_plan.retained.get(i).map_or(0, Vec::len)));
     let mut budget = Budget {
         visited: 0,
         combined: 0,
@@ -3725,7 +3842,7 @@ fn run_join_rows<'a>(
     for (index, step) in join_plan.steps.iter().enumerate() {
         let table = index + 1;
         let def = &join_plan.defs[table];
-        let needed = &join_plan.needed[table];
+        let retained = &join_plan.retained[table];
         if let Some(rows) = &materialized[table] {
             budget.visit(rows.len())?;
             let arena = &mut arenas[table];
@@ -3736,7 +3853,7 @@ fn run_join_rows<'a>(
                         let values: Vec<_> = row.iter().map(ValRef::from_sql).collect();
                         let key = values[*column];
                         if step.kind.preserves_right() || !matches!(key, ValRef::Null) {
-                            let index = arena.push_borrowed(&values, needed);
+                            let index = arena.push_borrowed(&values, retained);
                             hash.insert(key, index);
                         }
                     }
@@ -3745,7 +3862,7 @@ fn run_join_rows<'a>(
                 Access::Loop => {
                     for row in rows.iter() {
                         let values: Vec<_> = row.iter().map(ValRef::from_sql).collect();
-                        arena.push_borrowed(&values, needed);
+                        arena.push_borrowed(&values, retained);
                     }
                     Some(Built::Loop(arena.len() as RowIdx))
                 }
@@ -3775,7 +3892,7 @@ fn run_join_rows<'a>(
                             |id, stored| match with_decoded_stored(def, id, &stored, |vals| {
                                 let key_val = vals[*column];
                                 if step.kind.preserves_right() || !matches!(key_val, ValRef::Null) {
-                                    let row_idx = arena.push_borrowed(vals, needed);
+                                    let row_idx = arena.push_borrowed(vals, retained);
                                     hash.insert(key_val, row_idx);
                                 }
                                 Ok(())
@@ -3817,7 +3934,7 @@ fn run_join_rows<'a>(
                             after.as_deref(),
                             fetch,
                             |id, stored| match with_decoded_stored(def, id, &stored, |vals| {
-                                arena.push_borrowed(vals, needed);
+                                arena.push_borrowed(vals, retained);
                                 Ok(())
                             }) {
                                 Ok(()) => true,
@@ -3891,7 +4008,7 @@ fn run_join_rows<'a>(
     };
 
     let def0 = &join_plan.defs[0];
-    let needed0 = &join_plan.needed[0];
+    let retained0 = &join_plan.retained[0];
     let empty_comb = [NULL_ROW; MAX_JOIN_TABLES];
 
     match (&materialized[0], &join_plan.first) {
@@ -3903,7 +4020,7 @@ fn run_join_rows<'a>(
                     let values: Vec<_> = row.iter().map(ValRef::from_sql).collect();
                     if passes_early(&join_plan.early, &values, params)? {
                         let mut combined = empty_comb;
-                        combined[0] = executor.arenas[0].push_borrowed(&values, needed0);
+                        combined[0] = executor.arenas[0].push_borrowed(&values, retained0);
                         batch.push(combined);
                     }
                 }
@@ -3928,7 +4045,7 @@ fn run_join_rows<'a>(
                 tx.read_stored_document_with_meta(&def0.name, metas[0].as_ref(), id, |stored| {
                     matched_idx = Some(with_decoded_stored(def0, id, &stored, |vals| {
                         if passes_early(&join_plan.early, vals, params)? {
-                            Ok(Some(arena0.push_borrowed(vals, needed0)))
+                            Ok(Some(arena0.push_borrowed(vals, retained0)))
                         } else {
                             Ok(None)
                         }
@@ -3968,7 +4085,7 @@ fn run_join_rows<'a>(
                             page_limit,
                             |id, stored| match with_decoded_stored(def0, id, &stored, |vals| {
                                 if passes_early(&join_plan.early, vals, params)? {
-                                    let row_idx = arena0.push_borrowed(vals, needed0);
+                                    let row_idx = arena0.push_borrowed(vals, retained0);
                                     let mut comb = empty_comb;
                                     comb[0] = row_idx;
                                     batch.push(comb);
@@ -4037,7 +4154,7 @@ fn run_join_rows<'a>(
                         fetch,
                         |id, stored| match with_decoded_stored(def0, id, &stored, |vals| {
                             if passes_early(&join_plan.early, vals, params)? {
-                                let row_idx = arena0.push_borrowed(vals, needed0);
+                                let row_idx = arena0.push_borrowed(vals, retained0);
                                 let mut comb = empty_comb;
                                 comb[0] = row_idx;
                                 batch.push(comb);
@@ -4276,4 +4393,78 @@ fn describe_plan(
         }),
     ]);
     Ok(rows)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{TableArena, ValRef};
+    use crate::sql::value::SqlValue;
+
+    #[test]
+    fn table_arena_zero_retained_columns_tracks_row_count() {
+        let mut arena = TableArena::new(0);
+        assert_eq!(arena.len(), 0);
+        let row = [ValRef::Integer(1), ValRef::Text("ignored")];
+        for expected in 0..5_u32 {
+            assert_eq!(arena.push_borrowed(&row, &[]), expected);
+        }
+        assert_eq!(arena.len(), 5);
+        assert!(arena.chunks.is_empty());
+        arena.clear();
+        assert_eq!(arena.len(), 0);
+        assert_eq!(arena.push_borrowed(&row, &[]), 0);
+        assert_eq!(arena.len(), 1);
+    }
+
+    #[test]
+    fn table_arena_spans_chunks_with_consistent_addressing_and_move_out() {
+        let mut arena = TableArena::new(2);
+        let total = arena.chunk_rows * 2 + 17;
+        for i in 0..total {
+            let label = format!("row-{i}");
+            let vals = [
+                ValRef::Integer(i as i64 * 10),
+                ValRef::Text(&label),
+                ValRef::Boolean(i % 2 == 0),
+                ValRef::Integer(i as i64),
+            ];
+            let idx = arena.push_borrowed(&vals, &[3, 1]);
+            assert_eq!(idx as usize, i);
+        }
+        assert_eq!(arena.len(), total);
+        assert_eq!(arena.chunks.len(), 3);
+        for boundary in [
+            0,
+            arena.chunk_rows - 1,
+            arena.chunk_rows,
+            arena.chunk_rows + 1,
+            arena.chunk_rows * 2 - 1,
+            arena.chunk_rows * 2,
+            total - 1,
+        ] {
+            let idx = boundary as u32;
+            assert_eq!(arena.cell(idx, 0), &SqlValue::Integer(boundary as i64));
+            assert_eq!(
+                arena.cell(idx, 1),
+                &SqlValue::Text(format!("row-{boundary}"))
+            );
+            assert_eq!(
+                arena.take_cell(idx, 1),
+                SqlValue::Text(format!("row-{boundary}"))
+            );
+            assert_eq!(arena.cell(idx, 1), &SqlValue::Null);
+            assert_eq!(arena.cell(idx, 0), &SqlValue::Integer(boundary as i64));
+        }
+        arena.clear();
+        assert_eq!(arena.len(), 0);
+        assert_eq!(arena.chunks.len(), 1);
+        assert!(arena.chunks[0].is_empty());
+        let reused_cap = arena.chunks[0].capacity();
+        assert!(reused_cap > 0);
+        let vals = [ValRef::Integer(99), ValRef::Text("reused")];
+        assert_eq!(arena.push_borrowed(&vals, &[0, 1]), 0);
+        assert_eq!(arena.cell(0, 0), &SqlValue::Integer(99));
+        assert_eq!(arena.cell(0, 1), &SqlValue::Text("reused".into()));
+        assert_eq!(arena.chunks[0].capacity(), reused_cap);
+    }
 }
