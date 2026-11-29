@@ -287,6 +287,14 @@ verified the same single-client leads and the remaining 3- and 16-client
 write-median gaps against SQLite. The [latency tail and sync report](benchmarks/results/2026-11-30-kv-sync-and-latency-tails/README.md)
 shows how frequently long waits occur alongside these medians.
 
+On Pi 5, the [sync probe](benchmarks/results/2026-11-30-kv-pi-sync-cost/README.md)
+measured a 0.468 ms median for EMDA's two parallel syncs in the fastest
+16-client round, compared with 0.453 ms for SQLite's WAL sync. A
+[separate queue-policy screen](benchmarks/results/2026-11-30-kv-pi-queue-screen/README.md)
+reduced EMDA's 16-client write p99 from 3.158 to 1.378 ms in the
+screening fixture. Its 3-client p99 increased from 1.895 to 1.983 ms.
+The screened policy remains experimental.
+
 The [full performance record](docs/PERFORMANCE.md) includes the benchmark
 index, historical comparisons, and additional write, recovery, and
 replication measurements. MySQL and MariaDB are still unmeasured.
