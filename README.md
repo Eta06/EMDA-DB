@@ -285,7 +285,9 @@ Its 16-client mixed write p99 increased. On
 [Pi 5 NVMe](benchmarks/results/2026-11-30-kv-pi-compact-scale/README.md),
 compact locations alone reduced peak memory by 10.9% at the same scale
 and increased batch throughput by 2.9%. Three-client mixed write p99
-increased.
+increased. The [default Store comparison](benchmarks/results/2026-11-30-kv-default-store-index/README.md)
+reproduced the memory savings on Linux x86 and measured higher 4-million-key
+batch write p99 with both experimental indexes.
 The [x86 matched comparison](benchmarks/results/2026-11-30-kv-atlas-matched/README.md)
 verified the same single-client leads and the remaining 3- and 16-client
 write-median gaps against SQLite. The [latency tail and sync report](benchmarks/results/2026-11-30-kv-sync-and-latency-tails/README.md)
