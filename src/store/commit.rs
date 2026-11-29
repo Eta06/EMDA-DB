@@ -613,14 +613,8 @@ impl Coordinator {
                 // Only one leader writes the log. It takes records already
                 // queued without delaying an uncontended write to form a batch.
                 state.active = true;
-                let mut batch = Vec::with_capacity(MAX_BATCH_RECORDS);
-                while batch.len() < MAX_BATCH_RECORDS {
-                    if let Some(entry) = state.queue.pop_front() {
-                        batch.push(entry);
-                    } else {
-                        break;
-                    }
-                }
+                let ready = state.queue.len().min(MAX_BATCH_RECORDS);
+                let batch: Vec<_> = state.queue.drain(..ready).collect();
                 // Track in-flight waiters as well as the queued ones so a
                 // sync failure or leader panic can wake both sets.
                 state.active_completions.clear();
