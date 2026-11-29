@@ -36,10 +36,6 @@ fn main() {
     }
     #[cfg(not(target_os = "linux"))]
     assert!(!compare_log_cache, "log cache comparison requires Linux");
-    assert!(
-        !compare_log_cache || backend.as_deref() != Some("--packed"),
-        "packed scans use a materialized projection; report activation and warm queries separately"
-    );
     let workload: Workload =
         serde_json::from_reader(std::fs::File::open(manifest).unwrap()).unwrap();
     assert!((1..=50_000).contains(&workload.rows) && (1..=100).contains(&workload.samples));
@@ -81,6 +77,10 @@ fn main() {
     db.execute(&format!("INSERT INTO kinds VALUES {kinds}"), &[])
         .unwrap();
     let seed_ms = seed.elapsed().as_secs_f64() * 1000.0;
+    let mut files = Vec::new();
+    if compare_log_cache {
+        files.push(open_synced(path.join("records.log")));
+    }
     #[cfg(feature = "packed-sql")]
     if backend.as_deref() == Some("--packed") {
         let projection = root.path().join("events.pack");
@@ -95,16 +95,14 @@ fn main() {
             "{}",
             json!({"packed_activation_ms": activation_ms, "packed_file_bytes": projection.metadata().unwrap().len()})
         );
-        measure(&db, &workload, "emda-packed", seed_ms, None);
+        if compare_log_cache {
+            files.push(open_synced(projection));
+        }
+        measure(&db, &workload, "emda-packed", seed_ms, &files);
         return;
     }
-    let log = compare_log_cache.then(|| {
-        let file = File::open(path.join("records.log")).unwrap();
-        file.sync_all().unwrap();
-        file
-    });
     if backend.as_deref() != Some("--checkpoint") {
-        measure(&db, &workload, "emda-ordinary", seed_ms, log.as_ref());
+        measure(&db, &workload, "emda-ordinary", seed_ms, &files);
     }
     if backend.as_deref() == Some("--ordinary") {
         return;
@@ -116,16 +114,16 @@ fn main() {
     let store = CheckpointStore::open(&path, &checkpoint, &digest).unwrap();
     let db =
         SqlDatabase::with_limits(DocumentDatabase::with_checkpoint_store(&store), limits).unwrap();
-    measure(&db, &workload, "emda-checkpoint", seed_ms, log.as_ref());
+    measure(&db, &workload, "emda-checkpoint", seed_ms, &files);
 }
 
-fn measure(
-    db: &SqlDatabase<'_>,
-    workload: &Workload,
-    backend: &str,
-    seed_ms: f64,
-    log: Option<&File>,
-) {
+fn open_synced(path: std::path::PathBuf) -> File {
+    let file = File::open(path).unwrap();
+    file.sync_all().unwrap();
+    file
+}
+
+fn measure(db: &SqlDatabase<'_>, workload: &Workload, backend: &str, seed_ms: f64, files: &[File]) {
     let mut results = Vec::new();
     for (name, sql, expected) in &workload.queries {
         let statement = db.prepare(sql).unwrap();
@@ -137,7 +135,7 @@ fn measure(
             name,
             expected.len(),
             workload.samples,
-            log,
+            files,
             || {},
             || time_query(db, &statement, &expected, name),
         );
@@ -204,7 +202,7 @@ fn measure_sqlite(root: &std::path::Path, workload: &Workload, compare_cache: bo
             name,
             expected.len(),
             workload.samples,
-            file.as_ref(),
+            file.as_slice(),
             || conn.execute_batch("PRAGMA shrink_memory").unwrap(),
             || {
                 let begin = Instant::now();
@@ -238,7 +236,7 @@ fn sample_query(
     name: &str,
     result_rows: usize,
     count: usize,
-    file: Option<&File>,
+    files: &[File],
     mut release_cache: impl FnMut(),
     mut run: impl FnMut() -> Result<f64, SqlError>,
 ) -> Result<serde_json::Value, SqlError> {
@@ -250,9 +248,11 @@ fn sample_query(
     let mut samples = Vec::with_capacity(count);
     let mut cold_samples = Vec::new();
     for _ in 0..count {
-        if let Some(file) = file {
+        if !files.is_empty() {
             release_cache();
-            evict_file(file);
+            for file in files {
+                evict_file(file);
+            }
             let before = storage_read_bytes();
             let cold = run()?;
             let cold_bytes = storage_read_bytes() - before;
@@ -267,7 +267,7 @@ fn sample_query(
         }
     }
     let mut result = json!({"case":name, "samples_us":samples, "result_rows":result_rows});
-    if file.is_some() {
+    if !files.is_empty() {
         result["cold_log_samples"] = json!(cold_samples);
     }
     Ok(result)
