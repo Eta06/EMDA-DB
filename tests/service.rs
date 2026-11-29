@@ -2747,6 +2747,10 @@ fn sql_table_scopes_deny_indirect_table_reads_and_foreign_key_writes() {
     let fixture = Fixture::new();
     let path = fixture.dir.path().join("server.json");
     let mut config: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    config["projects"][0]["credentials"][1]["scope"] = json!({
+        "sql_tables": {"sales":"read"},
+        "sql_row_filters": {"sales":{"column":"tenant","equals":"b"}}
+    });
     config["projects"][0]["credentials"][2]["scope"] = json!({
         "sql_tables": {"catalog":"read", "measurements":"write", "ingest":"write_only", "sales":"write"},
         "sql_row_filters": {"sales":{"column":"tenant","equals":"a"}}
@@ -2786,10 +2790,12 @@ fn sql_table_scopes_deny_indirect_table_reads_and_foreign_key_writes() {
             json!({"op":"sql_read", "statement":statement}),
         )
     };
-    assert_eq!(
-        read("admin", ADMIN, "SELECT * FROM private")["result"]["rows"],
-        json!([[1]])
-    );
+    for _ in 0..2 {
+        assert_eq!(
+            read("admin", ADMIN, "SELECT * FROM private")["result"]["rows"],
+            json!([[1]])
+        );
+    }
     assert_eq!(
         read("writer", WRITER, "SELECT * FROM private"),
         error("forbidden")
@@ -2801,6 +2807,27 @@ fn sql_table_scopes_deny_indirect_table_reads_and_foreign_key_writes() {
     assert_eq!(
         read("writer", WRITER, "SELECT id FROM sales ORDER BY id")["result"]["rows"],
         json!([[2], [4]])
+    );
+    assert_eq!(
+        read("reader", READER, "SELECT id FROM sales ORDER BY id")["result"]["rows"],
+        json!([[1]])
+    );
+    let wildcard = "SELECT * FROM sales ORDER BY id";
+    for _ in 0..2 {
+        let result = read("admin", ADMIN, wildcard);
+        assert_eq!(result["result"]["columns"], json!(["id", "tenant"]));
+    }
+    let alter = sql("admin", ADMIN, "ALTER TABLE sales ADD COLUMN qty INT");
+    assert_eq!(alter["ok"], true, "{alter}");
+    let result = read("admin", ADMIN, wildcard);
+    assert_eq!(result["result"]["columns"], json!(["id", "tenant", "qty"]));
+    assert_eq!(
+        read("reader", READER, wildcard)["result"]["rows"],
+        json!([[1, "b", null]])
+    );
+    assert_eq!(
+        read("writer", WRITER, wildcard)["result"]["rows"],
+        json!([[2, "a", null], [4, "a", null]])
     );
     assert_eq!(
         sql("writer", WRITER, "SELECT id FROM catalog")["result"]["rows"],

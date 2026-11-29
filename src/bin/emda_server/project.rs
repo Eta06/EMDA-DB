@@ -1,6 +1,6 @@
 use super::protocol::{self, Failure, Operation, Request};
 use database_engine::kv_shard::{self, KvShard};
-use database_engine::sql::{SqlQueryAccess, SqlStatementKind};
+use database_engine::sql::{SqlQueryAccess, SqlStatementKind, SqlStore};
 use database_engine::{
     DocumentDatabase, DocumentTransaction, DocumentTransactionMode, SqlDatabase, SqlError,
     SqlLimits, SqlStatement, Store, StoreRecoveryLimits, TransactionFailure,
@@ -620,8 +620,25 @@ fn verify_volume_capacity(_directory: &Path, _max_bytes: u64) -> io::Result<()> 
 
 struct ProjectStores {
     data: Store,
-    sql: Store,
+    sql: SqlStore,
     last_statement: Mutex<Option<CachedStatement>>,
+}
+
+fn sql_limits() -> SqlLimits {
+    SqlLimits {
+        max_sql_bytes: 16_384,
+        max_insert_rows: 64,
+        max_mutation_rows: 64,
+        max_select_rows: 128,
+        max_sort_rows: 512,
+        max_groups: 512,
+        max_distinct_values: 512,
+        max_subquery_values: 512,
+        max_visited_rows: 4096,
+        max_params: 256,
+        max_text_bytes: 4096,
+        ..SqlLimits::default()
+    }
 }
 
 const MAX_CACHED_STATEMENT_BYTES: usize = 512;
@@ -821,7 +838,7 @@ impl ProjectStorage {
         kv_shard::bind(&mut data, &mut sql, self.kv_shard.as_ref())?;
         Ok(Arc::new(ProjectStores {
             data,
-            sql,
+            sql: SqlStore::new(sql, sql_limits()).map_err(io::Error::other)?,
             last_statement: Mutex::new(None),
         }))
     }
@@ -1291,7 +1308,11 @@ impl Project {
         let Some(stores) = self.replication_stores() else {
             return Ok(None);
         };
-        let store = if sql { &stores.sql } else { &stores.data };
+        let store = if sql {
+            stores.sql.store()
+        } else {
+            &stores.data
+        };
         store.try_export_encrypted_log_page(start, path, key, limits)
     }
 
@@ -1304,7 +1325,7 @@ impl Project {
             .map(|stores| {
                 database_engine::capture_encrypted_project_checkpoint(
                     &stores.data,
-                    &stores.sql,
+                    stores.sql.store(),
                     key,
                     max_scan_bytes,
                 )
@@ -1340,7 +1361,7 @@ impl Project {
         gate.freeze(transition, deadline, || {
             let checkpoint = database_engine::capture_encrypted_project_checkpoint(
                 &lease.stores.data,
-                &lease.stores.sql,
+                lease.stores.sql.store(),
                 key,
                 max_scan_bytes,
             )?;
@@ -1531,22 +1552,8 @@ impl Project {
         deadline: Instant,
         read_only: bool,
     ) -> Result<Value, Failure> {
-        let limits = SqlLimits {
-            max_sql_bytes: 16_384,
-            max_insert_rows: 64,
-            max_mutation_rows: 64,
-            max_select_rows: 128,
-            max_sort_rows: 512,
-            max_groups: 512,
-            max_distinct_values: 512,
-            max_subquery_values: 512,
-            max_visited_rows: 4096,
-            max_params: 256,
-            max_text_bytes: 4096,
-            ..SqlLimits::default()
-        };
-        // Cache the immutable syntax only. Authorization and execution use
-        // the current credential and transaction on every request.
+        let limits = sql_limits();
+        // A syntax hit can reuse a bound plan after this request is authorized.
         let cached = read_only
             .then(|| self.storage.cached_statement(&text))
             .flatten();
@@ -1595,8 +1602,18 @@ impl Project {
             .map(protocol::sql_value)
             .collect::<Result<Vec<_>, _>>()?;
         let lease = self.storage.lease(deadline)?;
-        let db = SqlDatabase::with_limits(DocumentDatabase::new(&lease.stores.sql), limits)
-            .map_err(sql_failure)?;
+        let share_plans = cached.is_some()
+            && statement.isolated_table().is_some()
+            && credential
+                .scope
+                .as_ref()
+                .is_none_or(|scope| scope.sql_row_filters.is_empty());
+        let db = if share_plans {
+            lease.stores.sql.database()
+        } else {
+            SqlDatabase::with_limits(DocumentDatabase::new(lease.stores.sql.store()), limits)
+                .map_err(sql_failure)?
+        };
         let result = match (isolated_mutation, scoped_query) {
             (Some((table, Some(filter))), _) => db.execute_filtered_mutation_until(
                 table,

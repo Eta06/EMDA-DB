@@ -53,7 +53,58 @@ use std::collections::BTreeMap;
 pub struct SqlDatabase<'a> {
     db: DocumentDatabase<'a>,
     limits: SqlLimits,
+    cache: SqlCacheHandle<'a>,
+}
+
+// Keep the ordinary embedded handle allocation-free to construct.
+#[allow(clippy::large_enum_variant)]
+enum SqlCacheHandle<'a> {
+    Owned(exec::SqlCache),
+    Borrowed(&'a exec::SqlCache),
+}
+
+impl std::ops::Deref for SqlCacheHandle<'_> {
+    type Target = exec::SqlCache;
+
+    fn deref(&self) -> &Self::Target {
+        match self {
+            Self::Owned(cache) => cache,
+            Self::Borrowed(cache) => cache,
+        }
+    }
+}
+
+/// Owns an open SQL store and the execution cache for a fixed set of limits.
+pub struct SqlStore {
+    store: crate::Store,
+    limits: SqlLimits,
     cache: exec::SqlCache,
+}
+
+impl SqlStore {
+    /// Takes ownership of a store and validates the limits used by its views.
+    pub fn new(store: crate::Store, limits: SqlLimits) -> Result<Self, SqlError> {
+        limits.validate()?;
+        Ok(Self {
+            store,
+            limits,
+            cache: exec::SqlCache::new(),
+        })
+    }
+
+    /// Borrows the store and its execution cache for a SQL request.
+    pub fn database(&self) -> SqlDatabase<'_> {
+        SqlDatabase {
+            db: DocumentDatabase::new(&self.store),
+            limits: self.limits,
+            cache: SqlCacheHandle::Borrowed(&self.cache),
+        }
+    }
+
+    /// Borrows the canonical store for operations such as backup and replication.
+    pub fn store(&self) -> &crate::Store {
+        &self.store
+    }
 }
 
 /// A nonunique index the SQL planner could use to constrain a full scan.
@@ -183,7 +234,7 @@ impl<'a> SqlDatabase<'a> {
         Self {
             db,
             limits: SqlLimits::default(),
-            cache: exec::SqlCache::new(),
+            cache: SqlCacheHandle::Owned(exec::SqlCache::new()),
         }
     }
 
@@ -193,15 +244,21 @@ impl<'a> SqlDatabase<'a> {
         Ok(Self {
             db,
             limits,
-            cache: exec::SqlCache::new(),
+            cache: SqlCacheHandle::Owned(exec::SqlCache::new()),
         })
     }
 
     /// Replaces the configured execution bounds after validating against hard maxima.
+    /// A view borrowed from a `SqlStore` gets a private cache when its limits are set.
     pub fn set_limits(&mut self, limits: SqlLimits) -> Result<(), SqlError> {
         limits.validate()?;
         self.limits = limits;
-        self.cache.clear_statements_and_plans();
+        match &self.cache {
+            SqlCacheHandle::Owned(cache) => cache.clear_statements_and_plans(),
+            SqlCacheHandle::Borrowed(_) => {
+                self.cache = SqlCacheHandle::Owned(exec::SqlCache::new());
+            }
+        }
         Ok(())
     }
 

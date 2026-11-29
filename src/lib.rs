@@ -101,8 +101,8 @@ pub use recovered_view::{
 pub use snapshot_reaper::{SnapshotReaper, SnapshotReaperStatus};
 pub use sql::{
     SqlDatabase, SqlError, SqlIndexRecommendation, SqlIndexWorkloadSample, SqlLimits,
-    SqlMigrationReviewError, SqlOutcome, SqlQuerySuggestion, SqlStatement, SqlSuggestionColumn,
-    SqlSuggestionContext, SqlSuggestionTable, SqlTransaction, SqlValue,
+    SqlMigrationReviewError, SqlOutcome, SqlQuerySuggestion, SqlStatement, SqlStore,
+    SqlSuggestionColumn, SqlSuggestionContext, SqlSuggestionTable, SqlTransaction, SqlValue,
     SqlWorkloadIndexRecommendation,
 };
 pub use staging::{
