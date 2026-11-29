@@ -1,0 +1,186 @@
+{
+  "packed-timings": [
+    {
+      "columns": 24,
+      "workload": "selective",
+      "build": "baseline",
+      "steady_ns": [
+        0.918,
+        1.201
+      ],
+      "after_updates_ns": [
+        0.904,
+        1.216
+      ],
+      "total_process_cpu_s": 0.89,
+      "peak_rss_mib": 18.89
+    },
+    {
+      "columns": 24,
+      "workload": "selective",
+      "build": "candidate",
+      "steady_ns": [
+        0.346,
+        0.439
+      ],
+      "after_updates_ns": [
+        0.54,
+        0.707
+      ],
+      "total_process_cpu_s": 0.86,
+      "peak_rss_mib": 17.78
+    },
+    {
+      "columns": 3,
+      "workload": "selective",
+      "build": "baseline",
+      "steady_ns": [
+        0.338,
+        0.426
+      ],
+      "after_updates_ns": [
+        0.389,
+        0.566
+      ],
+      "total_process_cpu_s": 0.41,
+      "peak_rss_mib": 11.56
+    },
+    {
+      "columns": 3,
+      "workload": "selective",
+      "build": "candidate",
+      "steady_ns": [
+        0.332,
+        0.397
+      ],
+      "after_updates_ns": [
+        0.31,
+        0.429
+      ],
+      "total_process_cpu_s": 0.38,
+      "peak_rss_mib": 11.5
+    },
+    {
+      "columns": 24,
+      "workload": "all",
+      "build": "baseline",
+      "steady_ns": [
+        1.642,
+        2.6
+      ],
+      "after_updates_ns": [
+        1.524,
+        1.585
+      ],
+      "total_process_cpu_s": 0.8,
+      "peak_rss_mib": 18.75
+    },
+    {
+      "columns": 24,
+      "workload": "all",
+      "build": "candidate",
+      "steady_ns": [
+        1.634,
+        2.533
+      ],
+      "after_updates_ns": [
+        1.512,
+        1.582
+      ],
+      "total_process_cpu_s": 0.79,
+      "peak_rss_mib": 17.58
+    }
+  ],
+  "packed-pi-final": [
+    {
+      "columns": 24,
+      "workload": "selective",
+      "build": "baseline",
+      "steady_ns": [
+        3.203,
+        3.239
+      ],
+      "after_updates_ns": [
+        3.034,
+        3.117
+      ],
+      "total_process_cpu_s": null,
+      "peak_rss_mib": null
+    },
+    {
+      "columns": 24,
+      "workload": "selective",
+      "build": "candidate",
+      "steady_ns": [
+        0.871,
+        0.925
+      ],
+      "after_updates_ns": [
+        0.906,
+        0.933
+      ],
+      "total_process_cpu_s": null,
+      "peak_rss_mib": null
+    },
+    {
+      "columns": 3,
+      "workload": "selective",
+      "build": "baseline",
+      "steady_ns": [
+        0.626,
+        0.632
+      ],
+      "after_updates_ns": [
+        0.668,
+        0.677
+      ],
+      "total_process_cpu_s": null,
+      "peak_rss_mib": null
+    },
+    {
+      "columns": 3,
+      "workload": "selective",
+      "build": "candidate",
+      "steady_ns": [
+        0.635,
+        0.668
+      ],
+      "after_updates_ns": [
+        0.682,
+        0.699
+      ],
+      "total_process_cpu_s": null,
+      "peak_rss_mib": null
+    },
+    {
+      "columns": 24,
+      "workload": "all",
+      "build": "baseline",
+      "steady_ns": [
+        8.35,
+        11.183
+      ],
+      "after_updates_ns": [
+        8.339,
+        8.508
+      ],
+      "total_process_cpu_s": null,
+      "peak_rss_mib": null
+    },
+    {
+      "columns": 24,
+      "workload": "all",
+      "build": "candidate",
+      "steady_ns": [
+        8.012,
+        8.543
+      ],
+      "after_updates_ns": [
+        8.022,
+        8.955
+      ],
+      "total_process_cpu_s": null,
+      "peak_rss_mib": null
+    }
+  ]
+}

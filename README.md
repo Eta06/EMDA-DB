@@ -250,6 +250,8 @@ The [Pi packed recovery rehearsal](benchmarks/results/2026-11-29-packed-power-re
 checks recovery and off-host evidence on either side of packed file replacement.
 The [v0.3.1 document and KV comparison](benchmarks/results/2026-11-29-v031-documents-and-kv/README.md)
 compares durable workloads against five other engines with up to 16 clients.
+The [packed column comparison](benchmarks/results/2026-11-29-packed-column-reads/README.md)
+measures selective aggregates and full-column controls on macOS and Pi.
 The [join group-key comparison](benchmarks/results/2026-11-29-join-group-key-reuse/README.md)
 measures grouping after joins on both storage backends on macOS and Raspberry Pi.
 The [streamed aggregate join comparison](benchmarks/results/2026-11-29-streamed-aggregate-joins/README.md)
