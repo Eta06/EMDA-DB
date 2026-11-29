@@ -106,6 +106,11 @@ The [SQL service resource comparison](../benchmarks/results/2026-11-29-sql-servi
 separates client and server CPU, includes reaped workers, and records
 idle memory snapshots for EMDA, PostgreSQL and pgrust on macOS.
 
+The [TLS response comparison](../benchmarks/results/2026-11-29-tls-response-path/README.md)
+tests bounded handler reuse and a smaller wire buffer change separately.
+The frame path reduced allocation and writer calls on byte-identical
+responses. End-to-end CPU results were mixed.
+
 The [pending-key allocation comparison](../benchmarks/results/2026-11-29-commit-pending-keys/README.md)
 isolates an ordinary-store improvement of 1,000 fewer allocations and
 49,000 fewer requested bytes in a 1,000-row atomic insert.
