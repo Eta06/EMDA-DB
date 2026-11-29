@@ -66,12 +66,13 @@ Raspberry Pi and includes a local model's schema-only SQL suggestions.
 
 ## Step 6 priority benchmark: pgrust
 
-- [ ] At the start of Step 6, pin [pgrust](https://github.com/malisper/pgrust)
-  and stock PostgreSQL versions and benchmark them alongside EMDA-DB.
+- [x] Pin [pgrust](https://github.com/malisper/pgrust) and stock PostgreSQL
+  for the [paired row-store benchmark](../benchmarks/results/2026-11-29-pgrust-row-store/README.md).
+- [ ] Reproduce a representative subset of the analytical comparison.
   The pgrust project reports a per-query maximum of 1,600× over published
   PostgreSQL results for cold ClickBench queries on AWS Graviton4 with
-  its `pgrcolumnar` storage layout. Reproduce a representative supported
-  subset before using that result to inform EMDA-DB engineering.
+  its `pgrcolumnar` storage layout. Reproduce it before using that result to
+  inform EMDA-DB engineering.
 
 Use the same host, dataset, query semantics, concurrency and durability
 settings for paired runs. Measure stock PostgreSQL and pgrust row storage

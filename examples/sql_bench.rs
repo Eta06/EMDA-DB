@@ -21,10 +21,11 @@ struct Samples(Vec<f64>);
 
 impl Samples {
     fn json(mut self) -> String {
+        let samples = serde_json::to_string(&self.0).expect("finite latency samples");
         self.0.sort_by(f64::total_cmp);
         let at = |q: f64| self.0[((self.0.len() - 1) as f64 * q).round() as usize];
         format!(
-            "{{\"n\":{},\"p50_us\":{:.1},\"p99_us\":{:.1},\"max_us\":{:.1}}}",
+            "{{\"n\":{},\"p50_us\":{:.1},\"p99_us\":{:.1},\"max_us\":{:.1},\"samples_us\":{samples}}}",
             self.0.len(),
             at(0.5),
             at(0.99),

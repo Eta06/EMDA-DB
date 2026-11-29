@@ -117,10 +117,11 @@ fn sample(
 }
 
 fn summary(mut samples: Vec<f64>) -> String {
+    let raw_samples = serde_json::to_string(&samples).expect("finite latency samples");
     samples.sort_by(f64::total_cmp);
     let at = |q: f64| samples[((samples.len() - 1) as f64 * q).round() as usize];
     format!(
-        "{{\"n\":{},\"p50_us\":{:.1},\"p99_us\":{:.1}}}",
+        "{{\"n\":{},\"p50_us\":{:.1},\"p99_us\":{:.1},\"samples_us\":{raw_samples}}}",
         samples.len(),
         at(0.5),
         at(0.99)
