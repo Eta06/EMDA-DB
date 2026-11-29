@@ -19,6 +19,15 @@ const WRITER: &str = "0303030303030303030303030303030303030303030303030303030303
 const OTHER: &str = "0404040404040404040404040404040404040404040404040404040404040404";
 const EXPIRED: &str = "0505050505050505050505050505050505050505050505050505050505050505";
 
+fn hex_bytes(bytes: &[u8]) -> String {
+    use std::fmt::Write as _;
+    let mut hex = String::with_capacity(bytes.len() * 2);
+    for byte in bytes {
+        write!(&mut hex, "{byte:02x}").unwrap();
+    }
+    hex
+}
+
 struct Fixture {
     dir: tempfile::TempDir,
     tls: RootCertStore,
@@ -1018,11 +1027,10 @@ fn kv_reshard_publishes_a_verified_encrypted_layout_after_offline_copy() {
         .collect();
     let sharded = ShardedKv::new("layout-new".into(), clients).unwrap();
     for (key, value) in keys {
-        let hex = value
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect::<String>();
-        assert_eq!(sharded.request(&Operation::KvGet { key }).unwrap(), hex);
+        assert_eq!(
+            sharded.request(&Operation::KvGet { key }).unwrap(),
+            hex_bytes(value)
+        );
     }
 }
 
@@ -1435,15 +1443,9 @@ fn kv_reshard_checkpoints_catches_up_and_fences_sources_before_cutover() {
         .collect();
     let route = ShardedKv::new("events-new".into(), clients).unwrap();
     let get = |key: &str| route.request(&Operation::KvGet { key }).unwrap();
-    let expected_hex = |bytes: &[u8]| {
-        bytes
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect::<String>()
-    };
     for (name, later, removed) in &keys {
         for (name, value) in [(name, b"still writable".as_slice()), (later, b"new key")] {
-            assert_eq!(get(name), expected_hex(value));
+            assert_eq!(get(name), hex_bytes(value));
         }
         assert!(get(removed).is_null());
     }
