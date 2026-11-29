@@ -66,8 +66,14 @@ def summary(cases):
         results = [case["result"] for case in runs]
         def latency_us(field):
             samples = sorted(value for run in results for client in run.get(field, ()) for value in client)
-            return [samples[math.ceil(p * len(samples)) - 1] / 1000 for p in (.5, .95, .99)] if samples else None
+            if not samples:
+                return None, None
+            percentiles = (.5, .95, .99, .999, .9999)
+            values = [samples[math.ceil(p * len(samples)) - 1] / 1000 for p in percentiles]
+            return values[:3], values[3:]
 
+        write_latency, write_tail = latency_us("samples_ns")
+        read_latency, read_tail = latency_us("read_samples_ns")
         median_wall = statistics.median(result["wall_ns"] for result in results)
         rss = [result["peak_rss_kib"] for result in results if result.get("peak_rss_kib") is not None]
         server_rss = [result["server_peak_rss_kib"] for result in results
@@ -82,8 +88,10 @@ def summary(cases):
         batch = results[0]["keys_per_request"]
         yield dict(
             workload=workload, clients=clients, variant=variant,
-            write_p50_p95_p99_us=latency_us("samples_ns"),
-            read_p50_p95_p99_us=latency_us("read_samples_ns"),
+            write_p50_p95_p99_us=write_latency,
+            read_p50_p95_p99_us=read_latency,
+            write_p999_p9999_us=write_tail,
+            read_p999_p9999_us=read_tail,
             median_wall_ms=median_wall / 1e6,
             median_entries_per_second=clients * requests * batch * 1e9 / median_wall,
             median_cpu_seconds=statistics.median(case["process"]["cpu_seconds"] for case in runs),
