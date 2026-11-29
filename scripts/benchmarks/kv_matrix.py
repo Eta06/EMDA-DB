@@ -137,7 +137,9 @@ def load_verified_prefix(path, report, dimensions, engines):
     previous = json.loads(raw)
     # Runtime limits may change on retry. The SQLite lock wait is part of a
     # measured request and remains part of the comparison settings.
-    excluded = {"cases", "summary", "case_timeout_seconds", "case_order", "resumed_from_sha256"}
+    excluded = {
+        "cases", "summary", "case_timeout_seconds", "case_order", "resumed_from_sha256", "failure",
+    }
     current_settings = {key: value for key, value in report.items() if key not in excluded}
     old_settings = {key: value for key, value in previous.items() if key not in excluded}
     if old_settings != current_settings:
@@ -290,6 +292,11 @@ def main():
                 print(f"Case {position + 1}/{len(order)} / {workload} / {clients} clients / "
                       f"round {round_number} / {variant} exact reopen count {pairs:,}",
                       file=sys.stderr, flush=True)
+        except Exception as error:
+            report["failure"] = dict(case=order[position], error_type=type(error).__name__)
+            if isinstance(error, subprocess.CalledProcessError):
+                report["failure"]["returncode"] = error.returncode
+            raise
         finally:
             report["summary"] = list(summary(report["cases"]))
             json.dump(report, output, separators=(",", ":"))
