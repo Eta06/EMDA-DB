@@ -3,7 +3,8 @@ use database_engine::kv_shard::{self, KvShard};
 use database_engine::sql::{SqlQueryAccess, SqlStatementKind};
 use database_engine::{
     DocumentDatabase, DocumentTransaction, DocumentTransactionMode, SqlDatabase, SqlError,
-    SqlLimits, Store, StoreRecoveryLimits, TransactionFailure, is_transaction_conflict,
+    SqlLimits, SqlStatement, Store, StoreRecoveryLimits, TransactionFailure,
+    is_transaction_conflict,
 };
 use parking_lot::{Condvar, Mutex, RwLock};
 use serde::{Deserialize, Serialize};
@@ -611,6 +612,14 @@ fn verify_volume_capacity(_directory: &Path, _max_bytes: u64) -> io::Result<()> 
 struct ProjectStores {
     data: Store,
     sql: Store,
+    last_statement: Mutex<Option<CachedStatement>>,
+}
+
+const MAX_CACHED_STATEMENT_BYTES: usize = 512;
+
+struct CachedStatement {
+    text: String,
+    parsed: Arc<SqlStatement>,
 }
 
 struct StorageState {
@@ -759,6 +768,22 @@ impl Drop for Transition<'_> {
 }
 
 impl ProjectStorage {
+    fn cached_statement(&self, text: &str) -> Option<Arc<SqlStatement>> {
+        if text.len() > MAX_CACHED_STATEMENT_BYTES {
+            return None;
+        }
+        let state = self.state.lock();
+        let Lifecycle::Open(stores) = &state.lifecycle else {
+            return None;
+        };
+        stores
+            .last_statement
+            .lock()
+            .as_ref()
+            .filter(|entry| entry.text == text)
+            .map(|entry| Arc::clone(&entry.parsed))
+    }
+
     fn open_stores(&self, deadline: Option<Instant>) -> io::Result<Arc<ProjectStores>> {
         check_wake_deadline(deadline)?;
         // Revalidate on every wake. Project files are never supplied by a request.
@@ -785,7 +810,11 @@ impl ProjectStorage {
         )?;
         check_wake_deadline(deadline)?;
         kv_shard::bind(&mut data, &mut sql, self.kv_shard.as_ref())?;
-        Ok(Arc::new(ProjectStores { data, sql }))
+        Ok(Arc::new(ProjectStores {
+            data,
+            sql,
+            last_statement: Mutex::new(None),
+        }))
     }
 
     fn lease(&self, deadline: Instant) -> Result<StoreLease<'_>, Failure> {
@@ -1352,10 +1381,10 @@ impl Project {
         }
         self.counters.admitted.fetch_add(1, Ordering::Relaxed);
         if let Operation::Sql { statement, params } = request.operation {
-            return self.sql(&statement, params, &credential, deadline, false);
+            return self.sql(statement, params, &credential, deadline, false);
         }
         if let Operation::SqlRead { statement, params } = request.operation {
-            return self.sql(&statement, params, &credential, deadline, true);
+            return self.sql(statement, params, &credential, deadline, true);
         }
 
         let required = match &request.operation {
@@ -1455,7 +1484,7 @@ impl Project {
 
     fn sql(
         &self,
-        statement: &str,
+        text: String,
         params: Vec<Value>,
         credential: &Credential,
         deadline: Instant,
@@ -1475,8 +1504,20 @@ impl Project {
             max_text_bytes: 4096,
             ..SqlLimits::default()
         };
-        let statement = database_engine::SqlStatement::parse_with_limits(statement, &limits)
+        // Cache the immutable syntax only. Authorization and execution use
+        // the current credential and transaction on every request.
+        let cached = read_only
+            .then(|| self.storage.cached_statement(&text))
+            .flatten();
+        let parsed = cached
+            .is_none()
+            .then(|| SqlStatement::parse_with_limits(&text, &limits))
+            .transpose()
             .map_err(sql_failure)?;
+        let statement = cached
+            .as_deref()
+            .or(parsed.as_ref())
+            .expect("a SQL statement was cached or parsed");
         let required = match statement.kind() {
             SqlStatementKind::Query => Role::Read,
             SqlStatementKind::DataMutation => Role::Write,
@@ -1518,21 +1559,29 @@ impl Project {
         let result = match (isolated_mutation, scoped_query) {
             (Some((table, Some(filter))), _) => db.execute_filtered_mutation_until(
                 table,
-                &statement,
+                statement,
                 &params,
                 deadline,
                 &filter.column,
                 &filter.equals,
             ),
             (Some((table, None)), _) => {
-                db.execute_isolated_until(table, &statement, &params, deadline)
+                db.execute_isolated_until(table, statement, &params, deadline)
             }
             (_, Some(query)) => db.execute_scoped_query_until(query, &params, deadline),
             (None, None) => {
-                db.transaction_until(deadline, |tx| tx.execute_prepared(&statement, &params))
+                db.transaction_until(deadline, |tx| tx.execute_prepared(statement, &params))
             }
         }
         .map_err(sql_failure)?;
+        if let Some(parsed) =
+            parsed.filter(|_| read_only && text.len() <= MAX_CACHED_STATEMENT_BYTES)
+        {
+            *lease.stores.last_statement.lock() = Some(CachedStatement {
+                text,
+                parsed: Arc::new(parsed),
+            });
+        }
         protocol::sql_result(result)
     }
 }
@@ -1840,6 +1889,17 @@ mod tests {
         assert!(matches!(storage.lease(deadline), Err(Failure::Busy)));
         drop(transitioning);
         let lease = storage.lease(deadline).unwrap();
+        let sql = "SELECT id FROM items";
+        let statement =
+            Arc::new(SqlStatement::parse_with_limits(sql, &SqlLimits::default()).unwrap());
+        *lease.stores.last_statement.lock() = Some(CachedStatement {
+            text: sql.to_owned(),
+            parsed: Arc::clone(&statement),
+        });
+        assert!(Arc::ptr_eq(
+            &storage.cached_statement(sql).unwrap(),
+            &statement
+        ));
         let reaper = storage.idle_reaper.as_ref().unwrap();
         assert!(
             *reaper.notification.lock() == IdleNotification::Reschedule,
@@ -1876,6 +1936,8 @@ mod tests {
             storage.state.lock().lifecycle,
             Lifecycle::Closed { .. }
         ));
+        assert!(storage.cached_statement(sql).is_none());
+        assert_eq!(Arc::strong_count(&statement), 1);
         assert!(matches!(
             storage.lease(Instant::now()),
             Err(Failure::Timeout)

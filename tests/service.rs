@@ -2507,6 +2507,33 @@ fn sql_table_scopes_deny_indirect_table_reads_and_foreign_key_writes() {
         let result = sql("admin", ADMIN, statement);
         assert_eq!(result["ok"], true, "{statement}: {result}");
     }
+    // Exercise the same parsed text first under an unrestricted credential
+    // and then under both a denied and a row-filtered scope.
+    let read = |identity, token, statement| {
+        fixture.send(
+            &server,
+            "alpha",
+            identity,
+            token,
+            json!({"op":"sql_read", "statement":statement}),
+        )
+    };
+    assert_eq!(
+        read("admin", ADMIN, "SELECT * FROM private")["result"]["rows"],
+        json!([[1]])
+    );
+    assert_eq!(
+        read("writer", WRITER, "SELECT * FROM private"),
+        error("forbidden")
+    );
+    assert_eq!(
+        read("admin", ADMIN, "SELECT id FROM sales ORDER BY id")["result"]["rows"],
+        json!([[1], [2], [3], [4]])
+    );
+    assert_eq!(
+        read("writer", WRITER, "SELECT id FROM sales ORDER BY id")["result"]["rows"],
+        json!([[2], [4]])
+    );
     assert_eq!(
         sql("writer", WRITER, "SELECT id FROM catalog")["result"]["rows"],
         json!([[1]])

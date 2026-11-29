@@ -111,6 +111,10 @@ tests bounded handler reuse and a smaller wire buffer change separately.
 The frame path reduced allocation and writer calls on byte-identical
 responses. End-to-end CPU results were mixed.
 
+The [SQL read syntax cache](../benchmarks/results/2026-11-29-read-sql-cache/README.md)
+isolates parser allocation savings and compares repeated and alternating
+queries over hybrid TLS, with regular SQL writes as a control.
+
 The [pending-key allocation comparison](../benchmarks/results/2026-11-29-commit-pending-keys/README.md)
 isolates an ordinary-store improvement of 1,000 fewer allocations and
 49,000 fewer requested bytes in a 1,000-row atomic insert.
