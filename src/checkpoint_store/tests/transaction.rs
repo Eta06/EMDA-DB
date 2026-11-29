@@ -1010,7 +1010,8 @@ fn range_reservations_are_deduplicated_and_released_after_failed_capture() {
     let store = retry_lock(|| CheckpointStore::open(&path, &checkpoint, &digest)).unwrap();
     store.put(b"other", b"value").unwrap();
     let per_entry = std::mem::size_of::<crate::checkpoint_store::read_set::RangeEntry>();
-    let charge = b"base".len() + b"other".len() + per_entry * 2;
+    let per_range = std::mem::size_of::<Option<crate::log::GenerationId>>();
+    let charge = b"base".len() + b"other".len() + per_entry * 2 + per_range;
     store.transaction_budget.lock().unwrap().limit = charge - 1;
     let failed = store.transaction_with_read_set(|tx| tx.scan(None, None, 10));
     assert!(failed.is_err());
@@ -1023,7 +1024,7 @@ fn range_reservations_are_deduplicated_and_released_after_failed_capture() {
         assert_eq!(store.transaction_budget.lock().unwrap().used, charge);
         Err(io::Error::other("abort after scan"))
     });
-    assert!(aborted.is_err());
+    assert_eq!(aborted.unwrap_err().to_string(), "abort after scan");
     assert_eq!(store.transaction_budget.lock().unwrap().used, 0);
     store.transaction_budget.lock().unwrap().limit = charge + 8192;
     let aborted: io::Result<()> = store.transaction_with_read_set(|tx| {
@@ -1032,7 +1033,7 @@ fn range_reservations_are_deduplicated_and_released_after_failed_capture() {
         assert_eq!(store.transaction_budget.lock().unwrap().used, charge);
         Err(io::Error::other("abort after scan"))
     });
-    assert!(aborted.is_err());
+    assert_eq!(aborted.unwrap_err().to_string(), "abort after scan");
     assert_eq!(store.transaction_budget.lock().unwrap().used, 0);
     store.put(b"later", b"ok").unwrap();
 }
