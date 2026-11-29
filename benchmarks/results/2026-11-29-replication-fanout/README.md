@@ -127,3 +127,48 @@ relay topology.
 The [page-cap archive](page-cap-results.tar.gz) includes the exact
 workload drivers, settings, source and binary identities, samples,
 cursor receipts and the table validator.
+
+## Longer write streams and replica drain
+
+The leader used the 1 MiB export cap from the paced comparison.
+The same two follower hosts, archive limits, 200 ms poll interval
+and authenticated SSH relay were used. Each run sent 1,200 sequences
+of three acknowledged writes. Each sequence put a 16 KiB KV value,
+wrote a document and wrote an SQL row. After the first 256 sequences,
+writes replaced the existing entries in the same order. This grew
+the logs while keeping the live set fixed.
+
+Two pairs reversed run order. The paced driver scheduled one sequence
+every 35 ms. The unpaced driver sent each sequence as soon as the
+previous sequence finished. All writes were sent from one client on
+the leader host over hybrid TLS.
+
+Source throughput is the median achieved rate across each pair.
+Write latency reports the pooled p95 of the three-operation sequences.
+The offset and catch-up columns use the latest controller-observed
+durable cursors across the follower streams. Data delivery estimates
+durable log progress from the first observed cursor at or above 25%
+of the final data offset to the first at or above 75%. It excludes
+the other log and counts logical offset progress. Leader CPU covers
+the write window and then the interval through checkpoint capture
+and drain. Peak RSS is the leader's process high-water mark at that
+second sample.
+
+| Source pacing | Writes/s | Write sequence p95 (ms) | Slower data offset at source report | Catch-up median / max (s) | Data pages per follower | Data delivery (MiB/s) | Leader CPU write / drain (ms) | Peak leader RSS (MiB) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 35 ms pace | 85.8 | 16.62 | 98.2% | 0.92 / 1.11 | 56–62 | 0.45 | 6012 / 98 | 9.78 |
+| Unpaced | 294.2 | 13.76 | 79.8% | 3.56 / 3.78 | 20–20 | 1.31 | 3832 / 265 | 9.41 |
+
+The unpaced runs finished the writes faster and left more data
+for followers to apply after the source report. Both modes delivered
+every expected change through the last acknowledged boundary. The
+paced stream lasted about 42 seconds. The unpaced stream lasted about
+12 seconds. These two loads bound the behavior observed on this
+relay. They leave the long-run saturation rate undetermined.
+
+The four runs acknowledged 14,400 writes. All eight restores began
+from the signed final checkpoint and verified every expected final
+KV value, document and SQL row. Across the restores, 6,144 terminal
+values matched. The [capacity archive](capacity-results.tar.gz)
+contains all samples, cursor receipts, resource snapshots, fixture
+drivers, hashes and the table validator.
