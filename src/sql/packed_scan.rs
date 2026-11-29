@@ -105,7 +105,22 @@ pub(crate) struct ReusableScan {
     pub(super) managed: Arc<super::packed_file::Managed>,
 }
 
-pub(super) type PackedUpdate = (i64, Option<Vec<FlatScalar<'static>>>);
+pub(super) type PackedUpdate = (i64, Option<Arc<[FlatScalar<'static>]>>);
+
+pub(super) fn merge_updates(prior: &[PackedUpdate], next: Vec<PackedUpdate>) -> Vec<PackedUpdate> {
+    let mut merged = Vec::with_capacity(prior.len() + next.len());
+    let mut prior = prior.iter().peekable();
+    for update in next {
+        while let Some(previous) = prior.next_if(|previous| previous.0 < update.0) {
+            merged.push(previous.clone());
+        }
+        // A replacement or tombstone for the same key supersedes the old row.
+        prior.next_if(|previous| previous.0 == update.0);
+        merged.push(update);
+    }
+    merged.extend(prior.cloned());
+    merged
+}
 
 impl ReusableScan {
     pub(super) fn visit(
@@ -355,6 +370,34 @@ mod tests {
     use crate::sql::catalog;
     use crate::{DocumentDatabase, SqlDatabase, Store};
     use std::io::{Seek, SeekFrom};
+
+    #[test]
+    fn packed_merge_preserves_order_shares_rows_and_applies_tombstones() {
+        let row = |value| Some(Arc::from([FlatScalar::Int(value)]));
+        let prior: Vec<PackedUpdate> = vec![
+            (i64::MIN, row(1)),
+            (-2, row(2)),
+            (0, row(3)),
+            (i64::MAX, None),
+        ];
+        let next = vec![(-3, row(4)), (-2, None), (0, row(5)), (i64::MAX, row(6))];
+        let merged = merge_updates(&prior, next);
+        assert_eq!(
+            merged,
+            vec![
+                (i64::MIN, row(1)),
+                (-3, row(4)),
+                (-2, None),
+                (0, row(5)),
+                (i64::MAX, row(6)),
+            ]
+        );
+        assert!(Arc::ptr_eq(
+            merged[0].1.as_ref().unwrap(),
+            prior[0].1.as_ref().unwrap(),
+        ));
+        assert!(prior[1].1.is_some());
+    }
 
     #[test]
     fn rejects_corrupted_block_before_visiting() {

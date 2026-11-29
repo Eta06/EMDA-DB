@@ -6712,9 +6712,7 @@ fn refresh_packed_scan(
         else {
             return Ok(Refresh::Discard);
         };
-        let mut merged: std::collections::BTreeMap<_, _> = prior.updates.iter().cloned().collect();
-        merged.extend(next);
-        let merged: Vec<_> = merged.into_iter().collect();
+        let merged = super::packed_scan::merge_updates(&prior.updates, next);
         if merged.len() > super::packed_file::MAX_UPDATES {
             if deadline.is_some() {
                 return Ok(Refresh::Rollover);
@@ -6838,50 +6836,80 @@ fn read_packed_updates(
         return Ok(Some(Vec::new()));
     }
     let table = catalog::load_table_cached(tx, table_name, cache.tables())?;
+    let meta = tx
+        .load_collection_meta(table_name)
+        .map_err(classify_io_error)?;
+    let ids: Vec<_> = ids.iter().map(String::as_str).collect();
+    let keys: Option<Vec<_>> = ids
+        .iter()
+        .map(|id| {
+            let hex = id.strip_prefix("i:").filter(|hex| hex.len() == 16)?;
+            let key = (u64::from_str_radix(hex, 16).ok()? ^ (i64::MIN as u64)) as i64;
+            let mut canonical = [0; 18];
+            encode_i64_pk_bytes(key, &mut canonical);
+            (canonical == id.as_bytes()).then_some(key)
+        })
+        .collect();
+    let Some(keys) = keys else {
+        return Ok(None);
+    };
     let mut updates = Vec::with_capacity(ids.len());
-    for id in ids {
-        super::packed_file::check_deadline(deadline).map_err(classify_io_error)?;
-        let Some(bits) = id
-            .strip_prefix("i:")
-            .filter(|hex| hex.len() == 16)
-            .and_then(|hex| u64::from_str_radix(hex, 16).ok())
-        else {
-            return Ok(None);
-        };
-        let key = (bits ^ (i64::MIN as u64)) as i64;
-        let mut canonical_id = [0; 18];
-        encode_i64_pk_bytes(key, &mut canonical_id);
-        if canonical_id != id.as_bytes() {
-            return Ok(None);
-        }
-        let row = tx
-            .get(table_name, &id)
-            .map_err(classify_io_error)?
-            .map(|row| {
-                let obj = doc_into_object(row)?;
-                let pk = verify_doc_pk_id(&table.def, &id, &obj)?;
-                table
-                    .def
-                    .columns
-                    .iter()
-                    .enumerate()
-                    .map(|(index, _)| {
-                        match decode_col_with_pk(RowRef::Map(&obj), &table.def, index, pk)? {
-                            SqlValueRef::Integer(value) => Ok(FlatScalar::Int(value)),
-                            SqlValueRef::Boolean(value) => Ok(FlatScalar::Bool(value)),
-                            _ => Err(SqlError::Io(io::Error::new(
-                                io::ErrorKind::InvalidData,
-                                "invalid packed update column",
-                            ))),
-                        }
-                    })
-                    .collect::<Result<Vec<_>, _>>()
-            })
-            .transpose()?;
-        updates.push((key, row));
+    let mut failure = None;
+    super::packed_file::check_deadline(deadline).map_err(classify_io_error)?;
+    tx.read_stored_documents_batch_with_meta(
+        table_name,
+        meta.as_ref(),
+        &ids,
+        |index, id, stored| {
+            let outcome = super::packed_file::check_deadline(deadline)
+                .map_err(classify_io_error)
+                .and_then(|()| {
+                    stored
+                        .map(|stored| match stored {
+                            StoredDocument::Flat(doc) => {
+                                pack_update_row(&table.def, id, RowRef::Flat(&doc))
+                            }
+                            StoredDocument::Full(doc) => {
+                                pack_update_row(&table.def, id, RowRef::Map(&doc_into_object(doc)?))
+                            }
+                        })
+                        .transpose()
+                });
+            match outcome {
+                Ok(row) => updates.push((keys[index], row)),
+                Err(error) => {
+                    failure = Some(error);
+                    return false;
+                }
+            }
+            true
+        },
+    )
+    .map_err(classify_io_error)?;
+    if let Some(error) = failure {
+        return Err(error);
     }
     // Integer document IDs encode signed numeric order in fixed-width hex.
     Ok(Some(updates))
+}
+
+#[cfg(feature = "packed-sql")]
+fn pack_update_row(
+    table: &TableDef,
+    id: &str,
+    row: RowRef<'_>,
+) -> Result<Arc<[FlatScalar<'static>]>, SqlError> {
+    let pk = verify_row_key(table, id, |index| row.col(table, index))?;
+    (0..table.columns.len())
+        .map(|index| match decode_col_with_pk(row, table, index, pk)? {
+            SqlValueRef::Integer(value) => Ok(FlatScalar::Int(value)),
+            SqlValueRef::Boolean(value) => Ok(FlatScalar::Bool(value)),
+            _ => Err(SqlError::Io(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "invalid packed update column",
+            ))),
+        })
+        .collect()
 }
 
 #[cfg(feature = "packed-sql")]
