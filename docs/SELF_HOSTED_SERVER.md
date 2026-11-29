@@ -338,6 +338,11 @@ The Rust, Node.js and Python clients use the same versioned protocol for KV,
 documents and SQL. The [Node.js and Python SDK guide](../sdk/README.md) shows
 how to use them and run the integration tests.
 
+Repeated `sql_read` requests for a single table can reuse a bound plan
+while the project SQL store is open. The server checks authorization and
+deadlines on each request and reads the current catalog inside the
+transaction. Credentials with SQL row filters use a request-local plan.
+
 ## Rust client
 
 Enable the `remote-client` feature and use `database_engine::remote::Client`.

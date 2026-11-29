@@ -222,6 +222,8 @@ The [four-reader packed comparison](benchmarks/results/2026-11-29-sql-packed-con
 measures shared refresh latency after durable batches and verifies concurrent snapshot behavior.
 The [overlapping writer and reader comparison](benchmarks/results/2026-11-29-sql-packed-overlap/README.md)
 measures successful reads, transaction conflicts, and durable writes against SQLite.
+The [hybrid TLS SQL plan comparison](benchmarks/results/2026-11-29-tls-sql-plan-cache/README.md)
+measures repeated authorized queries, their server CPU cost, and a syntax-miss control.
 The [join group-key comparison](benchmarks/results/2026-11-29-join-group-key-reuse/README.md)
 measures grouping after joins on both storage backends on macOS and Raspberry Pi.
 The [streamed aggregate join comparison](benchmarks/results/2026-11-29-streamed-aggregate-joins/README.md)
