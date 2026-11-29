@@ -244,6 +244,8 @@ The [packed rollover interruption drill](benchmarks/results/2026-11-29-tls-packe
 checks acknowledged writes and artifact recovery on either side of file replacement.
 The [sixteen-client SQL range check](benchmarks/results/2026-11-29-sql-range-admission/README.md)
 verifies disjoint writes and complete reads during packed rollover.
+The [v0.3.1 Raspberry Pi verification](benchmarks/results/2026-11-29-v031-pi-mixed/README.md)
+compares durable embedded writes and filters against SQLite on NVMe.
 The [join group-key comparison](benchmarks/results/2026-11-29-join-group-key-reuse/README.md)
 measures grouping after joins on both storage backends on macOS and Raspberry Pi.
 The [streamed aggregate join comparison](benchmarks/results/2026-11-29-streamed-aggregate-joins/README.md)
