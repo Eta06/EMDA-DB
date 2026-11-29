@@ -215,3 +215,36 @@ passed both restore checks but failed the reuse assertion because
 duplicate master flags enabled SSH confirmation mode. The corrected
 run kept the first fresh-connection result and repeated the affected
 shared case using a fresh fixture.
+
+## Delay after confirming a page
+
+The same two follower hosts repeated the unpaced 1,200-sequence
+workload using the shared SSH connections and 1 MiB leader page
+cap. Both variants used a 200 ms idle poll interval. Two pairs
+reversed the case order. The candidate waited 200 ms after
+synchronizing and reporting each durable cursor. The control
+requested its next page immediately after progress.
+
+Source throughput is the median achieved rate. Sequence latency
+is the pooled p95. The catch-up window ends when the controller
+receives the final durable cursor. Leader CPU includes the write
+and drain windows up to the final cursor, including the checkpoint
+capture. Peak RSS is the leader high-water mark at that sample.
+The counts cover data pages per follower.
+
+| Delay after a page (s) | Source writes/s | Write sequence p95 (ms) | Catch-up median / max (s) | Data pages per follower | Leader CPU through drain (ms) | Peak leader RSS (MiB) |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 0.0 | 276.5 | 14.95 | 0.57 / 0.64 | 38–57 | 5079 | 9.85 |
+| 0.2 | 298.6 | 13.45 | 0.77 / 0.87 | 23–27 | 4160 | 9.58 |
+
+The 200 ms delay reduced median leader CPU through drain by 18.1%
+and peak RSS by 0.27 MiB in this fixture. Median catch-up rose by
+0.20 s. Both settings completed all four transfer streams over
+two authenticated SSH connections per run. The workload recorded
+14,400 acknowledged writes across the four runs. All eight restores
+matched their authenticated checkpoint and verified 6,144 expected
+terminal values across the two stores.
+
+The [page delay archive](page-delay-results.tar.gz) contains timing
+samples, confirmed cursors, resource snapshots, fixtures, the follower
+patch, file hashes and targeted test logs.

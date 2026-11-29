@@ -1224,6 +1224,14 @@ for the largest record or batch and set the scan cap to cover the
 verified prefix and each page. If either cap cannot admit the next
 record, the follower stops with its current archive and cursor intact.
 SSH pulls reuse a private temporary slot in the follower directory.
+
+The optional `follow --page-delay SECONDS` setting waits after
+publishing each durable cursor. Its range is zero to 60 seconds
+and it defaults to zero. Idle polls still use `--interval`, and
+transport retries keep their separate backoff. The
+[page-delay comparison](../benchmarks/results/2026-11-29-replication-fanout/README.md#delay-after-confirming-a-page)
+measured fewer data pages and lower leader CPU with a 200 ms
+delay, with longer catch-up in the tested workload.
 A smaller export cap can require more transfer and archive application
 rounds. The [paced replication comparison](../benchmarks/results/2026-11-29-replication-fanout/README.md#pacing-and-export-page-capacity)
 measured the catch-up and process resource costs of 128 KiB and 1 MiB

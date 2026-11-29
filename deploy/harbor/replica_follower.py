@@ -276,7 +276,7 @@ def remote_fetch(config, timeout):
     return fetch
 
 
-def follow(follower, interval):
+def follow(follower, interval, page_delay=0):
     retry = max(interval, 1)
     unavailable = False
     while True:
@@ -298,6 +298,8 @@ def follow(follower, interval):
             time.sleep(interval)
         else:
             print(json.dumps(cursor), flush=True)
+            if page_delay:
+                time.sleep(page_delay)
 
 
 def main():
@@ -311,15 +313,18 @@ def main():
     parser.add_argument("action", choices=("initialize", "status", "advance", "follow"))
     parser.add_argument("--seed", type=Path)
     parser.add_argument("--interval", type=float, default=1)
+    parser.add_argument("--page-delay", type=float, default=0,
+                        help="seconds to wait after confirming each page in follow mode")
     parser.add_argument("--timeout", type=int, default=120)
     parser.add_argument("--max-volume-bytes", type=int)
     parser.add_argument("--upstream", type=Path, help="JSON file with SSH host, binary, socket and store")
     args = parser.parse_args()
     if (not 0.1 <= args.interval <= 60 or not 1 <= args.timeout <= 3600
+            or not 0 <= args.page_delay <= 60 or (args.page_delay and args.action != "follow")
             or args.max_file_bytes <= 0 or args.max_scan_bytes <= 0
             or (args.max_volume_bytes is not None and args.max_volume_bytes <= 0)
             or (args.seed is not None) != (args.action == "initialize")):
-        parser.error("invalid follower limits or seed argument")
+        parser.error("invalid follower limits, page delay or seed argument")
     os.umask(0o077)
     try:
         fetch = None
@@ -339,7 +344,7 @@ def main():
             if cursor is not None:
                 print(json.dumps(cursor), flush=True)
         else:
-            follow(follower, args.interval)
+            follow(follower, args.interval, args.page_delay)
     except (LifecycleError, OSError, ValueError):
         print("Follower stopped without confirming a new cursor. Inspect the current archive.",
               file=sys.stderr)

@@ -30,6 +30,19 @@ class FollowerTests(unittest.TestCase):
             follow(replica, 0.25)
         self.assertEqual([entry.args for entry in sleep.call_args_list], [(1,), (2,), (1,)])
 
+    def test_follow_reports_the_cursor_before_the_configured_page_delay(self):
+        replica = Mock()
+        cursor = {"slot": 1, "end": 80}
+        replica.advance.side_effect = [cursor, None, LifecycleError("invalid segment")]
+        observed = []
+
+        with (patch("builtins.print", side_effect=lambda value, **_: observed.append(json.loads(value))),
+              patch("replica_follower.time.sleep", side_effect=observed.append),
+              self.assertRaisesRegex(LifecycleError, "invalid segment")):
+            follow(replica, 0.25, page_delay=0.1)
+
+        self.assertEqual(observed, [cursor, 0.1, 0.25])
+
     def test_failed_apply_leaves_current_archive_and_retry_advances_once(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder)
