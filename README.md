@@ -299,7 +299,11 @@ measured a 0.468 ms median for EMDA's two parallel syncs in the fastest
 [separate queue-policy screen](benchmarks/results/2026-11-30-kv-pi-queue-screen/README.md)
 reduced EMDA's 16-client write p99 from 3.158 to 1.378 ms in the
 screening fixture. Its 3-client p99 increased from 1.895 to 1.983 ms.
-The screened policy remains experimental.
+In the [pinned confirmation](benchmarks/results/2026-11-30-kv-pi-matched-confirmation/README.md),
+the experimental policy finished ahead of all three competitors in
+all rounds. SQLite led the 16-client write median at 0.464 ms versus
+0.563 ms, and the experiment's write p99 rose relative to the EMDA
+control. The run verified 500,000 exact key/value pairs.
 
 The [full performance record](docs/PERFORMANCE.md) includes the benchmark
 index, historical comparisons, and additional write, recovery, and
