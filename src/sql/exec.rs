@@ -4798,6 +4798,14 @@ fn exec_aggregate_select_into(
 
     let raw_groups: Vec<GroupEntry> = if plan.group_cols.is_empty() {
         let mut accs: Vec<AggAcc> = plan.aggregates.iter().map(AggAcc::new).collect();
+        // MIN(x), MAX(x), SUM(x), for example, can share one borrowed
+        // value per row while keeping accumulator updates in plan order.
+        let shared_col = match plan.aggregates.as_slice() {
+            [first, rest @ ..] if !rest.is_empty() => first
+                .col_idx
+                .filter(|&col| rest.iter().all(|agg| agg.col_idx == Some(col))),
+            _ => None,
+        };
         if !matches!(access, AccessPlan::Empty) {
             visit_access_rows_ref(
                 tx,
@@ -4808,14 +4816,26 @@ fn exec_aggregate_select_into(
                 limits,
                 stream_cap,
                 |_doc_id, verified_pk, obj| {
-                    update_group_accs(
-                        &mut accs,
-                        &plan.aggregates,
-                        obj,
-                        table,
-                        verified_pk,
-                        &mut distinct,
-                    )?;
+                    if let Some(col) = shared_col {
+                        let value = Some(decode_col_with_pk(obj, table, col, verified_pk)?);
+                        for acc in &mut accs {
+                            acc.update(
+                                value,
+                                distinct.hash_builder,
+                                &mut distinct.total_distinct,
+                                distinct.max_distinct,
+                            )?;
+                        }
+                    } else {
+                        update_group_accs(
+                            &mut accs,
+                            &plan.aggregates,
+                            obj,
+                            table,
+                            verified_pk,
+                            &mut distinct,
+                        )?;
+                    }
                     if stop_on_first_non_null_min && matches!(&accs[0], AggAcc::Min(Some(_))) {
                         Ok(ControlFlow::Break(()))
                     } else {

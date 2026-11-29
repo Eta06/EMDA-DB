@@ -163,6 +163,34 @@ fn aggregates_all_types_nulls_and_empty_tables_on_both_backends() {
         )
         .unwrap();
 
+        assert_eq!(
+            db.execute(
+                "SELECT COUNT(n), COUNT(DISTINCT n), SUM(n), AVG(n), MIN(n), MAX(n) FROM items",
+                &[],
+            )
+            .unwrap(),
+            SqlOutcome::Rows {
+                columns: [
+                    "count(n)",
+                    "count(distinct n)",
+                    "sum(n)",
+                    "avg(n)",
+                    "min(n)",
+                    "max(n)"
+                ]
+                .map(str::to_owned)
+                .to_vec(),
+                rows: vec![vec![
+                    SqlValue::Integer(4),
+                    SqlValue::Integer(3),
+                    SqlValue::Integer(17),
+                    SqlValue::Real(4.25),
+                    SqlValue::Integer(-5),
+                    SqlValue::Integer(10),
+                ]],
+            }
+        );
+
         let res = db
             .execute(
                 "SELECT
