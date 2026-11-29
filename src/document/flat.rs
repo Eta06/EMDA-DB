@@ -337,6 +337,74 @@ fn exact_float(text: &str) -> Option<f64> {
     Some(if negative { -value } else { value })
 }
 
+/// Recognizes the compact, sorted JSON emitted for SQL rows. It checks the
+/// schema as each scalar is decoded, avoiding a second search for every rule.
+/// Any other representation goes through the normal stored-document decoder.
+pub(crate) struct FlatLayout {
+    fields: Vec<(String, super::FieldRule)>,
+}
+
+impl FlatLayout {
+    pub(crate) fn new(schema: &super::CollectionSchema) -> Option<Self> {
+        let mut fields = Vec::with_capacity(schema.fields.len());
+        for rule in &schema.fields {
+            let [name] = rule.path.as_slice() else {
+                return None;
+            };
+            if name.bytes().any(|b| matches!(b, b'"' | b'\\' | 0..=31)) {
+                return None;
+            }
+            fields.push((format!("\"{name}\":"), rule.clone()));
+        }
+        fields.sort_unstable_by(|a, b| a.1.path.cmp(&b.1.path));
+        if fields.windows(2).any(|pair| pair[0].0 == pair[1].0) {
+            return None;
+        }
+        Some(Self { fields })
+    }
+
+    pub(crate) fn parse<'a>(&self, bytes: &'a [u8]) -> Option<FlatDocument<'a>> {
+        if bytes.len() > MAX_FLAT_BYTES {
+            return None;
+        }
+        let text = std::str::from_utf8(bytes).ok()?;
+        let mut cursor = Cursor {
+            text,
+            bytes,
+            pos: 0,
+        };
+        cursor.eat(b'{')?;
+        let mut document = FlatDocument::default();
+        for (prefix, rule) in &self.fields {
+            let start = cursor.pos;
+            if cursor.literal(prefix.as_bytes()).is_none() {
+                if rule.required {
+                    return None;
+                }
+                continue;
+            }
+            let name = &text[start + 1..cursor.pos - 2];
+            let value = cursor.scalar()?;
+            let valid = match value {
+                FlatScalar::Null => rule.nullable,
+                _ => rule.field_type.accepts_flat(value),
+            };
+            if !valid {
+                return None;
+            }
+            document.push((name, value));
+            if bytes.get(cursor.pos) != Some(&b'}') {
+                cursor.eat(b',')?;
+                if bytes.get(cursor.pos) != Some(&b'"') {
+                    return None;
+                }
+            }
+        }
+        cursor.eat(b'}')?;
+        (cursor.pos == bytes.len()).then_some(document)
+    }
+}
+
 pub(crate) fn parse(bytes: &[u8]) -> Option<FlatDocument<'_>> {
     if bytes.len() > MAX_FLAT_BYTES {
         return None;
@@ -598,6 +666,7 @@ mod tests {
 
 #[cfg(test)]
 mod schema_tests {
+    use super::FlatLayout;
     use crate::document::schema::{CollectionSchema, FieldRule, FieldType};
     use crate::document::{DocumentTransaction, StoredDocument};
 
@@ -607,6 +676,46 @@ mod schema_tests {
             field_type,
             required,
             nullable,
+        }
+    }
+
+    #[test]
+    fn compact_layout_checks_required_optional_and_bounded_fields() {
+        let schema = CollectionSchema {
+            fields: vec![
+                rule("s", FieldType::StringBytes { min: 0, max: 2 }, false, true),
+                rule("i", FieldType::IntegerRange { min: 0, max: 1 }, true, false),
+                rule("b", FieldType::Boolean, false, false),
+            ],
+        };
+        let layout = FlatLayout::new(&schema).unwrap();
+        for text in [
+            r#"{"b":false,"i":1,"s":null}"#,
+            r#"{"i":0}"#,
+            r#"{"i":1,"s":"é"}"#,
+        ] {
+            let doc = layout.parse(text.as_bytes()).unwrap();
+            assert_eq!(
+                serde_json::Value::Object(doc.to_map()),
+                DocumentTransaction::decode_document(text.as_bytes(), &schema).unwrap()
+            );
+        }
+        for text in [
+            r#"{}"#,
+            r#"{"i":null}"#,
+            r#"{"b":null,"i":1}"#,
+            r#"{"i":2}"#,
+            r#"{"i":1,"s":"éé"}"#,
+            r#"{"i":1,"s":true}"#,
+            r#"{"i":1,}"#,
+            r#"{"i":1,"i":0}"#,
+            r#"{"i":1}x"#,
+            r#"{"s":null,"i":1}"#,
+            r#"{"extra":1,"i":0}"#,
+            r#"{"i":0, "s":null}"#,
+            r#"{"i":0,"s":"\n"}"#,
+        ] {
+            assert!(layout.parse(text.as_bytes()).is_none(), "{text}");
         }
     }
 
@@ -651,8 +760,9 @@ mod schema_tests {
             state ^= state << 17;
             state
         };
-        let (mut accepted, mut rejected) = (0, 0);
-        for _ in 0..30_000 {
+        let layout = FlatLayout::new(&schema).unwrap();
+        let (mut accepted, mut rejected, mut layout_rows) = (0, 0, 0);
+        for iteration in 0..30_000 {
             let mut members: Vec<String> = Vec::new();
             for name in names {
                 if next() % 4 != 0 {
@@ -673,9 +783,20 @@ mod schema_tests {
                     members.push(format!("\"{name}\":{value}"));
                 }
             }
+            if iteration % 2 == 0 {
+                members.sort_unstable();
+            }
             let text = format!("{{{}}}", members.join(","));
             let bytes = text.as_bytes();
             let full = DocumentTransaction::decode_document(bytes, &schema);
+            if let Some(row) = layout.parse(bytes) {
+                assert_eq!(
+                    full.as_ref().unwrap(),
+                    &serde_json::Value::Object(row.to_map()),
+                    "{text}"
+                );
+                layout_rows += 1;
+            }
             let fast = DocumentTransaction::decode_stored(bytes, &schema);
             match (&full, &fast) {
                 (Ok(value), Ok(StoredDocument::Flat(flat))) => {
@@ -694,5 +815,6 @@ mod schema_tests {
             accepted > 1_000 && rejected > 1_000,
             "{accepted} {rejected}"
         );
+        assert!(layout_rows > 100);
     }
 }

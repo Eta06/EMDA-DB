@@ -15,7 +15,7 @@ use super::value::{
     MAX_SQL_INDEXES_PER_TABLE, MAX_SQL_TEXT_PK_BYTES, SqlError, SqlLimits, SqlOutcome, SqlType,
     SqlValue, coerce_for_column, compare_i64_f64, encode_i64_pk_bytes, exact_i64_to_f64,
 };
-use crate::document::flat::{FlatDocument, FlatScalar};
+use crate::document::flat::{FlatDocument, FlatLayout, FlatScalar};
 use crate::document::{
     DocumentDatabase, DocumentTransaction, DocumentTransactionMode, IndexBound, IndexQuery,
     IndexValue, StoredDocument,
@@ -6014,7 +6014,17 @@ fn scan_range_rows_ref(
         // Rows are read in place from the page; the visitor records why it
         // stopped, and an error, since it can only return whether to go on.
         let mut outcome: Result<bool, SqlError> = Ok(false);
+        // The visitor supplies the same collection schema throughout this page.
+        // Short ranges can use the generic decoder without building a layout.
+        let mut layout = None;
         let mut row = |schema: &crate::CollectionSchema, id: &str, bytes: &[u8]| {
+            let layout = if visited >= 8 && page_limit >= 8 {
+                layout
+                    .get_or_insert_with(|| FlatLayout::new(schema))
+                    .as_ref()
+            } else {
+                None
+            };
             outcome = scan_row(
                 table,
                 filter,
@@ -6024,6 +6034,7 @@ fn scan_range_rows_ref(
                 &mut visited,
                 &mut stream_cap,
                 &mut on_match,
+                layout,
                 (schema, id, bytes),
             );
             matches!(outcome, Ok(false))
@@ -6050,6 +6061,7 @@ fn scan_row(
     visited: &mut usize,
     stream_cap: &mut Option<usize>,
     on_match: &mut impl FnMut(&str, Option<i64>, RowRef<'_>) -> Result<ControlFlow<()>, SqlError>,
+    layout: Option<&FlatLayout>,
     (schema, id, bytes): (&crate::CollectionSchema, &str, &[u8]),
 ) -> Result<bool, SqlError> {
     if upper.is_past(id) {
@@ -6065,7 +6077,10 @@ fn scan_row(
     let at_inclusive_end = upper.is_at_inclusive(id);
     // A flat row is checked and filtered from borrowed members; only a
     // matching row is turned into an owned object.
-    let decoded = DocumentTransaction::decode_stored(bytes, schema).map_err(classify_io_error)?;
+    let decoded = match layout.and_then(|layout| layout.parse(bytes)) {
+        Some(doc) => StoredDocument::Flat(doc),
+        None => DocumentTransaction::decode_stored(bytes, schema).map_err(classify_io_error)?,
+    };
     let flow = match decoded {
         StoredDocument::Flat(doc) => {
             let verified_pk = verify_row_key(table, id, |index| {

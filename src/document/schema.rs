@@ -37,6 +37,30 @@ pub enum FieldType {
     Array,
 }
 
+impl FieldType {
+    pub(super) fn accepts_flat(&self, value: super::flat::FlatScalar<'_>) -> bool {
+        use super::flat::FlatScalar;
+        match *self {
+            FieldType::Boolean => matches!(value, FlatScalar::Bool(_)),
+            FieldType::Integer => value.as_i64().is_some(),
+            FieldType::IntegerRange { min, max } => value
+                .as_i64()
+                .is_some_and(|value| (min..=max).contains(&value)),
+            FieldType::Number => matches!(
+                value,
+                FlatScalar::Int(_) | FlatScalar::UInt(_) | FlatScalar::Float(_)
+            ),
+            FieldType::String => matches!(value, FlatScalar::Str(_)),
+            FieldType::StringBytes { min, max } => match value {
+                FlatScalar::Str(text) => (min..=max).contains(&text.len()),
+                _ => false,
+            },
+            // A flat member is never an object or array.
+            FieldType::Object | FieldType::Array => false,
+        }
+    }
+}
+
 /// A schema rule for an object path. Array elements are not traversed.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -278,29 +302,10 @@ impl CollectionSchema {
                 Some(FlatScalar::Null) => {
                     return Some(Err(key::invalid("field does not permit null")));
                 }
-                Some(value) => {
-                    let valid = match rule.field_type {
-                        FieldType::Boolean => matches!(value, FlatScalar::Bool(_)),
-                        FieldType::Integer => value.as_i64().is_some(),
-                        FieldType::IntegerRange { min, max } => value
-                            .as_i64()
-                            .is_some_and(|value| (min..=max).contains(&value)),
-                        FieldType::Number => matches!(
-                            value,
-                            FlatScalar::Int(_) | FlatScalar::UInt(_) | FlatScalar::Float(_)
-                        ),
-                        FieldType::String => matches!(value, FlatScalar::Str(_)),
-                        FieldType::StringBytes { min, max } => match value {
-                            FlatScalar::Str(text) => (min..=max).contains(&text.len()),
-                            _ => false,
-                        },
-                        // A flat member is never an object or array.
-                        FieldType::Object | FieldType::Array => false,
-                    };
-                    if !valid {
-                        return Some(Err(key::invalid("field does not match its schema type")));
-                    }
+                Some(value) if !rule.field_type.accepts_flat(value) => {
+                    return Some(Err(key::invalid("field does not match its schema type")));
                 }
+                Some(_) => {}
             }
         }
         Some(Ok(()))

@@ -11,9 +11,9 @@ The row engines enforced a primary key on the same unique IDs. The analytical
 queries did not look up the fact table by its key.
 
 The [fixture manifest](workload.json) defines the four queries and their
-expected result rows, calculated independently from generated input. Every
-engine returned the expected scan aggregate, selective aggregate, 64
-groups and eight joined groups. EMDA checked every timed read. The server
+expected result rows, calculated independently from generated input. All
+four timed configurations returned the expected scan aggregate, selective
+aggregate, 64 groups and eight joined groups. EMDA checked every timed read. The server
 harness verified results and retained `EXPLAIN (ANALYZE, BUFFERS)` before
 each series of 30 reads. The figures below are pooled medians over 90
 samples per case in microseconds.
