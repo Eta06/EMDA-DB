@@ -92,6 +92,12 @@ applicable EMDA-DB workloads before selecting engine changes.
 
 ### Cross-engine workload and resource matrix
 
+The [durable SQL write matrix](../benchmarks/results/2026-11-29-durable-sql-writes/README.md)
+covers single-row commits, 1,000 separate commits and 1,000-row atomic
+batches on EMDA, SQLite, PostgreSQL and pgrust with one and three clients.
+It reports embedded CPU and peak RSS and separately tests the servers'
+set-based batch path.
+
 Compare SQL operations with SQLite and PostgreSQL, document operations
 with MongoDB, and key-value operations with relevant engines such as Redis
 and LMDB. Include other supported competitors where the operation and

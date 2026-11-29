@@ -121,7 +121,7 @@ def main():
 
 
 @contextmanager
-def server_cluster(pg, client, work, backend):
+def server_cluster(pg, client, work, backend, *, initialize=True):
     data = work / "data"
     work.mkdir(parents=True, exist_ok=True)
     # Unix socket paths are limited to about 100 bytes, so the socket lives
@@ -130,8 +130,9 @@ def server_cluster(pg, client, work, backend):
     env = os.environ.copy()
     if backend == "pgrust":
         env["RUST_MIN_STACK"] = "33554432"
-    run(pg / "initdb", "-D", data, "-A", "trust", "-U", "bench", "--no-sync",
-        "--no-locale", "--encoding=UTF8", env=env, stdout=subprocess.DEVNULL)
+    if initialize:
+        run(pg / "initdb", "-D", data, "-A", "trust", "-U", "bench", "--no-sync",
+            "--no-locale", "--encoding=UTF8", env=env, stdout=subprocess.DEVNULL)
     sync = "fsync_writethrough" if sys.platform == "darwin" else "fdatasync"
     with tempfile.TemporaryDirectory(prefix="emda-pg-", dir="/tmp") as sock_dir:
         os.chmod(sock_dir, 0o700)
@@ -141,7 +142,7 @@ def server_cluster(pg, client, work, backend):
             conf.write(CONF.format(sock=sock_dir, sync=sync))
             if io_method.returncode == 0:
                 conf.write("io_method = sync\n")
-        with (work / "server.log").open("w") as log:
+        with (work / "server.log").open("w" if initialize else "a") as log:
             server = subprocess.Popen([pg / "postgres", "-D", data], env=env, stdout=log, stderr=log)
             try:
                 conn = ["-h", sock_dir, "-p", "55433", "-U", "bench"]
