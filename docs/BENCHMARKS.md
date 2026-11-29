@@ -56,6 +56,10 @@ The [hosted cross-engine archive](../benchmarks/results/2026-11-24-hosted-compet
 preserves the raw artifacts from 206 workflow runs, indexed by commit and
 run ID.
 
+The [cold wake admission benchmark](../benchmarks/results/2026-11-29-cold-wake-admission/README.md)
+measures successful requests, overload responses and latency under a burst
+of authenticated cold project reads.
+
 ## Step 6 priority benchmark: pgrust
 
 - [ ] At the start of Step 6, pin [pgrust](https://github.com/malisper/pgrust)
