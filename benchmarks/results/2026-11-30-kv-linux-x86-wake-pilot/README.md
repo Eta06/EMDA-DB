@@ -46,3 +46,31 @@ change.
 The [raw archive](raw-results.tar.gz) includes request samples, source
 overlays, scripts, binary fingerprint, and the x86 verification log.
 The build passed eight atomic-batch and four preallocated-log tests.
+
+
+## Paired follow-up
+
+Eight rotated rounds per client count repeated the control, bulk pending
+cleanup, the higher private-wait threshold, and the combination. All 64
+cases verified 608,000 exact pairs after reopening. The executable is
+identical to the first pilot.
+
+| Clients | Variant | Write p50 / p95 / p99 (µs) | Read p50 / p95 / p99 (µs) | Completion (ms) | Keys/s | CPU (s) | Peak RSS (MiB) |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 3 | current | 2476.6 / 4566.3 / 11089.6 | 3.3 / 8.1 / 15.4 | 2859.09 | 1,049 | 0.174 | 4.16 |
+| 3 | clear | 2488.5 / 4679.5 / 8944.5 | 3.2 / 8.6 / 16.4 | 2737.10 | 1,096 | 0.174 | 4.09 |
+| 3 | clear-threshold12 | 2475.6 / 2784.9 / 5625.5 | 3.1 / 7.6 / 12.8 | 2845.20 | 1,054 | 0.168 | 4.19 |
+| 3 | threshold12 | 2348.0 / 2864.7 / 5331.9 | 3.0 / 7.7 / 14.2 | 1736.88 | 1,727 | 0.156 | 4.17 |
+| 16 | current | 2695.6 / 5140.6 / 9485.9 | 1.8 / 6.7 / 11.9 | 3238.16 | 4,941 | 0.359 | 9.20 |
+| 16 | clear | 2674.2 / 5202.2 / 16355.0 | 1.8 / 6.6 / 11.8 | 3167.35 | 5,052 | 0.353 | 9.13 |
+| 16 | clear-threshold12 | 2659.4 / 5127.5 / 10044.2 | 1.8 / 6.8 / 12.5 | 3219.10 | 4,970 | 0.371 | 9.21 |
+| 16 | threshold12 | 2625.0 / 4946.2 / 9690.3 | 1.8 / 6.6 / 11.8 | 3159.09 | 5,065 | 0.378 | 9.25 |
+
+At 16 clients the higher threshold finished in 3.159 s versus 3.238 s
+for the control. Its p99 rose from 9.486 to 9.690 ms. Combining the
+changes also raised p99, and cleanup alone reached 16.355 ms. The
+three-client groups stayed below both private-wait thresholds.
+Three-client whole-case results ranged from roughly 0.6 to 3.6 s on
+the same binary. The timing difference in this cell cannot be
+attributed to the threshold. The paired NVMe matrix is still needed
+to choose a change.
