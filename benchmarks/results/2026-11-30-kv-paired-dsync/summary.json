@@ -1,0 +1,170 @@
+{
+  "atlas": {
+    "runner_sha256": "6970fe06b065a3ee50c91cca6fdadbeadfd856216aca6d685851bd840b01c780",
+    "cpu_affinity": [
+      0,
+      1
+    ],
+    "kernel": "6.12.118+deb13-amd64",
+    "machine": "x86_64",
+    "filesystem": "ext4",
+    "cases": 25,
+    "exact_blocks": 12025,
+    "rows": [
+      {
+        "mode": "small-buffered",
+        "control": "small-buffered",
+        "p50_p95_p99_us": [
+          627.273,
+          1052.733,
+          1919.135
+        ],
+        "window_ms": 321.670419,
+        "pairs_per_second": 1492.2105722130452,
+        "cpu_seconds": 0.162966,
+        "rss_mib": 19.140625,
+        "paired_p50_wins": 0
+      },
+      {
+        "mode": "aligned-buffered",
+        "control": "aligned-buffered",
+        "p50_p95_p99_us": [
+          624.298,
+          927.315,
+          1694.316
+        ],
+        "window_ms": 313.506618,
+        "pairs_per_second": 1531.0681575468368,
+        "cpu_seconds": 0.162713,
+        "rss_mib": 19.15234375,
+        "paired_p50_wins": 0
+      },
+      {
+        "mode": "small-dsync",
+        "control": "small-buffered",
+        "p50_p95_p99_us": [
+          571.869,
+          875.376,
+          1394.464
+        ],
+        "window_ms": 280.790958,
+        "pairs_per_second": 1709.4567553703064,
+        "cpu_seconds": 0.14823599999999998,
+        "rss_mib": 19.24609375,
+        "paired_p50_wins": 2
+      },
+      {
+        "mode": "aligned-dsync",
+        "control": "aligned-buffered",
+        "p50_p95_p99_us": [
+          595.835,
+          891.286,
+          1575.57
+        ],
+        "window_ms": 301.251348,
+        "pairs_per_second": 1593.3538660879287,
+        "cpu_seconds": 0.152867,
+        "rss_mib": 19.2421875,
+        "paired_p50_wins": 4
+      },
+      {
+        "mode": "direct-dsync",
+        "control": "aligned-buffered",
+        "p50_p95_p99_us": [
+          548.664,
+          903.371,
+          1519.042
+        ],
+        "window_ms": 280.997311,
+        "pairs_per_second": 1708.201399834748,
+        "cpu_seconds": 0.135263,
+        "rss_mib": 19.2421875,
+        "paired_p50_wins": 4
+      }
+    ]
+  },
+  "pi": {
+    "runner_sha256": "6970fe06b065a3ee50c91cca6fdadbeadfd856216aca6d685851bd840b01c780",
+    "cpu_affinity": [
+      0,
+      1
+    ],
+    "kernel": "6.12.47+rpt-rpi-2712",
+    "machine": "aarch64",
+    "filesystem": "ext4",
+    "cases": 25,
+    "exact_blocks": 12025,
+    "rows": [
+      {
+        "mode": "small-buffered",
+        "control": "small-buffered",
+        "p50_p95_p99_us": [
+          485.313,
+          506.017,
+          596.887
+        ],
+        "window_ms": 236.079403,
+        "pairs_per_second": 2033.214223267076,
+        "cpu_seconds": 0.091226,
+        "rss_mib": 16.875,
+        "paired_p50_wins": 0
+      },
+      {
+        "mode": "aligned-buffered",
+        "control": "aligned-buffered",
+        "p50_p95_p99_us": [
+          492.073,
+          536.276,
+          919.664
+        ],
+        "window_ms": 238.869748,
+        "pairs_per_second": 2009.4633331299867,
+        "cpu_seconds": 0.09115699999999999,
+        "rss_mib": 16.875,
+        "paired_p50_wins": 0
+      },
+      {
+        "mode": "small-dsync",
+        "control": "small-buffered",
+        "p50_p95_p99_us": [
+          488.276,
+          612.425,
+          849.646
+        ],
+        "window_ms": 235.054109,
+        "pairs_per_second": 2042.0829997062506,
+        "cpu_seconds": 0.08864599999999999,
+        "rss_mib": 16.875,
+        "paired_p50_wins": 2
+      },
+      {
+        "mode": "aligned-dsync",
+        "control": "aligned-buffered",
+        "p50_p95_p99_us": [
+          481.277,
+          585.757,
+          909.535
+        ],
+        "window_ms": 237.962621,
+        "pairs_per_second": 2017.1235212609295,
+        "cpu_seconds": 0.08904000000000001,
+        "rss_mib": 16.875,
+        "paired_p50_wins": 3
+      },
+      {
+        "mode": "direct-dsync",
+        "control": "aligned-buffered",
+        "p50_p95_p99_us": [
+          600.128,
+          710.721,
+          775.221
+        ],
+        "window_ms": 287.474392,
+        "pairs_per_second": 1669.7139409899162,
+        "cpu_seconds": 0.080406,
+        "rss_mib": 16.34375,
+        "paired_p50_wins": 0
+      }
+    ]
+  }
+}
