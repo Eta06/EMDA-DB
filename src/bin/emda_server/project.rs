@@ -5,7 +5,7 @@ use database_engine::{
     DocumentDatabase, DocumentTransaction, DocumentTransactionMode, SqlDatabase, SqlError,
     SqlLimits, Store, StoreRecoveryLimits, TransactionFailure, is_transaction_conflict,
 };
-use parking_lot::{Mutex, RwLock};
+use parking_lot::{Condvar, Mutex, RwLock};
 use serde::{Deserialize, Serialize};
 
 #[path = "key_api.rs"]
@@ -15,7 +15,7 @@ pub mod key_api;
 pub mod keys;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs::{self, DirBuilder};
 use std::io;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
@@ -40,6 +40,8 @@ pub struct Config {
     pub credentials_poll_ms: Option<u64>,
     #[serde(default = "default_concurrent_wakes")]
     max_concurrent_wakes: usize,
+    #[serde(default)]
+    max_queued_wakes: usize,
     pub projects: Vec<ProjectConfig>,
 }
 
@@ -445,7 +447,7 @@ struct ProjectStorage {
     store_key: Option<zeroize::Zeroizing<[u8; 32]>>,
     volume: Option<VolumeGuard>,
     idle_timeout: Option<Duration>,
-    waking: Arc<Admission>,
+    waking: Arc<WakeScheduler>,
     state: Mutex<StorageState>,
 }
 
@@ -555,6 +557,74 @@ struct StorageState {
     last_use: Instant,
 }
 
+struct WakeScheduler {
+    max_running: usize,
+    max_queued: usize,
+    state: Mutex<WakeState>,
+    changed: Condvar,
+}
+
+#[derive(Default)]
+struct WakeState {
+    running: usize,
+    queued: VecDeque<Arc<()>>,
+}
+
+impl WakeScheduler {
+    fn new(max_running: usize, max_queued: usize) -> Self {
+        Self {
+            max_running,
+            max_queued,
+            state: Mutex::new(WakeState::default()),
+            changed: Condvar::new(),
+        }
+    }
+
+    fn enter(&self, deadline: Instant) -> Result<WakePermit<'_>, Failure> {
+        let mut state = self.state.lock();
+        if Instant::now() >= deadline {
+            return Err(Failure::Timeout);
+        }
+        if state.running < self.max_running && state.queued.is_empty() {
+            state.running += 1;
+            return Ok(WakePermit(self));
+        }
+        if state.queued.len() == self.max_queued {
+            return Err(Failure::Busy);
+        }
+        let ticket = Arc::new(());
+        state.queued.push_back(Arc::clone(&ticket));
+        loop {
+            if Instant::now() >= deadline {
+                state.queued.retain(|queued| !Arc::ptr_eq(queued, &ticket));
+                self.changed.notify_all();
+                return Err(Failure::Timeout);
+            }
+            if state.running < self.max_running
+                && state
+                    .queued
+                    .front()
+                    .is_some_and(|head| Arc::ptr_eq(head, &ticket))
+            {
+                state.queued.pop_front();
+                state.running += 1;
+                self.changed.notify_all();
+                return Ok(WakePermit(self));
+            }
+            self.changed.wait_until(&mut state, deadline);
+        }
+    }
+}
+
+struct WakePermit<'a>(&'a WakeScheduler);
+
+impl Drop for WakePermit<'_> {
+    fn drop(&mut self) {
+        self.0.state.lock().running -= 1;
+        self.0.changed.notify_all();
+    }
+}
+
 enum Lifecycle {
     Closed { retry_at: Option<Instant> },
     Transitioning,
@@ -658,10 +728,10 @@ impl ProjectStorage {
             }
             Lifecycle::Closed { .. } => {}
         }
-        let _wake = self.waking.enter().ok_or(Failure::Busy)?;
         state.lifecycle = Lifecycle::Transitioning;
         drop(state);
         let transition = Transition::new(&self.state);
+        let _wake = self.waking.enter(deadline)?;
         match self.open_stores(Some(deadline)) {
             Ok(stores) => {
                 transition.finish(Lifecycle::Open(Arc::clone(&stores)));
@@ -749,6 +819,7 @@ impl Config {
                 .credentials_poll_ms
                 .is_some_and(|ms| self.credentials_file.is_none() || !(100..=60_000).contains(&ms))
             || !(1..=128).contains(&self.max_concurrent_wakes)
+            || self.max_queued_wakes > 128
             || !(1..=128).contains(&self.projects.len())
         {
             return Err(config_error("invalid server limits").into());
@@ -809,7 +880,10 @@ impl Config {
         let credentials = Arc::new(RwLock::new(book));
         let layouts = self.prepare_project_layouts()?;
         let mut opened = HashMap::new();
-        let waking = Arc::new(Admission::new(self.max_concurrent_wakes));
+        let waking = Arc::new(WakeScheduler::new(
+            self.max_concurrent_wakes,
+            self.max_queued_wakes,
+        ));
         for (spec, directory, volume) in layouts {
             let kv_writes = spec
                 .kv_shard
@@ -1530,6 +1604,7 @@ mod tests {
             require_hybrid_kex: true,
             max_connections: 2,
             max_concurrent_wakes: 1,
+            max_queued_wakes: 0,
             timeout_ms: 1000,
             credentials_file: None,
             credentials_poll_ms: None,
@@ -1561,6 +1636,46 @@ mod tests {
         );
     }
 
+    fn wait_for_wake_queue(scheduler: &WakeScheduler, len: usize, deadline: Instant) {
+        while scheduler.state.lock().queued.len() != len {
+            assert!(Instant::now() < deadline, "wake did not enter the queue");
+            std::thread::yield_now();
+        }
+    }
+
+    #[test]
+    fn wake_queue_is_bounded_and_serves_waiters_in_arrival_order() {
+        use std::sync::mpsc;
+
+        let scheduler = WakeScheduler::new(1, 2);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let occupied = scheduler.enter(deadline).unwrap();
+        let (admitted, order) = mpsc::channel();
+        std::thread::scope(|scope| {
+            for id in [1, 2] {
+                let scheduler = &scheduler;
+                let admitted = &admitted;
+                scope.spawn(move || {
+                    let _permit = scheduler.enter(deadline).unwrap();
+                    admitted.send(id).unwrap();
+                });
+                wait_for_wake_queue(scheduler, id, deadline);
+            }
+            assert!(matches!(scheduler.enter(deadline), Err(Failure::Busy)));
+            drop(occupied);
+            for expected in [1, 2] {
+                assert_eq!(
+                    order
+                        .recv_timeout(deadline.saturating_duration_since(Instant::now()))
+                        .unwrap(),
+                    expected,
+                );
+            }
+        });
+        assert_eq!(scheduler.state.lock().running, 0);
+        assert!(scheduler.state.lock().queued.is_empty());
+    }
+
     #[test]
     fn wake_admission_and_leases_bound_lifecycle_transitions() {
         let directory = tempfile::tempdir().unwrap();
@@ -1570,7 +1685,7 @@ mod tests {
         for name in ["data", "sql"] {
             create_private_directory(&project.join(name)).unwrap();
         }
-        let storage = ProjectStorage {
+        let mut storage = ProjectStorage {
             directory: project.clone(),
             data_log_bytes: 4096,
             sql_log_bytes: 4096,
@@ -1580,14 +1695,14 @@ mod tests {
             store_key: None,
             volume: None,
             idle_timeout: Some(Duration::from_millis(100)),
-            waking: Arc::new(Admission::new(1)),
+            waking: Arc::new(WakeScheduler::new(1, 0)),
             state: Mutex::new(StorageState {
                 lifecycle: Lifecycle::Closed { retry_at: None },
                 last_use: Instant::now(),
             }),
         };
         let deadline = Instant::now() + Duration::from_secs(5);
-        let occupied = storage.waking.enter().unwrap();
+        let occupied = storage.waking.enter(deadline).unwrap();
         assert!(matches!(storage.lease(deadline), Err(Failure::Busy)));
         assert!(!project.join("data/store.lock").exists());
         drop(occupied);
@@ -1627,6 +1742,25 @@ mod tests {
             storage.state.lock().lifecycle,
             Lifecycle::Closed { .. }
         ));
+
+        storage.waking = Arc::new(WakeScheduler::new(1, 1));
+        let occupied = storage.waking.enter(deadline).unwrap();
+        assert!(matches!(
+            storage.lease(Instant::now() + Duration::from_millis(10)),
+            Err(Failure::Timeout)
+        ));
+        assert!(storage.waking.state.lock().queued.is_empty());
+        assert!(matches!(
+            storage.state.lock().lifecycle,
+            Lifecycle::Closed { .. }
+        ));
+        std::thread::scope(|scope| {
+            let waking = scope.spawn(|| storage.lease(deadline).map(|_| ()));
+            wait_for_wake_queue(&storage.waking, 1, deadline);
+            assert!(matches!(storage.lease(deadline), Err(Failure::Busy)));
+            drop(occupied);
+            assert!(waking.join().unwrap().is_ok());
+        });
     }
 
     #[test]

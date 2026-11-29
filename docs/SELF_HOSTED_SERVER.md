@@ -34,6 +34,7 @@ configuration or use a separate live credentials file.
   "timeout_ms": 5000,
   "max_connections": 32,
   "max_concurrent_wakes": 2,
+  "max_queued_wakes": 0,
   "projects": [
     {
       "id": "example",
@@ -1268,9 +1269,15 @@ The server authenticates and authorizes an operation before it can wake a
 project. One operation opens and recovers both stores under exclusive locks,
 using the same limits configured for warm operation. At most
 `max_concurrent_wakes` cold opens run across the server (between 1 and 128,
-default 2). A request encountering a concurrent state transition or a full
-wake budget receives `busy` without executing. Warm operations can acquire
-store handles concurrently within the project admission limit. Failed filesystem or
+default 2). `max_queued_wakes` (0 to 128, default 0) allows one request per
+sleeping project to wait in arrival order when all wake slots are occupied.
+A full queue or a second request for a project in transition returns `busy`
+without executing. A queued request that reaches its connection deadline
+returns `timeout` and releases its queue slot without opening storage.
+Each queued request still holds one connection and one project admission
+slot. Size the queue with those limits in mind. Warm operations bypass the
+wake scheduler and acquire store handles within the project admission limit.
+Failed filesystem or
 recovery opens return `unavailable` and delay the next attempt for one
 second. The server logs the diagnostic for operators. The store returns the same error when an initialized project's
 records log has gone missing. No request is retried by the server. The
