@@ -641,6 +641,10 @@ increase individual query latency. When the overlay fills and the log
 provides a complete change set, rollover repacks the verified blocks
 with those changes. If the suffix triggers a rebuild before all changed
 IDs can be collected, rollover scans the canonical rows.
+When several readers share a handle and observe a new snapshot, one
+reader validates and installs the refresh. Waiting readers can reuse it
+if their snapshots match. Readers with an already matching projection
+bypass that refresh lock.
 If a rollover cannot publish the new file, the query can still use
 its validated in-process projection.
 `packed_scan_publication_error()` reports the latest publication failure
@@ -654,6 +658,8 @@ workload with `--ordinary` and `--sqlite` for matched controls.
 The `sql_packed_mixed_bench` example compares one durable update followed
 by a verified prepared filter. It times the two operations separately and
 marks the samples that publish a new projection.
+Its `packed-concurrent` and `ordinary-concurrent` modes run four
+simultaneous filters after each committed batch.
 
 ## Error classes (`SqlError`)
 

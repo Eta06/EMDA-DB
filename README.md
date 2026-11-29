@@ -218,6 +218,8 @@ The [embedded packed SQL comparison](benchmarks/results/2026-11-29-sql-packed-ap
 measures the opt-in API against SQLite on warm macOS and cold and warm Raspberry Pi NVMe.
 The [durable update and packed rollover comparison](benchmarks/results/2026-11-29-sql-packed-mixed/README.md)
 measures verified update-and-filter pairs and the cost of publishing a new projection.
+The [four-reader packed comparison](benchmarks/results/2026-11-29-sql-packed-concurrent/README.md)
+measures shared refresh latency after durable batches and verifies concurrent snapshot behavior.
 The [join group-key comparison](benchmarks/results/2026-11-29-join-group-key-reuse/README.md)
 measures grouping after joins on both storage backends on macOS and Raspberry Pi.
 The [streamed aggregate join comparison](benchmarks/results/2026-11-29-streamed-aggregate-joins/README.md)
