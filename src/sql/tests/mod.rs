@@ -46,6 +46,17 @@ fn primary_key_encoding_preserves_total_order() {
 }
 
 #[test]
+fn integer_primary_key_encoding_matches_stored_hex_format() {
+    for position in 0..16 {
+        for digit in 0_u64..16 {
+            let ordered = 0xfedc_ba98_7654_3210 ^ (digit << (position * 4));
+            let value = (ordered ^ (i64::MIN as u64)) as i64;
+            assert_eq!(value::encode_i64_pk(value), format!("i:{ordered:016x}"));
+        }
+    }
+}
+
+#[test]
 fn exact_i64_f64_conversion_and_comparison_edge_cases() {
     assert!(value::exact_i64_to_f64(0).is_ok());
     assert!(value::exact_i64_to_f64(i64::MIN).is_ok());

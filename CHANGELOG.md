@@ -4,6 +4,7 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 ## [Unreleased]
 
+- Encode ordered integer SQL primary keys eight hex digits at a time.
 - Validate text slices during schema-guided SQL scans to avoid a separate
   whole-row UTF-8 pass.
 - Verify replication input digests during archive copy to save a read pass.
