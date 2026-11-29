@@ -248,5 +248,95 @@
   ],
   "base_revision": "297307e6",
   "case_count": 36,
-  "exact_pairs": 46251000
+  "exact_pairs": 46251000,
+  "paired_wins": [
+    {
+      "workload": "batch-1m",
+      "clients": 16,
+      "variant": "compact",
+      "rounds": 3,
+      "lower_than_control": {
+        "wall": 3,
+        "rss": 2,
+        "write_p99": 3
+      }
+    },
+    {
+      "workload": "batch-1m",
+      "clients": 16,
+      "variant": "boxed",
+      "rounds": 3,
+      "lower_than_control": {
+        "wall": 3,
+        "rss": 3,
+        "write_p99": 3
+      }
+    },
+    {
+      "workload": "batch-4m",
+      "clients": 16,
+      "variant": "compact",
+      "rounds": 3,
+      "lower_than_control": {
+        "wall": 2,
+        "rss": 3,
+        "write_p99": 2
+      }
+    },
+    {
+      "workload": "batch-4m",
+      "clients": 16,
+      "variant": "boxed",
+      "rounds": 3,
+      "lower_than_control": {
+        "wall": 3,
+        "rss": 3,
+        "write_p99": 0
+      }
+    },
+    {
+      "workload": "mixed",
+      "clients": 3,
+      "variant": "compact",
+      "rounds": 3,
+      "lower_than_control": {
+        "wall": 1,
+        "rss": 1,
+        "write_p99": 1
+      }
+    },
+    {
+      "workload": "mixed",
+      "clients": 3,
+      "variant": "boxed",
+      "rounds": 3,
+      "lower_than_control": {
+        "wall": 1,
+        "rss": 3,
+        "write_p99": 2
+      }
+    },
+    {
+      "workload": "mixed",
+      "clients": 16,
+      "variant": "compact",
+      "rounds": 3,
+      "lower_than_control": {
+        "wall": 1,
+        "rss": 3,
+        "write_p99": 1
+      }
+    },
+    {
+      "workload": "mixed",
+      "clients": 16,
+      "variant": "boxed",
+      "rounds": 3,
+      "lower_than_control": {
+        "wall": 1,
+        "rss": 3,
+        "write_p99": 1
+      }
+    }
+  ]
 }

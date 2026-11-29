@@ -40,6 +40,13 @@ the highest throughput and lowest write p99. At 16 clients in
 the short mixed workload, both candidates raised write p99.
 Candidate selection still requires the Pi 5 NVMe comparison.
 
+The paired rounds show where the result repeated. At 4,096,000
+keys the boxed index used less memory and finished faster in all
+three rounds, and its p99 was higher in all three. At 1,024,000
+keys it improved all three measures in every round. Both
+candidates had a lower 16-client mixed p99 in one of three
+rounds. The summary records paired results by workload.
+
 Each candidate passed 29 focused atomic batch, checkpoint view,
 preallocated log, and read-set transaction tests. Previous
 [macOS runs and Linux block replay](../2026-11-30-kv-boxed-index-smoke/README.md)
