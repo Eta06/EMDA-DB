@@ -14,11 +14,15 @@ beta="beta-$suffix"
 alpha_unit="$template@$alpha.service"
 beta_unit="$template@$beta.service"
 unit_file="/run/systemd/system/$template@.service"
+live_mount="/run/$template-live"
 cleanup() {
     sudo -n systemctl stop "$alpha_unit" "$beta_unit" || true
     sudo -n systemctl clean --what=state "$alpha_unit" "$beta_unit" || true
     sudo -n rm -f "$unit_file"
     sudo -n systemctl daemon-reload
+    if sudo -n test -d "$live_mount"; then
+        sudo -n rmdir -- "$live_mount"
+    fi
     sudo -n rm -rf -- "$scratch"
 }
 trap cleanup EXIT
@@ -27,7 +31,10 @@ sudo -n chmod 0755 "$scratch"
 sudo -n install -m 0755 "$binary" "$scratch/emda-server"
 sed -e "s|/usr/local/bin/emda-server|$scratch/emda-server|" \
     -e "s|/etc/emda/projects/|$scratch/|" \
+    -e "s|/run/emda-live|$live_mount|" \
     "$repo/deploy/systemd/emda-server@.service" | sudo -n tee "$unit_file" >/dev/null
+sed "s|/run/emda-live|$live_mount|" "$repo/deploy/systemd/emda-live.conf" \
+    | sudo -n systemd-tmpfiles --create -
 
 # Keep both stores and the generated TLS credentials in private directories.
 for project in "$alpha" "$beta"; do
@@ -36,13 +43,13 @@ for project in "$alpha" "$beta"; do
     sudo -n openssl req -x509 -newkey rsa:2048 -nodes -days 1 \
         -subj /CN=localhost -addext subjectAltName=DNS:localhost \
         -keyout "$scratch/$project/tls-key.pem" -out "$scratch/$project/tls-cert.pem" 2>/dev/null
-    sudo -n python3 - "$scratch" "$project" <<'PY'
+    sudo -n python3 - "$scratch" "$project" "$live_mount" <<'PY'
 import hashlib
 import json
 import os
 import pathlib
 import sys
-scratch, project = sys.argv[1:]
+scratch, project, live_mount = sys.argv[1:]
 test_token = bytes([1 if project.startswith("alpha-") else 2]) * 32
 config = {
     "bind": "127.0.0.1:0",
@@ -52,7 +59,7 @@ config = {
     "require_hybrid_kex": False,
     "max_connections": 8,
     "timeout_ms": 5000,
-    "credentials_file": "/run/emda-live/credentials.json",
+    "credentials_file": f"{live_mount}/credentials.json",
     "projects": [{
         "id": "app",
         "max_in_flight": 2,
@@ -175,19 +182,22 @@ beta_store="/var/lib/emda-$beta/stores/app/data/records.log"
 for tuple in     "$alpha_pid:$alpha_uid:$alpha_gid:$alpha_store:$beta_store:$alpha_unit:$beta_unit"     "$beta_pid:$beta_uid:$beta_gid:$beta_store:$alpha_store:$beta_unit:$alpha_unit"; do
     IFS=: read -r pid uid gid own neighbor own_unit neighbor_unit <<<"$tuple"
     runner=(sudo -n nsenter --mount="/proc/$pid/ns/mnt" -- setpriv
-        --reuid="$uid" --regid="$gid" --clear-groups /bin/test)
-    "${runner[@]}" -r "$own"
-    "${runner[@]}" -r /run/emda-live/credentials.json
-    if "${runner[@]}" -w /run/emda-live/credentials.json; then
+        --reuid="$uid" --regid="$gid" --clear-groups)
+    # Open the files so the kernel applies the same ACL checks as the server.
+    "${runner[@]}" /usr/bin/head -c 1 -- "$own" >/dev/null
+    "${runner[@]}" /usr/bin/head -c 1 -- "$live_mount/credentials.json" >/dev/null
+    if "${runner[@]}" /bin/test -w "$live_mount/credentials.json"; then
         echo "Project UID $uid can modify its operator-owned credentials" >&2
         exit 1
     fi
-    "${runner[@]}" -r "/run/credentials/$own_unit/tls-key.pem"
+    "${runner[@]}" /usr/bin/head -c 1 -- "/run/credentials/$own_unit/tls-key.pem" >/dev/null
+    "${runner[@]}" /usr/bin/head -c 1 -- "/run/credentials/$own_unit/server.json" >/dev/null
     for path in "$neighbor" "/run/credentials/$neighbor_unit/tls-key.pem" "/run/credentials/$neighbor_unit/server.json"; do
-        if "${runner[@]}" -r "$path"; then
+        if "${runner[@]}" /usr/bin/head -c 1 -- "$path" >/dev/null 2>&1; then
             echo "Project UID $uid can read another project's store or credentials" >&2
             exit 1
         fi
     done
 done
+sudo -n test ! -e "$live_mount/credentials.json"
 printf 'Verified project UIDs, access boundaries, cgroup limits and credential reload\n'

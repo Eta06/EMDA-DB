@@ -1002,7 +1002,9 @@ its `data` and `sql` stores before running jobs. Install the unit with
 the server template and keep the 32-byte archive key in the project's
 operator-owned `live/` directory as `archive.key`. Give it mode 0600
 and assign it to the project service UID. The service sees this
-directory through a read-only bind mount.
+directory through a read-only bind mount. Install the
+[shared mount point configuration](#linux-isolation-with-systemd)
+before starting maintenance jobs.
 
 Drain the project before capturing a consistent offline backup. Save
 the operator's maintenance request as `maintenance.json` alongside
@@ -1465,11 +1467,6 @@ in `/etc/emda/projects/example/`. Configure the following values in
 }
 ```
 
-```sh
-sudo systemctl daemon-reload
-sudo systemctl enable --now emda-server@example.service
-```
-
 For live credentials in this Linux deployment, put the operator-owned file at
 `/etc/emda/projects/example/live/credentials.json` and set `credentials_file` to
 `/run/emda-live/credentials.json`. The template mounts the `live/` directory
@@ -1477,6 +1474,21 @@ read-only in the project's mount namespace. Keep the project configuration
 directory root-only. Give the service read access to the mounted directory and
 digest file, and keep write access with the operator. Since the directory is
 mounted, atomic file replacements become visible at the same service path.
+
+Install the shared empty mount point before starting projects with live
+credentials. The tmpfiles configuration recreates it on subsequent boots
+and avoids a directory-creation race on systemd versions affected by
+[systemd issue 29690](https://github.com/systemd/systemd/issues/29690).
+
+```sh
+sudo install -m 0644 deploy/systemd/emda-live.conf /etc/tmpfiles.d/emda-live.conf
+sudo systemd-tmpfiles --create /etc/tmpfiles.d/emda-live.conf
+```
+
+```sh
+sudo systemctl daemon-reload
+sudo systemctl enable --now emda-server@example.service
+```
 
 With `--single-project`, relative TLS paths are resolved alongside
 `server.json`. The data root is relative to the service working directory.
