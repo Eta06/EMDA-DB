@@ -101,6 +101,44 @@ impl SqlStore {
         }
     }
 
+    /// Queues a packed rebuild for the next maintenance pass.
+    #[cfg(feature = "packed-sql")]
+    pub fn request_packed_rebuild(&self) {
+        self.cache
+            .packed_rebuild_pending
+            .store(true, std::sync::atomic::Ordering::Release);
+    }
+
+    /// Rebuilds a queued projection outside request handling.
+    ///
+    /// The caller runs at most one maintenance pass at a time per store.
+    #[cfg(feature = "packed-sql")]
+    pub fn rebuild_pending_packed_scan(
+        &self,
+        table: &str,
+        path: &std::path::Path,
+        key: [u8; 32],
+    ) -> Result<bool, SqlError> {
+        if !self
+            .cache
+            .packed_rebuild_pending
+            .swap(false, std::sync::atomic::Ordering::AcqRel)
+        {
+            return Ok(false);
+        }
+        let outcome = self
+            .database()
+            .enable_packed_scans_inner(table, path, key, true);
+        if matches!(&outcome, Err(SqlError::Conflict(_)))
+            || matches!(&outcome,
+                Err(SqlError::Io(error)) if error.kind() == std::io::ErrorKind::WouldBlock
+            )
+        {
+            self.request_packed_rebuild();
+        }
+        outcome
+    }
+
     /// Borrows the canonical store for operations such as backup and replication.
     pub fn store(&self) -> &crate::Store {
         &self.store
@@ -389,6 +427,17 @@ impl<'a> SqlDatabase<'a> {
         path: &std::path::Path,
         key: [u8; 32],
     ) -> Result<bool, SqlError> {
+        self.enable_packed_scans_inner(table, path, key, false)
+    }
+
+    #[cfg(feature = "packed-sql")]
+    fn enable_packed_scans_inner(
+        &self,
+        table: &str,
+        path: &std::path::Path,
+        key: [u8; 32],
+        retry_attach: bool,
+    ) -> Result<bool, SqlError> {
         let path = packed_file::managed_path(path).map_err(SqlError::Io)?;
         let loaded = packed_file::load_managed(&path, &key).map_err(SqlError::Io)?;
         let tag = if let Some((binding, scan, tag)) = loaded {
@@ -419,6 +468,12 @@ impl<'a> SqlDatabase<'a> {
             exec::attach_packed_file(tx, binding, scan, authority, &self.cache, None)
         })?;
         let Some(reusable) = reusable else {
+            if retry_attach {
+                return Err(SqlError::Io(std::io::Error::new(
+                    std::io::ErrorKind::WouldBlock,
+                    "published SQL projection awaits attachment",
+                )));
+            }
             return Ok(false);
         };
         *self.cache.reusable_scan.write() = Some(reusable);
@@ -483,8 +538,9 @@ impl<'a> SqlDatabase<'a> {
                 .inspect_projection_log(|log| packed_file::source_binding(log))
                 .map_err(exec::classify_io_error)?
                 .ok_or_else(|| {
-                    SqlError::Io(std::io::Error::other(
-                        "ordinary witnessed snapshot required",
+                    SqlError::Io(std::io::Error::new(
+                        std::io::ErrorKind::WouldBlock,
+                        "ordinary witnessed snapshot unavailable",
                     ))
                 })?;
             let scan = exec::build_packed_scan(tx, table, &self.limits, &self.cache)?;
@@ -759,9 +815,13 @@ mod packed_refresh_tests {
         use std::time::{Duration, Instant};
 
         let root = tempfile::tempdir().unwrap();
-        let store = Store::open(root.path().join("store")).unwrap();
         let path = root.path().join("events.pack");
-        let db = SqlDatabase::new(DocumentDatabase::new(&store));
+        let store = SqlStore::new(
+            Store::open(root.path().join("store")).unwrap(),
+            SqlLimits::default(),
+        )
+        .unwrap();
+        let db = store.database();
         db.execute(
             "CREATE TABLE events (id INTEGER PRIMARY KEY, n INTEGER NOT NULL)",
             &[],
@@ -809,6 +869,35 @@ mod packed_refresh_tests {
         read(2051);
         assert!(db.cache.reusable_scan.read().is_none());
         assert_eq!(std::fs::read(&path).unwrap(), artifact);
+
+        let lock = std::fs::File::open(root.path().join("events.pack.lock")).unwrap();
+        fs2::FileExt::lock_exclusive(&lock).unwrap();
+        assert!(matches!(
+            store.rebuild_pending_packed_scan("events", &path, [51; 32]),
+            Err(SqlError::Io(error)) if error.kind() == std::io::ErrorKind::WouldBlock
+        ));
+        drop(lock);
+        assert!(
+            store
+                .rebuild_pending_packed_scan("events", &path, [51; 32])
+                .unwrap()
+        );
+        assert_ne!(std::fs::read(&path).unwrap(), artifact);
+        assert!(
+            db.cache
+                .reusable_scan
+                .read()
+                .as_ref()
+                .unwrap()
+                .updates
+                .is_empty()
+        );
+        read(2051);
+        assert!(
+            !store
+                .rebuild_pending_packed_scan("events", &path, [51; 32])
+                .unwrap()
+        );
     }
 
     #[test]

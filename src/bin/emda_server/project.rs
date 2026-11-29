@@ -861,11 +861,15 @@ impl ProjectStorage {
         #[cfg(feature = "packed-sql")]
         if let Some(packed) = &self.packed_sql {
             let artifact = self.directory.join("sql").join(PACKED_SQL_FILE);
-            if let Err(error) =
-                sql.database()
-                    .attach_packed_scans(&packed.table, &artifact, *packed.key, deadline)
-            {
-                eprintln!("emda-server packed SQL attach failed: {error}");
+            match sql.database().attach_packed_scans(
+                &packed.table,
+                &artifact,
+                *packed.key,
+                deadline,
+            ) {
+                Ok(false) if artifact.is_file() => sql.request_packed_rebuild(),
+                Ok(_) => {}
+                Err(error) => eprintln!("emda-server packed SQL attach failed: {error}"),
             }
             check_wake_deadline(deadline)?;
         }
@@ -1459,6 +1463,38 @@ impl Project {
             let digest = receipt.body.checkpoint_sha256;
             Ok((receipt, digest))
         })
+    }
+
+    #[cfg(feature = "packed-sql")]
+    pub fn has_packed_maintenance(&self) -> bool {
+        self.storage.packed_sql.is_some()
+    }
+
+    #[cfg(feature = "packed-sql")]
+    pub fn maintain_packed_sql(&self) {
+        let Some(packed) = &self.storage.packed_sql else {
+            return;
+        };
+        let Some(stores) = self.replication_stores() else {
+            return;
+        };
+        let artifact = self.storage.directory.join("sql").join(PACKED_SQL_FILE);
+        if let Err(error) =
+            stores
+                .sql
+                .rebuild_pending_packed_scan(&packed.table, &artifact, *packed.key)
+        {
+            if !matches!(error, SqlError::Conflict(_))
+                && error
+                    .as_io_error()
+                    .is_none_or(|error| error.kind() != io::ErrorKind::WouldBlock)
+            {
+                eprintln!(
+                    "emda-server packed SQL maintenance failed for {}: {error}",
+                    self.id
+                );
+            }
+        }
     }
 
     pub fn reap_idle(&self, now: Instant) -> Option<Instant> {

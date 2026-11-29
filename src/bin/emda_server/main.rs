@@ -37,6 +37,23 @@ struct Server {
     timeout: Duration,
 }
 
+#[cfg(feature = "packed-sql")]
+struct PackedMaintenance {
+    stop: Arc<std::sync::atomic::AtomicBool>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+#[cfg(feature = "packed-sql")]
+impl Drop for PackedMaintenance {
+    fn drop(&mut self) {
+        self.stop.store(true, std::sync::atomic::Ordering::Release);
+        if let Some(thread) = self.thread.take() {
+            thread.thread().unpark();
+            let _ = thread.join();
+        }
+    }
+}
+
 enum Backend {
     Local(HostedProjects),
     Harbor(harbor_ingress::Ingress),
@@ -129,6 +146,49 @@ impl Server {
                 }
             })?;
         Ok(())
+    }
+
+    #[cfg(feature = "packed-sql")]
+    fn start_packed_maintenance(self: &Arc<Self>) -> io::Result<Option<PackedMaintenance>> {
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        let Backend::Local(hosted) = &self.backend else {
+            return Ok(None);
+        };
+        if !hosted
+            .projects
+            .values()
+            .any(project::Project::has_packed_maintenance)
+        {
+            return Ok(None);
+        }
+        let server = Arc::downgrade(self);
+        let stop = Arc::new(AtomicBool::new(false));
+        let stopping = Arc::clone(&stop);
+        let thread = std::thread::Builder::new()
+            .name("emda-packed".into())
+            .spawn(move || {
+                while !stopping.load(Ordering::Acquire) {
+                    let Some(server) = server.upgrade() else {
+                        break;
+                    };
+                    let Backend::Local(hosted) = &server.backend else {
+                        break;
+                    };
+                    for project in hosted.projects.values() {
+                        if stopping.load(Ordering::Acquire) {
+                            break;
+                        }
+                        project.maintain_packed_sql();
+                    }
+                    drop(server);
+                    std::thread::park_timeout(Duration::from_millis(250));
+                }
+            })?;
+        Ok(Some(PackedMaintenance {
+            stop,
+            thread: Some(thread),
+        }))
     }
 
     fn accept(self: &Arc<Self>, socket: TcpStream) -> io::Result<()> {
@@ -409,6 +469,8 @@ fn run_listener(
         .map(|config| replication::Listener::start(Arc::clone(&server), config))
         .transpose()?;
     server.start_idle_reaper()?;
+    #[cfg(feature = "packed-sql")]
+    let _packed_maintenance = server.start_packed_maintenance()?;
     notify_ready()?;
     println!("READY {}", listener.local_addr()?);
     io::stdout().flush()?;

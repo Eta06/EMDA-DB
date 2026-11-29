@@ -49,6 +49,8 @@ pub(crate) struct SqlCache {
     pub(super) reusable_scan: RwLock<Option<super::packed_scan::ReusableScan>>,
     #[cfg(feature = "packed-sql")]
     packed_refresh: parking_lot::Mutex<()>,
+    #[cfg(feature = "packed-sql")]
+    pub(super) packed_rebuild_pending: std::sync::atomic::AtomicBool,
     select_plans: RwLock<HashMap<(u64, u64), Arc<SelectPlan>>>,
     insert_plans: RwLock<HashMap<(u64, u64), Arc<BoundInsertPlan>>>,
     update_plans: RwLock<HashMap<(u64, u64), Arc<BoundUpdatePlan>>>,
@@ -68,6 +70,8 @@ impl SqlCache {
             reusable_scan: RwLock::new(None),
             #[cfg(feature = "packed-sql")]
             packed_refresh: parking_lot::Mutex::new(()),
+            #[cfg(feature = "packed-sql")]
+            packed_rebuild_pending: std::sync::atomic::AtomicBool::new(false),
             select_plans: RwLock::new(HashMap::new()),
             insert_plans: RwLock::new(HashMap::new()),
             update_plans: RwLock::new(HashMap::new()),
@@ -261,16 +265,17 @@ fn execute_with_packed_scan(
                     tx.packed_scan_deadline = deadline;
                 }
                 Refresh::Keep => drop(refresh_guard.take()),
-                Refresh::Discard => {}
+                Refresh::Discard | Refresh::Rollover => {}
             }
         }
         execute_statement_in_validated_tx(tx, stmt, params, limits, cache, false)
     });
     if result.is_ok() {
-        let (replacement, binding) = match refresh {
+        let (replacement, binding, rollover) = match refresh {
             Refresh::Keep => return result,
-            Refresh::Discard => (None, None),
-            Refresh::Apply(next, binding) => (Some(next), binding),
+            Refresh::Discard => (None, None, false),
+            Refresh::Rollover => (None, None, true),
+            Refresh::Apply(next, binding) => (Some(next), binding, false),
         };
         let installed = {
             let mut cached = cache.reusable_scan.write();
@@ -283,6 +288,11 @@ fn execute_with_packed_scan(
                 false
             }
         };
+        if installed && rollover {
+            cache
+                .packed_rebuild_pending
+                .store(true, std::sync::atomic::Ordering::Release);
+        }
         drop(refresh_guard.take());
         if installed && deadline.is_none() {
             if let (Some(binding), Some(next)) = (binding, replacement) {
@@ -6639,6 +6649,7 @@ pub(super) fn attach_packed_file(
 enum Refresh {
     Keep,
     Discard,
+    Rollover,
     Apply(
         super::packed_scan::ReusableScan,
         Option<super::packed_file::Binding>,
@@ -6673,7 +6684,7 @@ fn refresh_packed_scan(
     let changes = match changes {
         TailRefresh::Changes(changes) => changes,
         TailRefresh::Disable => return Ok(Refresh::Discard),
-        TailRefresh::Rebuild(_) if deadline.is_some() => return Ok(Refresh::Discard),
+        TailRefresh::Rebuild(_) if deadline.is_some() => return Ok(Refresh::Rollover),
         TailRefresh::Rebuild(tail) => {
             return rebuild_packed_scan(tx, prior, token, tail, None, limits, cache);
         }
@@ -6690,7 +6701,7 @@ fn refresh_packed_scan(
         let merged: Vec<_> = merged.into_iter().collect();
         if merged.len() > super::packed_file::MAX_UPDATES {
             if deadline.is_some() {
-                return Ok(Refresh::Discard);
+                return Ok(Refresh::Rollover);
             }
             return rebuild_packed_scan(
                 tx,

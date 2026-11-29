@@ -21,6 +21,115 @@ const EXPIRED: &str = "050505050505050505050505050505050505050505050505050505050
 
 #[cfg(feature = "packed-sql")]
 #[test]
+fn tls_packed_overlay_rolls_over_in_maintenance_and_reopens() {
+    use std::os::unix::fs::PermissionsExt;
+    use std::time::Instant;
+
+    let fixture = Fixture::new();
+    let config_path = fixture.dir.path().join("server.json");
+    let directory = fixture.dir.path().join("projects/alpha/sql");
+    let key_file = fixture.dir.path().join("packed.key");
+    fs::write(&key_file, [53; 32]).unwrap();
+    fs::set_permissions(&key_file, fs::Permissions::from_mode(0o600)).unwrap();
+    let mut config: Value = serde_json::from_slice(&fs::read(&config_path).unwrap()).unwrap();
+    config["projects"][0]["max_live_keys_per_store"] = json!(2048);
+    config["projects"][0]["sql_log_bytes"] = json!(1 << 20);
+    fs::write(&config_path, config.to_string()).unwrap();
+    let write = |server: &Running, statement: &str| {
+        let result = fixture.send(
+            server,
+            "alpha",
+            "admin",
+            ADMIN,
+            json!({"op":"sql", "statement":statement}),
+        );
+        assert_eq!(result["ok"], true, "{statement}: {result}");
+    };
+    {
+        let server = fixture.start();
+        write(
+            &server,
+            "CREATE TABLE events (id INTEGER PRIMARY KEY, n INTEGER NOT NULL)",
+        );
+        for start in (0..1025).step_by(64) {
+            let rows = (start..(start + 64).min(1025))
+                .map(|id| format!("({id},1)"))
+                .collect::<Vec<_>>()
+                .join(",");
+            write(&server, &format!("INSERT INTO events VALUES {rows}"));
+        }
+    }
+    let prepared = Command::new(env!("CARGO_BIN_EXE_emda-server"))
+        .arg("prepare-packed-sql")
+        .arg(&directory)
+        .arg("events")
+        .arg(&key_file)
+        .output()
+        .unwrap();
+    assert!(prepared.status.success(), "{prepared:?}");
+    let path = directory.join("packed.scan");
+    let previous = fs::read(&path).unwrap();
+    config["projects"][0]["packed_sql"] = json!({"table":"events","key_file":key_file});
+    config["projects"][0]["idle_timeout_ms"] = json!(500);
+    fs::write(config_path, config.to_string()).unwrap();
+    let read = |server: &Running, total| {
+        let result = fixture.send(
+            server,
+            "alpha",
+            "reader",
+            READER,
+            json!({"op":"sql_read","statement":"SELECT SUM(n) FROM events"}),
+        );
+        assert_eq!(result["result"]["rows"], json!([[total]]), "{result}");
+    };
+    let mut server = fixture.start();
+    read(&server, 1025);
+    for start in (0..1025).step_by(64) {
+        write(
+            &server,
+            &format!(
+                "UPDATE events SET n=2 WHERE id>={start} AND id<{}",
+                start + 64
+            ),
+        );
+        read(&server, 1025 + (start + 64).min(1025));
+    }
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let updated = loop {
+        let current = fs::read(&path).unwrap();
+        if current != previous {
+            break current;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "packed maintenance did not publish"
+        );
+        read(&server, 2050);
+        std::thread::sleep(Duration::from_millis(20));
+    };
+    read(&server, 2050);
+    wait_for_store_release(&directory.join("store.lock"));
+    let state = fixture.send(
+        &server,
+        "alpha",
+        "admin",
+        ADMIN,
+        json!({"op":"project_status"}),
+    );
+    assert_eq!(state["result"]["storage"], "closed");
+    read(&server, 2050);
+    let pid = rustix::process::Pid::from_raw(server.child.id() as i32).unwrap();
+    rustix::process::kill_process(pid, rustix::process::Signal::TERM).unwrap();
+    assert!(server.child.wait().unwrap().success());
+    drop(server);
+    let server = fixture.start();
+    read(&server, 2050);
+    read(&server, 2050);
+    assert_eq!(fs::read(&path).unwrap(), updated);
+}
+
+#[cfg(feature = "packed-sql")]
+#[test]
 fn tls_packed_projection_refreshes_writes_and_rejects_schema_changes() {
     use std::os::unix::fs::{FileExt, PermissionsExt};
 
