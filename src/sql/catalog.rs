@@ -410,7 +410,7 @@ pub(crate) fn remove_table(
     tx.delete_raw(&key).map_err(classify_io_error)
 }
 
-fn catalog_key(table_name: &str) -> Result<Vec<u8>, SqlError> {
+pub(super) fn catalog_key(table_name: &str) -> Result<Vec<u8>, SqlError> {
     if table_name.is_empty() || table_name.len() > MAX_SQL_IDENTIFIER_BYTES {
         return Err(SqlError::Bounds(format!(
             "table name must be 1..={MAX_SQL_IDENTIFIER_BYTES} UTF-8 bytes"

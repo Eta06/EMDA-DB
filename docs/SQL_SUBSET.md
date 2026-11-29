@@ -609,6 +609,44 @@ All bounds live in `SqlLimits` (implementing `Default`), configurable via `SqlDa
 
 Statements never silently truncate: exceeding any bound fails with `SqlError::Bounds` and commits nothing.
 
+## Opt-in packed scans
+
+Embedded applications can build with the Cargo feature `packed-sql` and
+enable one table projection per `SqlDatabase` handle. Use an ordinary
+witnessed plaintext `Store` and a table with a single `INTEGER` primary
+key and only non-null `INTEGER` or `BOOLEAN` columns.
+
+```rust,ignore
+let enabled = db.enable_packed_scans("events", &projection_path, projection_key)?;
+```
+
+Supply a dedicated path in an application-controlled directory and keep
+the independent 32-byte key outside that directory. The projection
+contains plaintext data. Use a separate artifact path for each store and
+table. Keep the same key to attach an existing artifact on reopen. A new
+path can be used to rebuild after restoring a different log history or
+changing the key.
+
+When activation returns `true`, eligible full-table autocommit SQL scans
+can read the packed representation. The log remains authoritative and
+the query validates its transaction before returning a result. Point and
+bounded range access still use their normal paths. Schema changes and
+suffixes beyond the verification bounds can invalidate the projection and
+return later reads to canonical scans. The embedded feature currently
+applies to logs up to 64 MiB at publication. The TLS service and explicit
+SQL transactions use canonical execution.
+
+Initial verification and rollover can perform synchronous I/O and
+increase individual query latency. If a rollover cannot publish the new
+file, the query can still use its validated in-memory projection.
+`packed_scan_publication_error()` reports the latest publication failure
+while that projection remains attached.
+
+The analytical benchmark's `--packed` mode uses this API and reports
+activation time and artifact size separately from warm query latency.
+Run the same generated workload with `--ordinary` and `--sqlite` for
+matched controls.
+
 ## Error classes (`SqlError`)
 
 - `Syntax { offset, message }`: lexical or grammar error with byte offset.

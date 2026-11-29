@@ -13,6 +13,10 @@ mod foreign_key;
 mod int_map;
 mod join;
 mod lexer;
+#[cfg(feature = "packed-sql")]
+mod packed_file;
+#[cfg(feature = "packed-sql")]
+pub(crate) mod packed_scan;
 mod parser;
 mod plan;
 mod subquery;
@@ -310,6 +314,91 @@ impl<'a> SqlDatabase<'a> {
         })
     }
 
+    /// Enables a persistent packed scan for one numeric table on this SQL handle.
+    ///
+    /// The caller supplies a separate 32-byte authentication key and owns the
+    /// projection path in a trusted directory. Use a different path for each
+    /// store. Existing artifacts must authenticate with that key. The feature
+    /// requires a witnessed plaintext ordinary store and a scalar integer
+    /// primary key with non-null integer or boolean columns.
+    ///
+    /// Autocommit SELECTs can reuse the file. Initial verification and
+    /// rollover perform synchronous I/O. A cache published by this
+    /// handle is rebuildable from the committed store.
+    #[cfg(feature = "packed-sql")]
+    pub fn enable_packed_scans(
+        &self,
+        table: &str,
+        path: &std::path::Path,
+        key: [u8; 32],
+    ) -> Result<bool, SqlError> {
+        let path = packed_file::managed_path(path).map_err(SqlError::Io)?;
+        let loaded = packed_file::load_managed(&path, &key).map_err(SqlError::Io)?;
+        let tag = if let Some((binding, scan, tag)) = loaded {
+            if !scan.applies_to(table) {
+                return Ok(false);
+            }
+            let authority =
+                std::sync::Arc::new(packed_file::Managed::new(path.clone(), key, Some(tag)));
+            if let Some(reusable) = exec::run_tx(&self.db, |tx| {
+                exec::attach_packed_file(tx, binding, scan, authority, &self.cache)
+            })? {
+                *self.cache.reusable_scan.write() = Some(reusable);
+                return Ok(true);
+            }
+            Some(tag)
+        } else {
+            None
+        };
+        let (binding, scan) = self.capture_packed_scan(table)?;
+        let authority = std::sync::Arc::new(packed_file::Managed::new(path, key, tag));
+        authority.publish(&binding, &scan).map_err(SqlError::Io)?;
+        let Some((binding, scan, _)) =
+            packed_file::load_managed(&authority.path, &key).map_err(SqlError::Io)?
+        else {
+            return Ok(false);
+        };
+        let reusable = exec::run_tx(&self.db, |tx| {
+            exec::attach_packed_file(tx, binding, scan, authority, &self.cache)
+        })?;
+        let Some(reusable) = reusable else {
+            return Ok(false);
+        };
+        *self.cache.reusable_scan.write() = Some(reusable);
+        Ok(true)
+    }
+
+    /// Reports the last rollover publication failure, if any.
+    #[cfg(feature = "packed-sql")]
+    pub fn packed_scan_publication_error(&self) -> Option<String> {
+        self.cache.reusable_scan.read().as_ref()?.managed.error()
+    }
+
+    #[cfg(feature = "packed-sql")]
+    fn capture_packed_scan(
+        &self,
+        table: &str,
+    ) -> Result<
+        (
+            packed_file::Binding,
+            std::sync::Arc<packed_scan::PackedScan>,
+        ),
+        SqlError,
+    > {
+        exec::run_tx(&self.db, |tx| {
+            let binding = tx
+                .inspect_projection_log(|log| packed_file::source_binding(log))
+                .map_err(exec::classify_io_error)?
+                .ok_or_else(|| {
+                    SqlError::Io(std::io::Error::other(
+                        "ordinary witnessed snapshot required",
+                    ))
+                })?;
+            let scan = exec::build_packed_scan(tx, table, &self.limits, &self.cache)?;
+            Ok((binding, scan))
+        })
+    }
+
     /// Executes a previously prepared [`SqlStatement`] in one atomic transaction.
     pub fn execute_prepared(
         &self,
@@ -541,5 +630,174 @@ impl<'a> SqlDatabase<'a> {
     ) -> Result<SqlOutcome, SqlError> {
         let stmt = self.prepare(sql)?;
         exec::execute_statement(&self.db, &stmt, params, &self.limits, &self.cache, true)
+    }
+}
+
+#[cfg(all(test, feature = "packed-sql"))]
+mod packed_refresh_tests {
+    use super::*;
+    use crate::Store;
+
+    #[test]
+    fn packed_filter_matches_canonical_rows_after_insert_update_and_delete() {
+        let root = tempfile::tempdir().unwrap();
+        let store = Store::open(root.path().join("store")).unwrap();
+        let db = SqlDatabase::new(DocumentDatabase::new(&store));
+        let canonical = SqlDatabase::new(DocumentDatabase::new(&store));
+        db.execute(
+            "CREATE TABLE events (id INTEGER PRIMARY KEY, n INTEGER NOT NULL, active BOOLEAN NOT NULL)",
+            &[],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO events VALUES (-2,512,TRUE), (0,511,TRUE), (1,600,FALSE)",
+            &[],
+        )
+        .unwrap();
+        assert!(
+            db.enable_packed_scans("events", &root.path().join("events.pack"), [51; 32])
+                .unwrap()
+        );
+
+        let filter = "SELECT COUNT(*), SUM(n) FROM events WHERE n >= ? AND active = TRUE";
+        let statement = db.prepare(filter).unwrap();
+        let params = [SqlValue::Integer(512)];
+        for mutation in [
+            "INSERT INTO events VALUES (-3,700,TRUE)",
+            "UPDATE events SET active=TRUE WHERE id=1",
+            "DELETE FROM events WHERE id=-2",
+        ] {
+            canonical.execute(mutation, &[]).unwrap();
+            assert_eq!(
+                db.execute_prepared(&statement, &params).unwrap(),
+                canonical.execute(filter, &params).unwrap(),
+            );
+        }
+    }
+
+    #[cfg(feature = "encrypted-backup")]
+    #[test]
+    fn encrypted_store_cannot_publish_a_plaintext_projection() {
+        let root = tempfile::tempdir().unwrap();
+        let store = Store::open_encrypted_with_limits(
+            root.path().join("store"),
+            &[41; 32],
+            Default::default(),
+        )
+        .unwrap();
+        let db = SqlDatabase::new(DocumentDatabase::new(&store));
+        db.execute(
+            "CREATE TABLE events (id INTEGER PRIMARY KEY, n INTEGER NOT NULL)",
+            &[],
+        )
+        .unwrap();
+        db.execute("INSERT INTO events VALUES (1,17)", &[]).unwrap();
+        let projection = root.path().join("events.pack");
+        assert!(matches!(
+            db.enable_packed_scans("events", &projection, [51; 32]),
+            Err(SqlError::Io(error)) if error.kind() == std::io::ErrorKind::InvalidInput
+        ));
+        assert!(!projection.exists());
+        assert!(!root.path().join("events.pack.lock").exists());
+        assert_eq!(sum(&db, "n"), 17);
+    }
+
+    #[test]
+    fn managed_rollover_survives_reopen_and_reuses_the_new_authenticated_file() {
+        let root = tempfile::tempdir().unwrap();
+        let source = root.path().join("store");
+        let path = root.path().join("events.pack");
+        let key = [51; 32];
+        let bytes = {
+            let store = Store::open(&source).unwrap();
+            let db = SqlDatabase::new(DocumentDatabase::new(&store));
+            db.execute(
+                "CREATE TABLE events (id INTEGER PRIMARY KEY, n INTEGER NOT NULL)",
+                &[],
+            )
+            .unwrap();
+            for start in (0..1026).step_by(200) {
+                let rows = (start..(start + 200).min(1026))
+                    .map(|id| format!("({id},1)"))
+                    .collect::<Vec<_>>()
+                    .join(",");
+                db.execute(&format!("INSERT INTO events VALUES {rows}"), &[])
+                    .unwrap();
+            }
+            assert!(db.enable_packed_scans("events", &path, key).unwrap());
+            let initial = std::fs::read(&path).unwrap();
+            db.execute("UPDATE events SET n=2 WHERE id<1024", &[])
+                .unwrap();
+            assert_eq!(sum(&db, "n"), 2050);
+            db.execute("UPDATE events SET n=3 WHERE id=1024", &[])
+                .unwrap();
+            assert_eq!(sum(&db, "n"), 2052);
+            assert!(db.packed_scan_publication_error().is_none());
+            let updated = std::fs::read(&path).unwrap();
+            assert_ne!(updated, initial);
+            db.execute("UPDATE events SET n=4 WHERE id=1025", &[])
+                .unwrap();
+            updated
+        };
+        let child = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "sql::packed_refresh_tests::managed_startup_child",
+                "--nocapture",
+            ])
+            .env("EMDA_MANAGED_STARTUP_ROOT", root.path())
+            .output()
+            .unwrap();
+        assert!(
+            child.status.success(),
+            "{}
+{}",
+            String::from_utf8_lossy(&child.stdout),
+            String::from_utf8_lossy(&child.stderr)
+        );
+        assert!(String::from_utf8_lossy(&child.stdout).contains("managed SQL projection attached"));
+        assert_eq!(std::fs::read(&path).unwrap(), bytes);
+        let store = Store::open(&source).unwrap();
+        let db = SqlDatabase::new(DocumentDatabase::new(&store));
+        assert!(db.enable_packed_scans("events", &path, key).unwrap());
+        assert_eq!(sum(&db, "n"), 2055);
+        assert_eq!(std::fs::read(&path).unwrap(), bytes);
+
+        let lock = std::fs::File::open(root.path().join("events.pack.lock")).unwrap();
+        fs2::FileExt::lock_exclusive(&lock).unwrap();
+        db.execute("UPDATE events SET n=3 WHERE id<1024", &[])
+            .unwrap();
+        assert_eq!(sum(&db, "n"), 3079);
+        assert!(db.packed_scan_publication_error().is_some());
+        assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    }
+
+    #[test]
+    fn managed_startup_child() {
+        let Some(root) = std::env::var_os("EMDA_MANAGED_STARTUP_ROOT") else {
+            return;
+        };
+        let root = std::path::PathBuf::from(root);
+        let store = Store::open(root.join("store")).unwrap();
+        let db = SqlDatabase::new(DocumentDatabase::new(&store));
+        assert!(
+            db.enable_packed_scans("events", &root.join("events.pack"), [51; 32])
+                .unwrap()
+        );
+        assert_eq!(sum(&db, "n"), 2055);
+        println!("managed SQL projection attached");
+    }
+
+    fn sum(db: &SqlDatabase<'_>, field: &str) -> i64 {
+        let SqlOutcome::Rows { rows, .. } = db
+            .execute(&format!("SELECT SUM({field}) FROM events"), &[])
+            .unwrap()
+        else {
+            panic!("expected rows")
+        };
+        let [SqlValue::Integer(value)] = rows[0].as_slice() else {
+            panic!("expected integer")
+        };
+        *value
     }
 }

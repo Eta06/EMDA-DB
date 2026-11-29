@@ -1571,6 +1571,11 @@ impl Log {
         Ok(())
     }
 
+    #[cfg(feature = "packed-sql")]
+    pub(crate) fn plaintext_projection_allowed(&self) -> bool {
+        !self.file.is_encrypted()
+    }
+
     pub(crate) fn is_legacy(&self) -> bool {
         self.log_id.is_none()
     }

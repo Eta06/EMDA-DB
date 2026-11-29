@@ -152,6 +152,61 @@ fn validate(
 }
 
 impl Transaction<'_> {
+    #[cfg(feature = "packed-sql")]
+    pub(crate) fn packed_snapshot_token(&self) -> (u64, Option<crate::log::GenerationId>) {
+        (self.snapshot.generation, self.snapshot.log_generation)
+    }
+
+    #[cfg(feature = "packed-sql")]
+    pub(crate) fn inspect_projection_log<T>(
+        &self,
+        inspect: impl FnOnce(&Arc<crate::log::Log>) -> io::Result<T>,
+    ) -> io::Result<Option<T>> {
+        let store = self.snapshot.borrowed_store();
+        let _writer = match store.writes.try_write_for(std::time::Duration::ZERO) {
+            Ok(guard) => guard,
+            Err(std::sync::TryLockError::WouldBlock) => return Ok(None),
+            Err(std::sync::TryLockError::Poisoned(_)) => {
+                return Err(io::Error::other("write barrier poisoned"));
+            }
+        };
+        let current = store.read()?;
+        if store.commits.failed() {
+            return Err(super::uncertain_error());
+        }
+        if self.packed_snapshot_token() != (current.generation, current.log_generation)
+            || current.log_generation.is_none()
+            || !self.staged.is_empty()
+        {
+            return Ok(None);
+        }
+        let log = current.log.as_ref().expect("active log");
+        log.verify_witness()?;
+        inspect(log).map(Some)
+    }
+
+    #[cfg(feature = "packed-sql")]
+    pub(crate) fn observe_packed_range(
+        &self,
+        token: (u64, Option<crate::log::GenerationId>),
+        after: &[u8],
+        before: &[u8],
+    ) -> io::Result<bool> {
+        if token != self.packed_snapshot_token() || !self.staged.is_empty() {
+            return Ok(false);
+        }
+        let Some(read_set) = &self.read_set else {
+            return Ok(false);
+        };
+        crate::cancellation::check(self.cancellation.as_ref())?;
+        let _snapshot = self.snapshot.read_index()?;
+        read_set
+            .lock()
+            .map_err(|_| io::Error::other("transaction read set poisoned"))?
+            .range(Some(after), Some(before))?;
+        Ok(true)
+    }
+
     fn validate_against(&self, current: &Inner) -> Result<(), TimedTransactionError> {
         validate(&self.snapshot, &self.read_set, current)
     }

@@ -27,11 +27,19 @@ fn main() {
             Some("--ordinary" | "--checkpoint" | "--sqlite") if backend.is_none() => {
                 backend = arg.into_string().ok();
             }
+            #[cfg(feature = "packed-sql")]
+            Some("--packed") if backend.is_none() => {
+                backend = arg.into_string().ok();
+            }
             _ => panic!("unexpected benchmark argument: {arg:?}"),
         }
     }
     #[cfg(not(target_os = "linux"))]
     assert!(!compare_log_cache, "log cache comparison requires Linux");
+    assert!(
+        !compare_log_cache || backend.as_deref() != Some("--packed"),
+        "packed scans use a materialized projection; report activation and warm queries separately"
+    );
     let workload: Workload =
         serde_json::from_reader(std::fs::File::open(manifest).unwrap()).unwrap();
     assert!((1..=50_000).contains(&workload.rows) && (1..=100).contains(&workload.samples));
@@ -73,6 +81,23 @@ fn main() {
     db.execute(&format!("INSERT INTO kinds VALUES {kinds}"), &[])
         .unwrap();
     let seed_ms = seed.elapsed().as_secs_f64() * 1000.0;
+    #[cfg(feature = "packed-sql")]
+    if backend.as_deref() == Some("--packed") {
+        let projection = root.path().join("events.pack");
+        let start = Instant::now();
+        // A fixed key is sufficient for this disposable benchmark fixture.
+        assert!(
+            db.enable_packed_scans("events", &projection, [51; 32])
+                .unwrap()
+        );
+        let activation_ms = start.elapsed().as_secs_f64() * 1000.0;
+        println!(
+            "{}",
+            json!({"packed_activation_ms": activation_ms, "packed_file_bytes": projection.metadata().unwrap().len()})
+        );
+        measure(&db, &workload, "emda-packed", seed_ms, None);
+        return;
+    }
     let log = compare_log_cache.then(|| {
         let file = File::open(path.join("records.log")).unwrap();
         file.sync_all().unwrap();

@@ -81,6 +81,10 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
   truncating. On the ordinary `Store` a transaction snapshot holds at most
   16,384 keys, which limits SQL table size there; `CheckpointStore` does
   not have that limit.
+- **Opt-in embedded SQL scans.** Build with `packed-sql` and call
+  `SqlDatabase::enable_packed_scans` to reuse an authenticated, rebuildable
+  projection for eligible numeric tables on an ordinary plaintext store.
+  [Setup and limitations](docs/SQL_SUBSET.md#opt-in-packed-scans).
 - **Recovery and maintenance.** Checksummed logs, commit witnesses, verified
   backup and restore, checkpoint-backed stores, and retained storage with
   quota-aware rotation. The [storage contract](docs/STORAGE_TRANSACTION_CONTRACT.md)

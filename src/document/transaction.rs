@@ -131,6 +131,8 @@ fn write_limit_exceeded() -> io::Error {
 /// callback handles the error. Callback errors also discard all staged changes.
 pub struct DocumentTransaction<'a, 'store> {
     backend: BackendTransaction<'a, 'store>,
+    #[cfg(feature = "packed-sql")]
+    pub(crate) reusable_scan: Option<crate::sql::packed_scan::ReusableScan>,
     failed: bool,
     read_budget: Option<Mutex<ReadBudget>>,
     write_budget: Option<WriteBudget>,
@@ -141,6 +143,54 @@ pub struct DocumentTransaction<'a, 'store> {
 }
 
 impl<'a, 'store> DocumentTransaction<'a, 'store> {
+    #[cfg(feature = "packed-sql")]
+    pub(crate) fn packed_snapshot_token(&self) -> Option<(u64, Option<crate::log::GenerationId>)> {
+        match &self.backend {
+            BackendTransaction::Ordinary(tx) => Some(tx.packed_snapshot_token()),
+            _ => None,
+        }
+    }
+
+    #[cfg(feature = "packed-sql")]
+    pub(crate) fn inspect_projection_log<T>(
+        &self,
+        inspect: impl FnOnce(&Arc<crate::log::Log>) -> io::Result<T>,
+    ) -> io::Result<Option<T>> {
+        match &self.backend {
+            BackendTransaction::Ordinary(tx) => tx.inspect_projection_log(inspect),
+            _ => Ok(None),
+        }
+    }
+
+    #[cfg(feature = "packed-sql")]
+    pub(crate) fn projection_keys(collection: &str) -> io::Result<(Vec<u8>, Vec<u8>)> {
+        Ok((
+            key::collection(b'D', collection)?,
+            key::collection(b'M', collection)?,
+        ))
+    }
+
+    #[cfg(feature = "packed-sql")]
+    pub(crate) fn observe_reusable_scan(
+        &self,
+        collection: &str,
+    ) -> io::Result<Option<&crate::sql::packed_scan::ReusableScan>> {
+        let Some(cached) = &self.reusable_scan else {
+            return Ok(None);
+        };
+        if !cached.scan.applies_to(collection) || self.read_budget.is_some() {
+            return Ok(None);
+        }
+        let BackendTransaction::Ordinary(tx) = &self.backend else {
+            return Ok(None);
+        };
+        let after = key::collection(b'D', collection)?;
+        let before = key::end(&after);
+        Ok(tx
+            .observe_packed_range(cached.token, &after, &before)?
+            .then_some(cached))
+    }
+
     /// The logical work this request has admitted so far. Call it at the
     /// end of a callback to account for the whole request.
     pub fn request_usage(&self) -> DocumentRequestUsage {
@@ -188,6 +238,8 @@ impl<'a, 'store> DocumentTransaction<'a, 'store> {
     fn with_backend(backend: BackendTransaction<'a, 'store>) -> Self {
         Self {
             backend,
+            #[cfg(feature = "packed-sql")]
+            reusable_scan: None,
             failed: false,
             read_budget: None,
             write_budget: None,

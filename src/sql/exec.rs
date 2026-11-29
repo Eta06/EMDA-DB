@@ -45,6 +45,8 @@ type DeletePlanMap = RwLock<HashMap<(u64, u64), Arc<BoundDeletePlan>>>;
 pub(crate) struct SqlCache {
     tables: TableCache,
     stmts: RwLock<HashMap<String, Arc<SqlStatement>>>,
+    #[cfg(feature = "packed-sql")]
+    pub(super) reusable_scan: RwLock<Option<super::packed_scan::ReusableScan>>,
     select_plans: RwLock<HashMap<(u64, u64), Arc<SelectPlan>>>,
     insert_plans: RwLock<HashMap<(u64, u64), Arc<BoundInsertPlan>>>,
     update_plans: RwLock<HashMap<(u64, u64), Arc<BoundUpdatePlan>>>,
@@ -60,6 +62,8 @@ impl SqlCache {
         Self {
             tables: TableCache::new(),
             stmts: RwLock::new(HashMap::new()),
+            #[cfg(feature = "packed-sql")]
+            reusable_scan: RwLock::new(None),
             select_plans: RwLock::new(HashMap::new()),
             insert_plans: RwLock::new(HashMap::new()),
             update_plans: RwLock::new(HashMap::new()),
@@ -155,9 +159,70 @@ pub(crate) fn execute_statement(
         _ => {}
     }
 
+    #[cfg(feature = "packed-sql")]
+    if !force_full_scan {
+        if let Statement::Select(select) = &stmt.inner {
+            let prior = cache
+                .reusable_scan
+                .read()
+                .clone()
+                .filter(|prior| prior.scan.applies_to(&select.table));
+            if let Some(prior) = prior {
+                return execute_with_packed_scan(db, stmt, params, limits, cache, prior);
+            }
+        }
+    }
+
     run_tx(db, |tx| {
         execute_statement_in_validated_tx(tx, stmt, params, limits, cache, force_full_scan)
     })
+}
+
+#[cfg(feature = "packed-sql")]
+fn execute_with_packed_scan(
+    db: &DocumentDatabase<'_>,
+    stmt: &SqlStatement,
+    params: &[SqlValue],
+    limits: &SqlLimits,
+    cache: &SqlCache,
+    prior: super::packed_scan::ReusableScan,
+) -> Result<SqlOutcome, SqlError> {
+    let mut refresh = Refresh::Keep;
+    let result = run_tx(db, |tx| {
+        if tx.packed_snapshot_token() == Some(prior.token) {
+            tx.reusable_scan = Some(prior.clone());
+        } else {
+            refresh = refresh_packed_scan(tx, &prior, limits, cache)?;
+            if let Refresh::Apply(next, _) = &refresh {
+                tx.reusable_scan = Some(next.clone());
+            }
+        }
+        execute_statement_in_validated_tx(tx, stmt, params, limits, cache, false)
+    });
+    if result.is_ok() {
+        let (replacement, binding) = match refresh {
+            Refresh::Keep => return result,
+            Refresh::Discard => (None, None),
+            Refresh::Apply(next, binding) => (Some(next), binding),
+        };
+        let installed = {
+            let mut cached = cache.reusable_scan.write();
+            if cached.as_ref().is_some_and(|current| {
+                current.token == prior.token && Arc::ptr_eq(&current.scan, &prior.scan)
+            }) {
+                *cached = replacement.clone();
+                true
+            } else {
+                false
+            }
+        };
+        if installed {
+            if let (Some(binding), Some(next)) = (binding, replacement) {
+                let _ = next.managed.publish(&binding, &next.scan);
+            }
+        }
+    }
+    result
 }
 
 pub(crate) fn execute_statement_in_tx(
@@ -6469,6 +6534,232 @@ fn verify_slot_pk(
     })
 }
 
+#[cfg(feature = "packed-sql")]
+pub(super) fn attach_packed_file(
+    tx: &DocumentTransaction<'_, '_>,
+    binding: super::packed_file::Binding,
+    scan: super::packed_scan::PackedScan,
+    managed: Arc<super::packed_file::Managed>,
+    cache: &SqlCache,
+) -> Result<Option<super::packed_scan::ReusableScan>, SqlError> {
+    let Some(token) = tx.packed_snapshot_token() else {
+        return Ok(None);
+    };
+    let keys = projection_keys(&scan.table)?;
+    let Some(Some(changes)) = tx
+        .inspect_projection_log(|log| super::packed_file::changes(log, binding, &keys))
+        .map_err(classify_io_error)?
+    else {
+        return Ok(None);
+    };
+    let Some(updates) = read_packed_updates(tx, &scan.table, changes.ids, cache)? else {
+        return Ok(None);
+    };
+    Ok(Some(super::packed_scan::ReusableScan {
+        token,
+        scan: Arc::new(scan),
+        updates: Arc::new(updates),
+        tail: changes.tail,
+        managed,
+    }))
+}
+
+// Keep the short-lived refresh result on the stack without a heap allocation.
+#[cfg(feature = "packed-sql")]
+#[allow(clippy::large_enum_variant)]
+enum Refresh {
+    Keep,
+    Discard,
+    Apply(
+        super::packed_scan::ReusableScan,
+        Option<super::packed_file::Binding>,
+    ),
+}
+
+#[cfg(feature = "packed-sql")]
+fn refresh_packed_scan(
+    tx: &mut DocumentTransaction<'_, '_>,
+    prior: &super::packed_scan::ReusableScan,
+    limits: &SqlLimits,
+    cache: &SqlCache,
+) -> Result<Refresh, SqlError> {
+    let Some(token) = tx.packed_snapshot_token() else {
+        return Ok(Refresh::Keep);
+    };
+    // A query that pinned an older snapshot must not replace a fresher cache.
+    if token.0 < prior.token.0 {
+        return Ok(Refresh::Keep);
+    }
+    let keys = projection_keys(&prior.scan.table)?;
+    let Some(changes) = tx
+        .inspect_projection_log(|log| super::packed_file::refresh(log, &prior.tail, &keys))
+        .map_err(classify_io_error)?
+    else {
+        return Ok(Refresh::Keep);
+    };
+    use super::packed_file::TailRefresh;
+    let changes = match changes {
+        TailRefresh::Changes(changes) => changes,
+        TailRefresh::Disable => return Ok(Refresh::Discard),
+        TailRefresh::Rebuild(tail) => {
+            return rebuild_packed_scan(tx, prior, token, tail, limits, cache);
+        }
+    };
+    let updates = if changes.ids.is_empty() {
+        Arc::clone(&prior.updates)
+    } else {
+        let Some(next) = read_packed_updates(tx, &prior.scan.table, changes.ids, cache)? else {
+            return Ok(Refresh::Discard);
+        };
+        let mut merged: std::collections::BTreeMap<_, _> = prior.updates.iter().cloned().collect();
+        merged.extend(next);
+        if merged.len() > super::packed_file::MAX_UPDATES {
+            return rebuild_packed_scan(tx, prior, token, changes.tail, limits, cache);
+        }
+        Arc::new(merged.into_iter().collect())
+    };
+    Ok(Refresh::Apply(
+        super::packed_scan::ReusableScan {
+            token,
+            scan: Arc::clone(&prior.scan),
+            updates,
+            tail: changes.tail,
+            managed: Arc::clone(&prior.managed),
+        },
+        None,
+    ))
+}
+
+#[cfg(feature = "packed-sql")]
+fn rebuild_packed_scan(
+    tx: &mut DocumentTransaction<'_, '_>,
+    prior: &super::packed_scan::ReusableScan,
+    token: (u64, Option<crate::log::GenerationId>),
+    tail: super::packed_file::VerifiedTail,
+    limits: &SqlLimits,
+    cache: &SqlCache,
+) -> Result<Refresh, SqlError> {
+    let binding = tail.binding();
+    match build_packed_scan(tx, &prior.scan.table, limits, cache) {
+        Ok(scan) => Ok(Refresh::Apply(
+            super::packed_scan::ReusableScan {
+                token,
+                scan,
+                updates: Arc::new(Vec::new()),
+                tail,
+                managed: Arc::clone(&prior.managed),
+            },
+            binding,
+        )),
+        Err(SqlError::Bounds(_) | SqlError::Unsupported { .. }) => Ok(Refresh::Discard),
+        Err(error) => Err(error),
+    }
+}
+
+#[cfg(feature = "packed-sql")]
+fn projection_keys(table: &str) -> Result<super::packed_file::ProjectionKeys, SqlError> {
+    let (prefix, metadata) =
+        DocumentTransaction::projection_keys(table).map_err(classify_io_error)?;
+    Ok(super::packed_file::ProjectionKeys {
+        prefix,
+        metadata,
+        catalog: catalog::catalog_key(table)?,
+    })
+}
+
+#[cfg(feature = "packed-sql")]
+fn read_packed_updates(
+    tx: &DocumentTransaction<'_, '_>,
+    table_name: &str,
+    ids: std::collections::BTreeSet<String>,
+    cache: &SqlCache,
+) -> Result<Option<Vec<super::packed_scan::PackedUpdate>>, SqlError> {
+    if ids.is_empty() {
+        return Ok(Some(Vec::new()));
+    }
+    let table = catalog::load_table_cached(tx, table_name, cache.tables())?;
+    let mut updates = Vec::with_capacity(ids.len());
+    for id in ids {
+        let Some(bits) = id
+            .strip_prefix("i:")
+            .filter(|hex| hex.len() == 16)
+            .and_then(|hex| u64::from_str_radix(hex, 16).ok())
+        else {
+            return Ok(None);
+        };
+        let key = (bits ^ (i64::MIN as u64)) as i64;
+        let mut canonical_id = [0; 18];
+        encode_i64_pk_bytes(key, &mut canonical_id);
+        if canonical_id != id.as_bytes() {
+            return Ok(None);
+        }
+        let row = tx
+            .get(table_name, &id)
+            .map_err(classify_io_error)?
+            .map(|row| {
+                let obj = doc_into_object(row)?;
+                let pk = verify_doc_pk_id(&table.def, &id, &obj)?;
+                table
+                    .def
+                    .columns
+                    .iter()
+                    .enumerate()
+                    .map(|(index, _)| {
+                        match decode_col_with_pk(RowRef::Map(&obj), &table.def, index, pk)? {
+                            SqlValueRef::Integer(value) => Ok(FlatScalar::Int(value)),
+                            SqlValueRef::Boolean(value) => Ok(FlatScalar::Bool(value)),
+                            _ => Err(SqlError::Io(io::Error::new(
+                                io::ErrorKind::InvalidData,
+                                "invalid packed update column",
+                            ))),
+                        }
+                    })
+                    .collect::<Result<Vec<_>, _>>()
+            })
+            .transpose()?;
+        updates.push((key, row));
+    }
+    // Integer document IDs encode signed numeric order in fixed-width hex.
+    Ok(Some(updates))
+}
+
+#[cfg(feature = "packed-sql")]
+pub(super) fn build_packed_scan(
+    tx: &DocumentTransaction<'_, '_>,
+    table: &str,
+    limits: &SqlLimits,
+    cache: &SqlCache,
+) -> Result<Arc<super::packed_scan::PackedScan>, SqlError> {
+    let table = catalog::load_table_cached(tx, table, cache.tables())?;
+    let mut builder = super::packed_scan::Builder::new(&table.def)?;
+    scan_range_rows_ref(
+        tx,
+        &table.def,
+        None,
+        &[],
+        limits,
+        None,
+        None,
+        &UpperBound::Unbounded,
+        None,
+        None,
+        |_, pk, row| {
+            builder.push(
+                |index| match decode_col_with_pk(row, &table.def, index, pk)? {
+                    SqlValueRef::Integer(value) => Ok(value),
+                    SqlValueRef::Boolean(value) => Ok(i64::from(value)),
+                    _ => Err(SqlError::Io(io::Error::new(
+                        io::ErrorKind::InvalidData,
+                        "invalid packed scan source column",
+                    ))),
+                },
+            )?;
+            Ok(ControlFlow::Continue(()))
+        },
+    )?;
+    Ok(Arc::new(builder.finish()?))
+}
+
 /// Reads rows of a primary-key range in place, page by page. `on_match` runs
 /// while the page is read from the store, so it must not use `tx`; callers
 /// collect what they need and act after the scan.
@@ -6486,10 +6777,51 @@ fn scan_range_rows_ref(
     mut stream_cap: Option<usize>,
     mut on_match: impl FnMut(&str, Option<i64>, RowRef<'_>) -> Result<ControlFlow<()>, SqlError>,
 ) -> Result<(), SqlError> {
+    let flat_filter = filter.and_then(|expr| FlatFilter::compile(expr, table, params));
+    #[cfg(feature = "packed-sql")]
+    if after_id.is_none() && matches!(upper, UpperBound::Unbounded) && max_exact_rows.is_none() {
+        if let Some(scan) = tx
+            .observe_reusable_scan(&table.name)
+            .map_err(classify_io_error)?
+        {
+            let mut visited = 0;
+            let visit = |slots: &[FlatScalar<'_>]| {
+                if stream_cap == Some(0) {
+                    return Ok(ControlFlow::Break(()));
+                }
+                if visited == limits.max_visited_rows {
+                    return Err(SqlError::Bounds(format!(
+                        "visited row count exceeds max_visited_rows ({})",
+                        limits.max_visited_rows
+                    )));
+                }
+                visited += 1;
+                if !slots_match_filter(table, filter, flat_filter.as_ref(), params, slots)? {
+                    return Ok(ControlFlow::Continue(()));
+                }
+                let FlatScalar::Int(pk) = slots[table.primary_key_index] else {
+                    unreachable!("checked packed INTEGER primary key");
+                };
+                // Capture verified the row's original key. The checked block
+                // retains that value, so only reconstruct the ID for a match.
+                let mut id = [0; 18];
+                encode_i64_pk_bytes(pk, &mut id);
+                let id =
+                    crate::document::flat::fast_utf8(&id).expect("encoded integer pk is ASCII");
+                if let Some(cap) = &mut stream_cap {
+                    *cap -= 1;
+                }
+                on_match(id, Some(pk), RowRef::Slots(slots))
+            };
+            let result = scan.visit(table, visit);
+            subquery::record_visited_rows(visited);
+            return result;
+        }
+    }
     let meta = tx
         .load_collection_meta(&table.name)
         .map_err(classify_io_error)?;
-    let flat_filter = filter.and_then(|expr| FlatFilter::compile(expr, table, params));
+
     let mut visited = 0usize;
     let mut row_layout: Option<Option<FlatRowLayout>> = None;
     let mut flat_layout: Option<Option<FlatLayout>> = None;
@@ -6703,6 +7035,23 @@ fn scan_row(
 }
 
 #[inline(always)]
+fn slots_match_filter(
+    table: &TableDef,
+    filter: Option<&BoundExpr>,
+    flat_filter: Option<&FlatFilter>,
+    params: &[SqlValue],
+    slots: &[FlatScalar<'_>],
+) -> Result<bool, SqlError> {
+    if let Some(fast) = flat_filter {
+        Ok(fast.matches(slots))
+    } else if let Some(expr) = filter {
+        eval_where_slots(expr, table, slots, params)
+    } else {
+        Ok(true)
+    }
+}
+
+#[inline(always)]
 #[allow(clippy::too_many_arguments)]
 fn scan_slot_row(
     table: &TableDef,
@@ -6718,13 +7067,7 @@ fn scan_slot_row(
 ) -> Result<bool, SqlError> {
     let verified_pk = verify_slot_pk(table, id, slots)?;
     *subquery_visited += 1;
-    let matched = if let Some(fast) = flat_filter {
-        fast.matches(slots)
-    } else if let Some(expr) = filter {
-        eval_where_slots(expr, table, slots, params)?
-    } else {
-        true
-    };
+    let matched = slots_match_filter(table, filter, flat_filter, params, slots)?;
     let flow = if matched {
         if let Some(cap) = stream_cap {
             *cap = cap.saturating_sub(1);
