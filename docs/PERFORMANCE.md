@@ -231,6 +231,51 @@ showed more retries and much higher tail latency in EMDA and PostgreSQL.
   and verified all 99 expected records on a separate Linux host.
   [Restore test](../benchmarks/results/2026-11-26-offhost-store-backup-restore/README.md)
 
+## Durable KV against version-pinned engines
+
+The short mixed fixture on Pi 5 NVMe writes one distinct key and reads
+it back immediately, 1,000 times per client. EMDA, SQLite 3.54.1 and
+LMDB 1.0.2 ran embedded. Redis 8.12.0 used loopback TCP with AOF and
+`appendfsync=always`. The preallocated EMDA candidate waited for both
+independent file syncs. SQLite used WAL/FULL and LMDB synchronized
+data and metadata.
+
+| Original target | EMDA candidate | Closest competitor | Paired rounds led |
+| --- | ---: | --- | ---: |
+| One-client write p50 | 0.474 ms | LMDB 1.000 ms | 5/5 |
+| One-client completion | 0.484 s | SQLite 0.986 s | 5/5 |
+| Three-client write p50 | 0.485 ms | SQLite 0.501 ms | 2/5 |
+| Sixteen-client write p50 | 0.563 ms | SQLite 0.464 ms | 0/5 |
+
+The candidate led completion in all five rounds at every client
+count. The three-client write median lead was inconsistent.
+At sixteen clients, the candidate's write p99 increased from
+1.009 to 1.993 ms relative to the EMDA control. The 75 cases
+verified 500,000 exact pairs after reopen or Redis restart.
+[Pinned comparison and resource measurements](../benchmarks/results/2026-11-30-kv-pi-matched-confirmation/README.md)
+
+The larger mixed workload exercised 262,144 keys with sixteen
+clients. The EMDA control completed in 26.119 s at 10,037 keys/s.
+Redis TCP was the next to finish at 310.659 s. SQLite kept the
+lowest write median and used 17.37 MiB peak RSS versus 73.46 MiB for
+EMDA. This matrix verified 3,112,960 exact pairs across all cases.
+[Mixed scale comparison](../benchmarks/results/2026-11-30-kv-mixed-scale-16384/README.md)
+
+In the largest batch fixture, sixteen clients wrote 4,096,000 keys
+in atomic groups of 1,000. EMDA control led at 651,925 keys/s and
+660.81 MiB peak RSS. SQLite reached 325,516 keys/s and 17.52 MiB,
+and had the lowest per-batch median. The 40 scale cases verified
+60,800,000 pairs. The compact and boxed index experiments are tracked
+in the adjacent default and preallocated Store reports.
+[Batch scale comparison](../benchmarks/results/2026-11-29-kv-batch-scale/README.md) ·
+[Default Store indexes](../benchmarks/results/2026-11-30-kv-default-store-index/README.md) ·
+[Pi compact indexes](../benchmarks/results/2026-11-30-kv-pi-compact-scale/README.md)
+
+The [sync timing diagnostic](../benchmarks/results/2026-11-30-kv-pi-sync-cost/README.md)
+gauges the storage interval separately from request time. The
+[synchronized-write trials](../benchmarks/results/2026-11-30-kv-paired-dsync/README.md)
+record how the same syscall variants behaved on virtio and NVMe.
+
 ## Detailed benchmark reports
 
 The [paired row-store benchmark](../benchmarks/results/2026-11-29-pgrust-row-store/README.md)
