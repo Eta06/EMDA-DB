@@ -1,0 +1,852 @@
+{
+  "documents": [
+    {
+      "clients": 1,
+      "engine": "store",
+      "reads_per_replace": 1,
+      "replacement_us": [
+        1084.29,
+        1187.57
+      ],
+      "lookup_us": [
+        12.87,
+        20.48
+      ],
+      "median_ops_per_second": 1807,
+      "update_retries": 0,
+      "query_retries": 0,
+      "process_cpu_ms": 19.79,
+      "peak_rss_mib": 4.25,
+      "timed_client_cpu_ms": null,
+      "timed_server_cpu_ms": null,
+      "client_end_rss_mib": null
+    },
+    {
+      "clients": 1,
+      "engine": "checkpoint",
+      "reads_per_replace": 1,
+      "replacement_us": [
+        1081.11,
+        1186.9
+      ],
+      "lookup_us": [
+        16.63,
+        24.74
+      ],
+      "median_ops_per_second": 1810,
+      "update_retries": 0,
+      "query_retries": 0,
+      "process_cpu_ms": 23.7,
+      "peak_rss_mib": 4.48,
+      "timed_client_cpu_ms": null,
+      "timed_server_cpu_ms": null,
+      "client_end_rss_mib": null
+    },
+    {
+      "clients": 1,
+      "engine": "sqlite",
+      "reads_per_replace": 1,
+      "replacement_us": [
+        1144.61,
+        1263.02
+      ],
+      "lookup_us": [
+        8.76,
+        13.26
+      ],
+      "median_ops_per_second": 1578,
+      "update_retries": 0,
+      "query_retries": 0,
+      "process_cpu_ms": 23.26,
+      "peak_rss_mib": 4.3,
+      "timed_client_cpu_ms": null,
+      "timed_server_cpu_ms": null,
+      "client_end_rss_mib": null
+    },
+    {
+      "clients": 1,
+      "engine": "mongo",
+      "reads_per_replace": 1,
+      "replacement_us": [
+        897.55,
+        1542.78
+      ],
+      "lookup_us": [
+        424.65,
+        578.63
+      ],
+      "median_ops_per_second": 1446,
+      "update_retries": 0,
+      "query_retries": 0,
+      "process_cpu_ms": null,
+      "peak_rss_mib": null,
+      "timed_client_cpu_ms": 71.05,
+      "timed_server_cpu_ms": 63.76,
+      "client_end_rss_mib": 47.58
+    },
+    {
+      "clients": 1,
+      "engine": "postgres",
+      "reads_per_replace": 1,
+      "replacement_us": [
+        650.98,
+        781.42
+      ],
+      "lookup_us": [
+        170.24,
+        261.18
+      ],
+      "median_ops_per_second": 2397,
+      "update_retries": 0,
+      "query_retries": 0,
+      "process_cpu_ms": null,
+      "peak_rss_mib": null,
+      "timed_client_cpu_ms": 29.7,
+      "timed_server_cpu_ms": 26.43,
+      "client_end_rss_mib": 48.23
+    },
+    {
+      "clients": 3,
+      "engine": "store",
+      "reads_per_replace": 1,
+      "replacement_us": [
+        2116.18,
+        2299.42
+      ],
+      "lookup_us": [
+        13.72,
+        19.2
+      ],
+      "median_ops_per_second": 3205,
+      "update_retries": 0,
+      "query_retries": 0,
+      "process_cpu_ms": 37.93,
+      "peak_rss_mib": 4.36,
+      "timed_client_cpu_ms": null,
+      "timed_server_cpu_ms": null,
+      "client_end_rss_mib": null
+    },
+    {
+      "clients": 3,
+      "engine": "checkpoint",
+      "reads_per_replace": 1,
+      "replacement_us": [
+        3264.38,
+        3389.31
+      ],
+      "lookup_us": [
+        17.48,
+        21.98
+      ],
+      "median_ops_per_second": 1813,
+      "update_retries": 0,
+      "query_retries": 0,
+      "process_cpu_ms": 49.63,
+      "peak_rss_mib": 4.73,
+      "timed_client_cpu_ms": null,
+      "timed_server_cpu_ms": null,
+      "client_end_rss_mib": null
+    },
+    {
+      "clients": 3,
+      "engine": "sqlite",
+      "reads_per_replace": 1,
+      "replacement_us": [
+        1096.02,
+        1195.05
+      ],
+      "lookup_us": [
+        7.59,
+        10.61
+      ],
+      "median_ops_per_second": 1785,
+      "update_retries": 28,
+      "query_retries": 0,
+      "process_cpu_ms": 34.48,
+      "peak_rss_mib": 4.56,
+      "timed_client_cpu_ms": null,
+      "timed_server_cpu_ms": null,
+      "client_end_rss_mib": null
+    },
+    {
+      "clients": 3,
+      "engine": "mongo",
+      "reads_per_replace": 1,
+      "replacement_us": [
+        1379.85,
+        2304.59
+      ],
+      "lookup_us": [
+        588.81,
+        1081.85
+      ],
+      "median_ops_per_second": 2624,
+      "update_retries": 0,
+      "query_retries": 0,
+      "process_cpu_ms": null,
+      "peak_rss_mib": null,
+      "timed_client_cpu_ms": 260.17,
+      "timed_server_cpu_ms": 214.94,
+      "client_end_rss_mib": 49.34
+    },
+    {
+      "clients": 3,
+      "engine": "postgres",
+      "reads_per_replace": 1,
+      "replacement_us": [
+        853.11,
+        1389.83
+      ],
+      "lookup_us": [
+        233.15,
+        435.15
+      ],
+      "median_ops_per_second": 4810,
+      "update_retries": 0,
+      "query_retries": 0,
+      "process_cpu_ms": null,
+      "peak_rss_mib": null,
+      "timed_client_cpu_ms": 96.93,
+      "timed_server_cpu_ms": 110.76,
+      "client_end_rss_mib": 49.12
+    },
+    {
+      "clients": 16,
+      "engine": "store",
+      "reads_per_replace": 1,
+      "replacement_us": [
+        2437.29,
+        2817.29
+      ],
+      "lookup_us": [
+        12.65,
+        24.54
+      ],
+      "median_ops_per_second": 13215,
+      "update_retries": 0,
+      "query_retries": 0,
+      "process_cpu_ms": 131.97,
+      "peak_rss_mib": 5.41,
+      "timed_client_cpu_ms": null,
+      "timed_server_cpu_ms": null,
+      "client_end_rss_mib": null
+    },
+    {
+      "clients": 16,
+      "engine": "checkpoint",
+      "reads_per_replace": 1,
+      "replacement_us": [
+        11190.46,
+        46300.51
+      ],
+      "lookup_us": [
+        23.78,
+        34.24
+      ],
+      "median_ops_per_second": 1767,
+      "update_retries": 0,
+      "query_retries": 0,
+      "process_cpu_ms": 324.36,
+      "peak_rss_mib": 6.84,
+      "timed_client_cpu_ms": null,
+      "timed_server_cpu_ms": null,
+      "client_end_rss_mib": null
+    },
+    {
+      "clients": 16,
+      "engine": "sqlite",
+      "reads_per_replace": 1,
+      "replacement_us": [
+        488.55,
+        1187.44
+      ],
+      "lookup_us": [
+        6.8,
+        14.52
+      ],
+      "median_ops_per_second": 2732,
+      "update_retries": 933,
+      "query_retries": 0,
+      "process_cpu_ms": 149.25,
+      "peak_rss_mib": 6.34,
+      "timed_client_cpu_ms": null,
+      "timed_server_cpu_ms": null,
+      "client_end_rss_mib": null
+    },
+    {
+      "clients": 16,
+      "engine": "mongo",
+      "reads_per_replace": 1,
+      "replacement_us": [
+        5444.73,
+        13502.99
+      ],
+      "lookup_us": [
+        4683.23,
+        12738.71
+      ],
+      "median_ops_per_second": 2723,
+      "update_retries": 0,
+      "query_retries": 0,
+      "process_cpu_ms": null,
+      "peak_rss_mib": null,
+      "timed_client_cpu_ms": 1907.68,
+      "timed_server_cpu_ms": 1305.95,
+      "client_end_rss_mib": 53.7
+    },
+    {
+      "clients": 16,
+      "engine": "postgres",
+      "reads_per_replace": 1,
+      "replacement_us": [
+        2978.92,
+        6177.69
+      ],
+      "lookup_us": [
+        2109.94,
+        5211.1
+      ],
+      "median_ops_per_second": 5438,
+      "update_retries": 0,
+      "query_retries": 0,
+      "process_cpu_ms": null,
+      "peak_rss_mib": null,
+      "timed_client_cpu_ms": 982.67,
+      "timed_server_cpu_ms": 853.55,
+      "client_end_rss_mib": 52.41
+    },
+    {
+      "clients": 1,
+      "engine": "store",
+      "reads_per_replace": 9,
+      "replacement_us": [
+        1092.42,
+        1191.66
+      ],
+      "lookup_us": [
+        7.72,
+        14.43
+      ],
+      "median_ops_per_second": 8268,
+      "update_retries": 0,
+      "query_retries": 0,
+      "process_cpu_ms": 29.87,
+      "peak_rss_mib": 4.22,
+      "timed_client_cpu_ms": null,
+      "timed_server_cpu_ms": null,
+      "client_end_rss_mib": null
+    },
+    {
+      "clients": 1,
+      "engine": "checkpoint",
+      "reads_per_replace": 9,
+      "replacement_us": [
+        1079.94,
+        1195.98
+      ],
+      "lookup_us": [
+        9.72,
+        15.04
+      ],
+      "median_ops_per_second": 8418,
+      "update_retries": 0,
+      "query_retries": 0,
+      "process_cpu_ms": 36.28,
+      "peak_rss_mib": 4.56,
+      "timed_client_cpu_ms": null,
+      "timed_server_cpu_ms": null,
+      "client_end_rss_mib": null
+    },
+    {
+      "clients": 1,
+      "engine": "sqlite",
+      "reads_per_replace": 9,
+      "replacement_us": [
+        1143.79,
+        1254.63
+      ],
+      "lookup_us": [
+        3.89,
+        8.02
+      ],
+      "median_ops_per_second": 8362,
+      "update_retries": 0,
+      "query_retries": 0,
+      "process_cpu_ms": 24.36,
+      "peak_rss_mib": 4.34,
+      "timed_client_cpu_ms": null,
+      "timed_server_cpu_ms": null,
+      "client_end_rss_mib": null
+    },
+    {
+      "clients": 1,
+      "engine": "mongo",
+      "reads_per_replace": 9,
+      "replacement_us": [
+        935.83,
+        1592.42
+      ],
+      "lookup_us": [
+        310.37,
+        405.18
+      ],
+      "median_ops_per_second": 2504,
+      "update_retries": 0,
+      "query_retries": 0,
+      "process_cpu_ms": null,
+      "peak_rss_mib": null,
+      "timed_client_cpu_ms": 304.72,
+      "timed_server_cpu_ms": 206.94,
+      "client_end_rss_mib": 47.83
+    },
+    {
+      "clients": 1,
+      "engine": "postgres",
+      "reads_per_replace": 9,
+      "replacement_us": [
+        666.31,
+        1013.5
+      ],
+      "lookup_us": [
+        148.0,
+        343.87
+      ],
+      "median_ops_per_second": 4734,
+      "update_retries": 0,
+      "query_retries": 0,
+      "process_cpu_ms": null,
+      "peak_rss_mib": null,
+      "timed_client_cpu_ms": 140.88,
+      "timed_server_cpu_ms": 86.3,
+      "client_end_rss_mib": 47.77
+    },
+    {
+      "clients": 3,
+      "engine": "store",
+      "reads_per_replace": 9,
+      "replacement_us": [
+        2103.66,
+        2423.09
+      ],
+      "lookup_us": [
+        8.48,
+        16.8
+      ],
+      "median_ops_per_second": 14785,
+      "update_retries": 0,
+      "query_retries": 0,
+      "process_cpu_ms": 73.43,
+      "peak_rss_mib": 4.44,
+      "timed_client_cpu_ms": null,
+      "timed_server_cpu_ms": null,
+      "client_end_rss_mib": null
+    },
+    {
+      "clients": 3,
+      "engine": "checkpoint",
+      "reads_per_replace": 9,
+      "replacement_us": [
+        3312.05,
+        3890.68
+      ],
+      "lookup_us": [
+        11.41,
+        25.65
+      ],
+      "median_ops_per_second": 8403,
+      "update_retries": 0,
+      "query_retries": 0,
+      "process_cpu_ms": 111.02,
+      "peak_rss_mib": 4.86,
+      "timed_client_cpu_ms": null,
+      "timed_server_cpu_ms": null,
+      "client_end_rss_mib": null
+    },
+    {
+      "clients": 3,
+      "engine": "sqlite",
+      "reads_per_replace": 9,
+      "replacement_us": [
+        1150.05,
+        1262.07
+      ],
+      "lookup_us": [
+        3.91,
+        8.44
+      ],
+      "median_ops_per_second": 8018,
+      "update_retries": 35,
+      "query_retries": 0,
+      "process_cpu_ms": 63.71,
+      "peak_rss_mib": 4.7,
+      "timed_client_cpu_ms": null,
+      "timed_server_cpu_ms": null,
+      "client_end_rss_mib": null
+    },
+    {
+      "clients": 3,
+      "engine": "mongo",
+      "reads_per_replace": 9,
+      "replacement_us": [
+        1516.16,
+        2660.46
+      ],
+      "lookup_us": [
+        675.28,
+        1508.4
+      ],
+      "median_ops_per_second": 3018,
+      "update_retries": 0,
+      "query_retries": 0,
+      "process_cpu_ms": null,
+      "peak_rss_mib": null,
+      "timed_client_cpu_ms": 1360.85,
+      "timed_server_cpu_ms": 860.77,
+      "client_end_rss_mib": 50.67
+    },
+    {
+      "clients": 3,
+      "engine": "postgres",
+      "reads_per_replace": 9,
+      "replacement_us": [
+        945.0,
+        1513.74
+      ],
+      "lookup_us": [
+        264.8,
+        515.66
+      ],
+      "median_ops_per_second": 8281,
+      "update_retries": 0,
+      "query_retries": 0,
+      "process_cpu_ms": null,
+      "peak_rss_mib": null,
+      "timed_client_cpu_ms": 493.75,
+      "timed_server_cpu_ms": 371.38,
+      "client_end_rss_mib": 50.55
+    },
+    {
+      "clients": 16,
+      "engine": "store",
+      "reads_per_replace": 9,
+      "replacement_us": [
+        2643.16,
+        4925.95
+      ],
+      "lookup_us": [
+        8.5,
+        16.3
+      ],
+      "median_ops_per_second": 49594,
+      "update_retries": 0,
+      "query_retries": 0,
+      "process_cpu_ms": 349.16,
+      "peak_rss_mib": 8.0,
+      "timed_client_cpu_ms": null,
+      "timed_server_cpu_ms": null,
+      "client_end_rss_mib": null
+    },
+    {
+      "clients": 16,
+      "engine": "checkpoint",
+      "reads_per_replace": 9,
+      "replacement_us": [
+        11273.1,
+        46821.98
+      ],
+      "lookup_us": [
+        10.43,
+        22.7
+      ],
+      "median_ops_per_second": 8449,
+      "update_retries": 0,
+      "query_retries": 0,
+      "process_cpu_ms": 511.03,
+      "peak_rss_mib": 7.7,
+      "timed_client_cpu_ms": null,
+      "timed_server_cpu_ms": null,
+      "client_end_rss_mib": null
+    },
+    {
+      "clients": 16,
+      "engine": "sqlite",
+      "reads_per_replace": 9,
+      "replacement_us": [
+        488.28,
+        4650.53
+      ],
+      "lookup_us": [
+        3.96,
+        7.67
+      ],
+      "median_ops_per_second": 11583,
+      "update_retries": 1218,
+      "query_retries": 0,
+      "process_cpu_ms": 256.9,
+      "peak_rss_mib": 7.3,
+      "timed_client_cpu_ms": null,
+      "timed_server_cpu_ms": null,
+      "client_end_rss_mib": null
+    },
+    {
+      "clients": 16,
+      "engine": "mongo",
+      "reads_per_replace": 9,
+      "replacement_us": [
+        5287.3,
+        13343.14
+      ],
+      "lookup_us": [
+        4612.06,
+        12218.4
+      ],
+      "median_ops_per_second": 2882,
+      "update_retries": 0,
+      "query_retries": 0,
+      "process_cpu_ms": null,
+      "peak_rss_mib": null,
+      "timed_client_cpu_ms": 9113.97,
+      "timed_server_cpu_ms": 4841.16,
+      "client_end_rss_mib": 60.2
+    },
+    {
+      "clients": 16,
+      "engine": "postgres",
+      "reads_per_replace": 9,
+      "replacement_us": [
+        2833.09,
+        6897.13
+      ],
+      "lookup_us": [
+        2136.07,
+        5469.93
+      ],
+      "median_ops_per_second": 6079,
+      "update_retries": 0,
+      "query_retries": 0,
+      "process_cpu_ms": null,
+      "peak_rss_mib": null,
+      "timed_client_cpu_ms": 4565.15,
+      "timed_server_cpu_ms": 2817.49,
+      "client_end_rss_mib": 59.73
+    }
+  ],
+  "key_value": [
+    {
+      "clients": 1,
+      "engine": "emda",
+      "read_us": [
+        1.28,
+        3.22
+      ],
+      "write_us": [
+        1022.77,
+        1130.59
+      ],
+      "whole_window_ms": 1064.74,
+      "process_cpu_ms": 27.83,
+      "peak_rss_mib": 9.09,
+      "timed_client_cpu_ms": null,
+      "timed_server_cpu_ms": null,
+      "client_end_rss_mib": null
+    },
+    {
+      "clients": 1,
+      "engine": "sqlite",
+      "read_us": [
+        4.98,
+        9.07
+      ],
+      "write_us": [
+        1085.09,
+        1202.78
+      ],
+      "whole_window_ms": 981.78,
+      "process_cpu_ms": 47.1,
+      "peak_rss_mib": 9.09,
+      "timed_client_cpu_ms": null,
+      "timed_server_cpu_ms": null,
+      "client_end_rss_mib": null
+    },
+    {
+      "clients": 1,
+      "engine": "lmdb",
+      "read_us": [
+        2.85,
+        6.98
+      ],
+      "write_us": [
+        1008.74,
+        1069.98
+      ],
+      "whole_window_ms": 1026.98,
+      "process_cpu_ms": 127.97,
+      "peak_rss_mib": 17.22,
+      "timed_client_cpu_ms": 56.09,
+      "timed_server_cpu_ms": null,
+      "client_end_rss_mib": 18.16
+    },
+    {
+      "clients": 1,
+      "engine": "redis",
+      "read_us": [
+        99.74,
+        120.48
+      ],
+      "write_us": [
+        1181.09,
+        1251.26
+      ],
+      "whole_window_ms": 1297.27,
+      "process_cpu_ms": 529.95,
+      "peak_rss_mib": 26.72,
+      "timed_client_cpu_ms": 122.45,
+      "timed_server_cpu_ms": 79.52,
+      "client_end_rss_mib": 27.39
+    },
+    {
+      "clients": 3,
+      "engine": "emda",
+      "read_us": [
+        1.91,
+        2.74
+      ],
+      "write_us": [
+        2007.62,
+        2230.66
+      ],
+      "whole_window_ms": 1752.43,
+      "process_cpu_ms": 96.42,
+      "peak_rss_mib": 9.09,
+      "timed_client_cpu_ms": null,
+      "timed_server_cpu_ms": null,
+      "client_end_rss_mib": null
+    },
+    {
+      "clients": 3,
+      "engine": "sqlite",
+      "read_us": [
+        4.2,
+        6.98
+      ],
+      "write_us": [
+        464.72,
+        1161.53
+      ],
+      "whole_window_ms": 2191.54,
+      "process_cpu_ms": 100.15,
+      "peak_rss_mib": 9.09,
+      "timed_client_cpu_ms": null,
+      "timed_server_cpu_ms": null,
+      "client_end_rss_mib": null
+    },
+    {
+      "clients": 3,
+      "engine": "lmdb",
+      "read_us": [
+        4.78,
+        16.13
+      ],
+      "write_us": [
+        3043.51,
+        5270.25
+      ],
+      "whole_window_ms": 3095.22,
+      "process_cpu_ms": 278.97,
+      "peak_rss_mib": 18.27,
+      "timed_client_cpu_ms": 203.89,
+      "timed_server_cpu_ms": null,
+      "client_end_rss_mib": 19.12
+    },
+    {
+      "clients": 3,
+      "engine": "redis",
+      "read_us": [
+        1137.53,
+        2377.33
+      ],
+      "write_us": [
+        2085.09,
+        2396.42
+      ],
+      "whole_window_ms": 2935.86,
+      "process_cpu_ms": 907.28,
+      "peak_rss_mib": 28.2,
+      "timed_client_cpu_ms": 501.67,
+      "timed_server_cpu_ms": 167.18,
+      "client_end_rss_mib": 28.2
+    },
+    {
+      "clients": 16,
+      "engine": "emda",
+      "read_us": [
+        1.35,
+        2.11
+      ],
+      "write_us": [
+        2168.85,
+        2329.25
+      ],
+      "whole_window_ms": 2143.05,
+      "process_cpu_ms": 219.65,
+      "peak_rss_mib": 9.09,
+      "timed_client_cpu_ms": null,
+      "timed_server_cpu_ms": null,
+      "client_end_rss_mib": null
+    },
+    {
+      "clients": 16,
+      "engine": "sqlite",
+      "read_us": [
+        4.52,
+        7.59
+      ],
+      "write_us": [
+        462.67,
+        1120.55
+      ],
+      "whole_window_ms": 10001.67,
+      "process_cpu_ms": 604.15,
+      "peak_rss_mib": 9.61,
+      "timed_client_cpu_ms": null,
+      "timed_server_cpu_ms": null,
+      "client_end_rss_mib": null
+    },
+    {
+      "clients": 16,
+      "engine": "lmdb",
+      "read_us": [
+        4.11,
+        15.81
+      ],
+      "write_us": [
+        16390.38,
+        33150.27
+      ],
+      "whole_window_ms": 16712.73,
+      "process_cpu_ms": 1281.59,
+      "peak_rss_mib": 24.77,
+      "timed_client_cpu_ms": 1184.58,
+      "timed_server_cpu_ms": null,
+      "client_end_rss_mib": 25.7
+    },
+    {
+      "clients": 16,
+      "engine": "redis",
+      "read_us": [
+        2512.22,
+        3266.14
+      ],
+      "write_us": [
+        2518.96,
+        3272.23
+      ],
+      "whole_window_ms": 5251.2,
+      "process_cpu_ms": 4334.3,
+      "peak_rss_mib": 37.2,
+      "timed_client_cpu_ms": 3873.57,
+      "timed_server_cpu_ms": 649.68,
+      "client_end_rss_mib": 33.55
+    }
+  ]
+}
