@@ -2,16 +2,16 @@
 
 [![CI](https://github.com/Eta06/EMDA-DB/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Eta06/EMDA-DB/actions/workflows/ci.yml)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
-[![Version 0.2.0, development](https://img.shields.io/badge/version-0.2.0%20development-orange.svg)](docs/VERSIONING.md)
+[![Version 0.3.0, experimental](https://img.shields.io/badge/version-0.3.0%20experimental-orange.svg)](https://github.com/Eta06/EMDA-DB/releases/tag/v0.3.0)
 [![MSRV 1.85](https://img.shields.io/badge/rust-1.85%2B-informational.svg)](Cargo.toml)
 
 EMDA-DB is a Rust database for **macOS and Linux**, available as an embedded
 library or a standalone network service. Its transactional engine supports
 ordered byte keys, indexed JSON documents, and a documented SQL subset.
 
-**Experimental development version.** There is no release yet. Build from
-source to try it; the Rust API and disk formats can change before a stable
-release.
+**Experimental source version.** Build from source on macOS or Linux.
+The Rust API and disk formats can change before 1.0. See the
+[versioning and migration policy](docs/VERSIONING.md).
 
 ## Quick start
 
@@ -240,6 +240,8 @@ The [packed snapshot comparison](benchmarks/results/2026-11-29-tls-packed-snapsh
 measures publication while writes are still committing.
 The [packed overlay comparison](benchmarks/results/2026-11-29-tls-packed-overlay/README.md)
 measures batched refresh and row sharing during concurrent writes.
+The [packed rollover interruption drill](benchmarks/results/2026-11-29-tls-packed-crash/README.md)
+checks acknowledged writes and artifact recovery on either side of file replacement.
 The [join group-key comparison](benchmarks/results/2026-11-29-join-group-key-reuse/README.md)
 measures grouping after joins on both storage backends on macOS and Raspberry Pi.
 The [streamed aggregate join comparison](benchmarks/results/2026-11-29-streamed-aggregate-joins/README.md)

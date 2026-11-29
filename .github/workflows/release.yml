@@ -15,7 +15,7 @@ jobs:
   verify:
     name: Verify release / Rust ${{ matrix.toolchain }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
+    timeout-minutes: 25
     strategy:
       fail-fast: false
       matrix:
@@ -33,6 +33,11 @@ jobs:
         run: cargo +${{ matrix.toolchain }} fmt --all -- --check
       - name: Lint
         run: cargo +${{ matrix.toolchain }} clippy --all-targets --locked -- -D warnings
+      - name: Verify TLS service, packed SQL, and encrypted backups
+        run: |
+          cargo +${{ matrix.toolchain }} test --locked --features server,packed-sql --bin emda-server --test service --test encrypted_backup
+          cargo +${{ matrix.toolchain }} test --locked --features server,packed-sql --lib packed
+          test "$(target/debug/emda-server --version)" = "emda-server ${GITHUB_REF_NAME#v}"
       - name: Run tests
         run: cargo +${{ matrix.toolchain }} test --all-targets --locked
       - name: Test optimized build

@@ -1,7 +1,8 @@
 # Feature comparison
 
-This page compares what EMDA-DB does today with engines people commonly
-weigh it against. It compares capabilities by operation and deployment
+This historical comparison covers the 0.2.0 development revision and engines people commonly
+weigh it against. The current server documentation describes the subsequently added TLS
+service and authorization. [Self-hosted server](SELF_HOSTED_SERVER.md) It compares capabilities by operation and deployment
 model. It does not claim wire, SQL-dialect or file-format compatibility with
 any of them, or feature parity. EMDA-DB is an experimental 0.2.0
 development version; the other engines are mature production systems with

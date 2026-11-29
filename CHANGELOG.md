@@ -4,6 +4,56 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-11-29
+
+First tagged source version of the experimental EMDA-DB engine for macOS
+and Linux. Rust 1.85 remains the minimum supported toolchain.
+
+### Added
+
+- Ordered key-value operations, indexed JSON documents, and a bounded SQL
+  dialect over the same durable transaction engine.
+- An opt-in standalone server with authenticated hybrid TLS, scoped API
+  keys, per-project resource limits and configurable idle closure.
+  Rust, Node.js and Python clients are included in the source tree.
+- Authenticated encrypted backups, verified restores, replicated project
+  log streams, operator-managed failover and recovery tooling.
+- Opt-in authenticated packed projections for eligible numeric SQL tables.
+  Background refresh rebuilds from a witnessed snapshot while writes continue
+  and verifies later commits before the file can serve queries.
+- Report the running executable's package version with `emda-server --version`.
+
+### Changed
+
+- Decode numeric SQL scans into typed slots, limit retained hash-join columns,
+  and merge packed updates while sharing unchanged rows.
+- Keep the package versions for the engine and bundled Python and Node.js
+  clients aligned at 0.3.0. Protocol and disk formats use separate version
+  numbers.
+- Verify the TLS server, packed SQL and encrypted backup suites before
+  publishing a matching GitHub tag as a source release.
+
+### Limitations
+
+- The engine and operational tooling are experimental. The SQL dialect is
+  bounded, and the service uses the EMDA protocol. Review the versioned
+  storage and migration guarantees before upgrading existing data.
+- Packed SQL requires an eligible table and explicit configuration. The
+  canonical log remains the recovery source. Linux process interruption
+  checks passed on either side of file replacement. Physical power-loss
+  testing of that publication path remains open.
+- The release provides source archives. Package registries and Windows
+  validation are outside this release.
+
+See the [release README](https://github.com/Eta06/EMDA-DB/blob/v0.3.0/README.md),
+[compatibility policy](https://github.com/Eta06/EMDA-DB/blob/v0.3.0/docs/VERSIONING.md)
+and [roadmap evidence](https://github.com/Eta06/EMDA-DB/blob/v0.3.0/docs/ROADMAP_PROGRESS.md).
+
+## Development history before 0.3.0
+
+These entries record earlier development milestones. Limitations in this
+section describe their original revisions.
+
 - Decode four-field SQL scan rows directly and store the log generation
   once per checkpoint range observation.
 - Decode analytical SQL rows into typed column slots. Reuse scan buffers

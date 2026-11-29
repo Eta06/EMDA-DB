@@ -44,8 +44,8 @@ version changes and release tags for intentional releases.
 
 ## Preparing and publishing a release
 
-The current package version is `0.2.0`. It is experimental and has **not** been
-tagged or published. When a maintainer intentionally prepares a release:
+The package is experimental. The [release list](https://github.com/Eta06/EMDA-DB/releases)
+shows published versions. To prepare a release:
 
 1. Choose the version using the policy above. Update `Cargo.toml` and refresh `Cargo.lock` if the package version changed.
 2. Move the relevant `Unreleased` entries into a heading such as `## [0.1.0] - 2026-11-03`. Use the actual release preparation date, and leave a new empty `Unreleased` section for subsequent work.
@@ -53,7 +53,7 @@ tagged or published. When a maintainer intentionally prepares a release:
 4. Commit and push the release preparation. Create and push a matching annotated tag, for example `v0.1.0`, only when ready to publish.
 5. The release workflow validates the tag, package version, dated nonempty changelog section, and checks; it then creates a GitHub Release containing those notes. A tag with a prerelease suffix is marked as a prerelease. Existing releases are not overwritten.
 
-The workflow currently creates release notes, not binary packages or published crates. A failed workflow does not mean a release was published; inspect its result and correct the cause. Keep published tags immutable. This workflow has not yet been exercised with a real release tag.
+The workflow publishes GitHub release notes and source archives. Build executables and SDKs from that source. Inspect failed workflows before reporting publication. Keep published tags immutable.
 
 ## Experimental document format
 
@@ -94,7 +94,7 @@ little-endian CRC-32 over all preceding bytes. The format accepts 45 through
 or index key encoding require a cursor version decision. Cursor payloads are
 separate from the database files and do not change the stored document format.
 
-The document interface reserves a versioned byte-key namespace and stores versioned collection metadata, JSON objects, and secondary index keys in the ordinary log. Its atomic transactions emit DB02 records, so revisions that cannot read DB02 cannot reopen logs containing document commits. Unknown collection metadata versions and fields are rejected on access. Older engines that can read the log do not protect or maintain document indexes and can corrupt the document model through raw writes. This unreleased version provides no stable document-format, migration or downgrade promise; back up data and use the same revision for recovery. See [document namespace and semantics](DOCUMENT_MODEL.md).
+The document interface reserves a versioned byte-key namespace and stores versioned collection metadata, JSON objects, and secondary index keys in the ordinary log. Its atomic transactions emit DB02 records, so revisions that cannot read DB02 cannot reopen logs containing document commits. Unknown collection metadata versions and fields are rejected on access. Older engines that can read the log do not protect or maintain document indexes and can corrupt the document model through raw writes. The experimental document format can change between minor versions. Back up data and use the same revision for recovery. See [document namespace and semantics](DOCUMENT_MODEL.md).
 
 The two bounded field types extend the schema inside existing metadata
 versions. Readers that predate these variants reject a collection

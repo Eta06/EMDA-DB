@@ -637,6 +637,12 @@ fn notify_ready() -> io::Result<()> {
 
 fn main() -> ExitCode {
     let args: Vec<_> = std::env::args_os().skip(1).collect();
+    if let [arg] = args.as_slice() {
+        if arg == "--version" {
+            println!("emda-server {}", env!("CARGO_PKG_VERSION"));
+            return ExitCode::SUCCESS;
+        }
+    }
     if let [command, config] = args.as_slice() {
         if command == "harbor-ingress" {
             return match run_ingress(Path::new(config)) {
@@ -776,7 +782,7 @@ fn main() -> ExitCode {
         }
         _ => {
             eprintln!(
-                "usage: emda-server [--single-project | --replication <replication.json>] <config.json>, emda-server harbor-ingress <config.json>, or emda-server keys <config.json> <command> ..."
+                "usage: emda-server [--single-project | --replication <replication.json>] <config.json>, emda-server harbor-ingress <config.json>, emda-server keys <config.json> <command> ..., or emda-server --version"
             );
             return ExitCode::FAILURE;
         }
