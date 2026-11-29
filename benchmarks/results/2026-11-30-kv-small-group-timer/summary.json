@@ -1,0 +1,187 @@
+{
+  "kernel": [
+    "Linux",
+    "r-server86037-ido",
+    "6.1.0-56-amd64",
+    "#1 SMP PREEMPT_DYNAMIC Debian 6.1.192-2 (2026-11-16)",
+    "x86_64"
+  ],
+  "cpus": [
+    0,
+    1
+  ],
+  "sha256": "58e780f9d66feebaa42a9b2b0a63ac334eaa01f821ddaa38e05cc79081e47b03",
+  "summary": [
+    {
+      "workload": "mixed",
+      "clients": 3,
+      "variant": "existing-tight",
+      "write_p50_p95_p99_us": [
+        546.979,
+        2756.388,
+        5320.102
+      ],
+      "read_p50_p95_p99_us": [
+        2.8,
+        6.611,
+        11.05
+      ],
+      "median_wall_ms": 626.58482,
+      "median_entries_per_second": 4787.859367547398,
+      "median_cpu_seconds": 0.1451785,
+      "median_peak_rss_kib": 4360.0,
+      "median_server_cpu_seconds": null,
+      "median_server_peak_rss_kib": null
+    },
+    {
+      "workload": "mixed",
+      "clients": 3,
+      "variant": "current",
+      "write_p50_p95_p99_us": [
+        2336.041,
+        2825.97,
+        5337.703
+      ],
+      "read_p50_p95_p99_us": [
+        3.08,
+        7.08,
+        12.511
+      ],
+      "median_wall_ms": 1744.0726625,
+      "median_entries_per_second": 1720.111819022334,
+      "median_cpu_seconds": 0.15985549999999998,
+      "median_peak_rss_kib": 4252.0,
+      "median_server_cpu_seconds": null,
+      "median_server_peak_rss_kib": null
+    },
+    {
+      "workload": "mixed",
+      "clients": 3,
+      "variant": "short-default",
+      "write_p50_p95_p99_us": [
+        556.529,
+        2704.536,
+        8598.518
+      ],
+      "read_p50_p95_p99_us": [
+        2.84,
+        6.93,
+        15.17
+      ],
+      "median_wall_ms": 769.3659035,
+      "median_entries_per_second": 3899.314989593895,
+      "median_cpu_seconds": 0.1748295,
+      "median_peak_rss_kib": 4222.0,
+      "median_server_cpu_seconds": null,
+      "median_server_peak_rss_kib": null
+    },
+    {
+      "workload": "mixed",
+      "clients": 3,
+      "variant": "short-tight",
+      "write_p50_p95_p99_us": [
+        572.0,
+        2874.27,
+        7917.759
+      ],
+      "read_p50_p95_p99_us": [
+        3.07,
+        6.841,
+        12.46
+      ],
+      "median_wall_ms": 740.03912,
+      "median_entries_per_second": 4053.839748363573,
+      "median_cpu_seconds": 0.176695,
+      "median_peak_rss_kib": 4264.0,
+      "median_server_cpu_seconds": null,
+      "median_server_peak_rss_kib": null
+    },
+    {
+      "workload": "mixed",
+      "clients": 16,
+      "variant": "current",
+      "write_p50_p95_p99_us": [
+        2668.576,
+        4808.943,
+        7557.981
+      ],
+      "read_p50_p95_p99_us": [
+        1.73,
+        6.26,
+        10.59
+      ],
+      "median_wall_ms": 3088.423378,
+      "median_entries_per_second": 5180.636862799968,
+      "median_cpu_seconds": 0.34524449999999995,
+      "median_peak_rss_kib": 10148.0,
+      "median_server_cpu_seconds": null,
+      "median_server_peak_rss_kib": null
+    },
+    {
+      "workload": "mixed",
+      "clients": 16,
+      "variant": "short-default",
+      "write_p50_p95_p99_us": [
+        2742.878,
+        5125.869,
+        9219.401
+      ],
+      "read_p50_p95_p99_us": [
+        1.75,
+        6.42,
+        10.75
+      ],
+      "median_wall_ms": 3184.08496,
+      "median_entries_per_second": 5024.991544195479,
+      "median_cpu_seconds": 0.35335649999999996,
+      "median_peak_rss_kib": 9392.0,
+      "median_server_cpu_seconds": null,
+      "median_server_peak_rss_kib": null
+    },
+    {
+      "workload": "mixed",
+      "clients": 16,
+      "variant": "short-tight",
+      "write_p50_p95_p99_us": [
+        2637.355,
+        5231.261,
+        10572.744
+      ],
+      "read_p50_p95_p99_us": [
+        1.81,
+        6.72,
+        13.271
+      ],
+      "median_wall_ms": 3244.0409535,
+      "median_entries_per_second": 4932.120225775072,
+      "median_cpu_seconds": 0.42376349999999996,
+      "median_peak_rss_kib": 9412.0,
+      "median_server_cpu_seconds": null,
+      "median_server_peak_rss_kib": null
+    },
+    {
+      "workload": "mixed",
+      "clients": 16,
+      "variant": "existing-tight",
+      "write_p50_p95_p99_us": [
+        2639.336,
+        4876.206,
+        9840.481
+      ],
+      "read_p50_p95_p99_us": [
+        1.8,
+        6.42,
+        11.5
+      ],
+      "median_wall_ms": 3131.023764,
+      "median_entries_per_second": 5110.149652636108,
+      "median_cpu_seconds": 0.3551205,
+      "median_peak_rss_kib": 9366.0,
+      "median_server_cpu_seconds": null,
+      "median_server_peak_rss_kib": null
+    }
+  ],
+  "case_count": 32,
+  "exact_pairs": 304000,
+  "base_revision": "297307e6"
+}
