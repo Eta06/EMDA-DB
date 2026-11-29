@@ -1,0 +1,79 @@
+{
+  "runner_sha256": "abea62dfcb01f2345ad365769923af91f1f1a42a9afa7dcb41f6df7e11219a8b",
+  "cpu_affinity": [
+    0,
+    1
+  ],
+  "kernel": "6.12.118+deb13-amd64",
+  "machine": "x86_64",
+  "filesystem": "ext4",
+  "cases": 25,
+  "exact_blocks": 12025,
+  "rows": [
+    {
+      "mode": "small-buffered",
+      "p50_p95_p99_us": [
+        570.506,
+        889.884,
+        1247.394
+      ],
+      "window_ms": 285.058605,
+      "writes_per_second": 1683.8642706470832,
+      "cpu_seconds": 0.15295599999999998,
+      "rss_mib": 19.2265625,
+      "paired_p50_wins": 1
+    },
+    {
+      "mode": "aligned-buffered",
+      "p50_p95_p99_us": [
+        550.288,
+        851.28,
+        1278.634
+      ],
+      "window_ms": 266.907572,
+      "writes_per_second": 1798.3753566946389,
+      "cpu_seconds": 0.14417799999999997,
+      "rss_mib": 19.1015625,
+      "paired_p50_wins": 0
+    },
+    {
+      "mode": "direct-log",
+      "p50_p95_p99_us": [
+        540.881,
+        822.486,
+        1241.984
+      ],
+      "window_ms": 253.698076,
+      "writes_per_second": 1892.0127719060827,
+      "cpu_seconds": 0.142264,
+      "rss_mib": 19.27734375,
+      "paired_p50_wins": 4
+    },
+    {
+      "mode": "direct-marker",
+      "p50_p95_p99_us": [
+        565.316,
+        797.098,
+        1038.457
+      ],
+      "window_ms": 296.718863,
+      "writes_per_second": 1617.6929068375407,
+      "cpu_seconds": 0.159693,
+      "rss_mib": 19.234375,
+      "paired_p50_wins": 2
+    },
+    {
+      "mode": "direct-both",
+      "p50_p95_p99_us": [
+        546.62,
+        761.8,
+        994.313
+      ],
+      "window_ms": 267.640939,
+      "writes_per_second": 1793.4476010786975,
+      "cpu_seconds": 0.141355,
+      "rss_mib": 19.24609375,
+      "paired_p50_wins": 3
+    }
+  ]
+}
