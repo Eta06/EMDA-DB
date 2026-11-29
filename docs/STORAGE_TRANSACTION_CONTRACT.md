@@ -252,6 +252,33 @@ Reclamation failure does not establish secure erasure or an independent
 backup. The existing reclamation method keeps its previous error type. Other
 maintenance operations remain separate.
 
+## Preallocated log on Linux
+
+`Store::open_preallocated` is an explicit experimental entry point for
+a new or existing preallocated store. Callers supply the creation
+reserve and per-open ceiling for `records.preallocated`. The ceiling
+charges initialized padding as part of file length. Filesystem block
+rounding, the 4 KiB `commit.boundary` file, `commit.state` and the
+directory lock are outside that ceiling. Reopen validates the allocated
+file length before replay and applies the existing group log reservation
+quota to all submitted records. Growth rounds up to a 256 KiB boundary
+within the caller's byte ceiling.
+
+The group coordinator acknowledges writes after both log and independent
+boundary data syncs and after index publication. Growth is included in
+the log data sync. One worker per open store performs the log sync
+while the commit leader synchronizes the boundary. Reopen checks the
+identity anchor, boundary and full log, including the zero-filled
+padding, and adopts a complete pending tail only after confirming it
+and synchronizing the new boundary. Incomplete and damaged tails fail
+closed. Reopen preallocated stores through the explicit constructor.
+
+A plaintext backup or a separate-copy compaction exports to the
+standard store format. Checkpoint reopen, incomplete-tail repair and
+in-place compaction require the standard format. The matched benchmark
+uses NVMe ext4. Physical power-loss qualification for this layout
+remains pending.
+
 ## Current prototype: one store in one process
 
 ### Successful writes and ordering

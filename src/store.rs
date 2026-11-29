@@ -161,6 +161,38 @@ impl Store {
         Self::open_using(path.as_ref(), Log::open)
     }
 
+    /// Opens or creates an experimental Linux store with a preallocated log.
+    ///
+    /// Supply a creation reserve and a per-open ceiling for the log file,
+    /// including unused capacity. The creation reserve is ignored on reopen.
+    /// The lock, identity anchor and independent commit boundary are outside
+    /// this ceiling. A write that would cross it is rejected before append.
+    ///
+    /// Reopen with this method. Use backup/restore or separate-copy compaction
+    /// to export to the standard format. Checkpoint reopen and in-place
+    /// maintenance require the standard format. Incomplete pending records
+    /// fail closed.
+    #[cfg(target_os = "linux")]
+    pub fn open_preallocated(
+        path: impl AsRef<Path>,
+        initial_log_bytes: u64,
+        max_log_bytes: u64,
+    ) -> io::Result<Self> {
+        if initial_log_bytes < crate::witness::LOG_HEADER_SIZE as u64
+            || initial_log_bytes > max_log_bytes
+            || max_log_bytes > i64::MAX as u64
+        {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "invalid preallocated log size limits",
+            ));
+        }
+        let store = Self::open_using(path.as_ref(), |path, initialize| {
+            Log::open_preallocated(path, initialize, initial_log_bytes, max_log_bytes)
+        })?;
+        Self::set_open_limits(store, Some(max_log_bytes), None, None)
+    }
+
     /// Removes an incomplete final log record left by a process that stopped
     /// during an append, so the store can be opened again. Returns the number
     /// of bytes removed, or `None` if the log does not end with one.

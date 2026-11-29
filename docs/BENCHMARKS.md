@@ -22,7 +22,11 @@ python3 -m scripts.benchmarks.kv_matrix \
 ```
 
 `--candidate` and `--candidate-revision` add a second EMDA build to
-the rotated cases. SQLite uses WAL with `synchronous=FULL`. LMDB uses
+the rotated cases. With a Linux candidate that supports it,
+`--candidate-preallocated` selects `Store::open_preallocated` with a
+2 MiB creation reserve and an 8 MiB log ceiling. Initialization and
+reopen are outside the timed window and included in process resource
+measurements. SQLite uses WAL with `synchronous=FULL`. LMDB uses
 synchronous data and metadata commits, and Redis uses AOF with
 `appendfsync=always`. Redis runs over loopback on separate CPUs. The
 matrix records its client process and server resources separately.

@@ -78,8 +78,15 @@ fn measure(
     ClientTiming { writes, reads }
 }
 
-fn emda(path: &Path, clients: usize, requests: usize, batch: usize, mixed: bool) -> Timing {
-    let store = Store::open(path).unwrap();
+fn emda(
+    path: &Path,
+    clients: usize,
+    requests: usize,
+    batch: usize,
+    mixed: bool,
+    open: impl Fn(&Path) -> std::io::Result<Store>,
+) -> Timing {
+    let store = open(path).unwrap();
     let result = sample(clients, requests, batch, |batch, ready, start, entries| {
         measure(
             ready,
@@ -103,7 +110,7 @@ fn emda(path: &Path, clients: usize, requests: usize, batch: usize, mixed: bool)
         )
     });
     drop(store);
-    let store = Store::open(path).unwrap();
+    let store = open(path).unwrap();
     let mut verified = 0;
     let mut after: Option<Vec<u8>> = None;
     loop {
@@ -198,9 +205,13 @@ fn sqlite(path: &Path, clients: usize, requests: usize, batch: usize, mixed: boo
 
 fn main() {
     let args: Vec<_> = std::env::args().skip(1).collect();
+    let (args, preallocated) = match args.split_last() {
+        Some((flag, args)) if flag == "--preallocated" => (args, true),
+        _ => (args.as_slice(), false),
+    };
     let (args, mixed) = match args.split_last() {
         Some((flag, args)) if flag == "--read-after-write" => (args, true),
-        _ => (args.as_slice(), false),
+        _ => (args, false),
     };
     let [engine, clients, requests, batch] = args else {
         panic!("expected engine, clients, requests per client and keys per request")
@@ -218,8 +229,17 @@ fn main() {
     );
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("kv");
+    assert!(!preallocated || engine == "emda");
     let (elapsed, samples) = match engine.as_str() {
-        "emda" => emda(&path, clients, requests, batch, mixed),
+        "emda" => emda(&path, clients, requests, batch, mixed, |path| {
+            if preallocated {
+                #[cfg(target_os = "linux")]
+                return Store::open_preallocated(path, 2 << 20, 8 << 20);
+                #[cfg(not(target_os = "linux"))]
+                panic!("the preallocated log benchmark requires Linux");
+            }
+            Store::open(path)
+        }),
         "sqlite" => sqlite(&path, clients, requests, batch, mixed),
         _ => panic!("unknown engine"),
     };

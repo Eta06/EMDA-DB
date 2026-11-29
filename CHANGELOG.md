@@ -4,6 +4,11 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 ## [Unreleased]
 
+### Added
+
+- An experimental Linux `Store::open_preallocated` mode with a per-open log
+  capacity ceiling and independent synchronized commit boundary.
+
 ### Changed
 
 - Collect small concurrent single-key writes into fewer synchronization

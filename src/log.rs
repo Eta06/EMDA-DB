@@ -1,5 +1,8 @@
 //! Append, durability, read verification, and recovery for the record log.
 
+#[cfg(target_os = "linux")]
+mod preallocated;
+
 use crate::checkpoint;
 use crate::log_io::LogIo;
 use crate::metadata_witness;
@@ -15,6 +18,29 @@ use std::io::{self, IoSlice, Write};
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
 use std::sync::Arc;
+
+const PREALLOCATED_RECORDS: &str = "records.preallocated";
+const PREALLOCATED_BOUNDARY: &str = "commit.boundary";
+
+fn entry_exists(path: &Path) -> io::Result<bool> {
+    match std::fs::symlink_metadata(path) {
+        Ok(_) => Ok(true),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(false),
+        Err(error) => Err(error),
+    }
+}
+
+fn reject_preallocated_files(directory: &Path) -> io::Result<()> {
+    for name in [PREALLOCATED_RECORDS, PREALLOCATED_BOUNDARY] {
+        if entry_exists(&directory.join(name))? {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "preallocated store requires the preallocated log open method",
+            ));
+        }
+    }
+    Ok(())
+}
 
 pub(crate) const INLINE_VALUE_COMPARE_BYTES: usize = 256;
 pub(crate) const SCAN_READ_AHEAD_BYTES: usize = 64 * 1024;
@@ -502,6 +528,7 @@ impl Log {
         use crate::encrypted_log_io::{EncryptedLogIo, EncryptedMarker};
         use crate::witness::WitnessIo;
 
+        reject_preallocated_files(path)?;
         let log_path = path.join("records.log");
         let create = if may_initialize && !witness::exists(path)? {
             match std::fs::symlink_metadata(&log_path) {
@@ -807,6 +834,7 @@ impl Log {
             Option<&crate::publication_outcome::TailAdoptionTracker>,
         ),
     ) -> io::Result<(Self, BTreeMap<Vec<u8>, ValueLocation>)> {
+        reject_preallocated_files(path)?;
         let log_path = path.join("records.log");
         let witness_exists = witness::exists(path)?;
         let (file, created) = if may_initialize && !witness_exists {
