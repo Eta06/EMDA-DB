@@ -273,6 +273,10 @@ original 1,000-request-per-client matrix. See the
 and [short-workload results](benchmarks/results/2026-11-29-kv-selective-matched/README.md)
 for per-request percentiles, resource use, and exact reopen verification.
 
+An [experimental compact index run](benchmarks/results/2026-11-30-kv-x86-index-scale/README.md)
+on Linux x86 cut peak process memory by 20% at 4,096,000 keys.
+Its 16-client mixed write p99 increased. Pi 5 NVMe validation is pending.
+
 The [full performance record](docs/PERFORMANCE.md) includes the benchmark
 index, historical comparisons, and additional write, recovery, and
 replication measurements. MySQL and MariaDB are still unmeasured.
