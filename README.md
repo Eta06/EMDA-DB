@@ -139,7 +139,7 @@ Progress on `main` on 2026-11-29, from [roadmap progress](docs/ROADMAP_PROGRESS.
 | 3 | Document model and queries | 100% |
 | 4 | Embedded SQL subset | 100% |
 | 5 | Secure service and project isolation | 100% |
-| 6 | Performance and scalability | 89% |
+| 6 | Performance and scalability | 90% |
 | 7 | Replication and operations | 100% |
 | 8 | Broader features and tooling | 99% |
 
@@ -176,6 +176,8 @@ The [document allocation comparison](benchmarks/results/2026-11-29-document-key-
 reports allocation, CPU, peak RSS and a Raspberry Pi comparison with SQLite WAL/FULL.
 The [SQL integer decoding comparison](benchmarks/results/2026-11-29-sql-integer-decoding/README.md)
 measures warm analytical queries and process CPU and memory on macOS and Raspberry Pi.
+The [cold log-cache comparison](benchmarks/results/2026-11-29-sql-cold-log-cache/README.md)
+measures NVMe reads and analytical latency with the same open store on Raspberry Pi.
 
 EMDA-DB supports embedded and client–server deployment. The server uses
 the EMDA protocol, and SQL follows the documented subset. The
