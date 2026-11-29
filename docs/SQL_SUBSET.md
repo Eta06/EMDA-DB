@@ -493,6 +493,17 @@ It requires the table to fit in the SQL visit and mutation limits and the
 underlying atomic transaction budget. A collision, maintenance job or
 admission failure leaves the old name and contents intact.
 
+## Reviewing schema migrations
+
+`SqlDatabase::review_migration` accepts one supported `ALTER TABLE` and
+stages it with the usual catalog, row, constraint, index and SQL limits.
+It discards that staging and returns `DocumentRequestUsage`, with logical
+read units and bytes and staged write units and bytes. These counts include
+metadata and index maintenance. The same SQL errors identify migration
+blockers. A review exercises staging against the transaction's view.
+Commit-time validation, later concurrent changes and durability costs are
+outside its scope. Other DDL is rejected before staging.
+
 ## `EXPLAIN`
 
 `EXPLAIN SELECT ...` returns a plan instead of rows, for single-table, aggregate and join `SELECT`s, with columns `step`, `table`, `access` and `detail`. It uses the same planning functions as execution, takes the same parameters, and also runs inside `SqlDatabase::transaction`. `EXPLAIN` of any other statement returns `Unsupported`.

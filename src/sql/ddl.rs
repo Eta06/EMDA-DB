@@ -12,7 +12,10 @@ use super::exec::{self, SqlCache};
 use super::foreign_key;
 use super::lexer::{Token, TokenKind};
 use super::value::{SqlError, SqlLimits, SqlOutcome, SqlType};
-use crate::document::{DocumentDatabase, DocumentTransaction};
+use crate::TransactionFailure;
+use crate::document::{
+    DocumentDatabase, DocumentRequestUsage, DocumentTransaction, DocumentTransactionMode,
+};
 use serde_json::Value;
 use std::io;
 
@@ -554,6 +557,27 @@ pub(crate) fn alter_in_tx(
     updated.validate()?;
     catalog::save_table_def(tx, &table.catalog_key, &updated)?;
     Ok(SqlOutcome::TableAltered)
+}
+
+/// Uses the same bounded staging path as ALTER TABLE, then discards it.
+pub(super) fn review_alter(
+    db: &DocumentDatabase<'_>,
+    statement: &AlterTable,
+    limits: &SqlLimits,
+    cache: &SqlCache,
+) -> Result<DocumentRequestUsage, SqlError> {
+    let mut review = None;
+    let outcome = db.transaction_detailed(DocumentTransactionMode::ReadSet, None, None, |tx| {
+        review = Some(alter_in_tx(tx, statement, limits, cache).map(|_| tx.request_usage()));
+        Err::<(), _>(io::Error::other("SQL migration review discards staging"))
+    });
+    match outcome {
+        Err(TransactionFailure::Callback(error)) => {
+            review.unwrap_or_else(|| Err(exec::classify_io_error(error)))
+        }
+        Err(failure) => exec::map_transaction_outcome(Err(failure), None),
+        Ok(()) => unreachable!("SQL migration review always aborts the transaction"),
+    }
 }
 
 fn rewrite_column(

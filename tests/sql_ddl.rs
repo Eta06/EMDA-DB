@@ -41,6 +41,67 @@ fn fill(db: &SqlDatabase<'_>, table: &str, rows: i64) {
 }
 
 #[test]
+fn migration_review_reports_staging_cost_and_keeps_rows_indexes_and_catalog() {
+    for_both(|db, _| {
+        db.execute(
+            "CREATE TABLE t (id INTEGER PRIMARY KEY, a TEXT, b INTEGER)",
+            &[],
+        )
+        .unwrap();
+        db.execute("CREATE INDEX t_a ON t (a)", &[]).unwrap();
+        db.execute("INSERT INTO t VALUES (1, 'kept', 4)", &[])
+            .unwrap();
+        let original = db.execute("SELECT * FROM t WHERE a = 'kept'", &[]).unwrap();
+        let add = db
+            .review_migration("ALTER TABLE t ADD COLUMN extra TEXT")
+            .unwrap();
+        let column = db
+            .review_migration("ALTER TABLE t RENAME COLUMN a TO label")
+            .unwrap();
+        let drop = db.review_migration("ALTER TABLE t DROP COLUMN b").unwrap();
+        let table = db
+            .review_migration("ALTER TABLE t RENAME TO replacement")
+            .unwrap();
+        assert!(add.write_units > 0);
+        for review in [column, drop, table] {
+            assert!(review.write_units > add.write_units);
+            assert!(review.read_units > 0);
+            assert!(review.write_bytes > 0);
+        }
+        assert_eq!(
+            db.execute("SELECT * FROM t WHERE a = 'kept'", &[]).unwrap(),
+            original
+        );
+        assert!(matches!(
+            db.execute("SELECT id FROM replacement", &[]),
+            Err(SqlError::NoSuchTable(_))
+        ));
+        assert!(matches!(
+            db.review_migration("ALTER TABLE t DROP COLUMN a"),
+            Err(SqlError::Constraint(_))
+        ));
+        assert!(matches!(
+            db.review_migration("ALTER TABLE t ADD COLUMN required_value INTEGER NOT NULL"),
+            Err(SqlError::Constraint(_))
+        ));
+        assert!(matches!(
+            db.review_migration("DROP TABLE t"),
+            Err(SqlError::Unsupported { .. })
+        ));
+        assert_eq!(
+            db.execute("ALTER TABLE t RENAME COLUMN a TO label", &[])
+                .unwrap(),
+            SqlOutcome::TableAltered
+        );
+        assert!(matches!(
+            db.execute("SELECT a FROM t", &[]),
+            Err(SqlError::NoSuchColumn { .. })
+        ));
+        assert_eq!(count(db, "t"), 1);
+    });
+}
+
+#[test]
 fn small_table_drops_atomically_and_its_name_can_be_reused() {
     for_both(|db, backend| {
         db.execute(

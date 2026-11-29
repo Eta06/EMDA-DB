@@ -33,7 +33,7 @@ pub use value::{
     SqlValue,
 };
 
-use crate::document::DocumentDatabase;
+use crate::document::{DocumentDatabase, DocumentRequestUsage};
 
 /// Embedded SQL entry point wrapping a [`DocumentDatabase`].
 ///
@@ -148,6 +148,21 @@ impl<'a> SqlDatabase<'a> {
     /// Parses and validates a single SQL statement without executing it.
     pub fn prepare(&self, sql: &str) -> Result<SqlStatement, SqlError> {
         parser::parse_statement(sql, &self.limits)
+    }
+
+    /// Reviews one supported `ALTER TABLE` against current data and returns
+    /// the logical reads and writes its staging required. The transaction is
+    /// always aborted, so no catalog, row or index changes are committed.
+    /// Commit-time validation and durability costs are outside this review.
+    pub fn review_migration(&self, sql: &str) -> Result<DocumentRequestUsage, SqlError> {
+        let statement = self.prepare(sql)?;
+        let parser::Statement::AlterTable(alter) = &statement.inner else {
+            return Err(SqlError::Unsupported {
+                feature: "migration review requires ALTER TABLE".into(),
+                offset: None,
+            });
+        };
+        ddl::review_alter(&self.db, alter, &self.limits, &self.cache)
     }
 
     /// Executes a previously prepared [`SqlStatement`] in one atomic transaction.
