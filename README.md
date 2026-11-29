@@ -152,163 +152,104 @@ Steps 1–3 cover all 419 items in their acceptance checklists. Steps 4 and
 describe evidence against the [roadmap](docs/ROADMAP.md). The storage
 contract remains a requirement for future changes.
 
-## How it compares
+## Benchmarks
 
-The [paired row-store benchmark](benchmarks/results/2026-11-29-pgrust-row-store/README.md)
-compares EMDA with PostgreSQL 19.0 and pgrust 0.4-beta and publishes raw samples.
-The [durable write matrix](benchmarks/results/2026-11-29-durable-sql-writes/README.md)
-adds SQLite, single and three-client commits, 1,000-row atomic batches,
-and embedded CPU and peak memory measurements.
-The [TLS certificate benchmark](benchmarks/results/2026-11-29-tls-certificate-cpu/README.md)
-compares RSA-2048 and ECDSA P-256 for authenticated requests and durable SQL
-writes over the same hybrid key exchange.
-The [atomic-batch allocation comparison](benchmarks/results/2026-11-29-batch-index-publication/README.md)
-measures allocator requests, peak RSS and durable write latency.
-The [capped server group-commit comparison](benchmarks/results/2026-11-29-quota-group-commit/README.md)
-covers separate one-row commits and repeated 64-row atomic inserts over hybrid TLS.
-The [scaling comparison](benchmarks/results/2026-11-29-capped-server-scaling/README.md)
-extends those workloads through 16 clients and reports peak worker memory.
-The [TLS handler comparison](benchmarks/results/2026-11-29-tls-handler-reuse/README.md)
-measures CPU and thread creation after enabling bounded handler reuse.
-The [vectored TLS comparison](benchmarks/results/2026-11-29-tls-vectored-writes/README.md)
-measures socket calls and CPU after sending queued TLS records together.
-The [TLS readiness comparison](benchmarks/results/2026-11-29-tls-ready-io/README.md)
-measures deadline-aware I/O that waits only when the socket would block.
-The [TLS reply and close comparison](benchmarks/results/2026-11-29-tls-reply-close/README.md)
-measures socket writes, server CPU and peak memory when the reply and TLS close alert flush together.
-The [document allocation comparison](benchmarks/results/2026-11-29-document-key-allocation/README.md)
-reports allocation, CPU, peak RSS and a Raspberry Pi comparison with SQLite WAL/FULL.
-The [SQL integer decoding comparison](benchmarks/results/2026-11-29-sql-integer-decoding/README.md)
-measures warm analytical queries and process CPU and memory on macOS and Raspberry Pi.
-The [cold log-cache comparison](benchmarks/results/2026-11-29-sql-cold-log-cache/README.md)
-measures NVMe reads and analytical latency with the same open store on Raspberry Pi.
-The [shared aggregate column comparison](benchmarks/results/2026-11-29-shared-aggregate-column/README.md)
-measures repeated single-column SQL aggregates on macOS and Raspberry Pi.
-The [cold PostgreSQL comparison](benchmarks/results/2026-11-29-sql-cold-postgres/README.md)
-compares four verified cold and warm analytical queries on the same Pi and NVMe filesystem.
-The [cold SQLite comparison](benchmarks/results/2026-11-29-sql-cold-sqlite/README.md)
-measures the same queries in process and reports storage reads, CPU and peak RSS.
-The [selective UTF-8 validation experiment](benchmarks/results/2026-11-29-flat-utf8-scan/README.md)
-reduced Pi analytical CPU and slowed three-client document throughput.
-The [schema-guided SQL follow-up](benchmarks/results/2026-11-29-schema-guided-utf8/README.md)
-preserves generic document validation and reduces analytical CPU on both hosts.
-The [integer SQL key comparison](benchmarks/results/2026-11-29-integer-sql-key-encoding/README.md)
-measures key encoding, analytical CPU, point reads, and durable writes against SQLite.
-The [schema-guided join comparison](benchmarks/results/2026-11-29-sql-join-layout/README.md)
-measures join CPU and latency against SQLite and reports a separate macOS memory probe.
-The [chunked hash join comparison](benchmarks/results/2026-11-29-sql-hash-join-arena/README.md)
-measures resident memory during repeated joins and verifies result and latency controls.
-The [analytical SQL direct-slot comparison](benchmarks/results/2026-11-29-sql-analytical-direct-slots/README.md)
-measures scan and grouping improvements against SQLite and PostgreSQL.
-The [SQL scan and filter follow-up](benchmarks/results/2026-11-29-sql-scan-review/README.md)
-measures cold and warm latency, CPU, and physical reads against SQLite.
-The [SQLite scan anatomy and packed storage experiment](benchmarks/results/2026-11-29-sql-packed-scan/README.md)
-explains the physical read gap and records compact SQL and Store-level prototypes.
-The [SQL transaction block experiment](benchmarks/results/2026-11-29-sql-block-transactions/README.md)
-measures verified packed scans, snapshot validation, and reuse across ordinary SQL transactions.
-The [persistent SQL block experiment](benchmarks/results/2026-11-29-sql-persistent-blocks/README.md)
-measures a verified file and log-suffix merge after reopening the ordinary store.
-The [automatic block refresh experiment](benchmarks/results/2026-11-29-sql-persistent-refresh/README.md)
-measures an incremental query refresh immediately after each durable two-row commit.
-The [packed SQL rollover experiment](benchmarks/results/2026-11-29-sql-block-rollover/README.md)
-measures steady-state latency and the cost of rebuilding when the overlay fills.
-The [managed SQL block experiment](benchmarks/results/2026-11-29-sql-managed-blocks/README.md)
-verifies authenticated replacement, restart, and disk-full behavior after a rebuild.
-The [embedded packed SQL comparison](benchmarks/results/2026-11-29-sql-packed-api/README.md)
-measures the opt-in API against SQLite on warm macOS and cold and warm Raspberry Pi NVMe.
-The [durable update and packed rollover comparison](benchmarks/results/2026-11-29-sql-packed-mixed/README.md)
-measures verified update-and-filter pairs and the cost of publishing a new projection.
-The [four-reader packed comparison](benchmarks/results/2026-11-29-sql-packed-concurrent/README.md)
-measures shared refresh latency after durable batches and verifies concurrent snapshot behavior.
-The [overlapping writer and reader comparison](benchmarks/results/2026-11-29-sql-packed-overlap/README.md)
-measures successful reads, transaction conflicts, and durable writes against SQLite.
-The [hybrid TLS SQL plan comparison](benchmarks/results/2026-11-29-tls-sql-plan-cache/README.md)
-measures repeated authorized queries, their server CPU cost, and a syntax-miss control.
-The [authenticated packed TLS comparison](benchmarks/results/2026-11-29-tls-packed-sql/README.md)
-measures the server opt-in for verified projections and checks fallback after writes.
-The [timed packed refresh comparison](benchmarks/results/2026-11-29-tls-packed-refresh/README.md)
-measures post-write reads with verified updates applied in memory.
-The [background packed rollover comparison](benchmarks/results/2026-11-29-tls-packed-rollover/README.md)
-measures recovery of packed reads after the overlay reaches its limit.
-The [packed worker wakeup comparison](benchmarks/results/2026-11-29-tls-packed-wakeup/README.md)
-measures the publication phases and how promptly background rebuilds begin.
-The [Linux rollover contention comparison](benchmarks/results/2026-11-29-tls-packed-contention/README.md)
-measures publication and request tails with two simultaneous writers.
-The [witnessed-range comparison](benchmarks/results/2026-11-29-tls-packed-witness-boundary/README.md)
-measures write contention after moving packed log inspection outside the writer barrier.
-The [packed snapshot comparison](benchmarks/results/2026-11-29-tls-packed-snapshot/README.md)
-measures publication while writes are still committing.
-The [packed overlay comparison](benchmarks/results/2026-11-29-tls-packed-overlay/README.md)
-measures batched refresh and row sharing during concurrent writes.
-The [packed rollover interruption drill](benchmarks/results/2026-11-29-tls-packed-crash/README.md)
-checks acknowledged writes and artifact recovery on either side of file replacement.
-The [sixteen-client SQL range check](benchmarks/results/2026-11-29-sql-range-admission/README.md)
-verifies disjoint writes and complete reads during packed rollover.
-The [v0.3.1 Raspberry Pi verification](benchmarks/results/2026-11-29-v031-pi-mixed/README.md)
-compares durable embedded writes and filters against SQLite on NVMe.
-The [Pi packed recovery rehearsal](benchmarks/results/2026-11-29-packed-power-rehearsal/README.md)
-checks recovery and off-host evidence on either side of packed file replacement.
-The [v0.3.1 document and KV comparison](benchmarks/results/2026-11-29-v031-documents-and-kv/README.md)
-compares durable workloads against five other engines with up to 16 clients.
-The [packed column comparison](benchmarks/results/2026-11-29-packed-column-reads/README.md)
-measures selective aggregates and full-column controls on macOS and Pi.
-The [join group-key comparison](benchmarks/results/2026-11-29-join-group-key-reuse/README.md)
-measures grouping after joins on both storage backends on macOS and Raspberry Pi.
-The [streamed aggregate join comparison](benchmarks/results/2026-11-29-streamed-aggregate-joins/README.md)
-measures latency and peak process memory when grouping consumes rows directly.
-The [durable KV scaling comparison](benchmarks/results/2026-11-29-durable-kv-sixteen-clients/README.md)
-compares EMDA-DB, SQLite, LMDB and Redis on Raspberry Pi through 16 clients.
-The [mixed KV benchmark](benchmarks/results/2026-11-29-mixed-durable-kv/README.md)
-adds a checked read after each durable write and reports read latency separately.
-The [request CPU comparison](benchmarks/results/2026-11-29-project-request-cpu/README.md)
-measures the cost of opt-in per-project request CPU counters in a shared worker.
-The [read-heavy document matrix](benchmarks/results/2026-11-29-read-heavy-document-matrix/README.md)
-compares indexed reads and durable replacements through 16 clients across
-EMDA, SQLite, MongoDB and PostgreSQL, including CPU and peak RSS.
-The [replication fanout comparison](benchmarks/results/2026-11-29-replication-fanout/README.md)
-measures source writes, CPU, peak RSS and durable catch-up with up to two remote follower hosts.
-It also measures how page capacity, log growth, SSH reuse and follower pacing affect catch-up.
-Paired tests measure the optimized page apply on the Pi and through the two-follower replication pipeline.
-The [Python TCP comparison](benchmarks/results/2026-11-29-python-tcp-nodelay/README.md)
-measures short status requests and durable SQL commits before and after disabling Nagle's algorithm.
-The [Python partition read comparison](benchmarks/results/2026-11-29-python-partition-fanout/README.md)
-measures ordered SQL reads across two and three remote workers, including
-throughput, CPU and RAM with up to twelve concurrent callers.
+Each table shows a single measured workload. Engine versions, durability
+settings, and client transport are listed with the results. See the
+[feature comparison](docs/FEATURE_COMPARISON.md) for supported operations
+and deployment models.
 
-EMDA-DB supports embedded and client–server deployment. The server uses
-the EMDA protocol, and SQL follows the documented subset. The
-[feature comparison](docs/FEATURE_COMPARISON.md) compares operations and
-deployment models, with sources.
+### SQL against SQLite and PostgreSQL
 
-Representative same-session results at `c7ac663d` on macOS (Apple M6,
-APFS), with PostgreSQL 19.0, the newest stable release on the measurement
-date. EMDA and SQLite run in process; PostgreSQL is a local server reached
-over a Unix socket, whose round trip alone took 9–14 µs. All three sync
-every acknowledged write to the drive and run serializable transactions.
-Values are p50 over two runs:
+Warm analytical queries over 50,000 events and 64 lookup rows on macOS
+(Apple M6, APFS). EMDA ordinary storage at `3e9df7d4` and SQLite run in
+process. PostgreSQL uses prepared queries over a local socket.
 
-| Operation | EMDA | SQLite | PostgreSQL 19.0 |
-| :-- | --: | --: | --: |
-| `COUNT(*)` over 10,000 rows | 34–123 µs | 2.8–4.7 µs | 362–368 µs |
-| Ten point UPDATEs in one transaction | 1.17–3.97 ms | 1.43–3.95 ms | 3.99 ms |
-| Primary-key SELECT | 22.5–25.5 µs | 12.0–13.6 µs | 11–15 µs |
-| One-row UPDATE | 3.97–3.99 ms | 3.05 ms | 3.96–3.97 ms |
-| Ten-row index range | 55–59 µs | 13.0–13.5 µs | 19–20 µs |
-| Predicate scan of 10,000 rows | 2.62–3.08 ms | 0.52–0.80 ms | 0.49–0.69 ms |
-| `SUM(...) WHERE` over 10,000 rows | 1.67–2.19 ms | 0.25–0.46 ms | 0.34 ms |
-| Three-table join with `LIMIT` | 45–252 µs | 8.0–14.7 µs | 36–39 µs |
+| Query | EMDA p50 (ms) | SQLite 3.49.1 p50 (ms) | PostgreSQL 19.0 p50 (ms) |
+| --- | ---: | ---: | ---: |
+| Scan | 1.966 | 1.208 | 1.227 |
+| Filter | 1.665 | 0.733 | 0.895 |
+| Group | 1.977 | 3.316 | 2.326 |
+| Join and group | 2.707 | 3.882 | 2.428 |
+| Join and group, reversed inputs | 2.495 | 3.879 | 2.435 |
 
-EMDA counts rows faster than PostgreSQL, and in one of the two runs had
-the fastest ten-update transaction. It is slower than the fastest engine on
-the other operations shown. Its durable single-row writes are within about
-1.3× of SQLite. PostgreSQL 17.12 results from the same day remain as a
-historical baseline.
+EMDA led grouping. SQLite led scan and filter, and PostgreSQL led the two
+joins. The [analytical report](benchmarks/results/2026-11-29-sql-analytical-direct-slots/README.md#verification-of-the-integrated-revision)
+includes cold NVMe scans, checkpoint storage, CPU, and peak memory.
 
-[Performance results](docs/PERFORMANCE.md) has the full SQL table, the
-historical byte-key matrix across ten engines, document operations,
-transactions and recovery, with links to raw results. MySQL and MariaDB
-have not been measured; the latest MongoDB and Redis results are the
-historical document and byte-key baselines.
+A separate [row-store comparison](benchmarks/results/2026-11-29-pgrust-row-store/README.md)
+on macOS used EMDA ordinary storage at `ed7c494f`. PostgreSQL and pgrust
+used the same prepared client over a local socket.
+
+| Operation | EMDA p50 (µs) | PostgreSQL 19.0 p50 (µs) | pgrust 0.4-beta p50 (µs) |
+| --- | ---: | ---: | ---: |
+| Primary-key read | 32.54 | 10.00 | 16.00 |
+| Primary-key point join | 10.27 | 15.00 | 21.00 |
+| Durable insert | 3,043.33 | 3,007.50 | 3,014.00 |
+| Ten-update durable transaction | 3,995.94 | 3,885.50 | 3,852.00 |
+
+### SQL with opt-in packed scans
+
+EMDA `v0.3.1` and SQLite on Raspberry Pi 5 with NVMe ext4. A single client
+commits a primary-key update, then checks a filter over 50,000 rows. SQLite
+uses WAL with `synchronous=FULL`.
+
+| Engine | Update p50 (ms) | Filter p50 (ms) | Pair p50 / p95 (ms) | CPU (s) | Peak RSS (MiB) |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| EMDA ordinary | 1.201 | 9.590 | 10.793 / 12.436 | 22.76 | 17.80 |
+| EMDA packed | 1.081 | 1.368 | 2.456 / 2.920 | 3.76 | 16.80 |
+| SQLite 3.49.1 | 1.098 | 2.795 | 3.895 / 4.307 | 6.62 | 17.30 |
+
+CPU and peak RSS cover the whole process. Packed EMDA led on the pair
+median. Its six filters that triggered projection rollover took
+7.18–7.57 ms each. See the
+[release benchmark](benchmarks/results/2026-11-29-v031-pi-mixed/README.md)
+and [later packed column measurements](benchmarks/results/2026-11-29-packed-column-reads/README.md).
+
+### JSON documents against MongoDB, PostgreSQL, and SQLite
+
+EMDA `v0.3.1` on Raspberry Pi 5 with NVMe ext4. Sixteen clients each make
+durable replacements and nine verified indexed lookups per replacement.
+EMDA and SQLite run in process. MongoDB uses journaled acknowledgements
+and PostgreSQL uses synchronous commits. Both servers include Python client
+and loopback costs.
+
+| Engine | Operations/s | Replacement p50 / p95 (µs) | Indexed lookup p50 / p95 (µs) |
+| --- | ---: | ---: | ---: |
+| EMDA ordinary | 49,594 | 2,643.16 / 4,925.95 | 8.50 / 16.30 |
+| EMDA checkpoint | 8,449 | 11,273.10 / 46,821.98 | 10.43 / 22.70 |
+| SQLite 3.49.1 | 11,583 | 488.28 / 4,650.53 | 3.96 / 7.67 |
+| MongoDB 9.0.8 | 2,882 | 5,287.30 / 13,343.14 | 4,612.06 / 12,218.40 |
+| PostgreSQL 19.0 (JSONB) | 6,079 | 2,833.09 / 6,897.13 | 2,136.07 / 5,469.93 |
+
+Ordinary EMDA had the highest throughput and SQLite had the lowest
+replacement and lookup medians. The
+[document report](benchmarks/results/2026-11-29-v031-documents-and-kv/README.md#documents)
+includes one and three clients, the one-read mix, and resource data.
+
+### Key-value against Redis, LMDB, and SQLite
+
+EMDA `v0.3.1` on the same Pi. Sixteen clients each write 1,000 distinct
+keys with 64-byte values and verify an immediate read after every durable
+write. Redis uses AOF with `appendfsync=always` over local TCP. LMDB uses
+synchronous data and metadata writes through its Python binding. SQLite
+uses WAL with `synchronous=FULL`.
+
+| Engine | All clients finished (s) | Write p50 / p95 (µs) | Read p50 / p95 (µs) |
+| --- | ---: | ---: | ---: |
+| EMDA ordinary | 2.143 | 2,168.85 / 2,329.25 | 1.35 / 2.11 |
+| SQLite 3.49.1 | 10.002 | 462.67 / 1,120.55 | 4.52 / 7.59 |
+| LMDB 0.9.36 | 16.713 | 16,390.38 / 33,150.27 | 4.11 / 15.81 |
+| Redis 8.12.0 | 5.251 | 2,518.96 / 3,272.23 | 2,512.22 / 3,266.14 |
+
+EMDA finished the 16-client run first. SQLite had the lowest individual
+write median at 16 clients and finished the single-client run first. See the
+[KV report](benchmarks/results/2026-11-29-v031-documents-and-kv/README.md#key-value)
+for the other client counts, CPU, memory, and raw samples.
+
+The [full performance record](docs/PERFORMANCE.md) includes the benchmark
+index, historical comparisons, and additional write, recovery, and
+replication measurements. MySQL and MariaDB are still unmeasured.
 
 ## Durability evidence
 
