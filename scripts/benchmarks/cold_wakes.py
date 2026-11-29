@@ -46,6 +46,9 @@ def server(binary, config):
 def run(root, args):
     projects = [f"cold-{n}" for n in range(args.projects)]
     ids = projects + ["warm"]
+    heavy = set(projects[:len(projects) // 2]) if args.mixed else set()
+    rows = {project: args.rows * (8 if project in heavy else 1) for project in projects}
+    rows["warm"] = 0
     certificate = root / "cert.pem"
     private_key = root / "key.pem"
     subprocess.run([
@@ -64,9 +67,9 @@ def run(root, args):
         configs.append({
             "id": project,
             "max_in_flight": 2,
-            "data_log_bytes": 2 * args.rows * args.value_bytes + (1 << 20),
+            "data_log_bytes": 2 * rows[project] * args.value_bytes + (1 << 20),
             "sql_log_bytes": 1 << 20,
-            "max_live_keys_per_store": args.rows + 8,
+            "max_live_keys_per_store": rows[project] + 8,
             "store_key_file": str(key),
             "credentials": [{
                 "id": "bench", "role": "admin", "expires_unix_seconds": 4102444800,
@@ -93,9 +96,8 @@ def run(root, args):
 
         def seed(project):
             client = handles[project]
-            if project != "warm":
-                for row in range(args.rows):
-                    client.kv_put(f"row-{row}", payload)
+            for row in range(rows[project]):
+                client.kv_put(f"row-{row}", payload)
             client.kv_put("probe", b"value")
 
         with ThreadPoolExecutor(len(ids)) as pool:
@@ -107,8 +109,16 @@ def run(root, args):
         project_config["idle_timeout_ms"] = 250
 
     results = []
-    for queue_size in (0, len(projects), len(projects), 0):
+    if args.mixed:
+        heavy_weight = args.concurrent_wakes - 1
+        settings = [(len(projects), weight) for weight in (1, heavy_weight, heavy_weight, 1)]
+    else:
+        settings = [(size, 1) for size in (0, len(projects), len(projects), 0)]
+    for queue_size, heavy_weight in settings:
         config["max_queued_wakes"] = queue_size
+        if args.mixed:
+            for project_config in configs:
+                project_config["wake_weight"] = heavy_weight if project_config["id"] in heavy else 1
         server_config.write_text(json.dumps(config))
         with server(args.binary, server_config) as port, ThreadPoolExecutor(len(ids)) as pool:
             handles = clients(port)
@@ -136,7 +146,8 @@ def run(root, args):
                     return {"project": project, "outcome": outcome,
                             "elapsed_us": (time.monotonic_ns() - start) // 1000}
 
-                results.append({"max_queued_wakes": queue_size, "requests": list(pool.map(fetch, ids))})
+                results.append({"max_queued_wakes": queue_size, "heavy_wake_weight": heavy_weight,
+                                "requests": list(pool.map(fetch, ids))})
     with args.binary.open("rb") as executable:
         binary_sha256 = hashlib.file_digest(executable, "sha256").hexdigest()
     return {"platform": platform.platform(), "processor": platform.machine(),
@@ -144,6 +155,7 @@ def run(root, args):
             "binary_sha256": binary_sha256,
             "concurrent_wakes": args.concurrent_wakes, "rounds_per_block": args.rounds,
             "rows_per_cold_project": args.rows, "value_bytes": args.value_bytes,
+            "heavy_projects": sorted(heavy), "rows_per_project": rows,
             "data_log_bytes": log_sizes, "results": results}
 
 
@@ -155,11 +167,14 @@ def main():
     parser.add_argument("--rows", type=int, default=128)
     parser.add_argument("--value-bytes", type=int, default=16384)
     parser.add_argument("--rounds", type=int, default=6)
+    parser.add_argument("--mixed", action="store_true",
+                        help="compare equal and weighted queues with eightfold logs on half the projects")
     args = parser.parse_args()
     args.binary = args.binary.resolve(strict=True)
     if not (1 <= args.concurrent_wakes < args.projects <= 32
             and 1 <= args.rows <= 1024 and 1 <= args.value_bytes <= 32768
-            and 1 <= args.rounds <= 50):
+            and 1 <= args.rounds <= 50
+            and (not args.mixed or (3 <= args.concurrent_wakes and args.rows <= 128))):
         parser.error("invalid fixture size or concurrency")
     previous_umask = os.umask(0o077)
     try:

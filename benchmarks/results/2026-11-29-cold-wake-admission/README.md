@@ -34,3 +34,34 @@ PYTHONPATH=sdk/python python3.15 scripts/benchmarks/cold_wakes.py target/release
 
 The [raw samples](macos.json.gz) include each outcome and latency, fixture
 dimensions, tool versions and the complete server SHA-256.
+
+## Mixed log sizes and weighted admission
+
+A release build from `c6c5f5b238a9da3d938b82c191869119e88b7577` ran on the
+same Mac and TLS stack. In each burst, four projects had 16,866,408-byte
+encrypted data logs and four had 2,108,368-byte logs. One always-on
+project supplied the warm control. Both configurations used four wake
+slots, a total weight budget of four and queue capacity eight. The four
+blocks used heavy weights `1, 3, 3, 1`, twelve bursts per block. Light
+projects always had weight one. A heavy weight of three admits at most one
+heavy recovery at a time under this budget.
+
+| Heavy weight | Group | Successful requests | p50 | p95 |
+| ---: | --- | ---: | ---: | ---: |
+| 1 | Heavy | 96/96 | 42.77 ms | 91.50 ms |
+| 1 | Light | 96/96 | 26.78 ms | 96.63 ms |
+| 1 | Warm | 24/24 | 3.05 ms | 3.47 ms |
+| 3 | Heavy | 96/96 | 77.29 ms | 169.02 ms |
+| 3 | Light | 96/96 | 55.42 ms | 111.90 ms |
+| 3 | Warm | 24/24 | 3.04 ms | 3.53 ms |
+
+All reads returned the seeded value. Limiting concurrent heavy recoveries
+increased cold latency in this fixture. The run measures request latency
+and completion. It does not measure CPU, peak memory or unbuffered I/O.
+
+```sh
+PYTHONPATH=sdk/python python3.15 scripts/benchmarks/cold_wakes.py \
+  target/release/emda-server --mixed --concurrent-wakes 4 --rounds 12
+```
+
+See the [raw mixed-workload samples](macos-weighted.json.gz).
