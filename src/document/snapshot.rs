@@ -1,8 +1,8 @@
 use super::{
-    AggregateRequest, AggregateResult, AggregateStatsRequest, AggregateStatsResult, DocumentPage,
-    DocumentQuery, DocumentQueryExplanation, DocumentQueryResult, DocumentReadLimits,
-    DocumentTransaction, IndexQuery, PlannedAggregateStatsResult, PlannedDocumentQueryResult,
-    PlannedLookupResult,
+    AggregateRequest, AggregateResult, AggregateStatsRequest, AggregateStatsResult,
+    DocumentIndexRecommendation, DocumentPage, DocumentQuery, DocumentQueryExplanation,
+    DocumentQueryResult, DocumentReadLimits, DocumentTransaction, IndexQuery,
+    PlannedAggregateStatsResult, PlannedDocumentQueryResult, PlannedLookupResult,
 };
 use crate::retained_candidate::{AuthorizedRetainedStore, ManagedRetainedStore, RetainedAuthority};
 use crate::{CheckpointSnapshot, CheckpointView, Snapshot};
@@ -94,6 +94,15 @@ impl<'a> DocumentSnapshot<'a> {
         query: &DocumentQuery,
     ) -> io::Result<DocumentQueryExplanation> {
         self.view.explain_query(collection, query)
+    }
+
+    /// Suggests a secondary index using the captured collection metadata.
+    pub fn recommend_query_index(
+        &self,
+        collection: &str,
+        query: &DocumentQuery,
+    ) -> io::Result<Option<DocumentIndexRecommendation>> {
+        self.view.recommend_query_index(collection, query)
     }
 
     /// Executes a bounded, optionally indexed query over the captured view.

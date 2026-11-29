@@ -52,8 +52,9 @@ pub use maintenance_key::{MaintenanceKey, MaintenanceProgress};
 pub use matching::{MAX_MATCHED_DOCUMENTS, MatchOptions, MatchSelection};
 pub use online_index::{IndexDropPhase, IndexJobStatus, IndexStep};
 pub use planner::{
-    DocumentEstimateLimits, DocumentQueryAccess, DocumentQueryEstimate, DocumentQueryEstimates,
-    DocumentQueryExplanation, DocumentQueryProbe, PlannedDocumentQueryResult,
+    DocumentEstimateLimits, DocumentIndexRecommendation, DocumentQueryAccess,
+    DocumentQueryEstimate, DocumentQueryEstimates, DocumentQueryExplanation, DocumentQueryProbe,
+    PlannedDocumentQueryResult,
 };
 pub use query::{DocumentEntry, DocumentPage, IndexBound, IndexCursor, IndexQuery, IndexQueryPlan};
 pub use relationship::{
@@ -842,6 +843,16 @@ impl<'a> DocumentDatabase<'a> {
         query: &DocumentQuery,
     ) -> io::Result<DocumentQueryExplanation> {
         self.transaction(|tx| tx.explain_query(collection, query))
+    }
+
+    /// Suggests a secondary index without creating it. See
+    /// [`DocumentTransaction::recommend_query_index`].
+    pub fn recommend_query_index(
+        &self,
+        collection: &str,
+        query: &DocumentQuery,
+    ) -> io::Result<Option<DocumentIndexRecommendation>> {
+        self.transaction(|tx| tx.recommend_query_index(collection, query))
     }
 
     /// Executes a bounded query using qualifying index probes, including

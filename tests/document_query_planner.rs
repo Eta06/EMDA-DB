@@ -186,6 +186,12 @@ fn check_explanation(db: &DocumentDatabase<'_>, snapshot: &DocumentSnapshot<'_>)
         ..Default::default()
     };
     let expected = db.explain_query("c", &query).unwrap();
+    assert!(
+        snapshot
+            .recommend_query_index("c", &query)
+            .unwrap()
+            .is_none()
+    );
     assert_eq!(
         expected.access,
         DocumentQueryAccess::CompoundRangeIndex {
@@ -289,15 +295,16 @@ fn check_explanation(db: &DocumentDatabase<'_>, snapshot: &DocumentSnapshot<'_>)
         ErrorKind::NotFound
     );
 
-    db.transaction(|tx| {
-        tx.drop_index("c", "group_score")?;
-        let staged = tx.explain_query("c", &admitted)?;
-        assert_eq!(staged.access, DocumentQueryAccess::CollectionScan);
-        assert!(staged.probes.is_empty());
-        assert_eq!(tx.query_planned("c", &admitted)?.access, staged.access);
-        Ok(())
-    })
-    .unwrap();
+    let recommendation = db
+        .transaction(|tx| {
+            tx.drop_index("c", "group_score")?;
+            let staged = tx.explain_query("c", &admitted)?;
+            assert_eq!(staged.access, DocumentQueryAccess::CollectionScan);
+            assert!(staged.probes.is_empty());
+            assert_eq!(tx.query_planned("c", &admitted)?.access, staged.access);
+            Ok(tx.recommend_query_index("c", &admitted)?.unwrap())
+        })
+        .unwrap();
     assert_eq!(
         db.explain_query("c", &query).unwrap().access,
         DocumentQueryAccess::CollectionScan
@@ -307,6 +314,31 @@ fn check_explanation(db: &DocumentDatabase<'_>, snapshot: &DocumentSnapshot<'_>)
         snapshot.query_planned("c", &admitted).unwrap().access,
         expected.access
     );
+    assert_eq!(recommendation.index.fields, [path("group"), path("score")]);
+    assert_eq!(
+        db.recommend_query_index("c", &admitted).unwrap(),
+        Some(recommendation.clone())
+    );
+    let unsupported = DocumentQuery {
+        filter: DocumentFilter::Not(Box::new(admitted.filter.clone())),
+        ..DocumentQuery::default()
+    };
+    assert!(
+        db.recommend_query_index("c", &unsupported)
+            .unwrap()
+            .is_none()
+    );
+    assert_eq!(
+        db.recommend_query_index("c", &invalid).unwrap_err().kind(),
+        ErrorKind::InvalidInput
+    );
+    let index_name = recommendation.index.name.clone();
+    db.create_index("c", recommendation.index).unwrap();
+    assert_eq!(
+        db.explain_query("c", &admitted).unwrap(),
+        recommendation.proposed_plan
+    );
+    db.drop_index("c", &index_name).unwrap();
 }
 
 fn exercise(db: &DocumentDatabase<'_>) {

@@ -14,6 +14,7 @@ use std::io;
 
 pub(super) const MAX_INDEX_STRING_BYTES: usize = 256;
 pub(super) const MAX_INDEX_FIELDS: usize = 4;
+pub(super) const MAX_COLLECTION_INDEXES: usize = 16;
 
 /// Types supported by the initial index encoding. Numbers are signed 64-bit
 /// integers; floating-point and larger unsigned numbers are not indexed.

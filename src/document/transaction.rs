@@ -786,7 +786,7 @@ impl<'a, 'store> DocumentTransaction<'a, 'store> {
                 .schema_job
                 .as_ref()
                 .is_some_and(|job| job.validate().is_err())
-            || metadata.indexes.len() + metadata.jobs.len() > 16
+            || metadata.indexes.len() + metadata.jobs.len() > index::MAX_COLLECTION_INDEXES
             || metadata
                 .indexes
                 .iter()
@@ -1420,7 +1420,7 @@ impl<'a, 'store> DocumentTransaction<'a, 'store> {
                     "index already exists",
                 ));
             }
-            if metadata.indexes.len() + metadata.jobs.len() >= 16 {
+            if metadata.indexes.len() + metadata.jobs.len() >= index::MAX_COLLECTION_INDEXES {
                 return Err(key::invalid("collection exceeds 16 indexes"));
             }
             for kind in *b"IU" {

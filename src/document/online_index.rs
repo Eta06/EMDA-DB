@@ -237,7 +237,8 @@ impl DocumentTransaction<'_, '_> {
                     "index or index maintenance job already exists",
                 ));
             }
-            if metadata.indexes.len() + metadata.jobs.len() >= 16 {
+            if metadata.indexes.len() + metadata.jobs.len() >= super::index::MAX_COLLECTION_INDEXES
+            {
                 return Err(key::invalid("collection exceeds 16 indexes and jobs"));
             }
             for kind in *b"IU" {

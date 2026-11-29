@@ -1,7 +1,10 @@
 //! Conservative index selection for bounded queries.
 use super::{
     filter::{self, Comparison, DocumentFilter, DocumentQuery, DocumentQueryResult, QueryPlan},
-    index::{IndexDefinition, IndexValue, MAX_INDEX_STRING_BYTES, PartialFilter},
+    index::{
+        IndexDefinition, IndexValue, MAX_COLLECTION_INDEXES, MAX_INDEX_FIELDS,
+        MAX_INDEX_STRING_BYTES, PartialFilter,
+    },
     key,
     query::{IndexBound, IndexQuery, IndexScanOptions, index_bounds, index_definition},
     transaction::{DocumentTransaction, Metadata},
@@ -117,6 +120,17 @@ pub struct DocumentQueryExplanation {
     pub access: DocumentQueryAccess,
     /// The probes in execution order. Empty for a collection scan.
     pub probes: Vec<DocumentQueryProbe>,
+}
+
+/// A secondary index the planner could use for a query that currently scans.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct DocumentIndexRecommendation {
+    /// A proposed nonunique index, without a partial filter.
+    pub index: IndexDefinition,
+    /// The access path and probes if this index were available. This does not
+    /// estimate selectivity or eliminate the cost of building and maintaining it.
+    pub proposed_plan: DocumentQueryExplanation,
 }
 
 /// Index-entry counts made by an opt-in cost-based planned query.
@@ -1521,6 +1535,36 @@ fn in_id_order(probes: &[IndexProbe<'_>], metadata: &Metadata) -> bool {
     ))
 }
 
+fn recommended_fields(filter: &DocumentFilter) -> io::Result<Vec<Vec<String>>> {
+    let required = [(filter, false)];
+    let paths: BTreeSet<_> = required_predicates(&required)
+        .filter_map(|(filter, _)| match filter {
+            DocumentFilter::Equal { path, .. }
+            | DocumentFilter::In { path, .. }
+            | DocumentFilter::NotIn { path, .. }
+            | DocumentFilter::Compare { path, .. }
+            | DocumentFilter::StartsWith { path, .. } => Some(path),
+            _ => None,
+        })
+        .collect();
+    let mut equalities = Vec::new();
+    let mut range = None;
+    for path in paths {
+        if required_equality(&required, path)?.is_some() {
+            equalities.push(path.clone());
+            if equalities.len() == MAX_INDEX_FIELDS {
+                break;
+            }
+        } else if range.is_none() && required_range(&required, path)?.is_some() {
+            range = Some(path.clone());
+        }
+    }
+    if equalities.len() < MAX_INDEX_FIELDS {
+        equalities.extend(range);
+    }
+    Ok(equalities)
+}
+
 impl DocumentTransaction<'_, '_> {
     /// Validates the query and explains the access path using this transaction's
     /// collection metadata, including staged index changes. Execution reports
@@ -1534,6 +1578,56 @@ impl DocumentTransaction<'_, '_> {
         let metadata = self.metadata(collection)?;
         let plan = plan_query(collection, &query.filter, &metadata.indexes, &mut None)?;
         Ok(explain_plan(plan))
+    }
+
+    /// Suggests one index for a collection scan using mandatory scalar
+    /// equalities followed by at most one range. Only metadata is read. The
+    /// proposed index is neither created nor checked against stored documents.
+    pub fn recommend_query_index(
+        &self,
+        collection: &str,
+        query: &DocumentQuery,
+    ) -> io::Result<Option<DocumentIndexRecommendation>> {
+        filter::validate_query(query)?;
+        let metadata = self.metadata(collection)?;
+        if metadata.indexes.len() + metadata.jobs.len() >= MAX_COLLECTION_INDEXES
+            || plan_query(collection, &query.filter, &metadata.indexes, &mut None)?.is_some()
+        {
+            return Ok(None);
+        }
+        let fields = recommended_fields(&query.filter)?;
+        if fields.is_empty() {
+            return Ok(None);
+        }
+        let names: BTreeSet<_> = metadata
+            .indexes
+            .iter()
+            .map(|index| index.name.as_str())
+            .chain(metadata.jobs.iter().map(|job| job.name()))
+            .collect();
+        let name = (1..=names.len() + 1)
+            .map(|number| format!("recommended_{number}"))
+            .find(|name| !names.contains(name.as_str()))
+            .expect("one name per existing index plus one");
+        let index = IndexDefinition {
+            name,
+            fields,
+            unique: false,
+            partial: None,
+        };
+        let proposed_plan = plan_query(
+            collection,
+            &query.filter,
+            std::slice::from_ref(&index),
+            &mut None,
+        )?
+        .map(|plan| explain_plan(Some(plan)));
+        Ok(
+            proposed_plan.map(|proposed_plan| DocumentIndexRecommendation {
+                index,
+                proposed_plan,
+            }),
+        )
     }
 
     /// Like [`Self::explain_query`], but chooses among eligible range-class
