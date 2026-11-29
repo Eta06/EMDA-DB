@@ -23,7 +23,7 @@ CERTIFICATE_KEYS = {
 }
 
 
-def run(binary, root, status_control, certificate_key="rsa2048"):
+def run(binary, root, status_control, certificate_key="rsa2048", atomic_requests=None):
     monitor = ProcessResources()
     data = root / "projects"
     data.mkdir(mode=0o700)
@@ -54,18 +54,26 @@ def run(binary, root, status_control, certificate_key="rsa2048"):
     with server(binary, config) as (port, pid):
         idle = monitor.snapshot(pid)
         control = connect(port)
+        workloads = [(1, 1), (1000, 1), (1, 64)]
+        if status_control:
+            workloads = [(1000, 0)]
+        elif atomic_requests is not None:
+            workloads = [(atomic_requests, 64)]
         for clients in (1, 3):
-            for requests, batch in ([(1000, 0)] if status_control else [(1, 1), (1000, 1), (1, 64)]):
+            for requests, batch in workloads:
                 table = f"write_{clients}_{requests}_{batch}"
                 if not status_control:
                     control.sql(f"CREATE TABLE {table} (id INTEGER PRIMARY KEY, val INTEGER NOT NULL)")
                 handles = [connect(port) for _ in range(clients)]
                 prefix = f"INSERT INTO {table} VALUES "
-                batch_text = [
-                    prefix + ",".join(f"({id},{id * 7})"
-                                      for id in range(i * batch, (i + 1) * batch))
-                    for i in range(clients)
-                ]
+                batch_text = []
+                if batch > 1:
+                    for client in range(clients):
+                        first = client * requests * batch
+                        batch_text.append([
+                            prefix + ",".join(f"({id},{id * 7})" for id in range(start, start + batch))
+                            for start in range(first, first + requests * batch, batch)
+                        ])
                 gate = Barrier(clients + 1, timeout=10)
 
                 def drive(number):
@@ -80,7 +88,7 @@ def run(binary, root, status_control, certificate_key="rsa2048"):
                         elif batch == 1:
                             response = client.sql(prefix + "(?,?)", (id, id * 7))
                         else:
-                            response = client.sql(batch_text[number])
+                            response = client.sql(batch_text[number][index])
                         samples.append(time.perf_counter_ns() - start)
                         expected = (response.get("storage") == "open" if status_control
                                     else response == {"status": "inserted", "rows": batch})
@@ -135,10 +143,15 @@ def main():
     parser.add_argument("--status-control", action="store_true",
                         help="measure authenticated status calls without SQL or commits")
     parser.add_argument("--certificate-key", choices=CERTIFICATE_KEYS, default="rsa2048")
+    parser.add_argument("--atomic-requests", type=int, choices=range(1, 33), metavar="COUNT",
+                        help="run COUNT repeated 64-row atomic requests per client (1–32)")
     args = parser.parse_args()
+    if args.status_control and args.atomic_requests is not None:
+        parser.error("--status-control and --atomic-requests cover separate workloads")
     binary = args.server.resolve(strict=True)
     with tempfile.TemporaryDirectory() as root:
-        for case in run(binary, Path(root), args.status_control, args.certificate_key):
+        for case in run(binary, Path(root), args.status_control, args.certificate_key,
+                        args.atomic_requests):
             print(json.dumps(case))
 
 

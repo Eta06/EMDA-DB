@@ -1215,40 +1215,33 @@ impl Store {
         } else {
             None
         };
-        if txn.staged.is_empty() {
-            // A stable published index is sufficient to serialize a
-            // read-only transaction. A concurrent append has not published
-            // yet and cannot change this index while the guard is held.
-            match self.inner.try_read() {
-                Ok(current) => {
-                    check_deadline(deadline)?;
-                    crate::cancellation::check(cancellation)?;
-                    self.check_read_only_validation()?;
-                    txn.validate_against(&current)?;
-                    check_deadline(deadline)?;
-                    crate::cancellation::check(cancellation)?;
-                    self.check_read_only_validation()?;
-                    drop(current);
-                    txn.snapshot.cancel();
-                    return Ok(result);
-                }
-                Err(std::sync::TryLockError::Poisoned(_)) => {
-                    return Err(io::Error::other("store lock poisoned").into());
-                }
-                // Keep the existing cancellation-aware wait when index
-                // publication is already holding the exclusive index lock.
-                Err(std::sync::TryLockError::WouldBlock) => {}
-            }
-        }
-        // A read-only transaction reaches here only when the index was busy;
-        // it validates on the exclusive path, which appends nothing.
-        if !txn.staged.is_empty()
-            && self.max_live_keys.is_none()
-            && self.max_live_key_bytes.is_none()
-        {
+        if !txn.staged.is_empty() {
             return self
                 .commit_pipelined(txn, deadline, cancellation, tracker)
                 .map(|()| result);
+        }
+        // A stable published index is sufficient to serialize a
+        // read-only transaction. A concurrent append has not published
+        // yet and cannot change this index while the guard is held.
+        match self.inner.try_read() {
+            Ok(current) => {
+                check_deadline(deadline)?;
+                crate::cancellation::check(cancellation)?;
+                self.check_read_only_validation()?;
+                txn.validate_against(&current)?;
+                check_deadline(deadline)?;
+                crate::cancellation::check(cancellation)?;
+                self.check_read_only_validation()?;
+                drop(current);
+                txn.snapshot.cancel();
+                return Ok(result);
+            }
+            Err(std::sync::TryLockError::Poisoned(_)) => {
+                return Err(io::Error::other("store lock poisoned").into());
+            }
+            // Keep the existing cancellation-aware wait when index
+            // publication is already holding the exclusive index lock.
+            Err(std::sync::TryLockError::WouldBlock) => {}
         }
         let _writer =
             crate::cancellation::write_lock(&self.writes, deadline, cancellation, || {
@@ -1263,36 +1256,9 @@ impl Store {
             let current = self.read()?;
             txn.validate_against(&current)?;
         }
-        // The callback is finished and validation holds the exclusive writer
-        // barrier. Its private snapshot is no longer observed, so release it
-        // before commit. Other live snapshots keep their own index roots.
         txn.snapshot.cancel();
-        if !txn.staged.is_empty() {
-            // Deletions first avoid a transient quota overshoot when a
-            // transaction atomically replaces one key with another.
-            let mut operations = Vec::with_capacity(txn.staged.len());
-            for (key, value) in &txn.staged {
-                if value.is_none() {
-                    operations.push(BatchOperation::Delete { key });
-                }
-            }
-            for (key, value) in &txn.staged {
-                if let Some(value) = value {
-                    operations.push(BatchOperation::Put { key, value });
-                }
-            }
-            let batch = BatchLayout::new(&operations)?;
-            check_deadline(deadline)?;
-            crate::cancellation::check(cancellation)?;
-            self.write_batch_locked(batch, tracker, |_| {
-                check_deadline(deadline)?;
-                crate::cancellation::check(cancellation)?;
-                Ok(())
-            })?;
-        } else {
-            check_deadline(deadline)?;
-            crate::cancellation::check(cancellation)?;
-        }
+        check_deadline(deadline)?;
+        crate::cancellation::check(cancellation)?;
         Ok(result)
     }
 

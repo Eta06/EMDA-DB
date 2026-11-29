@@ -1,7 +1,7 @@
 //! Independent writing transactions share group commits, while overlapping
 //! queued writes and exclusive writers keep their ordering.
 use super::*;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -11,17 +11,24 @@ struct Held {
     armed: Arc<AtomicBool>,
     started: mpsc::Receiver<()>,
     resume: mpsc::Sender<()>,
+    syncs: Arc<AtomicUsize>,
 }
 
 // A store whose next group synchronization can be held open.
 fn held(dir: &Path) -> Held {
+    hold_sync(Store::open(dir).unwrap())
+}
+
+fn hold_sync(store: Store) -> Held {
     let armed = Arc::new(AtomicBool::new(false));
     let (started_tx, started) = mpsc::channel();
     let (resume, resume_rx) = mpsc::channel::<()>();
-    let store = Store::open(dir).unwrap();
+    let syncs = Arc::new(AtomicUsize::new(0));
+    let hook_syncs = Arc::clone(&syncs);
     let hook_armed = Arc::clone(&armed);
     let resume_rx = Mutex::new(resume_rx);
     store.commits.set_sync_hook(Some(Arc::new(move || {
+        hook_syncs.fetch_add(1, Ordering::Relaxed);
         if hook_armed.swap(false, Ordering::SeqCst) {
             started_tx.send(()).unwrap();
             let _ = resume_rx.lock().unwrap().recv();
@@ -32,6 +39,7 @@ fn held(dir: &Path) -> Held {
         armed,
         started,
         resume,
+        syncs,
     }
 }
 
@@ -91,6 +99,81 @@ fn a_disjoint_transaction_shares_the_pending_sync() {
     let reopened = Store::open(dir.path()).unwrap();
     assert_eq!(reopened.get(b"a").unwrap().as_deref(), Some(&b"first"[..]));
     assert_eq!(reopened.get(b"b").unwrap().as_deref(), Some(&b"second"[..]));
+}
+
+#[test]
+fn capped_writes_share_syncs_and_check_every_pending_prefix() {
+    let dir = tempfile::tempdir().unwrap();
+    let open = || Store::open_with_resource_limits(dir.path(), None, Some(2), Some(3)).unwrap();
+    let held = hold_sync(open());
+    held.store.put(b"aa", b"existing").unwrap();
+    let first = hold_first(&held, b"b");
+    assert!(
+        held.store
+            .put(b"c", b"over count")
+            .unwrap_err()
+            .to_string()
+            .contains("configured live key limit")
+    );
+    let record_count = held.store.commits.pending_count(b"b");
+    assert_eq!(record_count, 1);
+
+    let wait_for_key = |key: &[u8], count| {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while held.store.commits.pending_count(key) != count {
+            assert!(Instant::now() < deadline, "pending key {key:?}");
+            thread::sleep(Duration::from_millis(1));
+        }
+    };
+    let store = Arc::clone(&held.store);
+    let overwrite = thread::spawn(move || store.put(b"b", b"overwritten"));
+    wait_for_key(b"b", 2);
+    let store = Arc::clone(&held.store);
+    let delete = thread::spawn(move || store.delete(b"aa"));
+    wait_for_key(b"aa", 1);
+
+    assert!(
+        held.store
+            .put(b"wide", b"over bytes")
+            .unwrap_err()
+            .to_string()
+            .contains("configured live key byte limit")
+    );
+    let store = Arc::clone(&held.store);
+    let replacement = thread::spawn(move || {
+        store.transaction_with_read_set(|tx| {
+            tx.get(b"cc")?;
+            tx.put(b"cc", b"replacement")
+        })
+    });
+    wait_for_key(b"cc", 1);
+    assert_eq!(
+        held.store.get(b"aa").unwrap().as_deref(),
+        Some(&b"existing"[..])
+    );
+    assert_eq!(held.store.get(b"b").unwrap(), None);
+    assert_eq!(held.store.get(b"cc").unwrap(), None);
+
+    held.resume.send(()).unwrap();
+    for writer in [first, overwrite, delete, replacement] {
+        writer.join().unwrap().unwrap();
+    }
+    assert_eq!(
+        held.syncs.load(Ordering::Relaxed),
+        3,
+        "initial, held, and queued group"
+    );
+    drop(held);
+    let store = open();
+    assert_eq!(store.get(b"aa").unwrap(), None);
+    assert_eq!(
+        store.get(b"b").unwrap().as_deref(),
+        Some(&b"overwritten"[..])
+    );
+    assert_eq!(
+        store.get(b"cc").unwrap().as_deref(),
+        Some(&b"replacement"[..])
+    );
 }
 
 #[test]

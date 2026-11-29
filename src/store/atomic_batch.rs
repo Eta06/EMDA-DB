@@ -33,31 +33,16 @@ impl Store {
         tracker: Option<&crate::transaction_outcome::Tracker>,
     ) -> io::Result<()> {
         let _admission = self.direct_writes.acquire()?;
-        // A blind batch is one record and reads nothing, so like an ordinary
-        // put it needs only shared access. Live-key limits are checked over
-        // the current membership, which only exclusive access keeps stable.
-        if self.max_live_keys.is_none() && self.max_live_key_bytes.is_none() {
-            let _writer = self
-                .writes
-                .read()
-                .map_err(|_| io::Error::other("write barrier poisoned"))?;
-            let batch = BatchLayout::new(operations)?;
-            return self
-                .write_batch_locked(batch, tracker, |_| Ok(()))
-                .map_err(TimedTransactionError::into_io);
-        }
         let _writer = self
             .writes
-            .write()
+            .read()
             .map_err(|_| io::Error::other("write barrier poisoned"))?;
         let batch = BatchLayout::new(operations)?;
         self.write_batch_locked(batch, tracker, |_| Ok(()))
             .map_err(TimedTransactionError::into_io)
     }
 
-    // Caller holds the writes barrier through durable publication: exclusive
-    // access when live-key limits apply or for a transaction, otherwise at
-    // least shared access.
+    // Caller holds the shared writer barrier through durable publication.
     pub(super) fn write_batch_locked(
         &self,
         batch: BatchLayout<'_>,
@@ -76,56 +61,6 @@ impl Store {
             )
             .into());
         }
-        let mut next_key_bytes = None;
-        if self.max_live_keys.is_some() || self.max_live_key_bytes.is_some() {
-            // The configured limit applies to every ordered intermediate
-            // state, matching recovery's historical-prefix enforcement.
-            let inner = self.read()?;
-            let mut present = BTreeMap::<&[u8], bool>::new();
-            let mut count = inner.index.len();
-            let mut key_bytes = self.live_key_bytes.load(Ordering::Relaxed);
-            for &operation in batch.operations() {
-                let (kind, key, _) = operation.fields();
-                let exists = present
-                    .get(key)
-                    .copied()
-                    .unwrap_or_else(|| inner.index.contains_key(key));
-                match kind {
-                    Operation::Put if !exists => {
-                        if self.max_live_keys.is_some_and(|max| count >= max) {
-                            return Err(io::Error::other(
-                                "configured live key limit would be exceeded",
-                            )
-                            .into());
-                        }
-                        if let Some(max) = self.max_live_key_bytes {
-                            key_bytes = key_bytes
-                                .checked_add(key.len())
-                                .filter(|bytes| *bytes <= max)
-                                .ok_or_else(|| {
-                                    io::Error::other(
-                                        "configured live key byte limit would be exceeded",
-                                    )
-                                })?;
-                        }
-                        count += 1;
-                        present.insert(key, true);
-                    }
-                    Operation::Delete if exists => {
-                        count -= 1;
-                        if self.max_live_key_bytes.is_some() {
-                            key_bytes = key_bytes.checked_sub(key.len()).ok_or_else(|| {
-                                io::Error::other("live key byte accounting is inconsistent")
-                            })?;
-                        }
-                        present.insert(key, false);
-                    }
-                    Operation::Put | Operation::Delete => {}
-                    Operation::Batch => unreachable!("public operations cannot contain batches"),
-                }
-            }
-            next_key_bytes = self.max_live_key_bytes.map(|_| key_bytes);
-        }
         let bytes = batch.encoded_len() as u64;
         let mut reservation = self
             .log_quota
@@ -133,12 +68,9 @@ impl Store {
             .map(|quota| quota.reserve(bytes))
             .transpose()?;
         self.commits
-            .commit_batch(&self.log, &self.inner, batch, tracker, before_submit)?;
+            .commit_batch(self, batch, tracker, before_submit)?;
         if let Some(reservation) = reservation.as_mut() {
             reservation.committed();
-        }
-        if let Some(bytes) = next_key_bytes {
-            self.live_key_bytes.store(bytes, Ordering::Relaxed);
         }
         Ok(())
     }

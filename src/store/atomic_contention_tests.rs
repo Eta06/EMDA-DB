@@ -187,7 +187,7 @@ fn batch() -> [crate::BatchOperation<'static>; 2] {
 }
 
 #[test]
-fn a_blind_batch_queues_behind_a_syncing_write_unless_key_limits_apply() {
+fn a_blind_batch_queues_behind_a_syncing_write_with_or_without_key_limits() {
     for limited in [false, true] {
         let dir = tempfile::tempdir().unwrap();
         let (store, armed, started, resume) = if limited {
@@ -201,14 +201,7 @@ fn a_blind_batch_queues_behind_a_syncing_write_unless_key_limits_apply() {
         started.recv_timeout(Duration::from_secs(10)).unwrap();
         let batching = Arc::clone(&store);
         let batch = thread::spawn(move || batching.write_batch(&batch()));
-        if limited {
-            // Live-key limits need stable membership: the batch waits for
-            // the new key's acknowledgement before it is checked or queued.
-            thread::sleep(Duration::from_millis(50));
-            assert_eq!(store.group_commit_status().unwrap().reserved_records, 1);
-        } else {
-            wait_for_reserved(&store, 2);
-        }
+        wait_for_reserved(&store, 2);
         resume.send(()).unwrap();
         first.join().unwrap().unwrap();
         batch.join().unwrap().unwrap();

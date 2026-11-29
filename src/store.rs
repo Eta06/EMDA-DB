@@ -11,7 +11,7 @@ use std::fs::{File, OpenOptions};
 use std::io;
 use std::ops::Bound::{Excluded, Unbounded};
 use std::path::Path;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, RwLock, RwLockReadGuard};
 
 mod atomic_batch;
@@ -95,7 +95,6 @@ pub struct Store {
     max_live_key_bytes: Option<usize>,
     // With this limit enabled, the exclusive write barrier serializes every
     // mutation and the counter update. It excludes allocator overhead.
-    live_key_bytes: AtomicUsize,
     snapshot_budget: snapshot::SnapshotStorage<snapshot::SnapshotBudget>,
     snapshot_registry: snapshot::SnapshotStorage<snapshot::SnapshotRegistry>,
     pub(crate) snapshot_reaper_active: AtomicBool,
@@ -457,18 +456,13 @@ impl Store {
             }
         }
         if let Some(max) = max_live_key_bytes {
-            let bytes = store.read()?.index.keys().try_fold(0_usize, |total, key| {
-                total
-                    .checked_add(key.len())
-                    .ok_or_else(|| io::Error::other("live key byte count overflow"))
-            })?;
+            let bytes = store.read()?.index_key_bytes;
             if bytes > max {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidInput,
                     "existing live key bytes exceed configured limit",
                 ));
             }
-            store.live_key_bytes.store(bytes, Ordering::Relaxed);
         }
         store.max_live_keys = max_live_keys;
         store.max_live_key_bytes = max_live_key_bytes;
@@ -540,7 +534,6 @@ impl Store {
             log_quota: None,
             max_live_keys: None,
             max_live_key_bytes: None,
-            live_key_bytes: AtomicUsize::new(0),
             snapshot_budget: snapshot::SnapshotStorage::default(),
             snapshot_registry: snapshot::SnapshotStorage::default(),
             snapshot_reaper_active: AtomicBool::new(false),
@@ -768,7 +761,7 @@ impl Store {
         // writer, including another compare-exchange of this key, still waits
         // for its acknowledgement.
         let mut shared = None;
-        self.commit_limited_then(operation, key, value, tracker, || {
+        self.commit_with_log_quota_then(operation, key, value, tracker, || {
             shared = Some(writer.downgrade());
         })?;
         drop(shared);
@@ -816,7 +809,7 @@ impl Store {
         })?;
         // As for compare-exchange: shared access once queued.
         let mut shared = None;
-        self.commit_limited_then(Operation::Put, key, &next.to_le_bytes(), tracker, || {
+        self.commit_with_log_quota_then(Operation::Put, key, &next.to_le_bytes(), tracker, || {
             shared = Some(writer.downgrade());
         })?;
         drop(shared);
@@ -1333,113 +1326,10 @@ impl Store {
     ) -> io::Result<()> {
         record::validate(operation, key, value)?;
         let _admission = self.direct_writes.acquire()?;
-        if operation == Operation::Put
-            && (self.max_live_keys.is_some() || self.max_live_key_bytes.is_some())
-        {
-            // Updating a key that already exists does not change either
-            // live-key quota. Keep the shared barrier until acknowledgement:
-            // every operation that can change membership takes the exclusive
-            // side, so this observation remains valid. A log quota, if set,
-            // is reserved separately before entering the coordinator.
-            let _writer = self
-                .writes
-                .read()
-                .map_err(|_| io::Error::other("write barrier poisoned"))?;
-            let exists = self.read()?.index.contains_key(key);
-            if exists {
-                return self.commit_with_log_quota_tracked(operation, key, value, tracker);
-            }
-        }
-        if self.max_live_keys.is_some() || self.max_live_key_bytes.is_some() {
-            let _writer = self
-                .writes
-                .write()
-                .map_err(|_| io::Error::other("write barrier poisoned"))?;
-            return self.commit_limited_tracked(operation, key, value, tracker);
-        }
         let _writer = self
             .writes
             .read()
             .map_err(|_| io::Error::other("write barrier poisoned"))?;
-        self.commit_with_log_quota_tracked(operation, key, value, tracker)
-    }
-
-    // Membership-changing and compound writes hold the exclusive barrier
-    // through the check and append, preventing key quota oversubscription.
-    fn commit_limited_tracked(
-        &self,
-        operation: Operation,
-        key: &[u8],
-        value: &[u8],
-        tracker: Option<&crate::transaction_outcome::Tracker>,
-    ) -> io::Result<()> {
-        self.commit_limited_then(operation, key, value, tracker, || {})
-    }
-
-    // Like `commit_limited_tracked`, calling `after_enqueue` once the record
-    // is queued. The live-key accounting is updated before returning, so a
-    // caller that keeps shared barrier access until then still excludes
-    // every membership-changing writer.
-    fn commit_limited_then(
-        &self,
-        operation: Operation,
-        key: &[u8],
-        value: &[u8],
-        tracker: Option<&crate::transaction_outcome::Tracker>,
-        after_enqueue: impl FnOnce(),
-    ) -> io::Result<()> {
-        if self.commits.failed() {
-            return Err(uncertain_error());
-        }
-        let mut next_key_bytes = None;
-        if matches!(operation, Operation::Put | Operation::Delete)
-            && (self.max_live_keys.is_some() || self.max_live_key_bytes.is_some())
-        {
-            let inner = self.read()?;
-            let exists = inner.index.contains_key(key);
-            if operation == Operation::Put
-                && !exists
-                && self
-                    .max_live_keys
-                    .is_some_and(|max| inner.index.len() >= max)
-            {
-                return Err(io::Error::other(
-                    "configured live key limit would be exceeded",
-                ));
-            }
-            if let Some(max) = self.max_live_key_bytes {
-                let current = self.live_key_bytes.load(Ordering::Relaxed);
-                let next = match (operation, exists) {
-                    (Operation::Put, false) => current
-                        .checked_add(key.len())
-                        .filter(|bytes| *bytes <= max)
-                        .ok_or_else(|| {
-                            io::Error::other("configured live key byte limit would be exceeded")
-                        })?,
-                    (Operation::Delete, true) => {
-                        current.checked_sub(key.len()).ok_or_else(|| {
-                            io::Error::other("live key byte accounting is inconsistent")
-                        })?
-                    }
-                    _ => current,
-                };
-                next_key_bytes = Some(next);
-            }
-        }
-        self.commit_with_log_quota_then(operation, key, value, tracker, after_enqueue)?;
-        if let Some(bytes) = next_key_bytes {
-            self.live_key_bytes.store(bytes, Ordering::Relaxed);
-        }
-        Ok(())
-    }
-
-    fn commit_with_log_quota_tracked(
-        &self,
-        operation: Operation,
-        key: &[u8],
-        value: &[u8],
-        tracker: Option<&crate::transaction_outcome::Tracker>,
-    ) -> io::Result<()> {
         self.commit_with_log_quota_then(operation, key, value, tracker, || {})
     }
 
@@ -1452,13 +1342,9 @@ impl Store {
         after_enqueue: impl FnOnce(),
     ) -> io::Result<()> {
         let Some(quota) = &self.log_quota else {
-            return self.commits.commit_then(
-                &self.log,
-                &self.inner,
-                (operation, key, value),
-                tracker,
-                after_enqueue,
-            );
+            return self
+                .commits
+                .commit_then(self, (operation, key, value), tracker, after_enqueue);
         };
         if self.commits.failed() {
             return Err(uncertain_error());
@@ -1474,13 +1360,8 @@ impl Store {
         // A coordinator error after append poisons the store. Before-append
         // errors release the reservation; uncertain outcomes cannot be retried
         // on this open instance and are re-counted from the log after reopen.
-        self.commits.commit_then(
-            &self.log,
-            &self.inner,
-            (operation, key, value),
-            tracker,
-            after_enqueue,
-        )?;
+        self.commits
+            .commit_then(self, (operation, key, value), tracker, after_enqueue)?;
         reservation.committed();
         Ok(())
     }

@@ -139,7 +139,7 @@ Progress on `main` on 2026-11-29, from [roadmap progress](docs/ROADMAP_PROGRESS.
 | 3 | Document model and queries | 100% |
 | 4 | Embedded SQL subset | 100% |
 | 5 | Secure service and project isolation | 100% |
-| 6 | Performance and scalability | 82% |
+| 6 | Performance and scalability | 83% |
 | 7 | Replication and operations | 100% |
 | 8 | Broader features and tooling | 99% |
 
@@ -160,6 +160,8 @@ compares RSA-2048 and ECDSA P-256 for authenticated requests and durable SQL
 writes over the same hybrid key exchange.
 The [atomic-batch allocation comparison](benchmarks/results/2026-11-29-batch-index-publication/README.md)
 measures allocator requests, peak RSS and durable write latency.
+The [capped server group-commit comparison](benchmarks/results/2026-11-29-quota-group-commit/README.md)
+covers separate one-row commits and repeated 64-row atomic inserts over hybrid TLS.
 
 EMDA-DB supports embedded and client–server deployment. The server uses
 the EMDA protocol, and SQL follows the documented subset. The

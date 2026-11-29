@@ -831,6 +831,10 @@ On restart ingress opens the last durable active manifest.
   lock files, filesystem allocation, backups and host storage are separate.
   Overwriting or deleting a value also appends a record. Reclamation and
   project-wide physical disk limits can use a dedicated Linux volume.
+- Each store enforces `max_live_keys_per_store` and an 8 MiB live-key byte
+  cap. Admission counts writes already queued for that store in log order,
+  including any earlier deletions. Independent requests can share a sync
+  while both live-key caps apply.
 - Projects in one server process share a UID, address space and global
   connection pool. Provision independent processes and service accounts for
   OS-enforced access separation. See the [deployment

@@ -3,11 +3,14 @@
 //! A single leader appends queued records in order, synchronizes the log, and
 //! publishes their index updates before waking the callers. Grouping is not a
 //! multi-key transaction: a failed or interrupted group has unknown outcomes.
-use super::Inner;
+mod live_keys;
+
+use super::{Inner, Store};
 use crate::TimedTransactionError;
 use crate::log::{AppendRecord, Log, ValueLocation, prepare_batch};
 use crate::record::batch::BatchLayout;
 use crate::record::{self, CHECKSUM_SIZE, HEADER_SIZE, Operation};
+use live_keys::KeyUsage;
 use std::collections::{BTreeMap, VecDeque};
 use std::io;
 use std::ops::Range;
@@ -97,14 +100,25 @@ struct Entry {
     completion: Arc<Completion>,
     // Ranges in the immutable encoded record, one per write including repeats.
     // They remain available after publication moves the separate index keys.
-    pending_key_ranges: Vec<Range<usize>>,
+    pending_keys: Vec<KeyChange>,
+}
+
+struct KeyChange {
+    range: Range<usize>,
+    present: bool,
+}
+
+#[derive(Default)]
+struct QueuedKey {
+    writes: usize,
+    present: bool,
 }
 
 /// Keys written by records that are queued or being synchronized but whose
 /// index updates are not yet published. Shown to a submission's validation
 /// under the queue mutex, so no record can be queued between the check and
 /// the submission.
-pub(super) struct PendingWrites<'a>(&'a BTreeMap<Vec<u8>, usize>);
+pub(super) struct PendingWrites<'a>(&'a BTreeMap<Vec<u8>, QueuedKey>);
 
 impl PendingWrites<'_> {
     pub(super) fn is_empty(&self) -> bool {
@@ -148,14 +162,14 @@ impl Entry {
                 waiting: AtomicBool::new(false),
                 changed: Condvar::new(),
             }),
-            pending_key_ranges: Vec::new(),
+            pending_keys: Vec::new(),
         }
     }
 
-    fn pending_keys(&self) -> impl Iterator<Item = &[u8]> {
-        self.pending_key_ranges
+    fn key_changes(&self) -> impl Iterator<Item = (&[u8], bool)> {
+        self.pending_keys
             .iter()
-            .map(|range| &self.encoded[range.clone()])
+            .map(|change| (&self.encoded[change.range.clone()], change.present))
     }
 }
 
@@ -183,7 +197,9 @@ struct State {
     active: bool,
     active_completions: Vec<Arc<Completion>>,
     failure: Option<Failure>,
-    pending: BTreeMap<Vec<u8>, usize>,
+    pending: BTreeMap<Vec<u8>, QueuedKey>,
+    // Usage after every admitted record, including the current sync group.
+    projected_keys: Option<KeyUsage>,
 }
 
 pub(super) struct Coordinator {
@@ -219,6 +235,7 @@ impl Coordinator {
                 active_completions: Vec::new(),
                 failure: None,
                 pending: BTreeMap::new(),
+                projected_keys: None,
             }),
             admission_changed: Condvar::new(),
             pending_changed: Condvar::new(),
@@ -266,7 +283,7 @@ impl Coordinator {
             .unwrap()
             .pending
             .get(key)
-            .copied()
+            .map(|queued| queued.writes)
             .unwrap_or(0)
     }
 
@@ -299,7 +316,7 @@ impl Coordinator {
                 waiting: AtomicBool::new(false),
                 changed: Condvar::new(),
             }),
-            pending_key_ranges: Vec::new(),
+            pending_keys: Vec::new(),
         });
     }
 
@@ -508,8 +525,7 @@ impl Coordinator {
     /// submitted later is appended after this one.
     pub(super) fn commit_then(
         &self,
-        log: &Log,
-        inner: &RwLock<Inner>,
+        store: &Store,
         (operation, key, value): (Operation, &[u8], &[u8]),
         tracker: Option<&crate::transaction_outcome::Tracker>,
         after_enqueue: impl FnOnce(),
@@ -520,12 +536,12 @@ impl Coordinator {
         let encoded = record::encode(operation, key, value)?;
         let checksum = crc32fast::hash(value);
         let mut entry = Entry::new(operation, key.to_vec(), encoded, value.len(), checksum);
-        entry
-            .pending_key_ranges
-            .push(HEADER_SIZE..HEADER_SIZE + key.len());
+        entry.pending_keys.push(KeyChange {
+            range: HEADER_SIZE..HEADER_SIZE + key.len(),
+            present: operation == Operation::Put,
+        });
         self.submit(
-            log,
-            inner,
+            store,
             entry,
             reservation,
             tracker,
@@ -536,8 +552,7 @@ impl Coordinator {
 
     pub(super) fn commit_batch(
         &self,
-        log: &Log,
-        inner: &RwLock<Inner>,
+        store: &Store,
         batch: BatchLayout<'_>,
         tracker: Option<&crate::transaction_outcome::Tracker>,
         before_submit: impl FnOnce(&PendingWrites<'_>) -> Result<(), TimedTransactionError>,
@@ -545,28 +560,23 @@ impl Coordinator {
         const PAYLOAD_START: usize = HEADER_SIZE + 1;
         let value_len = batch.payload_len();
         let reservation = self.reserve(batch.encoded_len())?;
-        let mut ranges = Vec::with_capacity(batch.operations().len());
+        let mut changes = Vec::with_capacity(batch.operations().len());
         let encoded = batch.encode_with_children(|op, value_offset| {
-            let key = op.fields().1;
-            ranges.push(value_offset - key.len()..value_offset);
+            let (kind, key, _) = op.fields();
+            changes.push(KeyChange {
+                range: value_offset - key.len()..value_offset,
+                present: kind == Operation::Put,
+            });
         })?;
         let checksum = crc32fast::hash(&encoded[PAYLOAD_START..PAYLOAD_START + value_len]);
         let mut entry = Entry::new(Operation::Batch, vec![0], encoded, value_len, checksum);
-        entry.pending_key_ranges = ranges;
-        self.submit(
-            log,
-            inner,
-            entry,
-            reservation,
-            tracker,
-            (before_submit, || {}),
-        )
+        entry.pending_keys = changes;
+        self.submit(store, entry, reservation, tracker, (before_submit, || {}))
     }
 
     fn submit(
         &self,
-        log: &Log,
-        inner: &RwLock<Inner>,
+        store: &Store,
         entry: Entry,
         mut reservation: Reservation<'_>,
         tracker: Option<&crate::transaction_outcome::Tracker>,
@@ -584,18 +594,27 @@ impl Coordinator {
         }
         // Read the control state under the queue mutex before publishing the
         // entry. Drop the mutex before unwinding the byte reservation.
-        if let Err(error) = before_submit(&PendingWrites(&state.pending)) {
-            drop(state);
-            return Err(error);
-        }
+        let projected_keys = state.project_key_usage(store, &entry);
+        let projection =
+            before_submit(&PendingWrites(&state.pending)).and_then(|()| Ok(projected_keys?));
+        let projection = match projection {
+            Ok(projection) => projection,
+            Err(error) => {
+                drop(state);
+                return Err(error);
+            }
+        };
         // From this point another leader may dequeue and append the request.
         // Earlier reservation, encoding or coordinator failures cannot have
         // submitted this call, even if a different call remains uncertain.
         if let Some(tracker) = tracker {
             tracker.commit();
         }
-        for key in entry.pending_keys() {
-            *state.pending.entry(key.to_vec()).or_default() += 1;
+        state.projected_keys = projection;
+        for (key, present) in entry.key_changes() {
+            let pending = state.pending.entry(key.to_vec()).or_default();
+            pending.writes += 1;
+            pending.present = present;
         }
         state.queue.push_back(entry);
         reservation.active = false;
@@ -626,7 +645,7 @@ impl Coordinator {
                     coordinator: self,
                     active: true,
                 };
-                match self.flush(log, inner, batch) {
+                match self.flush(&store.log, &store.inner, batch) {
                     Ok(()) => {
                         leader.active = false;
                     }
@@ -765,10 +784,10 @@ impl Coordinator {
         // that head is delayed; this is not a latency or fairness guarantee.
         for entry in batch {
             // Published: validation now sees these writes in the index.
-            for key in entry.pending_keys() {
-                if let Some(count) = state.pending.get_mut(key) {
-                    *count -= 1;
-                    if *count == 0 {
+            for (key, _) in entry.key_changes() {
+                if let Some(pending) = state.pending.get_mut(key) {
+                    pending.writes -= 1;
+                    if pending.writes == 0 {
                         state.pending.remove(key);
                     }
                 }
@@ -777,6 +796,9 @@ impl Coordinator {
             if entry.completion.waiting.load(Ordering::Relaxed) {
                 entry.completion.changed.notify_one();
             }
+        }
+        if state.pending.is_empty() {
+            state.projected_keys = None;
         }
         self.pending_changed.notify_all();
         state.active_completions.clear();

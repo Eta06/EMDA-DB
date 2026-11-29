@@ -10,6 +10,7 @@ use std::fs;
 use std::io::{BufRead, IoSlice, Write};
 use std::os::unix::fs::FileExt;
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
@@ -287,7 +288,7 @@ fn interrupted_group_child() {
         witness_syncs: AtomicUsize::new(0),
         log_syncs: AtomicUsize::new(0),
     });
-    let mut store = retry_lock(|| Store::open(path)).unwrap();
+    let mut store = retry_lock(|| open_capped(path)).unwrap();
     instrument(&mut store, path, format, gate);
     let store = Arc::new(store);
     let first_store = Arc::clone(&store);
@@ -346,6 +347,15 @@ fn marker(path: &Path, format: Format) -> Vec<u8> {
     }
 }
 
+fn open_capped(path: &Path) -> io::Result<Store> {
+    Store::open_with_resource_limits(
+        path,
+        None,
+        Some(KEYS.len()),
+        Some(KEYS.iter().map(|key| key.len()).sum()),
+    )
+}
+
 fn read_values(
     path: &Path,
     checkpoint: &Path,
@@ -355,7 +365,7 @@ fn read_values(
     if checkpoint_backend {
         retry_lock(|| CheckpointStore::open(path, checkpoint, digest))?.get_many(KEYS)
     } else {
-        retry_lock(|| Store::open(path))?.get_many(KEYS)
+        retry_lock(|| open_capped(path))?.get_many(KEYS)
     }
 }
 

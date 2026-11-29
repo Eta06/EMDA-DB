@@ -12,9 +12,6 @@ fn assert_model(store: &Store, model: &BTreeMap<Vec<u8>, Vec<u8>>) {
     assert_eq!(state.index.len(), model.len());
     assert_eq!(state.index_key_bytes, bytes);
     drop(state);
-    if store.max_live_key_bytes.is_some() {
-        assert_eq!(store.live_key_bytes.load(Ordering::Relaxed), bytes);
-    }
     let snapshot = store.snapshot(model.len(), bytes).unwrap();
     let entries = snapshot.scan(None, None, 1024).unwrap();
     assert_eq!(
