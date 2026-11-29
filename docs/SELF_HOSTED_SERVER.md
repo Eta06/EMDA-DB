@@ -373,11 +373,18 @@ query path available. A block damaged after activation fails the
 affected read.
 
 Repeated single-table `sql_read` requests can use the projection when
-their transaction snapshot matches it. Row-filtered requests use
-canonical rows. A committed store change sends later snapshots through
-canonical execution until the next verified activation. Timed requests
-neither create nor publish a projection. The artifact is derived data
-and can be prepared independently after restoring a backup.
+their transaction snapshot matches it. After a commit, an eligible
+request can verify the appended log records and apply their changes
+in memory. The accepted suffix is at most 1 MiB and 4,096 log operations,
+with at most 1,024 changed rows in the overlay. A request that needs a
+refresh uses canonical rows if another refresh is in progress, if the
+schema changed, or if the refresh would exceed its bounds. Row-filtered
+requests also use canonical rows.
+
+Timed requests use the existing artifact for refreshes. The artifact
+is derived data and can be prepared independently after restoring a
+backup. An overlay that exceeds the bounds requires a new verified
+activation before packed reads can resume.
 
 ## Rust client
 
