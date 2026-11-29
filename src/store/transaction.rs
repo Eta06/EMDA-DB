@@ -162,32 +162,10 @@ impl Transaction<'_> {
         &self,
         inspect: impl FnOnce(&Arc<crate::log::Log>, u64) -> io::Result<T>,
     ) -> io::Result<Option<T>> {
-        let store = self.snapshot.borrowed_store();
-        let writer = match store.writes.try_write_for(std::time::Duration::ZERO) {
-            Ok(guard) => guard,
-            Err(std::sync::TryLockError::WouldBlock) => return Ok(None),
-            Err(std::sync::TryLockError::Poisoned(_)) => {
-                return Err(io::Error::other("write barrier poisoned"));
-            }
-        };
-        let current = store.read()?;
-        if store.commits.failed() {
-            return Err(super::uncertain_error());
-        }
-        if self.packed_snapshot_token() != (current.generation, current.log_generation)
-            || current.log_generation.is_none()
-            || !self.staged.is_empty()
-        {
+        if !self.staged.is_empty() {
             return Ok(None);
         }
-        let log = Arc::clone(current.log.as_ref().expect("active log"));
-        let end = log.len()?;
-        log.verify_witness_at(end)?;
-        // Writers only append beyond this witnessed boundary. Retaining the
-        // log also keeps this generation readable across an online switch.
-        drop(current);
-        drop(writer);
-        inspect(&log, end).map(Some)
+        self.snapshot.inspect_projection_log(inspect)
     }
 
     #[cfg(feature = "packed-sql")]

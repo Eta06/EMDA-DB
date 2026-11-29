@@ -544,19 +544,27 @@ impl<'a> SqlDatabase<'a> {
         ),
         SqlError,
     > {
-        exec::run_tx(&self.db, |tx| {
-            let binding = tx
-                .inspect_projection_log(|log, end| packed_file::source_binding(log, end))
-                .map_err(exec::classify_io_error)?
-                .ok_or_else(|| {
-                    SqlError::Io(std::io::Error::new(
-                        std::io::ErrorKind::WouldBlock,
-                        "ordinary witnessed snapshot unavailable",
-                    ))
-                })?;
-            let scan = exec::build_packed_scan(tx, table, &self.limits, &self.cache)?;
-            Ok((binding, scan))
-        })
+        let unavailable = || {
+            SqlError::Io(std::io::Error::new(
+                std::io::ErrorKind::WouldBlock,
+                "ordinary witnessed snapshot unavailable",
+            ))
+        };
+        let snapshot = self
+            .db
+            .packed_projection_snapshot()
+            .map_err(exec::classify_io_error)?
+            .ok_or_else(unavailable)?;
+        let binding = snapshot
+            .inspect_projection_log(|log, end| packed_file::source_binding(log, end))
+            .map_err(exec::classify_io_error)?
+            .ok_or_else(unavailable)?;
+        // The artifact represents this witnessed prefix. Attachment verifies
+        // and applies any later committed changes.
+        let view = crate::DocumentTransaction::ordinary_snapshot(&snapshot);
+        let scan = exec::build_packed_scan(&view, table, &self.limits, &self.cache)?;
+        snapshot.ensure_healthy().map_err(exec::classify_io_error)?;
+        Ok((binding, scan))
     }
 
     /// Executes a previously prepared [`SqlStatement`] in one atomic transaction.
@@ -820,6 +828,57 @@ impl<'a> SqlDatabase<'a> {
 mod packed_refresh_tests {
     use super::*;
     use crate::Store;
+
+    #[test]
+    fn packed_snapshot_can_publish_after_its_rows_change_and_attach_the_tail() {
+        let root = tempfile::tempdir().unwrap();
+        let store = Store::open(root.path().join("store")).unwrap();
+        let db = SqlDatabase::new(DocumentDatabase::new(&store));
+        db.execute(
+            "CREATE TABLE events (id INTEGER PRIMARY KEY, n INTEGER NOT NULL)",
+            &[],
+        )
+        .unwrap();
+        db.execute("INSERT INTO events VALUES (1,10),(2,20)", &[])
+            .unwrap();
+        let snapshot = db.db.packed_projection_snapshot().unwrap().unwrap();
+        let binding = snapshot
+            .inspect_projection_log(|log, end| packed_file::source_binding(log, end))
+            .unwrap()
+            .unwrap();
+
+        db.execute("UPDATE events SET n=11 WHERE id=1", &[])
+            .unwrap();
+        db.execute("DELETE FROM events WHERE id=2", &[]).unwrap();
+        db.execute("INSERT INTO events VALUES (3,30)", &[]).unwrap();
+
+        let view = crate::DocumentTransaction::ordinary_snapshot(&snapshot);
+        let scan = exec::build_packed_scan(&view, "events", &db.limits, &db.cache).unwrap();
+        let path = root.path().join("events.pack");
+        let key = [51; 32];
+        packed_file::publish_managed(&path, &key, None, &binding, &scan).unwrap();
+        assert!(db.attach_packed_scans("events", &path, key, None).unwrap());
+        assert_eq!(
+            db.cache
+                .reusable_scan
+                .read()
+                .as_ref()
+                .unwrap()
+                .updates
+                .len(),
+            3
+        );
+        assert_eq!(sum(&db, "n"), 41);
+        db.execute("ALTER TABLE events RENAME COLUMN n TO amount", &[])
+            .unwrap();
+        let reopened = SqlDatabase::new(DocumentDatabase::new(&store));
+        assert!(
+            !reopened
+                .attach_packed_scans("events", &path, key, None)
+                .unwrap()
+        );
+        assert_eq!(sum(&reopened, "amount"), 41);
+    }
 
     #[test]
     fn timed_packed_refresh_drops_oversized_overlay_without_publication() {

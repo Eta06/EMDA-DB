@@ -127,6 +127,14 @@ enum Backend<'a> {
 }
 
 impl<'a> DocumentDatabase<'a> {
+    #[cfg(feature = "packed-sql")]
+    pub(crate) fn packed_projection_snapshot(&self) -> io::Result<Option<crate::Snapshot<'a>>> {
+        match self.backend {
+            Backend::Store(store) => store.packed_projection_snapshot().map(Some),
+            _ => Ok(None),
+        }
+    }
+
     /// Uses the ordinary in-memory-index store.
     pub fn new(store: &'a Store) -> Self {
         Self {

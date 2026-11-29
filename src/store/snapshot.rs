@@ -322,6 +322,11 @@ impl Store {
         Self::capture_snapshot(Some(self), None, None, deadline)
     }
 
+    #[cfg(feature = "packed-sql")]
+    pub(crate) fn packed_projection_snapshot(&self) -> io::Result<Snapshot<'_>> {
+        self.transaction_snapshot(None)
+    }
+
     /// Captures a stable index view, rejecting a store that exceeds either limit.
     /// Limits cannot exceed the public hard per-snapshot limits. The operation
     /// retains an immutable index view, not values, and never returns a partial
@@ -505,7 +510,39 @@ impl Snapshot<'_> {
             .expect("transaction snapshots borrow their store")
     }
 
-    pub(super) fn ensure_healthy(&self) -> io::Result<()> {
+    #[cfg(feature = "packed-sql")]
+    pub(crate) fn inspect_projection_log<T>(
+        &self,
+        inspect: impl FnOnce(&Arc<Log>, u64) -> io::Result<T>,
+    ) -> io::Result<Option<T>> {
+        let store = self.borrowed_store();
+        let writer = match store.writes.try_write_for(std::time::Duration::ZERO) {
+            Ok(guard) => guard,
+            Err(TryLockError::WouldBlock) => return Ok(None),
+            Err(TryLockError::Poisoned(_)) => {
+                return Err(io::Error::other("write barrier poisoned"));
+            }
+        };
+        let current = store.read()?;
+        if store.commits.failed() {
+            return Err(uncertain_error());
+        }
+        if (self.generation, self.log_generation) != (current.generation, current.log_generation)
+            || current.log_generation.is_none()
+        {
+            return Ok(None);
+        }
+        let log = Arc::clone(current.log.as_ref().expect("active log"));
+        let end = log.len()?;
+        log.verify_witness_at(end)?;
+        // Writers append beyond the verified boundary. The retained log
+        // stays readable if the store subsequently switches generations.
+        drop(current);
+        drop(writer);
+        inspect(&log, end).map(Some)
+    }
+
+    pub(crate) fn ensure_healthy(&self) -> io::Result<()> {
         drop(self.read_index()?);
         Ok(())
     }

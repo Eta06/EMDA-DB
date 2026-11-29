@@ -233,7 +233,7 @@ impl<'a, 'store> DocumentTransaction<'a, 'store> {
         Self::with_backend(BackendTransaction::Retained(tx))
     }
 
-    pub(super) fn ordinary_snapshot(snapshot: &'a Snapshot<'store>) -> Self {
+    pub(crate) fn ordinary_snapshot(snapshot: &'a Snapshot<'store>) -> Self {
         Self::with_backend(BackendTransaction::OrdinarySnapshot(snapshot))
     }
 

@@ -385,9 +385,11 @@ Timed requests use the existing artifact for refreshes. The artifact
 is derived data and can be prepared independently after restoring a
 backup. When a read detects too many changed rows or logged operations,
 it queues a rebuild for the background maintenance worker and uses
-canonical rows. The worker verifies a new projection against the
-canonical store, publishes it atomically, and attaches it. A conflict
-or a busy publication lock leaves the work eligible for retry.
+canonical rows. The worker builds from a stable, witnessed snapshot
+and publishes the derived file atomically. Before attaching it, the
+worker verifies that snapshot's log prefix and applies the bounded
+tail of later commits. A conflict or a busy publication lock leaves
+the work eligible for retry.
 
 The first queued rebuild wakes the worker immediately. After a
 retryable conflict, the worker starts with a 5 ms delay and doubles
