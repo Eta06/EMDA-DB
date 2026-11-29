@@ -389,8 +389,10 @@ canonical rows. The worker verifies a new projection against the
 canonical store, publishes it atomically, and attaches it. A conflict
 or a busy publication lock leaves the work eligible for retry.
 
-The worker waits 250 ms between passes over open projects. It can hold an open
-store until a rebuild finishes, then releases it to the idle reaper.
+The first queued rebuild wakes the worker immediately. The worker checks
+open projects and waits up to 250 ms before checking again, including
+after a retryable conflict. It can hold an open store until a rebuild
+finishes, then releases it to the idle reaper.
 Sleeping projects stay closed until an authorized request wakes them.
 On wake, an existing stale artifact can queue a rebuild. Shutdown
 joins the maintenance worker before releasing the stores.

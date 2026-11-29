@@ -185,6 +185,9 @@ impl Server {
                     std::thread::park_timeout(Duration::from_millis(250));
                 }
             })?;
+        for project in hosted.projects.values() {
+            project.register_packed_worker(thread.thread());
+        }
         Ok(Some(PackedMaintenance {
             stop,
             thread: Some(thread),

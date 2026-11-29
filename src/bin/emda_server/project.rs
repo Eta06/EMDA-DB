@@ -98,6 +98,7 @@ struct PackedSqlConfig {
 struct PackedSql {
     table: String,
     key: zeroize::Zeroizing<[u8; 32]>,
+    worker: Arc<std::sync::OnceLock<std::thread::Thread>>,
 }
 
 #[cfg(feature = "packed-sql")]
@@ -859,7 +860,8 @@ impl ProjectStorage {
         kv_shard::bind(&mut data, &mut sql, self.kv_shard.as_ref())?;
         let sql = SqlStore::new(sql, sql_limits()).map_err(io::Error::other)?;
         #[cfg(feature = "packed-sql")]
-        if let Some(packed) = &self.packed_sql {
+        let sql = if let Some(packed) = &self.packed_sql {
+            let sql = sql.with_packed_rebuild_worker(Arc::clone(&packed.worker));
             let artifact = self.directory.join("sql").join(PACKED_SQL_FILE);
             match sql.database().attach_packed_scans(
                 &packed.table,
@@ -872,7 +874,10 @@ impl ProjectStorage {
                 Err(error) => eprintln!("emda-server packed SQL attach failed: {error}"),
             }
             check_wake_deadline(deadline)?;
-        }
+            sql
+        } else {
+            sql
+        };
         Ok(Arc::new(ProjectStores {
             data,
             sql,
@@ -1115,6 +1120,7 @@ impl Config {
                         Ok::<_, io::Error>(PackedSql {
                             table: packed.table.clone(),
                             key: crate::encrypted_backup::load_key(&packed.key_file)?,
+                            worker: Arc::default(),
                         })
                     })
                     .transpose()?,
@@ -1468,6 +1474,13 @@ impl Project {
     #[cfg(feature = "packed-sql")]
     pub fn has_packed_maintenance(&self) -> bool {
         self.storage.packed_sql.is_some()
+    }
+
+    #[cfg(feature = "packed-sql")]
+    pub fn register_packed_worker(&self, thread: &std::thread::Thread) {
+        if let Some(packed) = &self.storage.packed_sql {
+            let _ = packed.worker.set(thread.clone());
+        }
     }
 
     #[cfg(feature = "packed-sql")]

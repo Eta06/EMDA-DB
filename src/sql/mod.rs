@@ -101,12 +101,20 @@ impl SqlStore {
         }
     }
 
-    /// Queues a packed rebuild for the next maintenance pass.
+    /// Registers the background thread to wake when a packed rebuild is queued.
+    #[cfg(feature = "packed-sql")]
+    pub fn with_packed_rebuild_worker(
+        mut self,
+        worker: std::sync::Arc<std::sync::OnceLock<std::thread::Thread>>,
+    ) -> Self {
+        self.cache.packed_rebuild_worker = Some(worker);
+        self
+    }
+
+    /// Queues a packed rebuild for the maintenance worker.
     #[cfg(feature = "packed-sql")]
     pub fn request_packed_rebuild(&self) {
-        self.cache
-            .packed_rebuild_pending
-            .store(true, std::sync::atomic::Ordering::Release);
+        self.cache.request_packed_rebuild();
     }
 
     /// Rebuilds a queued projection outside request handling.
@@ -134,7 +142,10 @@ impl SqlStore {
                 Err(SqlError::Io(error)) if error.kind() == std::io::ErrorKind::WouldBlock
             )
         {
-            self.request_packed_rebuild();
+            // Let the worker's bounded polling interval back off retries.
+            self.cache
+                .packed_rebuild_pending
+                .store(true, std::sync::atomic::Ordering::Release);
         }
         outcome
     }
@@ -816,11 +827,23 @@ mod packed_refresh_tests {
 
         let root = tempfile::tempdir().unwrap();
         let path = root.path().join("events.pack");
+        let (woke, signal) = std::sync::mpsc::channel();
+        let worker = std::thread::spawn(move || {
+            let wait = Duration::from_secs(30);
+            let started = Instant::now();
+            std::thread::park_timeout(wait);
+            if started.elapsed() < wait {
+                let _ = woke.send(());
+            }
+        });
         let store = SqlStore::new(
             Store::open(root.path().join("store")).unwrap(),
             SqlLimits::default(),
         )
-        .unwrap();
+        .unwrap()
+        .with_packed_rebuild_worker(std::sync::Arc::new(std::sync::OnceLock::from(
+            worker.thread().clone(),
+        )));
         let db = store.database();
         db.execute(
             "CREATE TABLE events (id INTEGER PRIMARY KEY, n INTEGER NOT NULL)",
@@ -867,6 +890,10 @@ mod packed_refresh_tests {
         db.execute("UPDATE events SET n=3 WHERE id=1024", &[])
             .unwrap();
         read(2051);
+        let notified = signal.recv_timeout(Duration::from_secs(5));
+        worker.thread().unpark();
+        worker.join().unwrap();
+        notified.unwrap();
         assert!(db.cache.reusable_scan.read().is_none());
         assert_eq!(std::fs::read(&path).unwrap(), artifact);
 

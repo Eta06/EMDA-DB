@@ -51,6 +51,8 @@ pub(crate) struct SqlCache {
     packed_refresh: parking_lot::Mutex<()>,
     #[cfg(feature = "packed-sql")]
     pub(super) packed_rebuild_pending: std::sync::atomic::AtomicBool,
+    #[cfg(feature = "packed-sql")]
+    pub(super) packed_rebuild_worker: Option<Arc<std::sync::OnceLock<std::thread::Thread>>>,
     select_plans: RwLock<HashMap<(u64, u64), Arc<SelectPlan>>>,
     insert_plans: RwLock<HashMap<(u64, u64), Arc<BoundInsertPlan>>>,
     update_plans: RwLock<HashMap<(u64, u64), Arc<BoundUpdatePlan>>>,
@@ -72,10 +74,24 @@ impl SqlCache {
             packed_refresh: parking_lot::Mutex::new(()),
             #[cfg(feature = "packed-sql")]
             packed_rebuild_pending: std::sync::atomic::AtomicBool::new(false),
+            #[cfg(feature = "packed-sql")]
+            packed_rebuild_worker: None,
             select_plans: RwLock::new(HashMap::new()),
             insert_plans: RwLock::new(HashMap::new()),
             update_plans: RwLock::new(HashMap::new()),
             delete_plans: RwLock::new(HashMap::new()),
+        }
+    }
+
+    #[cfg(feature = "packed-sql")]
+    pub(super) fn request_packed_rebuild(&self) {
+        if !self
+            .packed_rebuild_pending
+            .swap(true, std::sync::atomic::Ordering::AcqRel)
+        {
+            if let Some(worker) = self.packed_rebuild_worker.as_ref().and_then(|w| w.get()) {
+                worker.unpark();
+            }
         }
     }
 
@@ -289,9 +305,7 @@ fn execute_with_packed_scan(
             }
         };
         if installed && rollover {
-            cache
-                .packed_rebuild_pending
-                .store(true, std::sync::atomic::Ordering::Release);
+            cache.request_packed_rebuild();
         }
         drop(refresh_guard.take());
         if installed && deadline.is_none() {
