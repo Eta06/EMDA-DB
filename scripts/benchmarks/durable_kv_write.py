@@ -128,7 +128,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("engine", choices=("redis", "lmdb"))
     parser.add_argument("directory", type=Path)
-    parser.add_argument("clients", type=int, choices=(1, 3))
+    parser.add_argument("clients", type=int, choices=(1, 3, 8, 16))
     parser.add_argument("requests", type=int)
     parser.add_argument("batch", type=int)
     parser.add_argument("--server-cpus", default="2-3")

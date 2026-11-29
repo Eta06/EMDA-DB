@@ -165,7 +165,7 @@ fn main() {
         requests.parse().unwrap(),
         batch.parse().unwrap(),
     );
-    assert!(matches!(clients, 1 | 3));
+    assert!(matches!(clients, 1 | 3 | 8 | 16));
     assert!(matches!((requests, batch), (1, 1) | (1000, 1) | (1, 1000)));
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("kv");
@@ -174,9 +174,24 @@ fn main() {
         "sqlite" => sqlite(&path, clients, requests, batch),
         _ => panic!("unknown engine"),
     };
+    #[cfg(target_os = "linux")]
+    let peak_rss_kib = std::fs::read_to_string("/proc/self/status")
+        .ok()
+        .and_then(|status| {
+            status.lines().find_map(|line| {
+                line.strip_prefix("VmHWM:")?
+                    .split_whitespace()
+                    .next()?
+                    .parse::<u64>()
+                    .ok()
+            })
+        });
+    #[cfg(not(target_os = "linux"))]
+    let peak_rss_kib: Option<u64> = None;
     println!(
         "{}",
         json!({"engine":engine,"clients":clients,"requests_per_client":requests,"keys_per_request":batch,
-               "verified_after_reopen":clients * requests * batch,"wall_ns":elapsed,"samples_ns":samples})
+               "verified_after_reopen":clients * requests * batch,"wall_ns":elapsed,"samples_ns":samples,
+               "peak_rss_kib":peak_rss_kib,"sqlite_version":(engine == "sqlite").then(rusqlite::version)})
     );
 }
