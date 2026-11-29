@@ -19,7 +19,7 @@ macOS. The instrumented build was used for attribution only.
 | --- | ---: |
 | Check old file against canonical log | 1.31 ms |
 | Capture new projection | 2.29 ms |
-| Write and hash staged projection | 4.59 ms |
+| Create stage, write and hash projection | 4.59 ms |
 | Sync staged file | 2.68 ms |
 | Rename stage | 0.30 ms |
 | Sync directories | 3.82 ms |
@@ -31,6 +31,13 @@ latency show that waiting to start the work dominated the baseline
 for this fixture. The observed file change marks the rename.
 Directory synchronization and in-memory attachment may still be in
 progress.
+
+## Verification
+
+macOS passed 14 packed-related library tests and all 32 TLS service
+tests. The rollover service test also passed on a Linux aarch64 VM.
+It checks verified results, artifact replacement, idle retirement
+and wake, graceful shutdown, and fresh process restart.
 
 ## Matched hybrid TLS comparison
 
