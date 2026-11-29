@@ -238,6 +238,8 @@ The [witnessed-range comparison](benchmarks/results/2026-11-29-tls-packed-witnes
 measures write contention after moving packed log inspection outside the writer barrier.
 The [packed snapshot comparison](benchmarks/results/2026-11-29-tls-packed-snapshot/README.md)
 measures publication while writes are still committing.
+The [packed overlay comparison](benchmarks/results/2026-11-29-tls-packed-overlay/README.md)
+measures batched refresh and row sharing during concurrent writes.
 The [join group-key comparison](benchmarks/results/2026-11-29-join-group-key-reuse/README.md)
 measures grouping after joins on both storage backends on macOS and Raspberry Pi.
 The [streamed aggregate join comparison](benchmarks/results/2026-11-29-streamed-aggregate-joins/README.md)
