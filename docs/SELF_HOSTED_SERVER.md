@@ -343,6 +343,42 @@ while the project SQL store is open. The server checks authorization and
 deadlines on each request and reads the current catalog inside the
 transaction. Credentials with SQL row filters use a request-local plan.
 
+### Packed SQL reads
+
+Build the server with `--features server,packed-sql` to use a prepared
+projection for one numeric SQL table in a project. The projection
+contains plaintext. Use a supported ordinary store and keep the
+independent 32-byte key in an operator-owned file with permissions
+`0600`. Projects with a native `store_key_file` reject this option.
+Deploy binaries that recognize `packed_sql` before adding the field
+to a shared configuration during a rolling upgrade.
+
+Prepare the projection while the project SQL store is offline.
+
+```sh
+emda-server prepare-packed-sql /srv/emda/projects/app/sql events /etc/emda/app-packed.key
+```
+
+Add the table and absolute key path to the project's server configuration.
+
+```json
+"packed_sql": {"table":"events","key_file":"/etc/emda/app-packed.key"}
+```
+
+The command publishes `packed.scan` inside the SQL directory. On startup
+or project wake, the server authenticates the file and verifies its source
+against the canonical log. It checks the wake deadline between reads.
+Missing, unusable or unauthenticated artifacts leave the canonical
+query path available. A block damaged after activation fails the
+affected read.
+
+Repeated single-table `sql_read` requests can use the projection when
+their transaction snapshot matches it. Row-filtered requests use
+canonical rows. A committed store change sends later snapshots through
+canonical execution until the next verified activation. Timed requests
+neither create nor publish a projection. The artifact is derived data
+and can be prepared independently after restoring a backup.
+
 ## Rust client
 
 Enable the `remote-client` feature and use `database_engine::remote::Client`.

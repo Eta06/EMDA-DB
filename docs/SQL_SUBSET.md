@@ -634,7 +634,9 @@ bounded range access still use their normal paths. Schema changes and
 suffixes beyond the verification bounds can invalidate the projection and
 return later reads to canonical scans. The embedded feature currently
 applies to logs up to 64 MiB at publication. The TLS service and explicit
-SQL transactions use canonical execution.
+SQL transactions normally use canonical execution. The [server opt-in](SELF_HOSTED_SERVER.md#packed-sql-reads)
+can attach an existing projection and use it for matching read-only
+requests. Its timed read path skips refresh and publication.
 
 Initial verification and rollover can perform synchronous I/O and
 increase individual query latency. When the overlay fills and the log
