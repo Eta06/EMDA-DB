@@ -5,6 +5,7 @@ use serde::Serialize;
 use serde_json::json;
 use std::os::unix::fs::MetadataExt;
 use std::path::Path;
+use std::sync::Barrier;
 use std::time::Instant;
 
 const ROWS: i64 = 50_000;
@@ -12,6 +13,9 @@ const STEPS: i64 = 2_300;
 const UPDATE: &str = "UPDATE events SET val=? WHERE id=?";
 const FILTER: &str = "SELECT COUNT(*), SUM(val) FROM events WHERE active=TRUE";
 const KEY: [u8; 32] = [53; 32];
+const READERS: usize = 4;
+const WAVES: i64 = 72;
+const CHANGES_PER_WAVE: i64 = 32;
 
 #[derive(Serialize)]
 struct Sample {
@@ -23,16 +27,20 @@ struct Sample {
 fn main() {
     let mode = std::env::args()
         .nth(1)
-        .expect("ordinary, packed, or sqlite");
+        .expect("ordinary, packed, sqlite, ordinary-concurrent, or packed-concurrent");
     let root = tempfile::tempdir().unwrap();
     match mode.as_str() {
-        "ordinary" | "packed" => emda(root.path(), mode == "packed"),
+        "ordinary" | "packed" | "ordinary-concurrent" | "packed-concurrent" => {
+            emda(root.path(), &mode)
+        }
         "sqlite" => sqlite(root.path()),
         _ => panic!("unexpected mode: {mode}"),
     }
 }
 
-fn emda(root: &Path, packed: bool) {
+fn emda(root: &Path, mode: &str) {
+    let packed = mode.starts_with("packed");
+    let concurrent = mode.ends_with("-concurrent");
     let path = root.join("store");
     let projection = root.join("events.pack");
     let store = Store::open(&path).unwrap();
@@ -44,7 +52,10 @@ fn emda(root: &Path, packed: bool) {
     .unwrap();
     for base in (0..ROWS).step_by(250) {
         let rows = (base..base + 250)
-            .map(|id| format!("({id},{},{})", id % 1024, id % 5 == 0))
+            .map(|id| {
+                let value = if concurrent { 0 } else { id % 1024 };
+                format!("({id},{value},{})", id % 5 == 0)
+            })
             .collect::<Vec<_>>()
             .join(",");
         db.execute(&format!("INSERT INTO events VALUES {rows}"), &[])
@@ -55,6 +66,27 @@ fn emda(root: &Path, packed: bool) {
         assert!(db.enable_packed_scans("events", &projection, KEY).unwrap());
         start.elapsed().as_secs_f64() * 1e6
     });
+    if concurrent {
+        let samples = concurrent_waves(&db, packed.then_some(projection.as_path()));
+        let artifact = packed.then(|| std::fs::read(&projection).unwrap());
+        drop(db);
+        drop(store);
+        let store = Store::open(&path).unwrap();
+        let db = sql_database(&store);
+        if let Some(artifact) = artifact {
+            assert!(db.enable_packed_scans("events", &projection, KEY).unwrap());
+            assert_eq!(std::fs::read(&projection).unwrap(), artifact);
+        }
+        assert_eq!(
+            query_emda(&db, &db.prepare(FILTER).unwrap()),
+            (ROWS / 5, WAVES * CHANGES_PER_WAVE),
+        );
+        println!(
+            "{}",
+            json!({"mode": mode, "samples": samples, "activation_us": activation_us})
+        );
+        return;
+    }
     let mut previous_inode = packed.then(|| projection.metadata().unwrap().ino());
     let update = db.prepare(UPDATE).unwrap();
     let filter = db.prepare(FILTER).unwrap();
@@ -111,6 +143,72 @@ fn emda(root: &Path, packed: bool) {
             "attach_us": attach_us, "first_filter_us": first_filter_us,
         })
     );
+}
+
+#[derive(Serialize)]
+struct Wave {
+    update_us: f64,
+    reads_us: [f64; READERS],
+    published: bool,
+}
+
+fn concurrent_waves(db: &SqlDatabase<'_>, projection: Option<&Path>) -> Vec<Wave> {
+    let update = db
+        .prepare("UPDATE events SET val=1 WHERE id>=? AND id<? AND active=TRUE")
+        .unwrap();
+    let filter = db.prepare(FILTER).unwrap();
+    let mut inode = projection.map(|p| p.metadata().unwrap().ino());
+    let waves: Vec<_> = (0..WAVES)
+        .map(|wave| {
+            let from = wave * CHANGES_PER_WAVE * 5;
+            let to = from + CHANGES_PER_WAVE * 5;
+            let start = Instant::now();
+            let outcome = db
+                .execute_prepared(&update, &[SqlValue::Integer(from), SqlValue::Integer(to)])
+                .unwrap();
+            let update_us = start.elapsed().as_secs_f64() * 1e6;
+            assert_eq!(
+                outcome,
+                SqlOutcome::Updated {
+                    rows: CHANGES_PER_WAVE as usize
+                }
+            );
+            let expected = (ROWS / 5, (wave + 1) * CHANGES_PER_WAVE);
+            let begin = Barrier::new(READERS);
+            let reads_us = std::thread::scope(|scope| {
+                let readers = std::array::from_fn::<_, READERS, _>(|_| {
+                    scope.spawn(|| {
+                        begin.wait();
+                        let start = Instant::now();
+                        let result = query_emda(db, &filter);
+                        let elapsed = start.elapsed().as_secs_f64() * 1e6;
+                        assert_eq!(result, expected);
+                        elapsed
+                    })
+                });
+                readers.map(|reader| reader.join().unwrap())
+            });
+            let published = projection
+                .zip(inode.as_mut())
+                .is_some_and(|(path, previous)| {
+                    let current = path.metadata().unwrap().ino();
+                    let changed = current != *previous;
+                    *previous = current;
+                    changed
+                });
+            Wave {
+                update_us,
+                reads_us,
+                published,
+            }
+        })
+        .collect();
+    assert!(db.packed_scan_publication_error().is_none());
+    assert_eq!(
+        waves.iter().filter(|wave| wave.published).count(),
+        if projection.is_some() { 2 } else { 0 }
+    );
+    waves
 }
 
 fn sql_database(store: &Store) -> SqlDatabase<'_> {
