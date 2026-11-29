@@ -17,6 +17,10 @@ name = "emda-server"
 path = "src/bin/emda_server/main.rs"
 required-features = ["server"]
 
+[[example]]
+name = "sql_packed_mixed_bench"
+required-features = ["packed-sql"]
+
 [dependencies]
 aws-lc-rs = { version = "1.19", default-features = false, optional = true }
 base64 = { version = "0.22", optional = true }
