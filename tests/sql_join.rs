@@ -5,10 +5,17 @@ use database_engine::{
     Store,
 };
 
-fn for_both(mut f: impl FnMut(&SqlDatabase<'_>, &str)) {
+fn for_both(f: impl FnMut(&SqlDatabase<'_>, &str)) {
+    for_both_with_limits(SqlLimits::default(), f);
+}
+
+fn for_both_with_limits(limits: SqlLimits, mut f: impl FnMut(&SqlDatabase<'_>, &str)) {
     let dir = tempfile::tempdir().unwrap();
     let store = Store::open(dir.path().join("ordinary")).unwrap();
-    f(&SqlDatabase::new(DocumentDatabase::new(&store)), "Store");
+    f(
+        &SqlDatabase::with_limits(DocumentDatabase::new(&store), limits).unwrap(),
+        "Store",
+    );
     drop(store);
     let log = dir.path().join("checkpoint-log");
     let initial = Store::open(&log).unwrap();
@@ -18,9 +25,38 @@ fn for_both(mut f: impl FnMut(&SqlDatabase<'_>, &str)) {
     drop(initial);
     let checkpoint = CheckpointStore::open(&log, dir.path().join("checkpoint"), &digest).unwrap();
     f(
-        &SqlDatabase::new(DocumentDatabase::with_checkpoint_store(&checkpoint)),
+        &SqlDatabase::with_limits(DocumentDatabase::with_checkpoint_store(&checkpoint), limits)
+            .unwrap(),
         "CheckpointStore",
     );
+}
+
+#[test]
+fn aggregate_join_keeps_row_bound_and_error_order() {
+    let limits = SqlLimits {
+        max_sort_rows: 2,
+        max_groups: 1,
+        ..SqlLimits::default()
+    };
+    for_both_with_limits(limits, |db, _| {
+        setup(db);
+        assert_eq!(
+            rows(
+                db,
+                "SELECT COUNT(*) FROM users u JOIN teams t ON t.id = u.team",
+                &[]
+            ),
+            vec![vec![int(2)]]
+        );
+        assert!(matches!(
+            db.execute("SELECT t.title, COUNT(*) FROM users u JOIN teams t ON t.id = u.team GROUP BY t.title", &[]),
+            Err(SqlError::Bounds(message)) if message.contains("max_groups")
+        ));
+        assert!(matches!(
+            db.execute("SELECT t.title, COUNT(*) FROM users u LEFT JOIN teams t ON t.id = u.team GROUP BY t.title", &[]),
+            Err(SqlError::Bounds(message)) if message.contains("max_sort_rows")
+        ));
+    });
 }
 
 fn rows(db: &SqlDatabase<'_>, sql: &str, params: &[SqlValue]) -> Vec<Vec<SqlValue>> {

@@ -2611,7 +2611,27 @@ impl Ord for HeapRow {
     }
 }
 
-enum OutputSink {
+struct JoinedRow<'a> {
+    row: Combined,
+    arenas: &'a [TableArena],
+    projection: &'a [Slot],
+}
+
+impl<'a> JoinedRow<'a> {
+    fn cell(&self, index: usize) -> &'a SqlValue {
+        let slot = self.projection[index];
+        let row = self.row[slot.table];
+        if row == NULL_ROW {
+            &SqlValue::Null
+        } else {
+            &self.arenas[slot.table].row(row)[slot.column]
+        }
+    }
+}
+
+type JoinRowVisitor<'a> = dyn FnMut(JoinedRow<'_>) + 'a;
+
+enum OutputSink<'a> {
     Stream {
         rows: Vec<Vec<SqlValue>>,
         offset: usize,
@@ -2631,9 +2651,14 @@ enum OutputSink {
         rows: Vec<Combined>,
         max_sort_rows: usize,
     },
+    Visit {
+        visit: &'a mut JoinRowVisitor<'a>,
+        count: usize,
+        cap: usize,
+    },
 }
 
-impl OutputSink {
+impl OutputSink<'_> {
     fn new(plan: &JoinPlan, wanted: Option<usize>, offset: usize, limits: &SqlLimits) -> Self {
         if !plan.sorted {
             let (cap, limited) = match wanted {
@@ -2694,7 +2719,7 @@ impl OutputSink {
                 limited,
                 ..
             } => *limited && *skipped + rows.len() >= *cap,
-            Self::TopK { .. } | Self::SortAll { .. } => false,
+            Self::TopK { .. } | Self::SortAll { .. } | Self::Visit { .. } => false,
         }
     }
 
@@ -2724,6 +2749,20 @@ impl OutputSink {
         plan: &JoinPlan,
     ) -> Result<(), SqlError> {
         match self {
+            Self::Visit { visit, count, cap } => {
+                if *count >= *cap {
+                    return Err(SqlError::Bounds(format!(
+                        "an aggregate join reads at most max_sort_rows ({cap}) joined rows"
+                    )));
+                }
+                *count += 1;
+                visit(JoinedRow {
+                    row: comb,
+                    arenas,
+                    projection: &plan.projection,
+                });
+                Ok(())
+            }
             Self::Stream {
                 rows,
                 offset,
@@ -2853,6 +2892,7 @@ impl OutputSink {
         limits: &SqlLimits,
     ) -> Result<Vec<Vec<SqlValue>>, SqlError> {
         let rows = match self {
+            Self::Visit { .. } => Vec::new(),
             Self::Stream { rows, .. } => rows,
             Self::TopK { heap, .. } => {
                 let sorted = heap.into_sorted_vec();
@@ -3009,7 +3049,7 @@ struct Executor<'a, 'b, 'tx, 'store> {
     /// For right-preserving steps, indexed by position in the built arena.
     matched_right: [Option<Vec<bool>>; MAX_JOIN_TABLES],
     budget: Budget<'a>,
-    sink: OutputSink,
+    sink: OutputSink<'b>,
 }
 
 impl Executor<'_, '_, '_, '_> {
@@ -3603,6 +3643,17 @@ fn run(
     if aggregate::is_aggregate(statement) {
         return aggregate::run(tx, statement, params, limits, cache);
     }
+    run_join_rows(tx, statement, params, limits, cache, None)
+}
+
+fn run_join_rows<'a>(
+    tx: &DocumentTransaction<'_, '_>,
+    statement: &JoinSelect,
+    params: &'a [SqlValue],
+    limits: &SqlLimits,
+    cache: &SqlCache,
+    visit: Option<&'a mut JoinRowVisitor<'a>>,
+) -> Result<SqlOutcome, SqlError> {
     let join_plan = plan(tx, statement, params, limits, cache)?;
     let limit = limit_value(statement.limit, params)?;
     let offset = limit_value(statement.offset, params)?.unwrap_or(0);
@@ -3808,7 +3859,14 @@ fn run(
             }
         }
     }
-    let sink = OutputSink::new(&join_plan, wanted, offset, limits);
+    let sink = match visit {
+        Some(visit) => OutputSink::Visit {
+            visit,
+            count: 0,
+            cap: limits.max_sort_rows,
+        },
+        None => OutputSink::new(&join_plan, wanted, offset, limits),
+    };
     let matched_right = std::array::from_fn(|done| {
         join_plan
             .steps

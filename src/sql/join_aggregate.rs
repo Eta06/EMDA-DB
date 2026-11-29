@@ -2,12 +2,11 @@
 //!
 //! The join runs as an ordinary join that returns only the columns the
 //! aggregate needs, with no ordering or limit, so it keeps every access
-//! path, bound and isolation property of a join. Its rows, at most
-//! `max_sort_rows` of them, are then grouped and aggregated with the same
-//! accumulators as single-table aggregates; `HAVING`, `ORDER BY`, `OFFSET`
+//! path, bound and isolation property of a join. It lends at most
+//! `max_sort_rows` rows to the same accumulators as single-table aggregates; `HAVING`, `ORDER BY`, `OFFSET`
 //! and `LIMIT` apply to the groups.
 use super::{
-    AggCall, ColRef, JExpr, JoinSelect, OrderItem, SelectItem, limit_value, run as run_join,
+    AggCall, ColRef, JExpr, JoinSelect, OrderItem, SelectItem, limit_value, run_join_rows,
 };
 use crate::document::DocumentTransaction;
 use crate::sql::catalog::{self, ColumnDef};
@@ -18,6 +17,7 @@ use parking_lot::RwLock;
 use std::cmp::Ordering;
 use std::collections::HashMap;
 use std::collections::hash_map::RandomState;
+use std::hash::{BuildHasher, Hash, Hasher};
 
 /// Whether the statement aggregates: it has an aggregate item or `GROUP BY`.
 pub(super) fn is_aggregate(statement: &JoinSelect) -> bool {
@@ -597,23 +597,40 @@ pub(super) fn run(
         max_select_rows: limits.max_sort_rows,
         ..*limits
     };
-    let rows = match run_join(tx, inner, params, &inner_limits, cache) {
-        Ok(SqlOutcome::Rows { rows, .. }) => rows,
-        Ok(_) => unreachable!("a join returns rows"),
-        Err(SqlError::Bounds(message)) if message.contains("max_select_rows") => {
+    let mut groups = GroupRows::new(bound, limits);
+    let mut failure = None;
+    // Join errors, including a late row-bound or integrity error, take
+    // precedence over grouping errors just as in a materialized join.
+    let result = run_join_rows(
+        tx,
+        inner,
+        params,
+        &inner_limits,
+        cache,
+        Some(&mut |row| {
+            if failure.is_none() {
+                failure = groups.push(|i| row.cell(i)).err();
+            }
+        }),
+    );
+    if let Err(SqlError::Bounds(message)) = &result {
+        if message.contains("max_select_rows") {
             return Err(SqlError::Bounds(format!(
                 "an aggregate join reads at most max_sort_rows ({}) joined rows",
                 limits.max_sort_rows
             )));
         }
-        Err(error) => return Err(error),
-    };
-
-    group_rows(&rows, bound, statement, resolver, params, limits)
+    }
+    result?;
+    let group_keys = groups.keys();
+    let order = order_plan(&statement.order_by, bound, resolver, &group_keys)?;
+    if let Some(error) = failure {
+        return Err(error);
+    }
+    groups.finish(statement, resolver, params, &group_keys, order)
 }
 
-/// Groups rows holding the bound's needed columns, then applies `HAVING`,
-/// `ORDER BY`, `OFFSET` and `LIMIT`.
+/// Groups rows already materialized by the derived-query executor.
 pub(super) fn group_rows(
     rows: &[Vec<SqlValue>],
     bound: &Bound,
@@ -622,105 +639,183 @@ pub(super) fn group_rows(
     params: &[SqlValue],
     limits: &SqlLimits,
 ) -> Result<SqlOutcome, SqlError> {
-    let group_keys: Vec<Resolved> = bound.group_cols.iter().map(|&i| bound.needed[i]).collect();
+    let mut groups = GroupRows::new(bound, limits);
+    let group_keys = groups.keys();
     let order = order_plan(&statement.order_by, bound, resolver, &group_keys)?;
-    let hash_builder = RandomState::new();
-    let mut total_distinct = 0usize;
-    let mut index: HashMap<Vec<Key<'_>>, usize> = HashMap::new();
-    let mut groups: Vec<(Vec<SqlValue>, Vec<AggAcc>)> = Vec::new();
-    if bound.group_cols.is_empty() {
-        groups.push((
-            Vec::new(),
-            bound.aggs.iter().map(|(_, b)| AggAcc::new(b)).collect(),
-        ));
-        index.insert(Vec::new(), 0);
-    }
-    // Reuse the lookup key for each row. The joined rows outlive the index,
-    // so even text key cells can borrow until grouping finishes.
-    let mut lookup = Vec::with_capacity(bound.group_cols.len());
     for row in rows {
-        lookup.clear();
-        lookup.extend(bound.group_cols.iter().map(|&i| Key::of(&row[i])));
-        let slot = match index.get(lookup.as_slice()) {
-            Some(&slot) => slot,
-            None => {
-                if groups.len() >= limits.max_groups {
-                    return Err(SqlError::Bounds(format!(
-                        "GROUP BY group count exceeds max_groups ({})",
-                        limits.max_groups
-                    )));
-                }
-                groups.push((
-                    bound.group_cols.iter().map(|&i| row[i].clone()).collect(),
-                    bound.aggs.iter().map(|(_, b)| AggAcc::new(b)).collect(),
-                ));
-                index.insert(lookup.clone(), groups.len() - 1);
-                groups.len() - 1
-            }
+        groups.push(|i| &row[i])?;
+    }
+    groups.finish(statement, resolver, params, &group_keys, order)
+}
+
+struct GroupRows<'a> {
+    bound: &'a Bound,
+    limits: &'a SqlLimits,
+    hash_builder: RandomState,
+    total_distinct: usize,
+    buckets: HashMap<u64, Vec<usize>>,
+    groups: Vec<(Vec<SqlValue>, Vec<AggAcc>)>,
+}
+
+impl<'a> GroupRows<'a> {
+    fn new(bound: &'a Bound, limits: &'a SqlLimits) -> Self {
+        let groups = if bound.group_cols.is_empty() {
+            vec![(
+                Vec::new(),
+                bound.aggs.iter().map(|(_, b)| AggAcc::new(b)).collect(),
+            )]
+        } else {
+            Vec::new()
         };
-        for (acc, (_, spec)) in groups[slot].1.iter_mut().zip(&bound.aggs) {
-            let value = spec.col_idx.map(|i| value_ref(&row[i]));
-            acc.update(
-                value,
-                &hash_builder,
-                &mut total_distinct,
-                limits.max_distinct_values,
-            )?;
+        Self {
+            bound,
+            limits,
+            hash_builder: RandomState::new(),
+            total_distinct: 0,
+            buckets: HashMap::new(),
+            groups,
         }
     }
 
-    let mut finished = Vec::with_capacity(groups.len());
-    for (keys, accs) in groups {
-        let aggs = accs
-            .into_iter()
-            .map(AggAcc::finalize)
-            .collect::<Result<Vec<_>, _>>()?;
-        let group = Group { keys, aggs };
-        if let Some(having) = &statement.having {
-            if eval_having(having, &group, bound, resolver, &group_keys, params)? != Some(true) {
-                continue;
-            }
-        }
-        finished.push(group);
+    fn keys(&self) -> Vec<Resolved> {
+        self.bound
+            .group_cols
+            .iter()
+            .map(|&i| self.bound.needed[i])
+            .collect()
     }
-    if !order.is_empty() {
-        finished.sort_by(|a, b| {
-            for (target, descending, nulls_first) in &order {
-                let (x, y) = (output_value(target, a), output_value(target, b));
-                let ordering =
-                    compare_order_cell_ref(value_ref(&x), value_ref(&y), *descending, *nulls_first);
-                if ordering != Ordering::Equal {
-                    return ordering;
+
+    fn push<'row>(&mut self, cell: impl Fn(usize) -> &'row SqlValue) -> Result<(), SqlError> {
+        let slot = if self.bound.group_cols.is_empty() {
+            0
+        } else {
+            let mut hasher = self.hash_builder.build_hasher();
+            for &i in &self.bound.group_cols {
+                Key::of(cell(i)).hash(&mut hasher);
+            }
+            let hash = hasher.finish();
+            if let Some(&slot) = self
+                .buckets
+                .get(&hash)
+                .into_iter()
+                .flatten()
+                .find(|&&slot| {
+                    self.groups[slot]
+                        .0
+                        .iter()
+                        .zip(&self.bound.group_cols)
+                        .all(|(key, &i)| Key::of(key) == Key::of(cell(i)))
+                })
+            {
+                slot
+            } else {
+                if self.groups.len() >= self.limits.max_groups {
+                    return Err(SqlError::Bounds(format!(
+                        "GROUP BY group count exceeds max_groups ({})",
+                        self.limits.max_groups
+                    )));
+                }
+                let slot = self.groups.len();
+                self.groups.push((
+                    self.bound
+                        .group_cols
+                        .iter()
+                        .map(|&i| cell(i).clone())
+                        .collect(),
+                    self.bound
+                        .aggs
+                        .iter()
+                        .map(|(_, b)| AggAcc::new(b))
+                        .collect(),
+                ));
+                self.buckets.entry(hash).or_default().push(slot);
+                slot
+            }
+        };
+        for (acc, (_, spec)) in self.groups[slot].1.iter_mut().zip(&self.bound.aggs) {
+            acc.update(
+                spec.col_idx.map(|i| value_ref(cell(i))),
+                &self.hash_builder,
+                &mut self.total_distinct,
+                self.limits.max_distinct_values,
+            )?;
+        }
+        Ok(())
+    }
+
+    fn finish(
+        self,
+        statement: &JoinSelect,
+        resolver: &Resolver<'_>,
+        params: &[SqlValue],
+        group_keys: &[Resolved],
+        order: Vec<(Output, bool, bool)>,
+    ) -> Result<SqlOutcome, SqlError> {
+        let Self {
+            bound,
+            limits,
+            groups,
+            buckets,
+            ..
+        } = self;
+        drop(buckets);
+        let mut finished = Vec::with_capacity(groups.len());
+        for (keys, accs) in groups {
+            let aggs = accs
+                .into_iter()
+                .map(AggAcc::finalize)
+                .collect::<Result<Vec<_>, _>>()?;
+            let group = Group { keys, aggs };
+            if let Some(having) = &statement.having {
+                if eval_having(having, &group, bound, resolver, group_keys, params)? != Some(true) {
+                    continue;
                 }
             }
-            Ordering::Equal
-        });
-    }
-    let limit = limit_value(statement.limit, params)?;
-    let offset = limit_value(statement.offset, params)?.unwrap_or(0);
-    let mut out = Vec::new();
-    for group in finished.into_iter().skip(offset) {
-        if limit.is_some_and(|l| out.len() >= l) {
-            break;
+            finished.push(group);
         }
-        if out.len() >= limits.max_select_rows {
-            return Err(SqlError::Bounds(format!(
-                "SELECT result exceeds max_select_rows ({})",
-                limits.max_select_rows
-            )));
+        if !order.is_empty() {
+            finished.sort_by(|a, b| {
+                for (target, descending, nulls_first) in &order {
+                    let (x, y) = (output_value(target, a), output_value(target, b));
+                    let ordering = compare_order_cell_ref(
+                        value_ref(&x),
+                        value_ref(&y),
+                        *descending,
+                        *nulls_first,
+                    );
+                    if ordering != Ordering::Equal {
+                        return ordering;
+                    }
+                }
+                Ordering::Equal
+            });
         }
-        out.push(
-            bound
-                .outputs
-                .iter()
-                .map(|o| output_value(o, &group))
-                .collect(),
-        );
+        let limit = limit_value(statement.limit, params)?;
+        let offset = limit_value(statement.offset, params)?.unwrap_or(0);
+        let mut out = Vec::new();
+        for group in finished.into_iter().skip(offset) {
+            if limit.is_some_and(|l| out.len() >= l) {
+                break;
+            }
+            if out.len() >= limits.max_select_rows {
+                return Err(SqlError::Bounds(format!(
+                    "SELECT result exceeds max_select_rows ({})",
+                    limits.max_select_rows
+                )));
+            }
+            out.push(
+                bound
+                    .outputs
+                    .iter()
+                    .map(|o| output_value(o, &group))
+                    .collect(),
+            );
+        }
+        Ok(SqlOutcome::Rows {
+            columns: bound.names.clone(),
+            rows: out,
+        })
     }
-    Ok(SqlOutcome::Rows {
-        columns: bound.names.clone(),
-        rows: out,
-    })
 }
 
 /// `ORDER BY` targets: an output alias, a grouped column, or an aggregate
