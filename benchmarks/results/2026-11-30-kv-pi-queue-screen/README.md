@@ -80,3 +80,9 @@ the candidate against all three competitors.
 
 [Summary](summary.json) includes read percentiles and the selection details.
 The [raw archive](raw-results.tar.gz) holds all measurements and sources.
+
+The selected mode passed 697 storage and transaction tests on
+AydinServer, including 656 library tests, 16 durable-witness tests,
+and the atomic-batch, admission-limit, preallocated-log and read-set
+suites. The [test log](aydinstorage-tests.log.gz) records the
+two source fingerprints, the test counts and the fault cases.
