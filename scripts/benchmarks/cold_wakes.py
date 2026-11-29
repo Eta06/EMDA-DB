@@ -20,8 +20,9 @@ from emda_db import Client, ServerError
 
 
 @contextmanager
-def server(binary, config):
-    process = subprocess.Popen([binary, config], stdout=subprocess.PIPE)
+def server(binary, config, *, single_project=False):
+    command = [binary, "--single-project", config] if single_project else [binary, config]
+    process = subprocess.Popen(command, stdout=subprocess.PIPE)
     try:
         with selectors.DefaultSelector() as ready:
             ready.register(process.stdout, selectors.EVENT_READ)

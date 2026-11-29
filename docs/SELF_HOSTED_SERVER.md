@@ -835,6 +835,10 @@ On restart ingress opens the last durable active manifest.
   cap. Admission counts writes already queued for that store in log order,
   including any earlier deletions. Independent requests can share a sync
   while both live-key caps apply.
+  Transactions also reserve snapshots against the store's aggregate limits.
+  A project can return `limit` when those reservations fill even if the live-key
+  caps have room. The [capped server benchmark](../benchmarks/results/2026-11-29-capped-server-scaling/README.md)
+  measures the effect through 16 clients.
 - Projects in one server process share a UID, address space and global
   connection pool. Provision independent processes and service accounts for
   OS-enforced access separation. See the [deployment
