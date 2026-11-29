@@ -4,6 +4,8 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 ## [Unreleased]
 
+- Decode analytical SQL rows into typed column slots. Reuse scan buffers
+  and reduce grouping, join and checkpoint observation overhead.
 - Store only the columns SQL joins need in bounded arena chunks to reduce
   allocation churn and macOS peak resident memory.
 - Reuse schema-guided row decoding for SQL join scans.

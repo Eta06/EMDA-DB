@@ -182,7 +182,6 @@ from NVMe on cold queries.
 - **Single/batch/small-table SQL (`examples/sql_bench.rs`, 2,000 rows, 100 ops, median of 3 alternating rounds, p50 us)**:
   - `emda-store`: `pk_select 18.9 -> 19.2` (+1.6%), `insert 3935.6 -> 3956.3` (+0.5%), `full_select 1108.6 -> 1107.2` (-0.1%), `tx_10_updates 3978.6 -> 3975.5` (-0.1%), `idx_eq 23.2 -> 23.2` (0.0%), `sum_where 649.7 -> 655.6` (+0.9%), `group_by_100 805.1 -> 804.8` (-0.0%), `count_star 17.6 -> 19.4` (+1.8 us).
   - `emda-checkpoint`: `pk_select 18.9 -> 19.1` (+1.1%), `insert 3959.0 -> 3954.1` (-0.1%), `full_select 1139.9 -> 1205.0` (+5.7%), `tx_10_updates 3953.2 -> 3977.1` (+0.6%), `idx_eq 24.3 -> 24.3` (0.0%), `count_star 75.5 -> 75.7` (+0.3%), `sum_where 711.5 -> 713.0` (+0.2%), `group_by_100 859.5 -> 857.4` (-0.2%).
-  - Note: `sql_bench`'s `agg_items` table contains a `REAL` column (`score`), so rows currently decline the integer/bool/text `FlatRowLayout` fast path and fall back to the full decoder (neutral performance).
 - **Concurrent contention (`examples/document_contention_bench.rs`, 3 clients, 150 cycles, 500 docs, 9 reads/cycle, reopen verified)**:
   - `ordinary`: `4,093.6 -> 6,381.5 ops/s` (+55.9%), lookup p50 `20.58 -> 20.33 us` (-1.2%)
   - `checkpoint`: `4,228.6 -> 4,322.7 ops/s` (+2.2%), lookup p50 `19.54 -> 19.62 us` (+0.4%)
@@ -192,8 +191,8 @@ from NVMe on cold queries.
 Existing benchmark harnesses in `scripts/benchmarks/` remain intact and keep
 engines compared only on matching data models and durability:
 - **SQL (relational)**: `sql_analytical.py` (EMDA, SQLite, PostgreSQL, pgrust),
-  `sql_analytical_postgres_cold.py`, `sql_postgres.py`, `durable_sql_write.py`
-  (PostgreSQL, MySQL).
+  `sql_analytical_postgres_cold.py`, `sql_postgres.py`, and `durable_sql_write.py`
+  (PostgreSQL). MySQL still needs a matched fixture and measured results.
 - **Document / KV**: `document_contention.py` / `services.py` (MongoDB,
   PostgreSQL), `durable_kv_write.py` / `embedded.py` (Redis, LMDB, SQLite).
 
@@ -207,9 +206,9 @@ engines compared only on matching data models and durability:
    - *Measured gap*: Pi 5 warm `checkpoint filter` is `13.897 ms` vs `ordinary filter` `9.127 ms` (+4.77 ms); macOS warm `checkpoint filter` is `2.402 ms` vs `ordinary filter` `1.620 ms` (+0.78 ms).
    - *Cause*: `CheckpointStore` still records all 50,000 scanned keys in `ReadSet::record_scan` (for SSI read-set tracking) and verifies per-entry checkpoint block framing on every read.
    - *Next target*: evaluate range-predicate read-set tracking (recording `[after, before)` range witnesses instead of 50,000 individual keys for read-only analytical scans while preserving strict serializable conflict detection) and a compact binary block layout inside `CheckpointView`.
-3. **Tables containing `REAL` columns (e.g., `sql_bench` `agg_items`)**:
-   - *Measured gap*: `FlatRowLayout` currently declines `SqlType::Real` values to the full `serde_json` decoder.
-   - *Next target*: wire the existing exact-float fast parser from `src/document/flat.rs` into `FlatRowLayout::parse_typed` / `skip_typed` so tables with `REAL` columns get the same direct-slot speedup.
+3. **`REAL`-heavy workloads**: The direct-slot reader uses the existing numeric
+   parser, including its exact-float path. The small-table controls do not
+   isolate floating-point decoding. A dedicated fixture is still needed.
 4. **Vectorized / columnar gap vs `pgrust` columnar (`0.023–0.213 ms` warm in prior report)**:
    - *Cause*: row-at-a-time JSON execution cannot match SIMD columnar scanning over compressed 4-byte integer columns.
    - *Next target*: after compact binary storage, add batch-at-a-time vectorized column filters and aggregates over contiguous typed column slices.
@@ -244,3 +243,82 @@ The [raw evidence archive](raw-results.tar.gz) contains `mac_suite_final.json`,
 `pi_suite_results.json`, `pi_pg_cold.json`, all macOS regression controls
 (`sql_pk_read_bench`, 3-round `sql_bench`, `document_contention_bench`), and
 `summarize.py`.
+
+## Verification of the integrated revision
+
+The independent rerun used `3e9df7d4`. Review removed a speculative
+checkpoint read-set allocation that could run ahead of the reservation and
+restored full intermediate join-batch admission before output. The harness
+now captures both subprocess streams without pipe backpressure and rejects
+missing result rows, wrong sample counts and invalid cache evidence.
+
+The baseline binaries come from the arena verification of `0553440c`.
+The subsequent changes before `55fe1505` add evidence and equivalent
+parentheses to the integer key encoder. Each host rotated the two EMDA
+binaries and SQLite 3.49.1 over three rounds at 50,000 events and 64 lookup
+rows. On macOS, the suite also ran PostgreSQL 19.0 with its own fresh cluster
+for each round. Its measurements used the `pgbench` client over loopback.
+
+On macOS, process CPU across both EMDA stores fell from 2.217 to 1.048 s
+and peak RSS from 32.50 to 32.20 MiB. All six grouped and joined macOS
+medians beat SQLite. PostgreSQL led both join medians, and EMDA led
+PostgreSQL on ordinary-store grouping.
+
+| Warm query on macOS | EMDA ordinary p50 (ms) | SQLite p50 (ms) | PostgreSQL p50 (ms) |
+| --- | ---: | ---: | ---: |
+| Scan | 1.966 | 1.208 | 1.227 |
+| Filter | 1.665 | 0.733 | 0.895 |
+| Group | 1.977 | 3.316 | 2.326 |
+| Join and group | 2.707 | 3.882 | 2.428 |
+| Join and group, reversed inputs | 2.495 | 3.879 | 2.435 |
+
+On Raspberry Pi 5, CPU across both EMDA stores fell from 17.305 to
+9.634 s and peak RSS moved from 20.58 to 20.72 MiB. On ordinary storage
+EMDA beat SQLite on grouping and forward join in both cache conditions,
+and on the warm reverse join. The final cold filter still took 12.932 ms
+versus 3.621 ms on SQLite. The cold/warm counters verified actual storage
+reads for each cold sample and zero storage reads for every warm control.
+
+| Host | Store | Cache | Query | Baseline p50 / p95 (ms) | Candidate p50 / p95 (ms) | SQLite p50 / p95 (ms) | EMDA p50 change |
+| --- | --- | --- | --- | ---: | ---: | ---: | ---: |
+| mac | ordinary | warm | scan | 4.636 / 7.273 | 1.966 / 3.189 | 1.208 / 1.570 | -57.6% |
+| mac | ordinary | warm | filter | 4.598 / 7.081 | 1.665 / 2.203 | 0.733 / 0.896 | -63.8% |
+| mac | ordinary | warm | group | 5.193 / 7.042 | 1.977 / 2.407 | 3.316 / 4.316 | -61.9% |
+| mac | ordinary | warm | join_group | 6.671 / 9.177 | 2.707 / 3.562 | 3.882 / 4.566 | -59.4% |
+| mac | ordinary | warm | reverse_join_group | 5.747 / 7.951 | 2.495 / 3.217 | 3.879 / 5.009 | -56.6% |
+| mac | checkpoint | warm | scan | 5.403 / 6.816 | 2.573 / 3.179 | 1.208 / 1.570 | -52.4% |
+| mac | checkpoint | warm | filter | 5.626 / 7.147 | 2.472 / 3.020 | 0.733 / 0.896 | -56.1% |
+| mac | checkpoint | warm | group | 6.445 / 8.421 | 2.753 / 3.580 | 3.316 / 4.316 | -57.3% |
+| mac | checkpoint | warm | join_group | 8.372 / 11.054 | 3.507 / 4.362 | 3.882 / 4.566 | -58.1% |
+| mac | checkpoint | warm | reverse_join_group | 7.435 / 9.815 | 3.241 / 4.304 | 3.879 / 5.009 | -56.4% |
+| pi | ordinary | cold | scan | 19.879 / 21.872 | 13.033 / 13.131 | 6.485 / 6.756 | -34.4% |
+| pi | ordinary | cold | filter | 21.316 / 23.746 | 12.932 / 13.448 | 3.621 / 3.675 | -39.3% |
+| pi | ordinary | cold | group | 23.721 / 24.501 | 13.347 / 15.116 | 15.232 / 15.686 | -43.7% |
+| pi | ordinary | cold | join_group | 32.858 / 36.948 | 15.855 / 16.043 | 17.371 / 18.037 | -51.7% |
+| pi | ordinary | cold | reverse_join_group | 29.360 / 33.016 | 17.992 / 18.683 | 17.561 / 18.679 | -38.7% |
+| pi | ordinary | warm | scan | 18.759 / 20.289 | 9.598 / 9.749 | 5.836 / 6.150 | -48.8% |
+| pi | ordinary | warm | filter | 20.159 / 22.006 | 9.268 / 10.455 | 2.952 / 3.022 | -54.0% |
+| pi | ordinary | warm | group | 22.558 / 23.308 | 10.423 / 12.206 | 14.534 / 14.996 | -53.8% |
+| pi | ordinary | warm | join_group | 31.721 / 35.349 | 14.194 / 14.520 | 16.552 / 17.260 | -55.3% |
+| pi | ordinary | warm | reverse_join_group | 28.359 / 30.806 | 15.196 / 16.216 | 16.841 / 17.908 | -46.4% |
+| pi | checkpoint | cold | scan | 25.176 / 27.259 | 17.762 / 19.785 | 6.485 / 6.756 | -29.4% |
+| pi | checkpoint | cold | filter | 26.817 / 30.263 | 17.345 / 17.936 | 3.621 / 3.675 | -35.3% |
+| pi | checkpoint | cold | group | 28.992 / 32.712 | 17.992 / 20.290 | 15.232 / 15.686 | -37.9% |
+| pi | checkpoint | cold | join_group | 37.920 / 42.788 | 20.579 / 20.854 | 17.371 / 18.037 | -45.7% |
+| pi | checkpoint | cold | reverse_join_group | 35.009 / 38.551 | 22.683 / 25.481 | 17.561 / 18.679 | -35.2% |
+| pi | checkpoint | warm | scan | 24.086 / 26.180 | 15.281 / 17.081 | 5.836 / 6.150 | -36.6% |
+| pi | checkpoint | warm | filter | 25.791 / 28.113 | 14.465 / 15.085 | 2.952 / 3.022 | -43.9% |
+| pi | checkpoint | warm | group | 28.015 / 31.195 | 15.851 / 18.007 | 14.534 / 14.996 | -43.4% |
+| pi | checkpoint | warm | join_group | 36.897 / 39.502 | 19.250 / 19.535 | 16.552 / 17.260 | -47.8% |
+| pi | checkpoint | warm | reverse_join_group | 34.027 / 36.885 | 20.303 / 22.970 | 16.841 / 17.908 | -40.3% |
+
+The final pass ran 54 targeted Rust tests. Stable and Rust 1.85 Clippy
+passed on all targets. Python 3.15 ran 214 tests with one Linux-only skip,
+including coverage for verbose subprocess output and invalid cache
+evidence.
+
+The [verification archive](verification.tar.gz) contains the final suites,
+build and test logs, and review patch. Run `python3 verify-final.py .` from
+the extracted archive to regenerate the table and CPU/RSS totals. The
+PostgreSQL trials and unavailable pgrust statuses are included in the
+suite JSON. This rerun did not measure MySQL, MongoDB, Redis or LMDB.
