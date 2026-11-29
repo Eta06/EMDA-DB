@@ -600,7 +600,7 @@ fn limited_key_byte_accounting_is_rebuilt_after_uncertain_single_and_batch_write
 }
 
 #[test]
-fn capped_existing_key_updates_share_a_witness_sync_and_block_deletion() {
+fn capped_existing_key_updates_and_deletion_share_a_witness_sync() {
     use std::time::Instant;
     for (max_keys, max_bytes, log_capped) in [
         (Some(4), None, false),
@@ -651,6 +651,11 @@ fn capped_existing_key_updates_share_a_witness_sync_and_block_deletion() {
             let _ = deleted_tx.send(());
             result
         });
+        let deadline = Instant::now() + Duration::from_secs(10);
+        while store.commits.queued_len() < 4 && Instant::now() < deadline {
+            thread::yield_now();
+        }
+        let queued_with_delete = store.commits.queued_len();
         let _ = resume_tx.send(());
         let group_entered = entered_rx.recv_timeout(Duration::from_secs(10));
         let completed_early = done_rx.try_recv().is_ok();
@@ -668,6 +673,7 @@ fn capped_existing_key_updates_share_a_witness_sync_and_block_deletion() {
         first_entered.expect("first update did not start synchronization");
         group_entered.expect("queued updates did not start synchronization");
         assert_eq!(queued, 3, "existing-key updates did not share admission");
+        assert_eq!(queued_with_delete, 4, "deletion did not join the queue");
         assert!(!completed_early);
         assert!(!deleted_early);
         assert_eq!(before_group.unwrap(), vec![Some(b"old".to_vec()); 3]);
@@ -678,13 +684,13 @@ fn capped_existing_key_updates_share_a_witness_sync_and_block_deletion() {
         delete_result.unwrap();
         assert!(store.get(b"d").unwrap().is_none());
         assert_eq!(store.get(b"b").unwrap().as_deref(), Some(&b"new"[..]));
-        // One extra synchronization belongs to the deletion; updates shared one.
-        assert_eq!(entered_rx.try_iter().count(), 1);
+        assert_eq!(entered_rx.try_iter().count(), 0);
         drop(store);
         let recovered = retry_lock(|| {
             Store::open_with_resource_limits(dir.path(), max_log, max_keys, max_bytes)
         })
         .unwrap();
+        assert!(recovered.get(b"d").unwrap().is_none());
         recovered.put(b"z", b"replacement").unwrap();
         assert!(recovered.put(b"extra", b"over quota").is_err());
     }
