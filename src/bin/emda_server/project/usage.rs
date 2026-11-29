@@ -1,6 +1,6 @@
 mod worker;
 
-use super::{ProjectStorage, VolumeGuard, config_error};
+use super::{ProjectStorage, VolumeGuard, config_error, request_cpu};
 use rustix::fd::AsFd;
 use rustix::fs::{AtFlags, CWD, FileType, Mode, OFlags, openat, statat};
 use rustix::io::Errno;
@@ -29,6 +29,8 @@ pub(super) struct Usage {
     sql: LogUsage,
     volume: Option<VolumeUsage>,
     worker: Option<worker::Usage>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    request_cpu: Option<request_cpu::Snapshot>,
 }
 
 #[derive(Serialize)]
@@ -61,6 +63,7 @@ impl Identity {
         &self,
         storage: &ProjectStorage,
         single_project: bool,
+        request_cpu: Option<&request_cpu::Meter>,
     ) -> io::Result<Usage> {
         let (root_path, name) = project_path(&storage.directory)?;
         let project = {
@@ -78,6 +81,7 @@ impl Identity {
                 .map(|guard| measure_volume(&project, &self.project, guard))
                 .transpose()?,
             worker: single_project.then(worker::sample).flatten(),
+            request_cpu: request_cpu.map(request_cpu::Meter::snapshot),
         })
     }
 }

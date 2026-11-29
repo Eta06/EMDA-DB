@@ -824,7 +824,8 @@ On restart ingress opens the last durable active manifest.
   It requires a project-wide administrator and uses the project's admission
   and rate limits.
   It reads filesystem metadata without opening the stores or extending their
-  idle deadline. Harbor can start a stopped worker when it forwards a request.
+  idle deadline. A project can opt in to request CPU accounting.
+  Harbor can start a stopped worker when it forwards a request.
   Query a running worker directly for per-shard usage.
 - Engine deadlines are cooperative. I/O already in progress can outlive them.
   Each SQL statement is limited to 4,096 visited rows and 128 returned rows,
@@ -885,6 +886,25 @@ cgroup counters.
 Shared-process deployments return `worker: null` to keep the process counters
 private from separate project administrators. The same value indicates that
 worker metrics are unavailable on the platform or process sampling failed.
+
+### Request CPU by project
+
+On Linux and macOS, set `measure_request_cpu` to `true` in a project's
+configuration to add `request_cpu` to its `project_usage` response. This
+works for projects sharing one worker and for dedicated workers. The field
+contains `cpu_microseconds` and `sampled_requests`, accumulated since the
+worker started. `project_usage` and `project_status` leave both counters
+unchanged. Use deltas for a measurement window. Concurrent requests can
+advance the two counters between their individual reads.
+
+The meter samples user and system CPU on the handler thread after
+authentication and admission. It includes synchronous storage and wake
+work on that thread, including work before an operation-level rejection.
+It excludes socket and TLS handling, time spent waiting on I/O, idle
+reaping, and work on other threads. `sampled_requests` counts requests for
+which both clock samples succeeded. The meter provides request CPU
+accounting. Dedicated workers and host cgroups provide process and RAM
+measurements.
 
 ## Dedicated project volumes on Linux
 

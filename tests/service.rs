@@ -984,6 +984,71 @@ fn single_project_mode_rejects_multi_project_configuration_before_opening_stores
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
+fn shared_worker_request_cpu_is_scoped_to_admitted_work() {
+    let fixture = Fixture::new();
+    let path = fixture.dir.path().join("server.json");
+    let mut config: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    for project in config["projects"].as_array_mut().unwrap() {
+        project["measure_request_cpu"] = true.into();
+    }
+    fs::write(path, config.to_string()).unwrap();
+    let server = fixture.start();
+    let usage = |project, token| {
+        let reply = fixture.send(
+            &server,
+            project,
+            "admin",
+            token,
+            json!({"op":"project_usage"}),
+        );
+        assert_eq!(reply["ok"], true);
+        assert_eq!(reply["result"]["worker"], Value::Null);
+        reply["result"]["request_cpu"].clone()
+    };
+    let empty = json!({"cpu_microseconds":0,"sampled_requests":0});
+    assert_eq!(usage("alpha", ADMIN), empty);
+    assert_eq!(usage("beta", OTHER), empty);
+    for _ in 0..16 {
+        assert_eq!(
+            fixture.send(
+                &server,
+                "alpha",
+                "admin",
+                ADMIN,
+                json!({"op":"kv_get","key":"cpu"})
+            )["ok"],
+            true
+        );
+    }
+    assert_eq!(
+        fixture.send(
+            &server,
+            "alpha",
+            "reader",
+            READER,
+            json!({"op":"project_usage"})
+        ),
+        error("forbidden")
+    );
+    assert_eq!(
+        fixture.send(
+            &server,
+            "beta",
+            "admin",
+            ADMIN,
+            json!({"op":"kv_get","key":"cpu"})
+        ),
+        error("unauthorized")
+    );
+    let measured = usage("alpha", ADMIN);
+    assert_eq!(measured["sampled_requests"], 16);
+    assert!(measured["cpu_microseconds"].as_u64().unwrap() > 0);
+    assert_eq!(usage("alpha", ADMIN), measured);
+    assert_eq!(usage("beta", OTHER), empty);
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[test]
 fn single_project_usage_reports_worker_cpu_and_memory() {
     let fixture = Fixture::new();
     let root = fixture.dir.path();

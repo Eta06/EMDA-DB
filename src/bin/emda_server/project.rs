@@ -14,6 +14,7 @@ pub mod key_api;
 
 #[path = "keys.rs"]
 pub mod keys;
+mod request_cpu;
 mod usage;
 
 use serde_json::{Value, json};
@@ -67,6 +68,8 @@ pub struct ProjectConfig {
     id: String,
     max_in_flight: usize,
     request_rate: Option<RequestRate>,
+    #[serde(default)]
+    measure_request_cpu: bool,
     idle_timeout_ms: Option<u64>,
     #[serde(default = "default_wake_weight")]
     wake_weight: usize,
@@ -361,6 +364,7 @@ pub struct Project {
     admission: Arc<Admission>,
     rate: Option<RateLimiter>,
     counters: RequestCounters,
+    request_cpu: Option<request_cpu::Meter>,
 }
 
 impl HostedProjects {
@@ -1062,6 +1066,7 @@ impl Config {
                     credentials: Arc::clone(&credentials),
                     admission: Arc::new(Admission::new(spec.max_in_flight)),
                     counters: RequestCounters::default(),
+                    request_cpu: spec.measure_request_cpu.then(request_cpu::Meter::default),
                     rate: spec
                         .request_rate
                         .map(|rate| RateLimiter::new(rate, Instant::now())),
@@ -1398,16 +1403,21 @@ impl Project {
         }
         self.counters.admitted.fetch_add(1, Ordering::Relaxed);
         if is_usage {
-            let usage = self
-                .storage
-                .usage_identity
-                .measure(&self.storage, self.single_project);
+            let usage = self.storage.usage_identity.measure(
+                &self.storage,
+                self.single_project,
+                self.request_cpu.as_ref(),
+            );
             if Instant::now() >= deadline {
                 return Err(Failure::Timeout);
             }
             return serde_json::to_value(usage.map_err(|_| Failure::Unavailable)?)
                 .map_err(|_| Failure::Unavailable);
         }
+        let _cpu_sample = self
+            .request_cpu
+            .as_ref()
+            .and_then(request_cpu::Meter::start);
         if let Operation::Sql { statement, params } = request.operation {
             return self.sql(statement, params, &credential, deadline, false);
         }
@@ -1767,6 +1777,7 @@ mod tests {
             id: id.into(),
             max_in_flight: 1,
             request_rate: None,
+            measure_request_cpu: false,
             idle_timeout_ms: None,
             wake_weight: 1,
             data_log_bytes: 4096,

@@ -25,7 +25,8 @@ CERTIFICATE_KEYS = {
 
 
 def run(binary, root, status_control, certificate_key="rsa2048", atomic_requests=None, *,
-        client_counts=(1, 3), single_row_requests=None, worker_usage=False, record_limits=False):
+        client_counts=(1, 3), single_row_requests=None, worker_usage=False, record_limits=False,
+        request_cpu=False):
     monitor = ProcessResources()
     data = root / "projects"
     data.mkdir(mode=0o700)
@@ -58,6 +59,7 @@ def run(binary, root, status_control, certificate_key="rsa2048", atomic_requests
         "max_connections": max_connections, "timeout_ms": 10000,
         "projects": [{
             "id": "bench", "max_in_flight": max_in_flight, "data_log_bytes": 1 << 20,
+            **({"measure_request_cpu": True} if request_cpu else {}),
             "sql_log_bytes": 1 << 24, "max_live_keys_per_store": 16384,
             "credentials": [{"id": "owner", "role": "admin", "expires_unix_seconds": 4102444800,
                              "token_sha256": hashlib.sha256(bytes.fromhex(token)).hexdigest()}],
@@ -117,7 +119,8 @@ def run(binary, root, status_control, certificate_key="rsa2048", atomic_requests
                             raise ValueError(f"unexpected response: {response!r}")
                     return samples, limits
 
-                worker_before = control.project_usage()["worker"] if worker_usage else None
+                usage_before = control.project_usage() if worker_usage or request_cpu else {}
+                worker_before = usage_before.get("worker")
                 with ThreadPoolExecutor(clients) as pool:
                     workers = [pool.submit(drive, i) for i in range(clients)]
                     before = monitor.snapshot(pid)
@@ -131,7 +134,8 @@ def run(binary, root, status_control, certificate_key="rsa2048", atomic_requests
                 server_cpu = sum(after[key] - before[key] for key in ("user_ns", "system_ns"))
                 if server_cpu < 0:
                     raise RuntimeError("server CPU counter moved backward")
-                worker_after = control.project_usage()["worker"] if worker_usage else None
+                usage_after = control.project_usage() if worker_usage or request_cpu else {}
+                worker_after = usage_after.get("worker")
                 if worker_usage and (worker_before is None or worker_after is None):
                     raise ValueError("the dedicated worker did not return resource counters")
                 samples = [latencies for latencies, _ in results]
@@ -147,6 +151,9 @@ def run(binary, root, status_control, certificate_key="rsa2048", atomic_requests
                               "server_before": before, "server_after": after,
                               "verified_responses": clients * requests - len(rejected),
                               "table": table})
+                if request_cpu:
+                    cases[-1]["request_cpu_before"] = usage_before["request_cpu"]
+                    cases[-1]["request_cpu_after"] = usage_after["request_cpu"]
 
     if status_control:
         for case in cases:
@@ -186,6 +193,8 @@ def main():
                         help="record dedicated-process RAM and CPU before and after the workload")
     parser.add_argument("--record-limits", action="store_true",
                         help="record confirmed limit rejections without retry and verify persisted rows")
+    parser.add_argument("--request-cpu", action="store_true",
+                        help="enable and record per-project request thread CPU sampling")
     args = parser.parse_args()
     if args.status_control and args.record_limits:
         parser.error("--record-limits requires a write workload")
@@ -196,7 +205,7 @@ def main():
         for case in run(binary, Path(root), args.status_control, args.certificate_key,
                         args.atomic_requests, client_counts=args.clients,
                         single_row_requests=args.single_row_requests, worker_usage=args.worker_usage,
-                        record_limits=args.record_limits):
+                        record_limits=args.record_limits, request_cpu=args.request_cpu):
             print(json.dumps(case))
 
 
