@@ -1,0 +1,57 @@
+{
+  "before": {
+    "receipt": {
+      "phase": "before",
+      "mode": "simulated",
+      "acknowledged_updates": 1025,
+      "binary_sha256": "4b4174daeece92f3bbe8d8d3fefa53a764b5754856a58a3cc88ea8836c882b59",
+      "original_sha256": "21dbdaf9bd2a800933202f067aae96cf51ed1f9b32849e87adbaf0683d7afa13",
+      "visible_sha256": "21dbdaf9bd2a800933202f067aae96cf51ed1f9b32849e87adbaf0683d7afa13"
+    },
+    "verification": {
+      "mode": "simulated",
+      "phase": "before",
+      "new_boot": false,
+      "initial_recovered_generation": "original",
+      "acknowledged_updates": 1025,
+      "checked_row_values": 8192,
+      "final_sha256": "5babfec839d340b08053ac0e66b0bd4dc4fea1cd957a84fb24d792085299d079",
+      "cleanup": {
+        "classification": null,
+        "operation": "cleanup",
+        "removed_markers": 1,
+        "removed_payloads": 1,
+        "skipped": 0,
+        "status": "success"
+      }
+    }
+  },
+  "after": {
+    "receipt": {
+      "phase": "after",
+      "mode": "simulated",
+      "acknowledged_updates": 1025,
+      "binary_sha256": "4b4174daeece92f3bbe8d8d3fefa53a764b5754856a58a3cc88ea8836c882b59",
+      "original_sha256": "c853a82ecbc8af2f0f2fff9c73a9bdc678deafc8a923e94f7e7788977ef86524",
+      "visible_sha256": "3d965d9d3ac4db7c354890fccbbeae0b3e31f4218f042e285c773d37b63eba00"
+    },
+    "verification": {
+      "mode": "simulated",
+      "phase": "after",
+      "new_boot": false,
+      "initial_recovered_generation": "replacement",
+      "acknowledged_updates": 1025,
+      "checked_row_values": 8192,
+      "final_sha256": "3d965d9d3ac4db7c354890fccbbeae0b3e31f4218f042e285c773d37b63eba00",
+      "cleanup": {
+        "classification": null,
+        "operation": "cleanup",
+        "removed_markers": 1,
+        "removed_payloads": 0,
+        "skipped": 0,
+        "status": "success"
+      }
+    }
+  },
+  "same_boot_physical_receipt": "rejected"
+}
