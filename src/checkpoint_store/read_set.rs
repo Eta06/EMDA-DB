@@ -48,7 +48,10 @@ pub(super) struct RangeEntry {
 pub(super) struct Range {
     after: Option<Vec<u8>>,
     before: Option<Vec<u8>>,
-    keys: Vec<u8>,
+    // Every key strictly between these bounds has their shared prefix.
+    // The lower bound already owns those bytes; retain only the suffixes.
+    prefix_len: usize,
+    suffixes: Vec<u8>,
     entries: Vec<RangeEntry>,
 }
 
@@ -66,19 +69,24 @@ impl Range {
                 .is_none_or(|upper| before.is_some_and(|before| before <= upper))
     }
 
-    fn key(&self, index: usize) -> &[u8] {
+    fn prefix(&self) -> &[u8] {
+        &self.after.as_deref().unwrap_or_default()[..self.prefix_len]
+    }
+
+    fn suffix(&self, index: usize) -> &[u8] {
         let start = index
             .checked_sub(1)
             .map_or(0, |previous| self.entries[previous].end);
-        &self.keys[start..self.entries[index].end]
+        &self.suffixes[start..self.entries[index].end]
     }
 
     fn observed_location(&self, key: &[u8]) -> Option<GenerationLocation> {
+        let suffix = key.strip_prefix(self.prefix())?;
         let mut low = 0;
         let mut high = self.entries.len();
         while low < high {
             let middle = low + (high - low) / 2;
-            match self.key(middle).cmp(key) {
+            match self.suffix(middle).cmp(suffix) {
                 std::cmp::Ordering::Less => low = middle + 1,
                 std::cmp::Ordering::Greater => high = middle,
                 std::cmp::Ordering::Equal => return Some(self.entries[middle].location),
@@ -95,6 +103,8 @@ impl Range {
             crate::log::LocationPeek<'_>,
         ) -> io::Result<ControlFlow<()>>,
     ) -> io::Result<()> {
+        let prefix = self.prefix();
+        let mut full_key = prefix.to_vec();
         let mut start = 0;
         for (index, entry) in self.entries.iter().enumerate() {
             let rest = &self.entries[index + 1..];
@@ -105,13 +115,15 @@ impl Range {
                     }
                 }
             };
-            if visit(
-                &self.keys[start..entry.end],
-                entry.location.location,
-                &mut peek,
-            )?
-            .is_break()
-            {
+            let suffix = &self.suffixes[start..entry.end];
+            let key = if prefix.is_empty() {
+                suffix
+            } else {
+                full_key.truncate(prefix.len());
+                full_key.extend_from_slice(suffix);
+                &full_key
+            };
+            if visit(key, entry.location.location, &mut peek)?.is_break() {
                 break;
             }
             start = entry.end;
@@ -248,17 +260,27 @@ impl ReadSet {
         let mut charged = bounds_bytes;
         let mut reserved = bounds_bytes;
         let mut reservation = PendingReservation::acquire(&store.transaction_budget, charged)?;
-        let mut keys = Vec::new();
+        let prefix = match (after, before) {
+            (Some(lower), Some(upper)) => {
+                let shared = lower.iter().zip(upper).take_while(|(a, b)| a == b).count();
+                &lower[..shared]
+            }
+            _ => &[],
+        };
+        let mut suffixes = Vec::new();
         let mut entries = Vec::new();
         state.view.visit_entries(after, before, |key, location| {
+            let suffix = key.strip_prefix(prefix).ok_or_else(|| {
+                crate::record::invalid_data("checkpoint range returned a key outside its bounds")
+            })?;
             if self.items + entries.len() >= MAX_TRANSACTION_VALIDATION_ITEMS
-                || key.len() > MAX_TRANSACTION_READ_CONSTRAINT_BYTES - self.key_bytes - key_bytes
+                || suffix.len() > MAX_TRANSACTION_READ_CONSTRAINT_BYTES - self.key_bytes - key_bytes
             {
                 return Err(io::Error::other(
                     "checkpoint transaction range observation limit exceeded",
                 ));
             }
-            let charge = key.len() + std::mem::size_of::<RangeEntry>();
+            let charge = suffix.len() + std::mem::size_of::<RangeEntry>();
             let needed = charged + charge;
             if needed > reserved {
                 let deficit = needed - reserved;
@@ -273,10 +295,10 @@ impl ReadSet {
                 }
             }
             charged = needed;
-            key_bytes += key.len();
-            keys.extend_from_slice(key);
+            key_bytes += suffix.len();
+            suffixes.extend_from_slice(suffix);
             entries.push(RangeEntry {
-                end: keys.len(),
+                end: suffixes.len(),
                 location: GenerationLocation {
                     generation: state.log_generation,
                     location,
@@ -289,7 +311,8 @@ impl ReadSet {
         let range = Arc::new(Range {
             after: after.map(<[u8]>::to_vec),
             before: before.map(<[u8]>::to_vec),
-            keys,
+            prefix_len: prefix.len(),
+            suffixes,
             entries,
         });
         self.ranges.push(Arc::clone(&range));
@@ -353,7 +376,7 @@ impl ReadSet {
                             "checkpoint transaction validation work limit exceeded",
                         ));
                     }
-                    if range.key(index) != key
+                    if key.strip_prefix(range.prefix()) != Some(range.suffix(index))
                         || previous.location
                             != (GenerationLocation {
                                 generation: state.log_generation,

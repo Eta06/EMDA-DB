@@ -1,0 +1,61 @@
+{
+  "baseline": {
+    "p50_us": {
+      "emda-ordinary/scan": 5280.1,
+      "emda-ordinary/filter": 4918.2,
+      "emda-ordinary/group": 5895.1,
+      "emda-ordinary/join_group": 10148.6
+    },
+    "bounds": {
+      "emda-checkpoint/scan": [
+        "checkpoint transaction range observation limit exceeded",
+        "checkpoint transaction range observation limit exceeded"
+      ],
+      "emda-checkpoint/filter": [
+        "checkpoint transaction range observation limit exceeded",
+        "checkpoint transaction range observation limit exceeded"
+      ],
+      "emda-checkpoint/group": [
+        "checkpoint transaction range observation limit exceeded",
+        "checkpoint transaction range observation limit exceeded"
+      ],
+      "emda-checkpoint/join_group": [
+        "checkpoint transaction range observation limit exceeded",
+        "checkpoint transaction range observation limit exceeded"
+      ]
+    },
+    "process_cpu_s_and_rss_bytes": [
+      [
+        1.1800000000000002,
+        39649280
+      ],
+      [
+        1.23,
+        37257216
+      ]
+    ]
+  },
+  "candidate": {
+    "p50_us": {
+      "emda-ordinary/scan": 5247.1,
+      "emda-ordinary/filter": 4941.2,
+      "emda-ordinary/group": 5902.7,
+      "emda-ordinary/join_group": 10251.9,
+      "emda-checkpoint/scan": 6518.6,
+      "emda-checkpoint/filter": 6330.8,
+      "emda-checkpoint/group": 7169.8,
+      "emda-checkpoint/join_group": 11511.4
+    },
+    "bounds": {},
+    "process_cpu_s_and_rss_bytes": [
+      [
+        2.33,
+        36339712
+      ],
+      [
+        2.08,
+        36405248
+      ]
+    ]
+  }
+}

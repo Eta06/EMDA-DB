@@ -428,6 +428,53 @@ fn full_range_item_limit_rejects_before_returning_a_partial_page() {
 }
 
 #[test]
+fn shared_bound_prefix_is_stored_once_and_the_entire_range_remains_observed() {
+    let (_dir, store) = fixture();
+    let prefix = vec![0x80; 1_000];
+    let key = |suffix: u32| [prefix.as_slice(), &suffix.to_be_bytes()].concat();
+    let keys: Vec<_> = (1..=2_100).map(|i| key(i * 2)).collect();
+    for chunk in keys.chunks(512) {
+        let writes: Vec<_> = chunk
+            .iter()
+            .map(|key| BatchOperation::Put { key, value: b"v" })
+            .collect();
+        store.write_batch(&writes).unwrap();
+    }
+    let upper = key(5_000);
+    store
+        .transaction_with_read_set(|tx| {
+            tx.put(&key(1), b"staged")?;
+            tx.delete(&keys[0])?;
+            let first = tx.scan(Some(&prefix), Some(&upper), 2)?;
+            assert_eq!(
+                first,
+                vec![(key(1), b"staged".to_vec()), (key(4), vec![b'v'])]
+            );
+            let reserved = store.transaction_budget_status()?.reserved_bytes;
+            assert!(reserved < database_engine::MAX_TRANSACTION_READ_CONSTRAINT_BYTES);
+            let next = tx.scan(Some(&first[1].0), Some(&upper), 2)?;
+            assert_eq!(next[0].0, key(6));
+            assert_eq!(tx.get(keys.last().unwrap())?, Some(vec![b'v']));
+            assert_eq!(tx.get(&key(4_199))?, None);
+            assert_eq!(store.transaction_budget_status()?.reserved_bytes, reserved);
+            store.put(b"outside-the-range", b"unrelated")?;
+            Ok(())
+        })
+        .unwrap();
+    for changed in [key(4_199), key(4_200)] {
+        let result = store.transaction_with_read_set(|tx| {
+            assert_eq!(tx.scan(Some(&prefix), Some(&upper), 1)?[0].0, key(1));
+            store.put(&changed, b"changed past the first page")?;
+            tx.get(&key(4))
+        });
+        assert!(database_engine::is_transaction_conflict(
+            &result.unwrap_err()
+        ));
+    }
+    assert_eq!(store.transaction_budget_status().unwrap().reserved_bytes, 0);
+}
+
+#[test]
 fn full_range_key_byte_limit_counts_observed_keys_and_bounds() {
     use database_engine::MAX_TRANSACTION_READ_CONSTRAINT_BYTES;
     let dir = tempfile::tempdir().unwrap();

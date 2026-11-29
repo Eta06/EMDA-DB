@@ -72,6 +72,8 @@ Raspberry Pi and includes a local model's schema-only SQL suggestions.
   on warm prepared reads, with escaped rows as a fallback control.
 - [x] Run a [matched warm analytical fixture](../benchmarks/results/2026-11-29-pgrust-analytical/README.md)
   on pgrust row and columnar storage, PostgreSQL and EMDA.
+- [x] Verify [checkpoint range tracking](../benchmarks/results/2026-11-29-checkpoint-range-prefix/README.md)
+  on all four 50,000-row analytical queries and publish the memory measurements.
 - [ ] Reproduce a representative subset of the analytical comparison.
   The pgrust project reports a per-query maximum of 1,600× over published
   PostgreSQL results for cold ClickBench queries on AWS Graviton4 with
