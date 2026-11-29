@@ -19,7 +19,7 @@ use rustls::pki_types::{CertificateDer, PrivateKeyDer, pem::PemObject};
 use rustls::{ServerConfig, ServerConnection, StreamOwned};
 use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
 use std::fs::File;
-use std::io::{self, Read, Write};
+use std::io::{self, IoSlice, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::os::fd::AsFd;
 use std::os::unix::fs::MetadataExt;
@@ -237,12 +237,26 @@ impl<S: AsFd + Read> Read for DeadlineSocket<S> {
     }
 }
 
-impl<S: AsFd + Write> Write for DeadlineSocket<S> {
-    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+impl<S: AsFd> DeadlineSocket<S> {
+    fn set_send_timeout(&self) -> io::Result<()> {
         use rustix::net::sockopt::{Timeout, set_socket_timeout};
         let left = remaining(self.deadline)?.max(Duration::from_micros(1));
-        set_socket_timeout(&self.socket, Timeout::Send, Some(left))?;
+        set_socket_timeout(&self.socket, Timeout::Send, Some(left)).map_err(Into::into)
+    }
+}
+
+impl<S: AsFd + Write> Write for DeadlineSocket<S> {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        self.set_send_timeout()?;
         self.socket.write(bytes)
+    }
+
+    fn write_vectored(&mut self, buffers: &[IoSlice<'_>]) -> io::Result<usize> {
+        self.set_send_timeout()?;
+        if let [buffer] = buffers {
+            return self.socket.write(buffer);
+        }
+        self.socket.write_vectored(buffers)
     }
 
     fn flush(&mut self) -> io::Result<()> {
@@ -633,5 +647,34 @@ fn main() -> ExitCode {
             eprintln!("emda-server startup or listener failure: {error}");
             ExitCode::FAILURE
         }
+    }
+}
+
+#[cfg(test)]
+mod deadline_socket_tests {
+    use super::*;
+
+    #[test]
+    fn vectored_writes_keep_order_and_respect_the_deadline() {
+        let (socket, mut peer) = UnixStream::pair().unwrap();
+        let mut connection = DeadlineSocket {
+            socket,
+            deadline: Instant::now() + Duration::from_secs(3),
+        };
+        let records = [IoSlice::new(b"header"), IoSlice::new(b"body")];
+        assert_eq!(connection.write_vectored(&records).unwrap(), 10);
+        let mut bytes = [0; 10];
+        peer.read_exact(&mut bytes).unwrap();
+        assert_eq!(&bytes, b"headerbody");
+        connection.deadline = Instant::now();
+        assert_eq!(
+            connection.write_vectored(&records).unwrap_err().kind(),
+            io::ErrorKind::TimedOut
+        );
+        peer.set_nonblocking(true).unwrap();
+        assert_eq!(
+            peer.read(&mut bytes).unwrap_err().kind(),
+            io::ErrorKind::WouldBlock
+        );
     }
 }
