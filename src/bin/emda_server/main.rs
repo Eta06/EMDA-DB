@@ -160,7 +160,7 @@ impl Server {
     }
 
     fn handle(&self, socket: TcpStream, deadline: Instant) -> io::Result<()> {
-        socket.set_nonblocking(false)?;
+        socket.set_nonblocking(true)?;
         socket.set_nodelay(true)?;
         let mut connection =
             ServerConnection::new(Arc::clone(&self.tls)).map_err(io::Error::other)?;
@@ -212,6 +212,7 @@ impl Server {
     }
 }
 
+// The transport must be nonblocking. An operation waits only after WouldBlock.
 struct DeadlineSocket<S> {
     socket: S,
     deadline: Instant,
@@ -228,35 +229,61 @@ fn remaining(deadline: Instant) -> io::Result<Duration> {
     Ok(remaining)
 }
 
-impl<S: AsFd + Read> Read for DeadlineSocket<S> {
-    fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
-        use rustix::net::sockopt::{Timeout, set_socket_timeout};
-        let left = remaining(self.deadline)?.max(Duration::from_micros(1));
-        set_socket_timeout(&self.socket, Timeout::Recv, Some(left))?;
-        self.socket.read(bytes)
+impl<S: AsFd> DeadlineSocket<S> {
+    fn transfer(
+        &mut self,
+        interest: PollFlags,
+        mut operation: impl FnMut(&mut S) -> io::Result<usize>,
+    ) -> io::Result<usize> {
+        loop {
+            remaining(self.deadline)?;
+            match operation(&mut self.socket) {
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                    self.wait_ready(interest)?;
+                }
+                result => return result,
+            }
+        }
+    }
+
+    fn wait_ready(&self, interest: PollFlags) -> io::Result<()> {
+        let mut fds = [PollFd::new(&self.socket, interest)];
+        loop {
+            let left = remaining(self.deadline)?;
+            let timeout = rustix::event::Timespec {
+                tv_sec: left.as_secs() as _,
+                tv_nsec: left.subsec_nanos().into(),
+            };
+            match poll(&mut fds, Some(&timeout)) {
+                Ok(0) | Err(rustix::io::Errno::INTR) => continue,
+                Ok(_) if fds[0].revents().contains(PollFlags::NVAL) => {
+                    return Err(rustix::io::Errno::BADF.into());
+                }
+                // Hangup and error also let the next I/O report EOF or cause.
+                Ok(_) => return Ok(()),
+                Err(error) => return Err(error.into()),
+            }
+        }
     }
 }
 
-impl<S: AsFd> DeadlineSocket<S> {
-    fn set_send_timeout(&self) -> io::Result<()> {
-        use rustix::net::sockopt::{Timeout, set_socket_timeout};
-        let left = remaining(self.deadline)?.max(Duration::from_micros(1));
-        set_socket_timeout(&self.socket, Timeout::Send, Some(left)).map_err(Into::into)
+impl<S: AsFd + Read> Read for DeadlineSocket<S> {
+    fn read(&mut self, bytes: &mut [u8]) -> io::Result<usize> {
+        self.transfer(PollFlags::IN, |socket| socket.read(bytes))
     }
 }
 
 impl<S: AsFd + Write> Write for DeadlineSocket<S> {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        self.set_send_timeout()?;
-        self.socket.write(bytes)
+        self.transfer(PollFlags::OUT, |socket| socket.write(bytes))
     }
 
     fn write_vectored(&mut self, buffers: &[IoSlice<'_>]) -> io::Result<usize> {
-        self.set_send_timeout()?;
         if let [buffer] = buffers {
-            return self.socket.write(buffer);
+            return self.write(buffer);
         }
-        self.socket.write_vectored(buffers)
+        self.transfer(PollFlags::OUT, |socket| socket.write_vectored(buffers))
     }
 
     fn flush(&mut self) -> io::Result<()> {
@@ -655,8 +682,49 @@ mod deadline_socket_tests {
     use super::*;
 
     #[test]
+    fn waiting_read_keeps_its_deadline_and_peer_close_is_eof() {
+        let (socket, peer) = UnixStream::pair().unwrap();
+        socket.set_nonblocking(true).unwrap();
+        let deadline = Instant::now() + Duration::from_millis(25);
+        let mut connection = DeadlineSocket { socket, deadline };
+        let mut byte = [0];
+        assert_eq!(
+            connection.read(&mut byte).unwrap_err().kind(),
+            io::ErrorKind::TimedOut
+        );
+        assert!(Instant::now() >= deadline);
+        drop(peer);
+        connection.deadline = Instant::now() + Duration::from_secs(3);
+        assert_eq!(connection.read(&mut byte).unwrap(), 0);
+    }
+
+    #[test]
+    fn backpressured_write_keeps_its_deadline() {
+        let (mut socket, _peer) = UnixStream::pair().unwrap();
+        socket.set_nonblocking(true).unwrap();
+        rustix::net::sockopt::set_socket_send_buffer_size(&socket, 4096).unwrap();
+        let block = [0; 4096];
+        loop {
+            match socket.write(&block) {
+                Ok(written) => assert!(written > 0),
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
+                Err(error) => panic!("{error}"),
+            }
+        }
+
+        let deadline = Instant::now() + Duration::from_millis(25);
+        let mut connection = DeadlineSocket { socket, deadline };
+        assert_eq!(
+            connection.write(b"still full").unwrap_err().kind(),
+            io::ErrorKind::TimedOut
+        );
+        assert!(Instant::now() >= deadline);
+    }
+
+    #[test]
     fn vectored_writes_keep_order_and_respect_the_deadline() {
         let (socket, mut peer) = UnixStream::pair().unwrap();
+        socket.set_nonblocking(true).unwrap();
         let mut connection = DeadlineSocket {
             socket,
             deadline: Instant::now() + Duration::from_secs(3),

@@ -405,7 +405,7 @@ fn serve_tls(
     socket: TcpStream,
     deadline: Instant,
 ) -> io::Result<()> {
-    socket.set_nonblocking(false)?;
+    socket.set_nonblocking(true)?;
     socket.set_nodelay(true)?;
     let mut connection = ServerConnection::new(tls).map_err(io::Error::other)?;
     connection.set_buffer_limit(Some(MAX_REQUEST));

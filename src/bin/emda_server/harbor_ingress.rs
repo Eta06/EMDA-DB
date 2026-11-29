@@ -280,7 +280,5 @@ fn connect(address: &SocketAddrUnix, deadline: Instant) -> io::Result<UnixStream
         },
         Err(error) => return Err(error.into()),
     }
-    let socket = UnixStream::from(fd);
-    socket.set_nonblocking(false)?;
-    Ok(socket)
+    Ok(UnixStream::from(fd))
 }
