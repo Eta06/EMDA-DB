@@ -637,8 +637,12 @@ applies to logs up to 64 MiB at publication. The TLS service and explicit
 SQL transactions use canonical execution.
 
 Initial verification and rollover can perform synchronous I/O and
-increase individual query latency. If a rollover cannot publish the new
-file, the query can still use its validated in-memory projection.
+increase individual query latency. When the overlay fills and the log
+provides a complete change set, rollover repacks the verified blocks
+with those changes. If the suffix triggers a rebuild before all changed
+IDs can be collected, rollover scans the canonical rows.
+If a rollover cannot publish the new file, the query can still use
+its validated in-process projection.
 `packed_scan_publication_error()` reports the latest publication failure
 while that projection remains attached.
 
@@ -647,6 +651,9 @@ activation time and artifact size separately from query latency. On Linux,
 `--compare-log-cache` evicts both the projection and the canonical log
 before each cold sample and records physical reads. Run the same generated
 workload with `--ordinary` and `--sqlite` for matched controls.
+The `sql_packed_mixed_bench` example compares one durable update followed
+by a verified prepared filter. It times the two operations separately and
+marks the samples that publish a new projection.
 
 ## Error classes (`SqlError`)
 

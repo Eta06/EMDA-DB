@@ -216,6 +216,8 @@ The [managed SQL block experiment](benchmarks/results/2026-11-29-sql-managed-blo
 verifies authenticated replacement, restart, and disk-full behavior after a rebuild.
 The [embedded packed SQL comparison](benchmarks/results/2026-11-29-sql-packed-api/README.md)
 measures the opt-in API against SQLite on warm macOS and cold and warm Raspberry Pi NVMe.
+The [durable update and packed rollover comparison](benchmarks/results/2026-11-29-sql-packed-mixed/README.md)
+measures verified update-and-filter pairs and the cost of publishing a new projection.
 The [join group-key comparison](benchmarks/results/2026-11-29-join-group-key-reuse/README.md)
 measures grouping after joins on both storage backends on macOS and Raspberry Pi.
 The [streamed aggregate join comparison](benchmarks/results/2026-11-29-streamed-aggregate-joins/README.md)
