@@ -1841,7 +1841,12 @@ impl Budget<'_> {
 
     #[inline]
     fn combine(&mut self) -> Result<(), SqlError> {
-        self.combined += 1;
+        self.combine_rows(1)
+    }
+
+    #[inline]
+    fn combine_rows(&mut self, rows: usize) -> Result<(), SqlError> {
+        self.combined += rows;
         if self.combined > self.limits.max_visited_rows {
             return Err(SqlError::Bounds(format!(
                 "join intermediate row count exceeds max_visited_rows ({})",
@@ -3415,6 +3420,7 @@ impl Executor<'_, '_, '_, '_> {
                         if let PointCache::Integer(map) = &self.point_caches[done] {
                             let mut resolved = [NULL_ROW; MAX_SCAN_ENTRIES];
                             let mut n_visits = 0_usize;
+                            let mut n_matches = 0_usize;
                             let mut all_cached_int = true;
                             let arena = &self.arenas[key_slot.table];
                             for (i, comb) in batch.iter().enumerate() {
@@ -3428,6 +3434,7 @@ impl Executor<'_, '_, '_, '_> {
                                         match map.get(n) {
                                             Some(CacheSlot::Present(row_idx)) => {
                                                 resolved[i] = row_idx;
+                                                n_matches += 1;
                                             }
                                             Some(CacheSlot::Absent) => {}
                                             Some(CacheSlot::Pending) | None => {
@@ -3453,10 +3460,12 @@ impl Executor<'_, '_, '_, '_> {
                                     && self.plan.late.is_empty()
                                     && !step.kind.preserves_left()
                                 {
+                                    // Charge the full intermediate batch before
+                                    // passing any rows to the output sink.
+                                    self.budget.combine_rows(n_matches)?;
                                     for (mut comb, &row_idx) in batch.into_iter().zip(&resolved[..])
                                     {
                                         if row_idx != NULL_ROW {
-                                            self.budget.combine()?;
                                             comb[table] = row_idx;
                                             self.sink.push(comb, &mut self.arenas, self.plan)?;
                                             if self.sink.is_done() {

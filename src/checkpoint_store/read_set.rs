@@ -299,10 +299,6 @@ impl ReadSet {
             }
             charged = needed;
             key_bytes += suffix.len();
-            if entries.is_empty() {
-                entries.reserve(256);
-                suffixes.reserve(256 * suffix.len().max(16));
-            }
             suffixes.extend_from_slice(suffix);
             entries.push(RangeEntry {
                 end: suffixes.len(),

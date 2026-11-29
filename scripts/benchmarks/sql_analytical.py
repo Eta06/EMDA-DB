@@ -64,27 +64,47 @@ def _rss_bytes(ru_maxrss):
 def _run_measured(cmd, env=None):
     """Run one subprocess and return stdout plus exact wait4 CPU and peak RSS."""
     start = time.perf_counter()
-    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, env=env)
-    stdout_chunks = []
-    stderr_chunks = []
-    # Read stdout/stderr via communicate-equivalent without reaping before wait4.
-    assert proc.stdout is not None and proc.stderr is not None
-    out = proc.stdout.read()
-    err = proc.stderr.read()
-    stdout_chunks.append(out)
-    stderr_chunks.append(err)
-    _, status, usage = os.wait4(proc.pid, 0)
-    wall_s = time.perf_counter() - start
-    code = os.waitstatus_to_exitcode(status)
-    if code != 0:
-        raise RuntimeError(f"command {cmd!r} exited {code}: {err.strip()}")
-    return "".join(stdout_chunks), {
+    # Capture both streams in files so neither can block while wait4 reaps the child.
+    with tempfile.TemporaryFile(mode="w+t") as stdout, tempfile.TemporaryFile(mode="w+t") as stderr:
+        with subprocess.Popen(cmd, stdout=stdout, stderr=stderr, env=env) as proc:
+            _, status, usage = os.wait4(proc.pid, 0)
+            code = proc.returncode = os.waitstatus_to_exitcode(status)
+        wall_s = time.perf_counter() - start
+        if code != 0:
+            stderr.seek(0)
+            raise RuntimeError(f"command {cmd!r} exited {code}: {stderr.read().strip()}")
+        stdout.seek(0)
+        output = stdout.read()
+    return output, {
         "wall_s": wall_s,
         "user_s": usage.ru_utime,
         "sys_s": usage.ru_stime,
         "cpu_s": usage.ru_utime + usage.ru_stime,
         "peak_rss_bytes": _rss_bytes(usage.ru_maxrss),
     }
+
+
+def _validate_trial(records, runner, plan, compare_cache):
+    expected = {name: len(rows) for name, _, rows in plan["queries"]}
+    backends = {"sqlite"} if runner == "sqlite" else {"emda-ordinary", "emda-checkpoint"}
+    if len(records) != len(backends) or {record["backend"] for record in records} != backends:
+        raise ValueError(f"{runner}: unexpected benchmark backends")
+    for record in records:
+        results = record["results"]
+        if record["rows"] != plan["rows"] or len(results) != len(expected) or {
+            item["case"]: item["result_rows"] for item in results
+        } != expected:
+            raise ValueError(f"{runner}: unexpected benchmark results")
+        for item in results:
+            if len(item["samples_us"]) != plan["samples"]:
+                raise ValueError(f"{runner}/{item['case']}: unexpected sample count")
+            if compare_cache:
+                cold = item["cold_log_samples"]
+                if len(cold) != plan["samples"] or any(
+                    sample["storage_read_bytes"] <= 0 or sample["warm_storage_read_bytes"] != 0
+                    for sample in cold
+                ):
+                    raise ValueError(f"{runner}/{item['case']}: invalid cold/warm cache evidence")
 
 
 def _quantiles_ms(samples_us):
@@ -126,6 +146,7 @@ def run_suite(args, plan):
             env["TMPDIR"] = str(work)
             stdout, res = _run_measured(cmd, env=env)
             records = [json.loads(line) for line in stdout.splitlines() if line.strip()]
+            _validate_trial(records, label, plan, args.compare_log_cache)
             trials.append({
                 "round": round_idx,
                 "runner": label,
