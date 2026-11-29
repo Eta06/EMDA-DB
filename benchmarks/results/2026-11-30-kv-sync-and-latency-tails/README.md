@@ -45,3 +45,5 @@ under tracing and does not establish an end-to-end saving.
 
 [Summary](summary.json) and the [raw archive](raw-results.tar.gz)
 include counts, trace commands, raw syscall traces and analysis scripts.
+The [AydinServer follow-up](../2026-11-30-kv-aydinsync-cost/README.md)
+measures sync-call durations with libc interposition and separate controls.
