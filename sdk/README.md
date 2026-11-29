@@ -28,7 +28,9 @@ data. Each worker applies its own credential policy.
 
 Multi-partition reads use one cumulative deadline and response byte cap.
 A failed partition, mismatched query shape or exhausted budget fails the
-whole request. Keep the partition order stable and explicitly migrate
+whole request. The Python SQL client can have up to four partition reads
+in flight per call and admits their results in partition order.
+Keep the partition order stable and explicitly migrate
 data before changing the partition count.
 
 The macOS and Raspberry Pi 5 drill used separate worker projects over

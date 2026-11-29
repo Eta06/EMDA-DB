@@ -32,6 +32,36 @@ def ready_port(server):
 
 
 class ClientTest(unittest.TestCase):
+    def test_sql_fanout_bounds_pending_reads_and_keeps_partition_order(self):
+        def layout():
+            started = []
+            gate = threading.Barrier(4, timeout=5)
+
+            class Partition(Client):
+                def __init__(self, index):
+                    self._ip = "127.0.0.1"
+                    self._port = 9000 + index
+                    self._project = "app"
+                    self.index = index
+
+                def _request_until(self, operation, kv_layout, deadline):
+                    started.append((self.index, deadline))
+                    if self.index < 4:
+                        gate.wait()
+                    return {"columns": ["n"], "rows": [[self.index]]}
+
+            return PartitionedProject([Partition(index) for index in range(6)]), started
+
+        project, started = layout()
+        results = project.sql_read_all("SELECT n")
+        self.assertEqual([result["rows"] for result in results], [[[n]] for n in range(6)])
+        self.assertEqual(len({deadline for _, deadline in started}), 1)
+
+        project, started = layout()
+        with self.assertRaisesRegex(ValueError, "response limit"):
+            project.sql_read_all("SELECT n", max_response_bytes=2)
+        self.assertCountEqual([index for index, _ in started], range(4))
+
     def test_sharded_kv_survives_a_shard_loss_and_rejects_a_changed_layout(self):
         default_binary = Path(__file__).resolve().parents[2] / "target/debug/emda-server"
         binary = os.environ.get("EMDA_SERVER", default_binary)

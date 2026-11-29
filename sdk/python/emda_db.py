@@ -1,5 +1,8 @@
 """Client for the version 1 EMDA-DB service protocol over hybrid TLS."""
 
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
+from itertools import islice
 import hashlib
 import ipaddress
 import json
@@ -258,7 +261,9 @@ class _PartitionReadBudget:
         self.first = True
 
     def request(self, shard, operation):
-        result = shard._request_until(operation, None, self.deadline)
+        return self.admit(shard._request_until(operation, None, self.deadline))
+
+    def admit(self, result):
         encoded = json.dumps(result, ensure_ascii=False, allow_nan=False, separators=(",", ":")).encode("utf-8")
         self.left -= len(encoded) + (not self.first)
         if self.left < 0:
@@ -314,10 +319,23 @@ class PartitionedProject:
         operation = _sql_operation("sql_read", statement, params)
         budget = _PartitionReadBudget(timeout, max_response_bytes)
         results = []
-        for shard in self._shards:
-            result = budget.request(shard, operation)
-            columns = result.get("columns") if isinstance(result, dict) else None
-            if not isinstance(columns, list) or (results and columns != results[0]["columns"]):
-                raise ResponseUnknownError("Invalid or inconsistent partition query columns")
-            results.append(result)
+        # Keep the number of in-flight responses bounded even for large layouts.
+        width = min(4, len(self._shards))
+        shards = iter(self._shards)
+        with ThreadPoolExecutor(max_workers=width) as executor:
+            pending = deque(executor.submit(shard._request_until, operation, None, budget.deadline)
+                            for shard in islice(shards, width))
+            try:
+                while pending:
+                    result = budget.admit(pending.popleft().result())
+                    columns = result.get("columns") if isinstance(result, dict) else None
+                    if not isinstance(columns, list) or (results and columns != results[0]["columns"]):
+                        raise ResponseUnknownError("Invalid or inconsistent partition query columns")
+                    results.append(result)
+                    shard = next(shards, None)
+                    if shard is not None:
+                        pending.append(executor.submit(shard._request_until, operation, None, budget.deadline))
+            finally:
+                for future in pending:
+                    future.cancel()
         return results

@@ -202,6 +202,8 @@ measures source writes, CPU, peak RSS and durable catch-up with up to two remote
 It also measures how the export page cap affects catch-up under paced writes.
 The [Python TCP comparison](benchmarks/results/2026-11-29-python-tcp-nodelay/README.md)
 measures short status requests and durable SQL commits before and after disabling Nagle's algorithm.
+The [Python partition read comparison](benchmarks/results/2026-11-29-python-partition-fanout/README.md)
+measures ordered SQL reads across two and three remote workers.
 
 EMDA-DB supports embedded and client–server deployment. The server uses
 the EMDA protocol, and SQL follows the documented subset. The

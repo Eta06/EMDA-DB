@@ -4,6 +4,7 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 ## [Unreleased]
 
+- Run up to four Python SQL partition reads concurrently with shared request limits.
 - Enable TCP_NODELAY for Python SDK connections to reduce short-request latency.
 - Route trusted Harbor connections on demand and suspend idle workers.
 - Add encrypted standalone checkpoints with witnessed suffix recovery.
