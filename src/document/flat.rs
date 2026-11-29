@@ -151,15 +151,23 @@ impl<'a> FlatDocument<'a> {
     }
 }
 
-/// The input was checked to be UTF-8 once, so every slice between ASCII
-/// delimiters is a valid `str`.
-struct Cursor<'a> {
+/// Generic rows validate the entire input. Schema-guided rows match known
+/// field names and validate only the value slices converted to strings.
+struct Cursor<'a, const VALIDATED: bool> {
     text: &'a str,
     bytes: &'a [u8],
     pos: usize,
 }
 
-impl<'a> Cursor<'a> {
+impl<'a, const VALIDATED: bool> Cursor<'a, VALIDATED> {
+    fn text(&self, range: std::ops::Range<usize>) -> Option<&'a str> {
+        if VALIDATED {
+            Some(&self.text[range])
+        } else {
+            std::str::from_utf8(&self.bytes[range]).ok()
+        }
+    }
+
     fn skip_ws(&mut self) {
         while let Some(b' ' | b'\t' | b'\n' | b'\r') = self.bytes.get(self.pos) {
             self.pos += 1;
@@ -186,7 +194,7 @@ impl<'a> Cursor<'a> {
             .position(|&byte| byte == b'"' || byte == b'\\' || byte < 0x20)?;
         self.pos += length;
         self.eat(b'"')?;
-        Some(&self.text[start..start + length])
+        self.text(start..start + length)
     }
 
     fn digits(&mut self) -> usize {
@@ -250,7 +258,7 @@ impl<'a> Cursor<'a> {
                 FlatScalar::Int(magnitude)
             });
         }
-        let text = &self.text[start..self.pos];
+        let text = self.text(start..self.pos)?;
         if integer {
             if let Ok(n) = text.parse::<i64>() {
                 return Some(FlatScalar::Int(n));
@@ -372,27 +380,25 @@ impl FlatLayout {
         Some(Self { fields })
     }
 
-    pub(crate) fn parse<'a>(&self, bytes: &'a [u8]) -> Option<FlatDocument<'a>> {
+    pub(crate) fn parse<'a>(&'a self, bytes: &'a [u8]) -> Option<FlatDocument<'a>> {
         if bytes.len() > MAX_FLAT_BYTES {
             return None;
         }
-        let text = std::str::from_utf8(bytes).ok()?;
-        let mut cursor = Cursor {
-            text,
+        let mut cursor = Cursor::<false> {
+            text: "",
             bytes,
             pos: 0,
         };
         cursor.eat(b'{')?;
         let mut document = FlatDocument::default();
         for (prefix, rule) in &self.fields {
-            let start = cursor.pos;
             if cursor.literal(prefix.as_bytes()).is_none() {
                 if rule.required {
                     return None;
                 }
                 continue;
             }
-            let name = &text[start + 1..cursor.pos - 2];
+            let name = rule.path[0].as_str();
             let value = cursor.scalar()?;
             let valid = match value {
                 FlatScalar::Null => rule.nullable,
@@ -419,7 +425,7 @@ pub(crate) fn parse(bytes: &[u8]) -> Option<FlatDocument<'_>> {
         return None;
     }
     let text = std::str::from_utf8(bytes).ok()?;
-    let mut cursor = Cursor {
+    let mut cursor = Cursor::<true> {
         text,
         bytes,
         pos: 0,
@@ -727,6 +733,26 @@ mod schema_tests {
             r#"{"i":0,"s":"\n"}"#,
         ] {
             assert!(layout.parse(text.as_bytes()).is_none(), "{text}");
+        }
+    }
+
+    #[test]
+    fn compact_layout_validates_utf8_in_field_names_and_values() {
+        let schema = CollectionSchema {
+            fields: vec![rule("é", FieldType::String, true, false)],
+        };
+        let layout = FlatLayout::new(&schema).unwrap();
+        let valid = r#"{"é":"水"}"#.as_bytes();
+        assert_eq!(
+            layout.parse(valid).unwrap().get("é"),
+            Some(super::FlatScalar::Str("水"))
+        );
+        for invalid in [
+            b"{\"\xc3\":\"value\"}".as_slice(),
+            b"{\"\xc3\xa9\":\"\xed\xa0\x80\"}",
+            b"{\"\xc3\xa9\":\"value\"}\xff",
+        ] {
+            assert!(layout.parse(invalid).is_none());
         }
     }
 
