@@ -259,6 +259,7 @@ Each drill covers its documented configuration and failure conditions.
 
 ## Project records
 
+- [Documentation index](docs/README.md)
 - [Architecture](docs/ARCHITECTURE.md) and [failure coverage](docs/FOUNDATION_FAILURE_MATRIX.md)
 - [Benchmark catalog](docs/BENCHMARKS.md) and [comparison method](docs/COMPARISON_METHOD.md)
 - [Changelog](CHANGELOG.md) and [release policy](docs/VERSIONING.md)
