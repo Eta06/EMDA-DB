@@ -250,6 +250,8 @@ for the other client counts, CPU, memory, and raw samples.
 The [current stable KV comparison](benchmarks/results/2026-11-29-current-durable-kv/README.md)
 adds Redis 8.12.0, SQLite 3.54.1, and LMDB 1.0.2 on NVMe, with write-only,
 atomic batch, and storage synchronization measurements.
+A [fixed-capacity KV prototype](benchmarks/results/2026-11-29-preallocated-kv-store/README.md)
+records follow-up measurements and recovery checks.
 
 The [full performance record](docs/PERFORMANCE.md) includes the benchmark
 index, historical comparisons, and additional write, recovery, and
