@@ -4,6 +4,7 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 ## [Unreleased]
 
+- Verify replication input digests during archive copy to save a read pass.
 - Add an opt-in delay after durable replication pages to reduce frequent small transfers.
 - Run up to four Python SQL partition reads concurrently with shared request limits.
 - Enable TCP_NODELAY for Python SDK connections to reduce short-request latency.

@@ -243,21 +243,28 @@ pub fn apply_encrypted_log_segment_with_report(
                 .checked_mul(2)
                 .and_then(|value| value.checked_add(start + tail.log_len)),
         )?;
-        verify_blob(&base, &old)?;
-        verify_blob(&delta, &tail)?;
+        // Check the digest of exactly the input bytes copied into the stage.
+        let mut base_digest = Sha256::new();
+        let mut tail_digest = Sha256::new();
+        tail_digest.update(header);
         let (mut stage, reader, result) = seal_archive(layout, parent, key, |out, offset| {
             let old_count = (out.len() as u64).min(start.saturating_sub(offset)) as usize;
-            if old_count > 0 {
-                base.read_exact_at(&mut out[..old_count], offset)?;
+            let (old_bytes, new_bytes) = out.split_at_mut(old_count);
+            if !old_bytes.is_empty() {
+                base.read_exact_at(old_bytes, offset)?;
+                base_digest.update(old_bytes);
             }
-            if old_count < out.len() {
-                delta.read_exact_at(
-                    &mut out[old_count..],
-                    META + offset + old_count as u64 - start,
-                )?;
+            if !new_bytes.is_empty() {
+                delta.read_exact_at(new_bytes, META + offset + old_count as u64 - start)?;
+                tail_digest.update(new_bytes);
             }
             Ok(())
         })?;
+        if <[u8; 32]>::from(base_digest.finalize()) != old.digest
+            || <[u8; 32]>::from(tail_digest.finalize()) != tail.digest
+        {
+            return Err(record::invalid_data("encrypted archive digest mismatch"));
+        }
         Log::verify_io_digest(Box::new(reader), result.log_len, &result.digest)?;
         tracker.begin_publication();
         stage.publish(destination)?;
@@ -310,6 +317,76 @@ fn verify_blob(reader: &EncryptedLog, info: &BackupInfo) -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn apply_checks_each_input_digest_before_publishing() {
+        use std::io::Write;
+
+        fn write_fixture(path: &Path, bytes: &[u8], secret: &[u8; 32], mut digest: [u8; 32]) {
+            let layout = Layout::create(bytes.len() as u64).unwrap();
+            let key = layout.key(secret).unwrap();
+            let mut file = std::fs::File::create(path).unwrap();
+            file.write_all(&layout.header).unwrap();
+            layout.write_frame(&mut file, &key, 0, &mut []).unwrap();
+            for (index, chunk) in bytes.chunks(super::super::CHUNK as usize).enumerate() {
+                layout
+                    .write_frame(&mut file, &key, index as u64 + 1, &mut chunk.to_vec())
+                    .unwrap();
+            }
+            layout
+                .write_frame(&mut file, &key, u64::MAX, &mut digest)
+                .unwrap();
+        }
+
+        let root = tempfile::tempdir().unwrap();
+        let key = [71; 32];
+        let store_path = root.path().join("source");
+        let store = Store::open(&store_path).unwrap();
+        let log = store_path.join("records.log");
+        store.put(b"one", b"base").unwrap();
+        let first = std::fs::read(&log).unwrap();
+        store.put(b"two", b"suffix").unwrap();
+        let both = std::fs::read(&log).unwrap();
+        let base = root.path().join("base");
+        let delta = root.path().join("delta");
+        let output = root.path().join("output");
+
+        for (bad_base, bad_tail) in [(true, false), (false, true), (false, false)] {
+            let base_digest = if bad_base {
+                [0; 32]
+            } else {
+                Sha256::digest(&first).into()
+            };
+            write_fixture(&base, &first, &key, base_digest);
+            let mut tail = MAGIC.to_vec();
+            tail.extend_from_slice(&(first.len() as u64).to_le_bytes());
+            tail.extend_from_slice(&base_digest);
+            tail.extend_from_slice(&both[first.len()..]);
+            let tail_digest = if bad_tail {
+                [0; 32]
+            } else {
+                Sha256::digest(&tail).into()
+            };
+            write_fixture(&delta, &tail, &key, tail_digest);
+            let result = apply_encrypted_log_segment_with_report(
+                &base,
+                &delta,
+                &output,
+                &key,
+                Default::default(),
+            );
+            if bad_base || bad_tail {
+                assert!(matches!(
+                    result,
+                    Err(PublicationFailure::NotPublished(error))
+                        if error.to_string() == "encrypted archive digest mismatch"
+                ));
+                assert!(!output.exists());
+            } else {
+                assert_eq!(result.unwrap(), both.len() as u64);
+            }
+        }
+    }
 
     #[test]
     fn foreground_write_after_capture_completes_and_is_excluded_from_the_segment() {

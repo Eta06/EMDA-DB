@@ -301,3 +301,43 @@ checkpoint with a 256 MiB scan budget was refused before publishing
 a destination. The [growing-log archive](growing-log-results.tar.gz)
 contains all samples, cursor receipts, raw resource measurements,
 the fixture, and the verified budget rejection.
+
+## Authenticate input digests while applying a page
+
+A Raspberry Pi 5 applied an encrypted replication page to the
+previous data archive from the 75.65 MiB growing-log trial.
+The encrypted inputs held about 75 MiB of base data and a
+0.65 MiB suffix. Baseline and candidate used the same Rust compiler,
+release settings, ext4 NVMe filesystem and CPU affinity. Six pairs
+alternated order. Each apply began with warm input file pages
+and a new destination pathname.
+
+The optimized apply checks each input digest as it copies the
+authenticated bytes into the staged archive. The stage still
+undergoes full log and digest verification before durable
+publication. The benchmark uses the existing file and scan
+admission limits. An independent verifier checked every
+output outside the timed apply.
+
+The medians below cover six apply processes per variant.
+CPU is child user and system time. Peak RSS comes from the
+Linux child high-water counter. The wall timer includes process
+startup and durable publication.
+
+| Apply implementation | Wall time (ms) | Process CPU (ms) | Peak RSS (MiB) |
+| --- | ---: | ---: | ---: |
+| baseline | 918.82 | 695.52 | 10.28 |
+| candidate | 722.84 | 509.09 | 10.28 |
+
+The optimized apply reduced the median wall time by 21.3% and
+median CPU by 26.8%. It was faster in all six pairs. Peak RSS
+had the same measured median. All 12 outputs verified at the
+same logical offset. The final candidate archive restored
+against the original signed project checkpoint, with the existing
+SQL archive. The restored service returned all 768 expected KV,
+document and SQL values.
+
+The [apply archive](page-apply-results.tar.gz) contains the
+exact patch, binary and input hashes, counters, fixture drivers,
+verification results and test logs. The encrypted archives and
+archive key stayed on the test hosts.

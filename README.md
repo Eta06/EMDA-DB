@@ -200,6 +200,7 @@ EMDA, SQLite, MongoDB and PostgreSQL, including CPU and peak RSS.
 The [replication fanout comparison](benchmarks/results/2026-11-29-replication-fanout/README.md)
 measures source writes, CPU, peak RSS and durable catch-up with up to two remote follower hosts.
 It also measures how page capacity, log growth, SSH reuse and follower pacing affect catch-up.
+A paired Pi run measures the cost of verifying input digests during page apply.
 The [Python TCP comparison](benchmarks/results/2026-11-29-python-tcp-nodelay/README.md)
 measures short status requests and durable SQL commits before and after disabling Nagle's algorithm.
 The [Python partition read comparison](benchmarks/results/2026-11-29-python-partition-fanout/README.md)
