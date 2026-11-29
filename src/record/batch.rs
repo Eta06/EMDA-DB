@@ -153,6 +153,7 @@ pub(crate) fn payload_count(payload: &[u8]) -> io::Result<usize> {
     Ok(count)
 }
 
+#[cfg(test)]
 pub(crate) fn decode_payload(payload: &[u8]) -> io::Result<Vec<Decoded<'_>>> {
     let count = payload_count(payload)?;
     decode_payload_into(payload, Vec::with_capacity(count))
@@ -162,6 +163,19 @@ pub(crate) fn decode_payload_into<'a>(
     payload: &'a [u8],
     mut result: Vec<Decoded<'a>>,
 ) -> io::Result<Vec<Decoded<'a>>> {
+    visit_payload(payload, |entry| {
+        result.push(entry);
+        Ok(())
+    })?;
+    Ok(result)
+}
+
+/// Check each child before visiting it. The caller must keep its output private
+/// until the full payload has passed validation.
+pub(crate) fn visit_payload<'a>(
+    payload: &'a [u8],
+    mut visit: impl FnMut(Decoded<'a>) -> io::Result<()>,
+) -> io::Result<()> {
     let count = payload_count(payload)?;
     let mut cursor = 4_usize;
     for _ in 0..count {
@@ -195,19 +209,19 @@ pub(crate) fn decode_payload_into<'a>(
             .try_into()
             .expect("four bytes");
         verify(header, bytes, u32::from_le_bytes(checksum))?;
-        result.push(Decoded {
+        visit(Decoded {
             operation: parsed.operation,
             key: &payload[header_end..value_offset],
             value_offset,
             value_len: parsed.value_len,
             checksum: crc32fast::hash(&payload[value_offset..data_end]),
-        });
+        })?;
         cursor = end;
     }
     if cursor != payload.len() {
         return Err(invalid_data("trailing bytes in atomic batch"));
     }
-    Ok(result)
+    Ok(())
 }
 
 #[cfg(test)]

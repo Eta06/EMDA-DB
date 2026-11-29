@@ -223,27 +223,27 @@ pub(crate) fn prepare_batch(payload: &[u8], outer: ValueLocation) -> io::Result<
     if payload.len() != outer.length {
         return Err(record::invalid_data("batch value length mismatch"));
     }
-    record::batch::decode_payload(payload)?
-        .into_iter()
-        .map(|entry| {
-            let location = match entry.operation {
-                Operation::Put => Some(ValueLocation {
-                    offset: outer
-                        .offset
-                        .checked_add(entry.value_offset as u64)
-                        .ok_or_else(|| record::invalid_data("batch value offset overflow"))?,
-                    length: entry.value_len,
-                    checksum: entry.checksum,
-                }),
-                Operation::Delete => None,
-                Operation::Batch => return Err(record::invalid_data("nested batch")),
-            };
-            Ok(BatchUpdate {
-                key: entry.key.to_vec(),
-                location,
-            })
-        })
-        .collect()
+    let mut updates = Vec::with_capacity(record::batch::payload_count(payload)?);
+    record::batch::visit_payload(payload, |entry| {
+        let location = match entry.operation {
+            Operation::Put => Some(ValueLocation {
+                offset: outer
+                    .offset
+                    .checked_add(entry.value_offset as u64)
+                    .ok_or_else(|| record::invalid_data("batch value offset overflow"))?,
+                length: entry.value_len,
+                checksum: entry.checksum,
+            }),
+            Operation::Delete => None,
+            Operation::Batch => return Err(record::invalid_data("nested batch")),
+        };
+        updates.push(BatchUpdate {
+            key: entry.key.to_vec(),
+            location,
+        });
+        Ok(())
+    })?;
+    Ok(updates)
 }
 
 pub(crate) struct AppendRecord<'a> {

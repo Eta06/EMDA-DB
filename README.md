@@ -139,7 +139,7 @@ Progress on `main` on 2026-11-29, from [roadmap progress](docs/ROADMAP_PROGRESS.
 | 3 | Document model and queries | 100% |
 | 4 | Embedded SQL subset | 100% |
 | 5 | Secure service and project isolation | 100% |
-| 6 | Performance and scalability | 81% |
+| 6 | Performance and scalability | 82% |
 | 7 | Replication and operations | 100% |
 | 8 | Broader features and tooling | 99% |
 
@@ -158,6 +158,8 @@ and embedded CPU and peak memory measurements.
 The [TLS certificate benchmark](benchmarks/results/2026-11-29-tls-certificate-cpu/README.md)
 compares RSA-2048 and ECDSA P-256 for authenticated requests and durable SQL
 writes over the same hybrid key exchange.
+The [atomic-batch allocation comparison](benchmarks/results/2026-11-29-batch-index-publication/README.md)
+measures allocator requests, peak RSS and durable write latency.
 
 EMDA-DB supports embedded and client–server deployment. The server uses
 the EMDA protocol, and SQL follows the documented subset. The
