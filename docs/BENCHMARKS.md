@@ -98,6 +98,10 @@ batches on EMDA, SQLite, PostgreSQL and pgrust with one and three clients.
 It reports embedded CPU and peak RSS and separately tests the servers'
 set-based batch path.
 
+The [pending-key allocation comparison](../benchmarks/results/2026-11-29-commit-pending-keys/README.md)
+isolates an ordinary-store improvement of 1,000 fewer allocations and
+49,000 fewer requested bytes in a 1,000-row atomic insert.
+
 Compare SQL operations with SQLite and PostgreSQL, document operations
 with MongoDB, and key-value operations with relevant engines such as Redis
 and LMDB. Include other supported competitors where the operation and

@@ -10,6 +10,7 @@ use crate::record::batch::BatchLayout;
 use crate::record::{self, CHECKSUM_SIZE, HEADER_SIZE, Operation};
 use std::collections::{BTreeMap, VecDeque};
 use std::io;
+use std::ops::Range;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, RwLock};
 use std::time::Duration;
@@ -94,9 +95,9 @@ struct Entry {
     value_len: usize,
     checksum: u32,
     completion: Arc<Completion>,
-    // Keys this record writes, registered as pending from the moment it is
-    // queued until its index update is published.
-    pending_keys: Vec<Vec<u8>>,
+    // Ranges in the immutable encoded record, one per write including repeats.
+    // They remain available after publication moves the separate index keys.
+    pending_key_ranges: Vec<Range<usize>>,
 }
 
 /// Keys written by records that are queued or being synchronized but whose
@@ -147,8 +148,14 @@ impl Entry {
                 waiting: AtomicBool::new(false),
                 changed: Condvar::new(),
             }),
-            pending_keys: Vec::new(),
+            pending_key_ranges: Vec::new(),
         }
+    }
+
+    fn pending_keys(&self) -> impl Iterator<Item = &[u8]> {
+        self.pending_key_ranges
+            .iter()
+            .map(|range| &self.encoded[range.clone()])
     }
 }
 
@@ -253,6 +260,17 @@ impl Coordinator {
     }
 
     #[cfg(test)]
+    pub(super) fn pending_count(&self, key: &[u8]) -> usize {
+        self.state
+            .lock()
+            .unwrap()
+            .pending
+            .get(key)
+            .copied()
+            .unwrap_or(0)
+    }
+
+    #[cfg(test)]
     pub(super) fn admission_waiters(&self) -> usize {
         self.state.lock().unwrap().admission_waiters
     }
@@ -281,7 +299,7 @@ impl Coordinator {
                 waiting: AtomicBool::new(false),
                 changed: Condvar::new(),
             }),
-            pending_keys: Vec::new(),
+            pending_key_ranges: Vec::new(),
         });
     }
 
@@ -502,7 +520,9 @@ impl Coordinator {
         let encoded = record::encode(operation, key, value)?;
         let checksum = crc32fast::hash(value);
         let mut entry = Entry::new(operation, key.to_vec(), encoded, value.len(), checksum);
-        entry.pending_keys.push(key.to_vec());
+        entry
+            .pending_key_ranges
+            .push(HEADER_SIZE..HEADER_SIZE + key.len());
         self.submit(
             log,
             inner,
@@ -525,14 +545,14 @@ impl Coordinator {
         const PAYLOAD_START: usize = HEADER_SIZE + 1;
         let value_len = batch.payload_len();
         let reservation = self.reserve(batch.encoded_len())?;
-        let encoded = batch.encode()?;
+        let mut ranges = Vec::with_capacity(batch.operations().len());
+        let encoded = batch.encode_with_children(|op, value_offset| {
+            let key = op.fields().1;
+            ranges.push(value_offset - key.len()..value_offset);
+        })?;
         let checksum = crc32fast::hash(&encoded[PAYLOAD_START..PAYLOAD_START + value_len]);
         let mut entry = Entry::new(Operation::Batch, vec![0], encoded, value_len, checksum);
-        entry.pending_keys = batch
-            .operations()
-            .iter()
-            .map(|operation| operation.fields().1.to_vec())
-            .collect();
+        entry.pending_key_ranges = ranges;
         self.submit(
             log,
             inner,
@@ -574,8 +594,8 @@ impl Coordinator {
         if let Some(tracker) = tracker {
             tracker.commit();
         }
-        for key in &entry.pending_keys {
-            *state.pending.entry(key.clone()).or_default() += 1;
+        for key in entry.pending_keys() {
+            *state.pending.entry(key.to_vec()).or_default() += 1;
         }
         state.queue.push_back(entry);
         reservation.active = false;
@@ -751,11 +771,11 @@ impl Coordinator {
         // that head is delayed; this is not a latency or fairness guarantee.
         for entry in batch {
             // Published: validation now sees these writes in the index.
-            for key in &entry.pending_keys {
-                if let Some(count) = state.pending.get_mut(key.as_slice()) {
+            for key in entry.pending_keys() {
+                if let Some(count) = state.pending.get_mut(key) {
                     *count -= 1;
                     if *count == 0 {
-                        state.pending.remove(key.as_slice());
+                        state.pending.remove(key);
                     }
                 }
             }

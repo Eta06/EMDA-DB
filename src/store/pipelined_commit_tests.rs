@@ -94,6 +94,39 @@ fn a_disjoint_transaction_shares_the_pending_sync() {
 }
 
 #[test]
+fn pending_batch_keys_follow_child_boundaries_until_publication() {
+    use crate::BatchOperation::{Delete, Put};
+
+    let dir = tempfile::tempdir().unwrap();
+    let held = held(dir.path());
+    held.armed.store(true, Ordering::SeqCst);
+    let store = Arc::clone(&held.store);
+    let write = thread::spawn(move || {
+        store.write_batch(&[
+            Put {
+                key: b"x",
+                value: b"longer than the key",
+            },
+            Put {
+                key: b"prefix\0key",
+                value: b"",
+            },
+            Delete { key: b"x" },
+        ])
+    });
+    held.started.recv_timeout(Duration::from_secs(10)).unwrap();
+    assert_eq!(held.store.commits.pending_count(b"x"), 2);
+    assert_eq!(held.store.commits.pending_count(b"prefix\0key"), 1);
+    assert_eq!(held.store.commits.pending_count(b"longer than the key"), 0);
+    held.resume.send(()).unwrap();
+    write.join().unwrap().unwrap();
+    assert_eq!(held.store.commits.pending_count(b"x"), 0);
+    assert_eq!(held.store.commits.pending_count(b"prefix\0key"), 0);
+    assert_eq!(held.store.get(b"x").unwrap(), None);
+    assert_eq!(held.store.get(b"prefix\0key").unwrap(), Some(Vec::new()));
+}
+
+#[test]
 fn an_overlapping_point_or_range_conflicts_after_the_pending_write_publishes() {
     for overlap in ["point", "range", "conservative"] {
         let dir = tempfile::tempdir().unwrap();
