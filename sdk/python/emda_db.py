@@ -128,6 +128,7 @@ class Client:
         family = socket.AF_INET if self._ip.version == 4 else socket.AF_INET6
         try:
             with socket.socket(family, socket.SOCK_STREAM) as tcp:
+                tcp.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
                 tcp.settimeout(_remaining(deadline))
                 tcp.connect((str(self._ip), self._port))
                 tcp.settimeout(_remaining(deadline))
