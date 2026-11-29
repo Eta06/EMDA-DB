@@ -172,3 +172,46 @@ KV value, document and SQL row. Across the restores, 6,144 terminal
 values matched. The [capacity archive](capacity-results.tar.gz)
 contains all samples, cursor receipts, resource snapshots, fixture
 drivers, hashes and the table validator.
+
+## Reusing authenticated SSH connections
+
+The unpaced 1,200-sequence workload ran again on the same leader and
+two follower hosts. Both variants used the 1 MiB page cap, 200 ms
+poll interval, hybrid TLS source writes and the pinned SSH relay.
+Two pairs reversed order. The fresh variant authenticated a new
+SSH connection for each fetch. The shared variant started one
+explicit OpenSSH master per follower host before the write window.
+The data, SQL and signed checkpoint requests then opened channels
+on that host's master.
+
+The authentication column counts accepted public keys in the isolated
+leader SSH daemon, from source startup through both restore checks.
+It includes idle polls while restoring the copies. The shared runs
+also checked for both live masters before and after the workload.
+SSH master establishment is outside the timed write interval.
+Leader CPU spans the write window through the durable drain, and
+measures the database process separately from the SSH daemon.
+
+| SSH connections | Source writes/s | Write sequence p95 (ms) | Catch-up median / max (s) | Data pages per follower | SSH authentications per run | Leader CPU through drain (ms) | Peak leader RSS (MiB) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| fresh | 296.0 | 13.61 | 2.80 / 2.97 | 20–21 | 214–216 | 4019 | 9.45 |
+| shared | 288.9 | 13.88 | 0.46 / 0.47 | 38–52 | 2–2 | 4823 | 9.72 |
+
+Reuse reduced median catch-up from 2.80 s to 0.46 s. Each reused
+connection stayed authenticated while the followers issued multiple
+channel requests. Both shared runs also checked that a command
+outside the replication allowlist was refused over each master.
+Leader database CPU through drain rose 20.0%, and peak leader RSS
+rose 0.27 MiB. The shared runs applied more, smaller data pages
+in this workload. The CPU cost of the SSH processes was outside
+the measurement.
+
+All four cases acknowledged 14,400 writes and verified the 6,144
+terminal KV values, documents and SQL rows across eight restores.
+The [SSH reuse archive](ssh-reuse-results.tar.gz) includes timings,
+cursor receipts, connection counts, the exact drivers and the
+operator configuration check. The first attempted shared case
+passed both restore checks but failed the reuse assertion because
+duplicate master flags enabled SSH confirmation mode. The corrected
+run kept the first fresh-connection result and repeated the affected
+shared case using a fresh fixture.

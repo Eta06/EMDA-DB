@@ -1228,6 +1228,31 @@ A smaller export cap can require more transfer and archive application
 rounds. The [paced replication comparison](../benchmarks/results/2026-11-29-replication-fanout/README.md#pacing-and-export-page-capacity)
 measured the catch-up and process resource costs of 128 KiB and 1 MiB
 leader caps with the same two followers.
+
+The follower can reuse an authenticated OpenSSH connection through its
+existing upstream host alias. Assign a separate control socket to each
+project and upstream identity. For example, add this option to the
+alias configuration on the follower.
+
+```sshconfig
+Host emda-library-leader
+    ControlPath /run/emda-follower/library/ssh-control
+```
+
+Create the parent directory with mode 0700 under the follower's service
+account. Run the master as that same account with the alias's pinned
+host key and restricted replication identity.
+
+```sh
+ssh -Nf -oControlMaster=yes -oBatchMode=yes -oStrictHostKeyChecking=yes emda-library-leader
+ssh -O check emda-library-leader
+```
+
+Stop the master with `ssh -O exit emda-library-leader` when rotating
+the identity or the pinned host key. Establish a fresh connection after
+updating the alias. The [SSH reuse benchmark](../benchmarks/results/2026-11-29-replication-fanout/README.md#reusing-authenticated-ssh-connections)
+compares connection reuse and fresh connections on the same relay.
+
 The continuous follower retries SSH disconnects, restarts of the leader
 worker and timeouts from its confirmed cursor with a delay of up to
 60 seconds. Archive validation failures stop the follower for operator
