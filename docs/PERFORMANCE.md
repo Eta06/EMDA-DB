@@ -276,7 +276,10 @@ measured both Store paths at 4,096,000 keys. Storing short keys
 inside the index lowered preallocated peak RSS from 617.01 to
 350.32 MiB and cut the sixteen-client mixed median in every paired
 round. Default Store three-client mixed p99 rose from 1.895 to
-2.904 ms.
+2.904 ms. In the separate [Atlas matched competitor repeat](../benchmarks/results/2026-11-30-kv-inline-matched-atlas/README.md),
+the same inline build retained the single-client wins and lower
+memory. SQLite led the three- and sixteen-client write medians
+in every paired round.
 
 The [sync timing diagnostic](../benchmarks/results/2026-11-30-kv-pi-sync-cost/README.md)
 gauges the storage interval separately from request time. The
