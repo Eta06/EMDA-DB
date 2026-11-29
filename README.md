@@ -204,6 +204,8 @@ The [SQL transaction block experiment](benchmarks/results/2026-11-29-sql-block-t
 measures verified packed scans, snapshot validation, and reuse across ordinary SQL transactions.
 The [persistent SQL block experiment](benchmarks/results/2026-11-29-sql-persistent-blocks/README.md)
 measures a verified file and log-suffix merge after reopening the ordinary store.
+The [automatic block refresh experiment](benchmarks/results/2026-11-29-sql-persistent-refresh/README.md)
+measures an incremental query refresh immediately after each durable two-row commit.
 The [join group-key comparison](benchmarks/results/2026-11-29-join-group-key-reuse/README.md)
 measures grouping after joins on both storage backends on macOS and Raspberry Pi.
 The [streamed aggregate join comparison](benchmarks/results/2026-11-29-streamed-aggregate-joins/README.md)
