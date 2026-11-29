@@ -574,8 +574,8 @@ fn compound_index_with_nullable_trailing_column_is_not_used_for_lookups() {
     });
 }
 
-/// Scanned rows decode the same whether they take the flat reader or, for
-/// text with escapes or non-ASCII characters, the full decoder.
+/// Scanned rows decode the same through the flat reader and through the
+/// full decoder used for escaped text.
 #[test]
 fn scanned_rows_with_escaped_text_join_like_plain_rows() {
     for_both(|db, backend| {
@@ -594,7 +594,8 @@ fn scanned_rows_with_escaped_text_join_like_plain_rows() {
             "tab\there",
             "é unicode",
             "\u{1} control",
-        ];
+        ]
+        .repeat(2);
         for (id, label) in labels.iter().enumerate() {
             let id = id as i64;
             db.execute(

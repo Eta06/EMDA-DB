@@ -190,6 +190,8 @@ The [schema-guided SQL follow-up](benchmarks/results/2026-11-29-schema-guided-ut
 preserves generic document validation and reduces analytical CPU on both hosts.
 The [integer SQL key comparison](benchmarks/results/2026-11-29-integer-sql-key-encoding/README.md)
 measures key encoding, analytical CPU, point reads, and durable writes against SQLite.
+The [schema-guided join comparison](benchmarks/results/2026-11-29-sql-join-layout/README.md)
+measures join CPU and latency against SQLite and reports a separate macOS memory probe.
 The [join group-key comparison](benchmarks/results/2026-11-29-join-group-key-reuse/README.md)
 measures grouping after joins on both storage backends on macOS and Raspberry Pi.
 The [streamed aggregate join comparison](benchmarks/results/2026-11-29-streamed-aggregate-joins/README.md)

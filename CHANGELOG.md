@@ -4,6 +4,7 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 ## [Unreleased]
 
+- Reuse schema-guided row decoding for SQL join scans.
 - Provision the empty systemd credential mount point before concurrent project
   starts to avoid a bind-mount creation race.
 - Encode ordered integer SQL primary keys eight hex digits at a time.

@@ -1798,6 +1798,7 @@ impl<'a, 'store> DocumentTransaction<'a, 'store> {
         let mut count = 0;
         let mut last_id = [0u8; key::MAX_ID_BYTES];
         let mut last_id_len = 0;
+        let mut layout = None;
         self.visit_admitted(
             &after_buf[..after_len],
             &end_buf[..end_len],
@@ -1821,6 +1822,13 @@ impl<'a, 'store> DocumentTransaction<'a, 'store> {
                 count += 1;
                 last_id_len = id.len();
                 last_id[..last_id_len].copy_from_slice(id.as_bytes());
+                if count > 8 {
+                    let layout = layout
+                        .get_or_insert_with(|| super::flat::FlatLayout::new(&metadata.schema));
+                    if let Some(flat) = layout.as_ref().and_then(|layout| layout.parse(value)) {
+                        return visit(id, StoredDocument::Flat(flat));
+                    }
+                }
                 match Self::decode_stored(value, &metadata.schema) {
                     Ok(stored) => visit(id, stored),
                     Err(err) => {
