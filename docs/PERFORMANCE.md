@@ -328,6 +328,15 @@ and thirteen paired wins. At 4,096,000 batch keys the prototype ran
 at 667,836 keys/s and reached 389.42 MiB peak RSS. SQLite ran at
 324,006 keys/s and reached 13.89 MiB.
 
+The [one-inode request trace](../benchmarks/results/2026-11-30-kv-one-inode-request-phases/README.md)
+joined 224,000 requests to their phases. It measured a 450.5 µs
+median sync interval and a 532.4 µs unprobed write median.
+The paired SQLite median was 461.5 µs. A
+[separate single-file probe](../benchmarks/results/2026-11-30-kv-single-flush-layouts/README.md)
+found that batching a synthetic trailer with the record write
+lowered storage latency. It did not establish the same recovery
+checks as a separately verifiable boundary.
+
 The [preallocated block replay](../benchmarks/results/2026-11-29-kv-preallocated-block-replay/README.md)
 reopened exact records at the acknowledged cuts. A separate interrupted
 parallel-sync cut persisted the boundary ahead of the next log record.
