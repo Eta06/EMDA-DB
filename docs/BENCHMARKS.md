@@ -37,8 +37,11 @@ value after reopening. The output includes raw samples, pooled p50,
 p95, p99, p99.9 and p99.99, and median whole-window time and entry
 throughput. When every EMDA round has a matching SQLite, LMDB, and
 Redis case, `paired_competitor_comparison` reports separate wins
-for the write median and total completion time. A win requires a
-strictly lower measurement than each competitor in that round.
+for the write median and total completion time. An aggregate win
+requires a strictly lower measurement than each competitor in that
+round. The per-competitor results include write p50, write p99 and
+completion wins, with signed median paired deltas. Negative deltas
+favor EMDA. Each opponent records its transport.
 
 For scaling, add `--scale-requests-per-client N` to set the request
 count for mixed writes, writes without reads, and atomic batch work.

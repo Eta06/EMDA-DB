@@ -58,6 +58,39 @@ def validate(result, engine, clients, requests, batch, mixed, versions):
             raise ValueError(f"Incorrect {field} for {engine}")
 
 
+def compare_competitors(results, comparisons, competitors):
+    def timings(result):
+        samples = sorted(value for client in result["samples_ns"] for value in client)
+        middle = len(samples) // 2
+        p50 = (samples[middle - 1] + samples[middle]) / 2 if len(samples) % 2 == 0 else samples[middle]
+        return p50, samples[math.ceil(.99 * len(samples)) - 1], result["wall_ns"]
+
+    pairs = [
+        (timings(result), {engine: timings(other) for engine, other in opponents.items()})
+        for result, opponents in zip(results, comparisons)
+    ]
+    per_competitor = {}
+    for engine in competitors:
+        medians = [ours[0] - opponents[engine][0] for ours, opponents in pairs]
+        tails = [ours[1] - opponents[engine][1] for ours, opponents in pairs]
+        windows = [ours[2] - opponents[engine][2] for ours, opponents in pairs]
+        per_competitor[engine] = dict(
+            transport="loopback TCP" if engine == "redis" else "embedded",
+            write_p50_wins=sum(delta < 0 for delta in medians),
+            write_p99_wins=sum(delta < 0 for delta in tails),
+            completion_wins=sum(delta < 0 for delta in windows),
+            median_paired_write_p50_delta_us=statistics.median(medians) / 1000,
+            median_paired_write_p99_delta_us=statistics.median(tails) / 1000,
+            median_paired_completion_delta_ms=statistics.median(windows) / 1e6,
+        )
+    return dict(
+        rounds=len(pairs),
+        write_p50_wins=sum(ours[0] < min(other[0] for other in opponents.values()) for ours, opponents in pairs),
+        completion_wins=sum(ours[2] < min(other[2] for other in opponents.values()) for ours, opponents in pairs),
+        per_competitor=per_competitor,
+    )
+
+
 def summary(cases):
     dimensions = defaultdict(list)
     paired = defaultdict(dict)
@@ -106,20 +139,7 @@ def summary(cases):
         if variant in ("emda", "candidate"):
             comparisons = [paired.get((workload, clients, run["round"]), {}) for run in runs]
             if all(len(engines) == len(competitors) for engines in comparisons):
-                def write_median(result):
-                    return statistics.median(value for client in result["samples_ns"] for value in client)
-
-                cell["paired_competitor_comparison"] = dict(
-                    rounds=len(runs),
-                    write_p50_wins=sum(
-                        write_median(result) < min(write_median(other) for other in engines.values())
-                        for result, engines in zip(results, comparisons)
-                    ),
-                    completion_wins=sum(
-                        result["wall_ns"] < min(other["wall_ns"] for other in engines.values())
-                        for result, engines in zip(results, comparisons)
-                    ),
-                )
+                cell["paired_competitor_comparison"] = compare_competitors(results, comparisons, competitors)
         yield cell
 
 
