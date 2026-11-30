@@ -365,6 +365,12 @@ kept both independent files on a disposable ext4 VM volume.
 It lowered ordered-mode p50 and increased both p99 and completion time.
 It leaves the file-specific sync path unchanged.
 
+An [engine-level Pi repeat](../benchmarks/results/2026-11-30-kv-native-separate-files-syncfs/README.md)
+used a private NVMe-backed loop mount with independent files.
+The filesystem barrier raised the sixteen-client pooled write p50
+from 590 to 1,100 µs and lost all paired completion windows against
+parallel file sync. All 285,000 reopened pairs matched.
+
 A [21-round repeat and scale trial](../benchmarks/results/2026-11-30-kv-one-inode-repeat-scale/README.md)
 measured a 3.43 µs paired three-client median advantage over SQLite
 and thirteen paired wins. At 4,096,000 batch keys the prototype ran
