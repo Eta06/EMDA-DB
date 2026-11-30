@@ -343,6 +343,12 @@ sixteen-client write p99 and completion in every paired round
 for all three caps. The regular collection policy stayed ahead
 of the caps.
 
+A [combined admission trial](../benchmarks/results/2026-11-30-kv-inline-admission/README.md)
+removed one queue-lock transition for small writes. It reduced
+pooled sixteen-client write p99 and won that metric in five of
+nine paired rounds. It did not establish a write median advantage
+against the inline control.
+
 The [preallocated block replay](../benchmarks/results/2026-11-29-kv-preallocated-block-replay/README.md)
 reopened exact records at the acknowledged cuts. A separate interrupted
 parallel-sync cut persisted the boundary ahead of the next log record.
