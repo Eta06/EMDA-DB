@@ -402,6 +402,12 @@ raised pooled write p50 from 550 to 568 µs and p99 from 716 to
 2,979 µs relative to the same binary with hints disabled.
 The original paired sync path remains the reference.
 
+An [Atlas file-placement probe](../benchmarks/results/2026-11-30-kv-page-contained-atlas/README.md)
+kept both independent syncs and avoided groups spanning a 4 KiB
+page. Pooled sixteen-record p50 fell from 496 to 467 µs while
+the logical span grew by 14%. The probe verified 205,200 records
+and 36 markers. It does not change the database format.
+
 A [21-round repeat and scale trial](../benchmarks/results/2026-11-30-kv-one-inode-repeat-scale/README.md)
 measured a 3.43 µs paired three-client median advantage over SQLite
 and thirteen paired wins. At 4,096,000 batch keys the prototype ran
