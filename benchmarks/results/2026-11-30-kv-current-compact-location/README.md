@@ -147,3 +147,36 @@ both latency targets open and remains experimental.
 [Pi single-key summary](pi-mixed-summary.json) ·
 [Paired compact vs current differences](pi-mixed-paired.json) ·
 [Single-key raw samples and retry logs](raw-pi-mixed.tar.gz).
+
+### Write time in long requests
+
+SQLite's low median coexisted with a longer workload window. At
+sixteen clients, 137 of 112,000 SQLite writes took longer than
+20 ms and accounted for 90.1% of its accumulated write time.
+In the corresponding current EMDA runs, 454 writes above 20 ms
+accounted for 16.5% of accumulated write time. The median ratio of
+the longest to shortest client's accumulated write time was 6.72×
+for SQLite and 1.01× for current EMDA.
+
+The 20 ms cutoff describes the observed tail. The share pools
+write call durations across clients and rounds, so overlapping
+calls count separately. Client ratios compare sums of timed
+writes within each round. The call durations combine storage,
+scheduling and application time.
+The matched p50 and wall-clock comparisons remain the latency and
+completion measures. [Reproduce the table](tail-share.py) using
+`pi/mixed.json` from the single-key archive and
+[its verified summary](pi-mixed-summary.json).
+
+| Clients | Build | Writes >20 ms | Share of write time in those writes | Median longest / shortest client write time | Maximum write |
+| ---: | --- | ---: | ---: | ---: | ---: |
+| 3 | Current EMDA | 0 | 0.0% | 1.00× | 5.58 ms |
+| 3 | Compact candidate | 0 | 0.0% | 1.00× | 5.96 ms |
+| 3 | SQLite | 15 | 55.9% | 2.24× | 1,636.35 ms |
+| 3 | LMDB | 10 | 0.5% | 1.03× | 73.69 ms |
+| 3 | Redis TCP client | 0 | 0.0% | 1.09× | 12.24 ms |
+| 16 | Current EMDA | 454 | 16.5% | 1.01× | 74.29 ms |
+| 16 | Compact candidate | 384 | 14.8% | 1.01× | 63.48 ms |
+| 16 | SQLite | 137 | 90.1% | 6.72× | 11,044.62 ms |
+| 16 | LMDB | 31,477 | 56.5% | 1.04× | 163.58 ms |
+| 16 | Redis TCP client | 2 | 0.0% | 1.03× | 22.44 ms |
