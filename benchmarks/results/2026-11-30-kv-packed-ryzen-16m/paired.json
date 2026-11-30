@@ -1,0 +1,29 @@
+[
+  {
+    "workload": "batch",
+    "clients": 16,
+    "rounds": 3,
+    "deltas": {
+      "write_p50_us": {
+        "median": -2692.4309999999987,
+        "wins": 3
+      },
+      "write_p99_us": {
+        "median": -2633.8430000000008,
+        "wins": 3
+      },
+      "wall_ms": {
+        "median": -3412.3833110000014,
+        "wins": 3
+      },
+      "cpu_seconds": {
+        "median": -4.659247000000001,
+        "wins": 3
+      },
+      "peak_rss_mib": {
+        "median": -1312.54296875,
+        "wins": 3
+      }
+    }
+  }
+]

@@ -394,6 +394,12 @@ In an [8,192,000-key RyzenServer match](benchmarks/results/2026-11-30-kv-ryzen-m
 the current engine reached 1.03 million keys/s and led all paired
 batch completion and p99 measurements. SQLite led the batch median.
 
+In the [16,384,000-key RyzenServer match](benchmarks/results/2026-11-30-kv-packed-ryzen-16m/README.md),
+the packed index raised throughput from 968,888 to 1,122,501 keys/s
+and reduced peak RAM from 2,604 to 1,301 MiB. It led every paired
+completion and p99 against SQLite, LMDB and Redis TCP. SQLite led
+every paired batch median. All 15 cases verified 245,760,000 pairs.
+
 [Contiguous batch recovery](benchmarks/results/2026-11-30-kv-batch-recovery/README.md)
 lowered time to reopen and verify 4,096,000 keys on Atlas and Pi
 in every paired run on both Store paths. The same trials record
