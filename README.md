@@ -424,6 +424,12 @@ EMDA request. EMDA sessions led completion at every tested concurrency.
 Redis led three-client write p50 and p99. All 27 cases verified
 180,000 exact pairs after restart.
 
+In a [follow-up TLS comparison](benchmarks/results/2026-11-30-kv-tls-point-record/README.md),
+direct single-key records used 21.7% less log space. With sixteen
+clients the direct path reached 3,849 keys/s against 3,573 for the
+prior EMDA path and 2,334 for Redis in the same test. At one and
+three clients the EMDA write median rose.
+
 [Contiguous batch recovery](benchmarks/results/2026-11-30-kv-batch-recovery/README.md)
 lowered time to reopen and verify 4,096,000 keys on Atlas and Pi
 in every paired run on both Store paths. The same trials record

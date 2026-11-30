@@ -286,6 +286,12 @@ completion times. Redis led write p50 and p99 at three clients.
 The [earlier matrix](../benchmarks/results/2026-11-30-kv-tls-services-fixed/README.md)
 also measured Redis reconnecting for every request.
 
+The [direct point-record TLS repeat](../benchmarks/results/2026-11-30-kv-tls-point-record/README.md)
+saved 26 log bytes per write and verified 180,000 exact pairs after
+restart. At sixteen clients it lowered paired write p50 and p99 by
+0.341 and 1.020 ms against the batch-record EMDA server. The paired
+write median rose at one and three clients.
+
 ### Earlier baseline
 
 | Original target | EMDA at `09363e10` | Closest competitor | Paired rounds led |
