@@ -323,6 +323,15 @@ write median in fourteen. The [ext4 data-journal trial](benchmarks/results/2026-
 recovered the interrupted cuts in software replay, with a higher write
 median in a separate VM benchmark.
 
+The [one-inode prototype](benchmarks/results/2026-11-30-kv-one-inode/README.md)
+reduced the Pi 5 sixteen-client median from 0.561 to 0.539 ms. SQLite
+led that median at 0.461 ms. The [repeat and scale report](benchmarks/results/2026-11-30-kv-one-inode-repeat-scale/README.md)
+measured a three-client p50 lead over SQLite in 13 of 21 rounds, with
+a 3.4 µs median paired difference. At 4.096 million batch keys the
+prototype reached 667,836 keys/s versus 324,006 for SQLite.
+SQLite retained lower batch p50 and peak RAM. The new layout is
+experimental and its physical power-cut qualification remains open.
+
 The [full performance record](docs/PERFORMANCE.md) includes the benchmark
 index, historical comparisons, and additional write, recovery, and
 replication measurements. MySQL and MariaDB are still unmeasured.

@@ -322,6 +322,12 @@ paired rounds. SQLite led all seven sixteen-client medians. The report
 includes failure injection and software replay before and after the
 sync. Physical qualification for this layout is open.
 
+A [21-round repeat and scale trial](../benchmarks/results/2026-11-30-kv-one-inode-repeat-scale/README.md)
+measured a 3.43 µs paired three-client median advantage over SQLite
+and thirteen paired wins. At 4,096,000 batch keys the prototype ran
+at 667,836 keys/s and reached 389.42 MiB peak RSS. SQLite ran at
+324,006 keys/s and reached 13.89 MiB.
+
 The [preallocated block replay](../benchmarks/results/2026-11-29-kv-preallocated-block-replay/README.md)
 reopened exact records at the acknowledged cuts. A separate interrupted
 parallel-sync cut persisted the boundary ahead of the next log record.
