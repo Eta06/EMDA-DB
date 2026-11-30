@@ -14,7 +14,7 @@ enum KeyBytes {
 }
 
 impl LiveKey {
-    fn inline(key: &[u8]) -> Option<Self> {
+    pub(super) fn inline(key: &[u8]) -> Option<Self> {
         let mut bytes = [0; INLINE_KEY_BYTES + 1];
         bytes[..INLINE_KEY_BYTES]
             .get_mut(..key.len())?

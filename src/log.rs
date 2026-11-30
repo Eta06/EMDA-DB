@@ -1837,7 +1837,17 @@ impl Log {
         self.visit_locations(reader, total, boundary, limit, |key, location| {
             match location {
                 Some(location) => {
-                    if let Some(existing) = index.get_mut(key.as_ref()) {
+                    // Inline keys need no heap allocation, so insertion can replace
+                    // an existing location with a single ordered lookup.
+                    let inline_key =
+                        if limits.max_live_keys.is_none() && limits.max_live_key_bytes.is_none() {
+                            LiveKey::inline(key.as_ref())
+                        } else {
+                            None
+                        };
+                    if let Some(key) = inline_key {
+                        index.insert(key, location);
+                    } else if let Some(existing) = index.get_mut(key.as_ref()) {
                         *existing = location;
                     } else {
                         if limits.max_live_keys.is_some_and(|max| index.len() >= max) {
