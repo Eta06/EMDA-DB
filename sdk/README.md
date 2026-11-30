@@ -77,6 +77,23 @@ Pass SQL integers outside JavaScript's safe integer range as `bigint`.
 Integers outside the safe range are returned as `bigint` when the response encodes
 them as integer literals. KV reads return a `Buffer` or `null`.
 
+For repeated operations on a standalone server, open a negotiated session.
+
+```js
+const session = await db.openSession();
+try {
+  await session.kvPut('workers/current', Buffer.from('ready'));
+  const status = await session.kvGet('workers/current');
+} finally {
+  session.close();
+}
+```
+
+Await each operation before sending the next. The server closes a session
+after at most one second of inactivity and allows up to 8,192 exchanges.
+The client closes the session after a lost response. Reconcile writes that
+raised `ResponseUnknownError` before trying them again.
+
 ## Python
 
 Use Python 3.15 or newer with OpenSSL support for X25519MLKEM768. Install the

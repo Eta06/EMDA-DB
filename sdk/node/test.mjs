@@ -133,9 +133,26 @@ extendedKeyUsage=serverAuth
     (error) => error instanceof ServerError && error.code === 'unauthorized');
   await assert.rejects(new Client({ ...options, serverName: 'invalid.example' }).projectStatus(), ConnectError);
 
+  const session = await client.openSession();
+  try {
+    await session.kvPut('node-session', bytes);
+    const pending = session.kvGet('node-session');
+    await assert.rejects(session.kvGet('node-session'), ConnectError);
+    assert.deepEqual(await pending, bytes);
+    await assert.rejects(session.sqlRead('DELETE FROM measurements'),
+      (error) => error instanceof ServerError && error.code === 'invalid_operation');
+    assert.deepEqual((await session.sqlRead('SELECT reading FROM measurements ORDER BY id')).rows,
+      [[9223372036854775807n], [-9223372036854775808n]]);
+    assert.deepEqual(await client.kvGet('node-session'), bytes);
+  } finally {
+    session.close();
+  }
+  await assert.rejects(session.kvGet('node-session'), ConnectError);
+
   const partial = createServer({
     cert: options.ca, key: readFileSync(key), minVersion: 'TLSv1.3',
     ecdhCurve: 'X25519MLKEM768', ciphers: 'TLS_AES_256_GCM_SHA384',
+    ALPNProtocols: ['emda-session-v1'],
   }, (socket) => {
     socket.on('error', () => socket.destroy());
     socket.once('data', () => socket.end(Buffer.from([0, 0, 0, 8, 0x7b])));
@@ -143,6 +160,13 @@ extendedKeyUsage=serverAuth
   partial.listen(0, '127.0.0.1');
   await once(partial, 'listening');
   t.after(() => new Promise((done) => partial.close(done)));
-  await assert.rejects(new Client({ ...options, port: partial.address().port }).projectStatus(),
-    ResponseUnknownError);
+  const truncated = new Client({ ...options, port: partial.address().port });
+  await assert.rejects(truncated.projectStatus(), ResponseUnknownError);
+  const broken = await truncated.openSession();
+  try {
+    await assert.rejects(broken.kvPut('uncertain', bytes), ResponseUnknownError);
+    await assert.rejects(broken.kvGet('uncertain'), ConnectError);
+  } finally {
+    broken.close();
+  }
 });

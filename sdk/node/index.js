@@ -32,6 +32,8 @@ const minSqlInt = -(1n << 63n);
 const maxSqlInt = (1n << 63n) - 1n;
 const partitionIdentity = Symbol('partitionIdentity');
 const requestBefore = Symbol('requestBefore');
+const sessionProtocol = 'emda-session-v1';
+const maxSessionRequests = 8192;
 
 function encodeSqlValue(value) {
   if (typeof value === 'bigint') {
@@ -70,123 +72,35 @@ function decodeResponse(buffer) {
   throw new Error('Invalid EMDA-DB response envelope');
 }
 
-export class Client {
-  #options;
-  #tls;
+class ResponseFrame {
+  #header = Buffer.alloc(4);
+  #headerBytes = 0;
+  #body;
+  #bodyBytes = 0;
 
-  constructor({ host, port, serverName = host, project, credential, token, ca, timeoutMs = 3000 }) {
-    if (typeof host !== 'string' || !host || typeof serverName !== 'string' || !serverName
-        || !Number.isInteger(port) || port < 1 || port > 65535
-        || !Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 60_000
-        || typeof project !== 'string' || typeof credential !== 'string'
-        || typeof token !== 'string' || !/^[0-9a-fA-F]{64}$/.test(token) || !ca) {
-      throw new TypeError('Invalid EMDA-DB connection options');
-    }
-    this.#options = { host, port, serverName, project, credential, token, timeoutMs };
-    this.#tls = createSecureContext({
-      ca,
-      minVersion: 'TLSv1.3',
-      maxVersion: 'TLSv1.3',
-      ecdhCurve: 'X25519MLKEM768',
-      ciphers: 'TLS_AES_256_GCM_SHA384',
-    });
-  }
-
-  async request(operation, kvLayout) {
-    return this[requestBefore](operation, kvLayout, performance.now() + this.#options.timeoutMs);
-  }
-
-  [partitionIdentity]() {
-    const { host, port, project } = this.#options;
-    return JSON.stringify([host, port, project]);
-  }
-
-  async [requestBefore](operation, kvLayout, deadline) {
-    const { host, port, serverName, project, credential, token, timeoutMs } = this.#options;
-    deadline = Math.min(deadline, performance.now() + timeoutMs);
-    if (kvLayout !== undefined && !validKvLayout(kvLayout)) {
-      throw new TypeError('Invalid KV shard layout');
-    }
-    const body = Buffer.from(JSON.stringify({
-      version: PROTOCOL_VERSION, project, credential, token, operation, kv_layout: kvLayout,
-    }));
-    if (body.length > MAX_FRAME_BYTES) {
-      throw new RangeError('EMDA-DB request exceeds the frame limit');
-    }
-    const frame = Buffer.allocUnsafe(4 + body.length);
-    frame.writeUInt32BE(body.length);
-    body.copy(frame, 4);
-    const remaining = Math.ceil(deadline - performance.now());
-    if (remaining <= 0) throw new ConnectError('EMDA-DB request deadline expired');
-    return new Promise((resolve, reject) => {
-      const socket = connect({
-        host,
-        port,
-        servername: isIP(serverName) ? undefined : serverName,
-        checkServerIdentity: (_name, cert) => checkServerIdentity(serverName, cert),
-        secureContext: this.#tls,
-        rejectUnauthorized: true,
-      });
-      const header = Buffer.alloc(4);
-      let headerBytes = 0;
-      let response;
-      let responseBytes = 0;
-      let sent = false;
-      let settled = false;
-
-      function finish(error, value) {
-        if (settled) return;
-        settled = true;
-        clearTimeout(timer);
-        socket.destroy();
-        if (error) reject(error);
-        else resolve(value);
+  push(chunk) {
+    if (this.#headerBytes < 4) {
+      const length = Math.min(4 - this.#headerBytes, chunk.length);
+      chunk.copy(this.#header, this.#headerBytes, 0, length);
+      this.#headerBytes += length;
+      chunk = chunk.subarray(length);
+      if (this.#headerBytes < 4) return undefined;
+      const size = this.#header.readUInt32BE();
+      if (size < 1 || size > MAX_FRAME_BYTES) {
+        throw new Error('Invalid EMDA-DB response size');
       }
-
-      function transportFailure(cause) {
-        const kind = sent ? ResponseUnknownError : ConnectError;
-        finish(new kind(sent ? 'EMDA-DB response unknown' : 'EMDA-DB connection failed', { cause }));
-      }
-
-      const timer = setTimeout(() => transportFailure(new Error('Deadline expired')), remaining);
-      socket.on('error', transportFailure);
-      socket.on('close', () => transportFailure(new Error('Connection closed')));
-      socket.once('secureConnect', () => {
-        sent = true;
-        socket.write(frame);
-      });
-      socket.on('data', (chunk) => {
-        if (settled) return;
-        if (headerBytes < 4) {
-          const remaining = Math.min(4 - headerBytes, chunk.length);
-          chunk.copy(header, headerBytes, 0, remaining);
-          headerBytes += remaining;
-          chunk = chunk.subarray(remaining);
-          if (headerBytes < 4) return;
-          const size = header.readUInt32BE();
-          if (size < 1 || size > MAX_FRAME_BYTES) {
-            transportFailure(new Error('Invalid EMDA-DB response size'));
-            return;
-          }
-          response = Buffer.allocUnsafe(size);
-        }
-        if (chunk.length > response.length - responseBytes) {
-          transportFailure(new Error('Unexpected bytes after EMDA-DB response'));
-          return;
-        }
-        chunk.copy(response, responseBytes);
-        responseBytes += chunk.length;
-        if (responseBytes !== response.length) return;
-        try {
-          finish(null, decodeResponse(response));
-        } catch (error) {
-          if (error instanceof ServerError) finish(error);
-          else transportFailure(error);
-        }
-      });
-    });
+      this.#body = Buffer.allocUnsafe(size);
+    }
+    if (chunk.length > this.#body.length - this.#bodyBytes) {
+      throw new Error('Unexpected bytes after EMDA-DB response');
+    }
+    chunk.copy(this.#body, this.#bodyBytes);
+    this.#bodyBytes += chunk.length;
+    return this.#bodyBytes === this.#body.length ? this.#body : undefined;
   }
+}
 
+class OperationMethods {
   projectStatus() {
     return this.request({ op: 'project_status' });
   }
@@ -242,6 +156,228 @@ export class Client {
     return this.request(sqlOperation('sql_read', statement, params));
   }
 }
+
+export class Client extends OperationMethods {
+  #options;
+  #tls;
+
+  constructor({ host, port, serverName = host, project, credential, token, ca, timeoutMs = 3000 }) {
+    super();
+    if (typeof host !== 'string' || !host || typeof serverName !== 'string' || !serverName
+        || !Number.isInteger(port) || port < 1 || port > 65535
+        || !Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 60_000
+        || typeof project !== 'string' || typeof credential !== 'string'
+        || typeof token !== 'string' || !/^[0-9a-fA-F]{64}$/.test(token) || !ca) {
+      throw new TypeError('Invalid EMDA-DB connection options');
+    }
+    this.#options = { host, port, serverName, project, credential, token, timeoutMs };
+    this.#tls = createSecureContext({
+      ca,
+      minVersion: 'TLSv1.3',
+      maxVersion: 'TLSv1.3',
+      ecdhCurve: 'X25519MLKEM768',
+      ciphers: 'TLS_AES_256_GCM_SHA384',
+    });
+  }
+
+  async request(operation, kvLayout) {
+    return this[requestBefore](operation, kvLayout, performance.now() + this.#options.timeoutMs);
+  }
+
+  [partitionIdentity]() {
+    const { host, port, project } = this.#options;
+    return JSON.stringify([host, port, project]);
+  }
+
+  async openSession() {
+    const deadline = performance.now() + this.#options.timeoutMs;
+    return new Promise((resolve, reject) => {
+      const socket = this.#connect([sessionProtocol]);
+      socket.setNoDelay();
+      let settled = false;
+      const fail = (cause) => {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        socket.destroy();
+        reject(new ConnectError(cause.message, { cause }));
+      };
+      const onClose = () => fail(new Error('Connection closed'));
+      const timer = setTimeout(() => fail(new Error('Deadline expired')),
+        Math.max(0, Math.ceil(deadline - performance.now())));
+      socket.on('error', fail);
+      socket.on('close', onClose);
+      socket.once('secureConnect', () => {
+        if (settled) return;
+        if (performance.now() >= deadline) {
+          fail(new Error('EMDA-DB session connection deadline expired'));
+          return;
+        }
+        if (socket.alpnProtocol !== sessionProtocol) {
+          fail(new Error('Server did not negotiate an EMDA-DB session'));
+          return;
+        }
+        settled = true;
+        clearTimeout(timer);
+        socket.off('error', fail);
+        socket.off('close', onClose);
+        resolve(new Session(socket, this.#options.timeoutMs,
+          (operation, kvLayout) => this.#encodeRequest(operation, kvLayout)));
+      });
+    });
+  }
+
+  #connect(ALPNProtocols) {
+    const { host, port, serverName } = this.#options;
+    return connect({
+      host,
+      port,
+      servername: isIP(serverName) ? undefined : serverName,
+      checkServerIdentity: (_name, cert) => checkServerIdentity(serverName, cert),
+      secureContext: this.#tls,
+      rejectUnauthorized: true,
+      ALPNProtocols,
+    });
+  }
+
+  #encodeRequest(operation, kvLayout) {
+    const { project, credential, token } = this.#options;
+    if (kvLayout !== undefined && !validKvLayout(kvLayout)) {
+      throw new TypeError('Invalid KV shard layout');
+    }
+    const body = Buffer.from(JSON.stringify({
+      version: PROTOCOL_VERSION, project, credential, token, operation, kv_layout: kvLayout,
+    }));
+    if (body.length > MAX_FRAME_BYTES) {
+      throw new RangeError('EMDA-DB request exceeds the frame limit');
+    }
+    const frame = Buffer.allocUnsafe(4 + body.length);
+    frame.writeUInt32BE(body.length);
+    body.copy(frame, 4);
+    return frame;
+  }
+
+  async [requestBefore](operation, kvLayout, deadline) {
+    deadline = Math.min(deadline, performance.now() + this.#options.timeoutMs);
+    const frame = this.#encodeRequest(operation, kvLayout);
+    const remaining = Math.ceil(deadline - performance.now());
+    if (remaining <= 0) throw new ConnectError('EMDA-DB request deadline expired');
+    return new Promise((resolve, reject) => {
+      const socket = this.#connect();
+      const response = new ResponseFrame();
+      let sent = false;
+      let settled = false;
+
+      function finish(error, value) {
+        if (settled) return;
+        settled = true;
+        clearTimeout(timer);
+        socket.destroy();
+        if (error) reject(error);
+        else resolve(value);
+      }
+
+      function transportFailure(cause) {
+        const kind = sent ? ResponseUnknownError : ConnectError;
+        finish(new kind(sent ? 'EMDA-DB response unknown' : 'EMDA-DB connection failed', { cause }));
+      }
+
+      const timer = setTimeout(() => transportFailure(new Error('Deadline expired')), remaining);
+      socket.on('error', transportFailure);
+      socket.on('close', () => transportFailure(new Error('Connection closed')));
+      socket.once('secureConnect', () => {
+        sent = true;
+        socket.write(frame);
+      });
+      socket.on('data', (chunk) => {
+        if (settled) return;
+        try {
+          const body = response.push(chunk);
+          if (body) finish(null, decodeResponse(body));
+        } catch (error) {
+          if (error instanceof ServerError) finish(error);
+          else transportFailure(error);
+        }
+      });
+    });
+  }
+}
+
+export class Session extends OperationMethods {
+  #socket;
+  #timeoutMs;
+  #encodeRequest;
+  #remaining = maxSessionRequests;
+  #pending;
+  #closed = false;
+
+  constructor(socket, timeoutMs, encodeRequest) {
+    super();
+    this.#socket = socket;
+    this.#timeoutMs = timeoutMs;
+    this.#encodeRequest = encodeRequest;
+    socket.on('data', (chunk) => this.#read(chunk));
+    socket.on('error', (cause) => this.#retire(cause));
+    socket.on('close', () => this.#retire(new Error('Connection closed')));
+  }
+
+  async request(operation, kvLayout) {
+    if (this.#closed) throw new ConnectError('EMDA-DB session closed');
+    if (this.#pending) throw new ConnectError('EMDA-DB session exchange already in progress');
+    const deadline = performance.now() + this.#timeoutMs;
+    const frame = this.#encodeRequest(operation, kvLayout);
+    // Encoding may run a caller's toJSON method.
+    if (this.#closed) throw new ConnectError('EMDA-DB session closed');
+    if (this.#pending) throw new ConnectError('EMDA-DB session exchange already in progress');
+    const remaining = Math.ceil(deadline - performance.now());
+    if (remaining <= 0) throw new ConnectError('EMDA-DB request deadline expired');
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => this.#retire(new Error('Deadline expired')), remaining);
+      this.#pending = { resolve, reject, timer, response: new ResponseFrame() };
+      this.#remaining -= 1;
+      try {
+        this.#socket.write(frame);
+      } catch (cause) {
+        this.#retire(cause);
+      }
+    });
+  }
+
+  close() {
+    this.#retire(new Error('Session closed by caller'));
+  }
+
+  #finish(error, value) {
+    const { resolve, reject, timer } = this.#pending;
+    this.#pending = undefined;
+    clearTimeout(timer);
+    if (error) reject(error);
+    else resolve(value);
+    if (this.#remaining === 0) this.close();
+  }
+
+  #retire(cause) {
+    if (this.#closed) return;
+    this.#closed = true;
+    if (this.#pending) this.#finish(new ResponseUnknownError('EMDA-DB response unknown', { cause }));
+    this.#socket.destroy();
+  }
+
+  #read(chunk) {
+    if (!this.#pending) {
+      this.#retire(new Error('Unexpected bytes while EMDA-DB session is idle'));
+      return;
+    }
+    try {
+      const body = this.#pending.response.push(chunk);
+      if (body) this.#finish(null, decodeResponse(body));
+    } catch (cause) {
+      if (cause instanceof ServerError) this.#finish(cause);
+      else this.#retire(cause);
+    }
+  }
+}
+
 
 function sqlOperation(op, statement, params) {
   if (!Array.isArray(params) || params.length > 256) throw new RangeError('Invalid SQL parameter list');
