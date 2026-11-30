@@ -309,7 +309,10 @@ publication costs.
 The [completed-batch cleanup trial](../benchmarks/results/2026-11-30-kv-completion-cleanup/README.md)
 reopened 16,060,000 exact pairs on Pi NVMe. Moving buffer destruction
 outside the coordinator lock lowered the sixteen-client write p50 and
-increased the read p95. Both changes remain experimental.
+increased the read p95. In a [fifteen-round matched repeat](../benchmarks/results/2026-11-30-kv-completion-cleanup-matched/README.md),
+SQLite retained the three-client p50 lead in fourteen rounds. EMDA
+led completion and write p99 in every round. Both changes remain
+experimental.
 
 The [preallocated block replay](../benchmarks/results/2026-11-29-kv-preallocated-block-replay/README.md)
 reopened exact records at the acknowledged cuts. A separate interrupted

@@ -317,7 +317,9 @@ EMDA completed every paired workload first at all three client counts.
 
 The [completion cleanup trial](benchmarks/results/2026-11-30-kv-completion-cleanup/README.md)
 lowered the 16-client write median slightly and increased the read
-p95. The [ext4 data-journal trial](benchmarks/results/2026-11-30-kv-ext4-data-journal/README.md)
+p95. A [three-client repeat against SQLite](benchmarks/results/2026-11-30-kv-completion-cleanup-matched/README.md)
+kept the lower EMDA write p99 in all fifteen rounds. SQLite led the
+write median in fourteen. The [ext4 data-journal trial](benchmarks/results/2026-11-30-kv-ext4-data-journal/README.md)
 recovered the interrupted cuts in software replay, with a higher write
 median in a separate VM benchmark.
 
