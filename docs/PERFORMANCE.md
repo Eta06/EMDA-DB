@@ -433,6 +433,12 @@ verified 665,000 pairs. Pinning the worker to CPU 1 lowered the
 paired sixteen-client write median by 7.59 µs against the
 interposed control. SQLite still led all seven medians.
 
+A [Pi collection deadline trial](../benchmarks/results/2026-11-30-kv-low-group-deadline-pi/README.md)
+verified 665,000 pairs. A 12 µs deadline for small commit groups cut
+paired write p50 by 3.56 µs at three clients and 5.85 µs at sixteen
+against the shipped setting. SQLite led all paired write medians.
+The shorter deadline raised pooled three-client p99.
+
 A [direct-marker file trial](../benchmarks/results/2026-11-30-kv-direct-marker-atlas/README.md)
 kept the log buffered. The aligned direct marker write raised
 the paired sixteen-record median by 81.98 µs against an equal
