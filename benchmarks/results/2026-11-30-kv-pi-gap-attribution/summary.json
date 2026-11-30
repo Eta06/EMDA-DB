@@ -1,0 +1,42 @@
+{
+  "raw_sha256": {
+    "2026-11-30-kv-pi-inline-queue-matched": "2f1d5f26dd73a9d148f22d88a2d0401e735fe1c9950bd63a73f0f27c012043e1",
+    "2026-11-30-kv-protected-group-reuse": "192aaceabad0de4ec46a04ffeb26ff5ad0b247c272eb41be4761ef5aa6748220",
+    "2026-11-30-kv-collector-handoff-pi": "09e7e3f5018b67cf480f2e8aecc6767babd27aeb510e396d14b6a51990eeb633",
+    "2026-11-30-kv-request-phase-trace": "156807d6a15e62e9dcb8deb43ad4264bef5aafd7864525518fc34d0916d5673d"
+  },
+  "summary": [
+    {
+      "clients": 3,
+      "traced_requests": 15000,
+      "sqlite_rounds": 17,
+      "sqlite_p50_range_ns": [
+        461684,
+        476129,
+        555351
+      ],
+      "actual_p50_ns": 490961,
+      "without_queue_p50_ns": 483147,
+      "without_queue_and_outside_p50_ns": 475647,
+      "sync_alone_p50_ns": 468351,
+      "sync_under_reference": 11684,
+      "constant_sync_cut_for_reference_ns": 14833
+    },
+    {
+      "clients": 16,
+      "traced_requests": 80000,
+      "sqlite_rounds": 17,
+      "sqlite_p50_range_ns": [
+        459184,
+        461092,
+        469499
+      ],
+      "actual_p50_ns": 555369,
+      "without_queue_p50_ns": 530054,
+      "without_queue_and_outside_p50_ns": 491666,
+      "sync_alone_p50_ns": 477313,
+      "sync_under_reference": 9561,
+      "constant_sync_cut_for_reference_ns": 94278
+    }
+  ]
+}

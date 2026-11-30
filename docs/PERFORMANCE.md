@@ -442,6 +442,13 @@ found that batching a synthetic trailer with the record write
 lowered storage latency. It did not establish the same recovery
 checks as a separately verifiable boundary.
 
+A [request-level gap analysis](../benchmarks/results/2026-11-30-kv-pi-gap-attribution/README.md)
+held observed phases fixed. At sixteen clients the two-file
+sync interval alone was 477 µs against a 461 µs median across
+17 uninstrumented SQLite round medians. At three clients, removing
+the observed queue and outside intervals brought the EMDA
+arithmetic median within one microsecond of its reference.
+
 A [parallel-flush diagnostic](../benchmarks/results/2026-11-30-kv-flush-lanes/README.md)
 split the same synthetic records across one, two or four
 independently synchronized files on the Pi. The one-file case
