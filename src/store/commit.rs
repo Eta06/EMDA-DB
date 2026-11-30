@@ -20,7 +20,7 @@ use std::ops::Range;
 use std::sync::atomic::AtomicU32;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, RwLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 // These bound encoded bytes and entry count, not total process memory. Caller
 // buffers, keys, allocator overhead, thread stacks, and the index are separate.
@@ -534,8 +534,17 @@ impl Coordinator {
         condition: &Condvar,
         state: MutexGuard<'a, State>,
     ) -> io::Result<MutexGuard<'a, State>> {
+        self.wait_for(condition, state, LEADER_RECHECK_INTERVAL)
+    }
+
+    fn wait_for<'a>(
+        &self,
+        condition: &Condvar,
+        state: MutexGuard<'a, State>,
+        duration: Duration,
+    ) -> io::Result<MutexGuard<'a, State>> {
         condition
-            .wait_timeout(state, LEADER_RECHECK_INTERVAL)
+            .wait_timeout(state, duration)
             .map(|(state, _)| state)
             .map_err(|poison| {
                 self.failed.store(true, Ordering::Release);
@@ -565,12 +574,13 @@ impl Coordinator {
 
     // Reserve queue capacity before doing allocation and checksumming. The
     // reservation keeps preparation bounded without holding the queue lock.
-    fn reserve(&self, bytes: usize) -> io::Result<Reservation<'_>> {
+    fn reserve(&self, bytes: usize, deadline: Option<Instant>) -> io::Result<Reservation<'_>> {
         let mut state = self.lock()?;
         loop {
             if self.failed() {
                 return Err(Self::failure(&state));
             }
+            super::transaction::check_deadline(deadline).map_err(TimedTransactionError::into_io)?;
             // Recheck after every wake: a caller can lower limits while this
             // writer is waiting. A record that no longer fits must not wait
             // indefinitely or be submitted after an admission rejection.
@@ -586,7 +596,14 @@ impl Coordinator {
                 break;
             }
             state.admission_waiters += 1;
-            state = self.wait(&self.admission_changed, state)?;
+            state = match deadline {
+                Some(deadline) => self.wait_for(
+                    &self.admission_changed,
+                    state,
+                    deadline.saturating_duration_since(Instant::now()),
+                )?,
+                None => self.wait(&self.admission_changed, state)?,
+            };
             state.admission_waiters -= 1;
         }
         state.buffered_bytes += bytes;
@@ -600,7 +617,7 @@ impl Coordinator {
 
     #[cfg(test)]
     pub(super) fn reserve_for_test(&self, bytes: usize) -> io::Result<impl Drop + '_> {
-        self.reserve(bytes)
+        self.reserve(bytes, None)
     }
 
     /// Submits one record and waits until it is synchronized, calling
@@ -611,11 +628,12 @@ impl Coordinator {
         store: &Store,
         (operation, key, value): (Operation, &[u8], &[u8]),
         tracker: Option<&crate::transaction_outcome::Tracker>,
+        deadline: Option<Instant>,
         after_enqueue: impl FnOnce(),
     ) -> io::Result<()> {
         // Store::append validates key and value lengths before admission.
         let bytes = HEADER_SIZE + key.len() + value.len() + CHECKSUM_SIZE;
-        let reservation = self.reserve(bytes)?;
+        let reservation = self.reserve(bytes, deadline)?;
         let encoded = record::encode(operation, key, value)?;
         let checksum = record::crc32_ieee(value);
         let mut entry = Entry::new(operation, key.to_vec(), encoded, value.len(), checksum);
@@ -629,7 +647,10 @@ impl Coordinator {
             entry,
             reservation,
             tracker,
-            (|_: &PendingWrites<'_>| Ok(()), after_enqueue),
+            (
+                |_: &PendingWrites<'_>| super::transaction::check_deadline(deadline),
+                after_enqueue,
+            ),
         )
         .map_err(TimedTransactionError::into_io)
     }
@@ -643,7 +664,7 @@ impl Coordinator {
     ) -> Result<(), TimedTransactionError> {
         const PAYLOAD_START: usize = HEADER_SIZE + 1;
         let value_len = batch.payload_len();
-        let reservation = self.reserve(batch.encoded_len())?;
+        let reservation = self.reserve(batch.encoded_len(), None)?;
         let mut changes = Vec::with_capacity(batch.operations().len());
         let encoded = batch.encode_with_children(|op, value_offset| {
             let (kind, key, value) = op.fields();

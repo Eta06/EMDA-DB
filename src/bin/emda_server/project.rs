@@ -1792,18 +1792,18 @@ fn execute_data(store: &Store, op: Operation, deadline: Instant) -> Result<Value
         }
         Operation::KvPut { key, value_hex } => {
             let value = protocol::from_hex(&value_hex).ok_or(Failure::InvalidOperation)?;
-            store.write_batch_detailed_until(
-                &[BatchOperation::Put {
+            store.write_point_detailed_until(
+                BatchOperation::Put {
                     key: &key_bytes(&key)?,
                     value: &value,
-                }],
+                },
                 deadline,
             )
         }
-        Operation::KvDelete { key } => store.write_batch_detailed_until(
-            &[BatchOperation::Delete {
+        Operation::KvDelete { key } => store.write_point_detailed_until(
+            BatchOperation::Delete {
                 key: &key_bytes(&key)?,
-            }],
+            },
             deadline,
         ),
         operation => {

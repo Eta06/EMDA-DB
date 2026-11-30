@@ -695,26 +695,45 @@ impl Store {
 
     /// Replaces the value at `key`; synchronization completes before success.
     pub fn put(&self, key: &[u8], value: &[u8]) -> io::Result<()> {
-        self.append(Operation::Put, key, value, None)
+        self.append(Operation::Put, key, value, None, None)
     }
 
     /// Replaces a key with structured rejection or uncertain-outcome errors.
     /// See [`crate::MutationFailure`] for retry and prior-failure limitations.
     pub fn put_detailed(&self, key: &[u8], value: &[u8]) -> Result<(), crate::MutationFailure> {
         crate::transaction_outcome::mutation(|tracker| {
-            self.append(Operation::Put, key, value, Some(tracker))
+            self.append(Operation::Put, key, value, Some(tracker), None)
         })
     }
 
     /// Deletes a key. Deleting an absent key is valid and is persisted.
     pub fn delete(&self, key: &[u8]) -> io::Result<()> {
-        self.append(Operation::Delete, key, &[], None)
+        self.append(Operation::Delete, key, &[], None, None)
     }
 
     /// Deletes a key with structured rejection or uncertain-outcome errors.
     pub fn delete_detailed(&self, key: &[u8]) -> Result<(), crate::MutationFailure> {
         crate::transaction_outcome::mutation(|tracker| {
-            self.append(Operation::Delete, key, &[], Some(tracker))
+            self.append(Operation::Delete, key, &[], Some(tracker), None)
+        })
+    }
+
+    /// Writes a single-key record to a witnessed store. An expired deadline
+    /// prevents queue submission. A submitted write awaits its durable outcome.
+    pub fn write_point_detailed_until(
+        &self,
+        operation: crate::BatchOperation<'_>,
+        deadline: std::time::Instant,
+    ) -> Result<(), crate::MutationFailure> {
+        crate::transaction_outcome::mutation(|tracker| {
+            if self.log.is_legacy() {
+                return Err(io::Error::new(
+                    io::ErrorKind::Unsupported,
+                    "point write requires a witnessed store; upgrade the legacy store first",
+                ));
+            }
+            let (operation, key, value) = operation.fields();
+            self.append(operation, key, value, Some(tracker), Some(deadline))
         })
     }
 
@@ -796,7 +815,7 @@ impl Store {
         // writer, including another compare-exchange of this key, still waits
         // for its acknowledgement.
         let mut shared = None;
-        self.commit_with_log_quota_then(operation, key, value, tracker, || {
+        self.commit_with_log_quota_then(operation, key, value, tracker, None, || {
             shared = Some(writer.downgrade());
         })?;
         drop(shared);
@@ -844,9 +863,16 @@ impl Store {
         })?;
         // As for compare-exchange: shared access once queued.
         let mut shared = None;
-        self.commit_with_log_quota_then(Operation::Put, key, &next.to_le_bytes(), tracker, || {
-            shared = Some(writer.downgrade());
-        })?;
+        self.commit_with_log_quota_then(
+            Operation::Put,
+            key,
+            &next.to_le_bytes(),
+            tracker,
+            None,
+            || {
+                shared = Some(writer.downgrade());
+            },
+        )?;
         drop(shared);
         Ok(next)
     }
@@ -1358,14 +1384,15 @@ impl Store {
         key: &[u8],
         value: &[u8],
         tracker: Option<&crate::transaction_outcome::Tracker>,
+        deadline: Option<std::time::Instant>,
     ) -> io::Result<()> {
         record::validate(operation, key, value)?;
         let _admission = self.direct_writes.acquire()?;
-        let _writer = self
-            .writes
-            .read()
-            .map_err(|_| io::Error::other("write barrier poisoned"))?;
-        self.commit_with_log_quota_then(operation, key, value, tracker, || {})
+        let _writer = crate::cancellation::read_lock(&self.writes, deadline, None, || {
+            io::Error::other("write barrier poisoned")
+        })
+        .map_err(TimedTransactionError::into_io)?;
+        self.commit_with_log_quota_then(operation, key, value, tracker, deadline, || {})
     }
 
     fn commit_with_log_quota_then(
@@ -1374,12 +1401,17 @@ impl Store {
         key: &[u8],
         value: &[u8],
         tracker: Option<&crate::transaction_outcome::Tracker>,
+        deadline: Option<std::time::Instant>,
         after_enqueue: impl FnOnce(),
     ) -> io::Result<()> {
         let Some(quota) = &self.log_quota else {
-            return self
-                .commits
-                .commit_then(self, (operation, key, value), tracker, after_enqueue);
+            return self.commits.commit_then(
+                self,
+                (operation, key, value),
+                tracker,
+                deadline,
+                after_enqueue,
+            );
         };
         if self.commits.failed() {
             return Err(uncertain_error());
@@ -1395,8 +1427,13 @@ impl Store {
         // A coordinator error after append poisons the store. Before-append
         // errors release the reservation; uncertain outcomes cannot be retried
         // on this open instance and are re-counted from the log after reopen.
-        self.commits
-            .commit_then(self, (operation, key, value), tracker, after_enqueue)?;
+        self.commits.commit_then(
+            self,
+            (operation, key, value),
+            tracker,
+            deadline,
+            after_enqueue,
+        )?;
         reservation.committed();
         Ok(())
     }
