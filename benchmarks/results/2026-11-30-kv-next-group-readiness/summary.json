@@ -1,0 +1,199 @@
+{
+  "raw_sha256": "b0ace8ac04af3c94d6ac32c3be0d9eeff91478d8d07578e934a05e36747b7091",
+  "cells": {
+    "3": {
+      "totals": {
+        "groups": 5008,
+        "any_begun_before_previous_sync_end": 13,
+        "all_begun_before_previous_sync_end": 0,
+        "requests_begun_before_previous_sync_end": 20,
+        "any_admitted_before_previous_sync_end": 13,
+        "all_admitted_before_previous_sync_end": 0,
+        "requests_admitted_before_previous_sync_end": 20,
+        "requests_excluding_first_group": 14995,
+        "traced_requests_including_first_group": 15000
+      },
+      "per_round": [
+        {
+          "round": 1,
+          "groups": 1001,
+          "any_begun_before_previous_sync_end": 3,
+          "all_begun_before_previous_sync_end": 0,
+          "requests_begun_before_previous_sync_end": 4,
+          "any_admitted_before_previous_sync_end": 3,
+          "all_admitted_before_previous_sync_end": 0,
+          "requests_admitted_before_previous_sync_end": 4,
+          "requests_excluding_first_group": 2999,
+          "traced_requests_including_first_group": 3000
+        },
+        {
+          "round": 2,
+          "groups": 1001,
+          "any_begun_before_previous_sync_end": 4,
+          "all_begun_before_previous_sync_end": 0,
+          "requests_begun_before_previous_sync_end": 5,
+          "any_admitted_before_previous_sync_end": 4,
+          "all_admitted_before_previous_sync_end": 0,
+          "requests_admitted_before_previous_sync_end": 5,
+          "requests_excluding_first_group": 2999,
+          "traced_requests_including_first_group": 3000
+        },
+        {
+          "round": 3,
+          "groups": 1000,
+          "any_begun_before_previous_sync_end": 1,
+          "all_begun_before_previous_sync_end": 0,
+          "requests_begun_before_previous_sync_end": 2,
+          "any_admitted_before_previous_sync_end": 1,
+          "all_admitted_before_previous_sync_end": 0,
+          "requests_admitted_before_previous_sync_end": 2,
+          "requests_excluding_first_group": 2999,
+          "traced_requests_including_first_group": 3000
+        },
+        {
+          "round": 4,
+          "groups": 1006,
+          "any_begun_before_previous_sync_end": 4,
+          "all_begun_before_previous_sync_end": 0,
+          "requests_begun_before_previous_sync_end": 7,
+          "any_admitted_before_previous_sync_end": 4,
+          "all_admitted_before_previous_sync_end": 0,
+          "requests_admitted_before_previous_sync_end": 7,
+          "requests_excluding_first_group": 2999,
+          "traced_requests_including_first_group": 3000
+        },
+        {
+          "round": 5,
+          "groups": 1000,
+          "any_begun_before_previous_sync_end": 1,
+          "all_begun_before_previous_sync_end": 0,
+          "requests_begun_before_previous_sync_end": 2,
+          "any_admitted_before_previous_sync_end": 1,
+          "all_admitted_before_previous_sync_end": 0,
+          "requests_admitted_before_previous_sync_end": 2,
+          "requests_excluding_first_group": 2999,
+          "traced_requests_including_first_group": 3000
+        }
+      ],
+      "p50_p95_p99": {
+        "earliest_begun_relative_to_previous_sync_end_us": [
+          6.167,
+          22.815,
+          31.167
+        ],
+        "latest_begun_relative_to_previous_sync_end_us": [
+          12.055,
+          38.426,
+          48.611
+        ],
+        "earliest_admitted_relative_to_previous_sync_end_us": [
+          6.981,
+          25.259,
+          33.833
+        ],
+        "latest_admitted_relative_to_previous_sync_end_us": [
+          12.648,
+          39.629,
+          49.888
+        ]
+      }
+    },
+    "16": {
+      "totals": {
+        "groups": 5057,
+        "any_begun_before_previous_sync_end": 199,
+        "all_begun_before_previous_sync_end": 0,
+        "requests_begun_before_previous_sync_end": 772,
+        "any_admitted_before_previous_sync_end": 199,
+        "all_admitted_before_previous_sync_end": 0,
+        "requests_admitted_before_previous_sync_end": 772,
+        "requests_excluding_first_group": 79995,
+        "traced_requests_including_first_group": 80000
+      },
+      "per_round": [
+        {
+          "round": 1,
+          "groups": 1002,
+          "any_begun_before_previous_sync_end": 4,
+          "all_begun_before_previous_sync_end": 0,
+          "requests_begun_before_previous_sync_end": 33,
+          "any_admitted_before_previous_sync_end": 4,
+          "all_admitted_before_previous_sync_end": 0,
+          "requests_admitted_before_previous_sync_end": 33,
+          "requests_excluding_first_group": 15999,
+          "traced_requests_including_first_group": 16000
+        },
+        {
+          "round": 2,
+          "groups": 1003,
+          "any_begun_before_previous_sync_end": 8,
+          "all_begun_before_previous_sync_end": 0,
+          "requests_begun_before_previous_sync_end": 36,
+          "any_admitted_before_previous_sync_end": 8,
+          "all_admitted_before_previous_sync_end": 0,
+          "requests_admitted_before_previous_sync_end": 36,
+          "requests_excluding_first_group": 15999,
+          "traced_requests_including_first_group": 16000
+        },
+        {
+          "round": 3,
+          "groups": 1045,
+          "any_begun_before_previous_sync_end": 172,
+          "all_begun_before_previous_sync_end": 0,
+          "requests_begun_before_previous_sync_end": 626,
+          "any_admitted_before_previous_sync_end": 172,
+          "all_admitted_before_previous_sync_end": 0,
+          "requests_admitted_before_previous_sync_end": 626,
+          "requests_excluding_first_group": 15999,
+          "traced_requests_including_first_group": 16000
+        },
+        {
+          "round": 4,
+          "groups": 1005,
+          "any_begun_before_previous_sync_end": 10,
+          "all_begun_before_previous_sync_end": 0,
+          "requests_begun_before_previous_sync_end": 56,
+          "any_admitted_before_previous_sync_end": 10,
+          "all_admitted_before_previous_sync_end": 0,
+          "requests_admitted_before_previous_sync_end": 56,
+          "requests_excluding_first_group": 15999,
+          "traced_requests_including_first_group": 16000
+        },
+        {
+          "round": 5,
+          "groups": 1002,
+          "any_begun_before_previous_sync_end": 5,
+          "all_begun_before_previous_sync_end": 0,
+          "requests_begun_before_previous_sync_end": 21,
+          "any_admitted_before_previous_sync_end": 5,
+          "all_admitted_before_previous_sync_end": 0,
+          "requests_admitted_before_previous_sync_end": 21,
+          "requests_excluding_first_group": 15999,
+          "traced_requests_including_first_group": 16000
+        }
+      ],
+      "p50_p95_p99": {
+        "earliest_begun_relative_to_previous_sync_end_us": [
+          16.482,
+          36.482,
+          62.871
+        ],
+        "latest_begun_relative_to_previous_sync_end_us": [
+          64.778,
+          138.111,
+          191.277
+        ],
+        "earliest_admitted_relative_to_previous_sync_end_us": [
+          33.703,
+          71.352,
+          150.814
+        ],
+        "latest_admitted_relative_to_previous_sync_end_us": [
+          69.834,
+          157.221,
+          232.259
+        ]
+      }
+    }
+  }
+}
