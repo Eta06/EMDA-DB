@@ -373,6 +373,11 @@ cut preallocated batch peak RAM from 624 to 564 MiB on Pi 5 and
 on Atlas. In Pi single-key writes, SQLite led the three- and
 sixteen-client medians in all seven rounds.
 
+An [inline short-key experiment](benchmarks/results/2026-11-30-kv-current-inline-index/README.md)
+cut the 4,096,000-key Atlas preallocated peak from 646 to 345 MiB
+and raised batch throughput 2.8%. The sixteen-client mixed workload
+took 2.5% longer.
+
 The [full performance record](docs/PERFORMANCE.md) includes the benchmark
 index, historical comparisons, and additional write, recovery, and
 replication measurements. MySQL and MariaDB are still unmeasured.
