@@ -377,6 +377,12 @@ The filesystem barrier raised the sixteen-client pooled write p50
 from 590 to 1,100 µs and lost all paired completion windows against
 parallel file sync. All 285,000 reopened pairs matched.
 
+A [native Pi writeback probe](../benchmarks/results/2026-11-30-kv-pi-predrain/README.md)
+used both independent file syncs. Asynchronous hints lowered
+the paired sixteen-record median by 9.94 µs and raised pooled
+p99. Waiting for earlier writeback raised the paired median.
+The probe verified 136,800 records and 36 final markers.
+
 A [21-round repeat and scale trial](../benchmarks/results/2026-11-30-kv-one-inode-repeat-scale/README.md)
 measured a 3.43 µs paired three-client median advantage over SQLite
 and thirteen paired wins. At 4,096,000 batch keys the prototype ran
