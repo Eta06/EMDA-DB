@@ -356,13 +356,11 @@ reusing encoded child offsets raised throughput from 668,588 to 691,550
 keys/s at 2,048,000 keys. Every paired batch median and completion window
 improved. The single-key write median targets remain separate.
 
-The [latest pinned Pi single-key match](benchmarks/results/2026-11-30-kv-current-inline-index/README.md#raspberry-pi-5-single-key-latency)
-verified 700,000 reopened pairs. Current EMDA completed every
-paired workload ahead of SQLite, LMDB and Redis TCP. It led the
-single-client write median against all three in every round.
-SQLite led the three- and sixteen-client medians in all seven
-rounds. The [earlier five-round result](benchmarks/results/2026-11-30-kv-published-batch-matched/README.md)
-had three three-client wins for EMDA.
+The [latest pinned Pi single-key match](benchmarks/results/2026-11-30-kv-recovery-pinned/README.md#single-key-comparison)
+verified 700,000 reopened pairs. Current EMDA led all paired
+completion measurements and all single-client write medians.
+SQLite led six of seven three-client medians and all seven
+sixteen-client medians.
 
 At 4,096,000 keys the [current Pi batch matrix](benchmarks/results/2026-11-30-kv-recovery-pinned/README.md)
 measured 683,392 keys/s and 702 MiB peak RAM for EMDA. EMDA led
