@@ -79,8 +79,7 @@ verification fell from 4.535 to 4.006 s. Against current
 EMDA it led all three paired write p50, p99, completion,
 CPU and RSS measurements. It led every competitor completion
 and p99 comparison. SQLite led every paired batch median.
-The candidate remains experimental while the pinned single-key
-and permuted-key matches run.
+The candidate is an experimental build.
 
 | Clients | Engine | Write p50 / p95 / p99 (ms) | Window (s) | Keys/s | CPU (s) | Peak RSS (MiB) | Redis server CPU (s) / RSS (MiB) |
 | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -149,3 +148,68 @@ Write latency percentiles pool request samples across rotations.
 CPU and peak RSS include setup and reopen verification.
 [Verified mixed-width and permuted-key measurements](atlas-key-layout-summary.json) ·
 [Exact cases, key generator, build log and verifier](raw-atlas-key-layout.tar.gz).
+
+## Pinned single-key comparison on Pi 5
+
+Seven rotated rounds at one, three and sixteen clients used
+1,000 durable writes per client with immediate readback.
+SQLite hit the 15-second busy timeout twice in the same
+sixteen-client case. The runner preserved the original
+86-case prefix and completed the matrix with unchanged
+binaries, settings and rotation. All **105 cases verified
+700,000 exact pairs** after reopen or Redis restart.
+
+The candidate led every paired completion against SQLite,
+LMDB and Redis and every one-client paired write median.
+SQLite led four of seven three-client paired medians and
+all seven sixteen-client medians. Candidate write p50
+trailed SQLite by a paired median 7.08 µs at three clients
+and 84.91 µs at sixteen.
+
+Against current EMDA, the candidate reduced peak RSS in
+every pair at all three client counts. At sixteen clients,
+median peak RSS fell from 9.08 to 7.16 MiB. Pooled p99 fell
+from 2.416 to 1.817 ms, while paired p99 improved in only
+one of seven rounds and its median paired change was
++212.07 µs. The sixteen-client median completion window
+increased from 0.564 to 0.577 s. The two concurrent
+single-key p50 targets remain open.
+
+| Clients | Engine | Write p50 / p95 / p99 (ms) | Window (s) | Keys/s | CPU (s) | Peak RSS (MiB) | Redis server CPU (s) / RSS (MiB) |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | EMDA control | 0.479 / 0.521 / 0.583 | 0.484 | 2,067 | 0.040 | 3.06 | — |
+| 1 | SQLite | 1.121 / 1.308 / 1.677 | 1.018 | 982 | 0.041 | 4.38 | — |
+| 1 | LMDB | 0.998 / 1.031 / 1.732 | 1.024 | 977 | 0.116 | 18.14 | — |
+| 1 | Redis TCP client | 1.199 / 1.590 / 4.396 | 1.377 | 726 | 0.607 | 31.69 | 0.087 / 25.08 |
+| 1 | EMDA candidate | 0.481 / 0.505 / 0.790 | 0.490 | 2,039 | 0.039 | 2.97 | — |
+| 3 | SQLite | 0.492 / 1.218 / 1.489 | 2.294 | 1,308 | 0.132 | 5.06 | — |
+| 3 | LMDB | 3.039 / 5.518 / 8.560 | 3.201 | 937 | 0.335 | 18.83 | — |
+| 3 | Redis TCP client | 2.122 / 2.983 / 6.844 | 3.413 | 879 | 1.140 | 33.00 | 0.248 / 25.39 |
+| 3 | EMDA candidate | 0.496 / 0.525 / 0.628 | 0.511 | 5,868 | 0.067 | 3.50 | — |
+| 3 | EMDA control | 0.491 / 0.580 / 0.994 | 0.515 | 5,829 | 0.066 | 3.86 | — |
+| 16 | LMDB | 16.508 / 40.792 / 111.674 | 17.015 | 940 | 1.487 | 25.30 | — |
+| 16 | Redis TCP client | 2.682 / 12.888 / 23.933 | 5.742 | 2,787 | 5.044 | 41.81 | 0.741 / 27.23 |
+| 16 | EMDA candidate | 0.560 / 0.784 / 1.817 | 0.577 | 27,729 | 0.191 | 7.16 | — |
+| 16 | EMDA control | 0.558 / 2.050 / 2.416 | 0.564 | 28,363 | 0.197 | 9.08 | — |
+| 16 | SQLite | 0.465 / 1.159 / 1.443 | 10.113 | 1,582 | 0.625 | 10.12 | — |
+
+| Clients | Opponent | Write median wins | Write p99 wins | Completion wins | Paired p50 delta (µs) | Paired completion delta (ms) |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | SQLite | 7/7 | 7/7 | 7/7 | -634.52 | -527.94 |
+| 1 | LMDB | 7/7 | 7/7 | 7/7 | -521.29 | -537.83 |
+| 1 | Redis TCP client | 7/7 | 7/7 | 7/7 | -723.82 | -890.92 |
+| 3 | SQLite | 3/7 | 6/7 | 7/7 | +7.08 | -1,775.40 |
+| 3 | LMDB | 7/7 | 7/7 | 7/7 | -2,533.42 | -2,713.09 |
+| 3 | Redis TCP client | 7/7 | 7/7 | 7/7 | -1,632.26 | -2,897.04 |
+| 16 | SQLite | 0/7 | 5/7 | 7/7 | +84.91 | -9,511.34 |
+| 16 | LMDB | 7/7 | 7/7 | 7/7 | -15,881.05 | -16,399.80 |
+| 16 | Redis TCP client | 7/7 | 7/7 | 7/7 | -2,046.38 | -5,126.69 |
+
+Write percentiles pool samples across rounds. Paired wins
+and deltas compare each original rotation's engine results.
+Embedded and client CPU and peak RSS include setup through
+verification. Redis server CPU covers the write interval.
+
+[Verified single-key measurements](pi-mixed-summary.json) ·
+[Paired differences versus current EMDA](pi-mixed-paired.json) ·
+[Exact cases, prefix chain and retry logs](raw-pi-mixed.tar.gz).

@@ -386,6 +386,9 @@ Atlas's sequential-key three-client write median rose. With 4,096,000
 permuted keys on Atlas, throughput rose 59.9% with 8-byte keys
 and 9.5% with mixed 8- and 16-byte keys. Peak RAM fell 45.2%
 and 37.5%, respectively.
+In the Pi single-key match, the candidate led every paired
+completion. SQLite led the paired write median by 7.08 µs
+at three clients and 84.91 µs at sixteen.
 
 In an [8,192,000-key RyzenServer match](benchmarks/results/2026-11-30-kv-ryzen-matched-scale/README.md)
 the current engine reached 1.03 million keys/s and led all paired
