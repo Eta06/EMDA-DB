@@ -68,7 +68,7 @@ impl TimedTransactionError {
     }
 }
 
-fn check_deadline(deadline: Option<Instant>) -> Result<(), TimedTransactionError> {
+pub(super) fn check_deadline(deadline: Option<Instant>) -> Result<(), TimedTransactionError> {
     if deadline.is_some_and(|deadline| Instant::now() >= deadline) {
         Err(TimedTransactionError::DeadlineExceeded)
     } else {

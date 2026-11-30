@@ -14,7 +14,7 @@ impl Store {
     /// records, which older software cannot read. This is a blind atomic write,
     /// not a read-modify-write transaction or snapshot isolation.
     pub fn write_batch(&self, operations: &[BatchOperation<'_>]) -> io::Result<()> {
-        self.write_batch_tracked(operations, None)
+        self.write_batch_tracked(operations, None, None)
     }
 
     /// Applies a blind atomic batch with structured mutation failures.
@@ -23,23 +23,38 @@ impl Store {
         operations: &[BatchOperation<'_>],
     ) -> Result<(), crate::MutationFailure> {
         crate::transaction_outcome::mutation(|tracker| {
-            self.write_batch_tracked(operations, Some(tracker))
+            self.write_batch_tracked(operations, None, Some(tracker))
+        })
+    }
+
+    /// Applies a blind atomic batch with a deadline for queue submission.
+    /// Once submitted, the batch still waits for its durable outcome.
+    pub fn write_batch_detailed_until(
+        &self,
+        operations: &[BatchOperation<'_>],
+        deadline: std::time::Instant,
+    ) -> Result<(), crate::MutationFailure> {
+        crate::transaction_outcome::mutation(|tracker| {
+            self.write_batch_tracked(operations, Some(deadline), Some(tracker))
         })
     }
 
     fn write_batch_tracked(
         &self,
         operations: &[BatchOperation<'_>],
+        deadline: Option<std::time::Instant>,
         tracker: Option<&crate::transaction_outcome::Tracker>,
     ) -> io::Result<()> {
         let _admission = self.direct_writes.acquire()?;
-        let _writer = self
-            .writes
-            .read()
-            .map_err(|_| io::Error::other("write barrier poisoned"))?;
+        let _writer = crate::cancellation::read_lock(&self.writes, deadline, None, || {
+            io::Error::other("write barrier poisoned")
+        })
+        .map_err(TimedTransactionError::into_io)?;
         let batch = BatchLayout::new(operations)?;
-        self.write_batch_locked(batch, tracker, |_| Ok(()))
-            .map_err(TimedTransactionError::into_io)
+        self.write_batch_locked(batch, tracker, |_| {
+            super::transaction::check_deadline(deadline)
+        })
+        .map_err(TimedTransactionError::into_io)
     }
 
     // Caller holds the shared writer barrier through durable publication.

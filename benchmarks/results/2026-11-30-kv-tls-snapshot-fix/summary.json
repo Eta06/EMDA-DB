@@ -1,0 +1,26 @@
+{
+  "mode": "emda",
+  "clients": 16,
+  "requests_per_client": 1000,
+  "verified_after_restart": 16000,
+  "server_cpu_seconds": 49.58,
+  "server_peak_rss_kib": 10704,
+  "wall_ns": 28669340077,
+  "client_cpu_seconds": 39.07845482,
+  "client_peak_rss_kib": 43868,
+  "writes_p50_p95_p99_us": [
+    16043.512,
+    27561.309,
+    33751.684
+  ],
+  "reads_p50_p95_p99_us": [
+    11057.11,
+    20357.595,
+    25272.172
+  ],
+  "keys_per_second": 558.0874884816764,
+  "raw_sha256": "7e0043c37d1feedf36e257d06cadc4acc7c6bbd55b78e3495a59c1ce627a1e9f",
+  "binary_sha256": "c9459cfb57fbeac36fbb006359731ebbf9cde5eb12e77c495463cc513a6cea3e",
+  "test_count": 34,
+  "sdk_test_count": 3
+}

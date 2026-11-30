@@ -2,9 +2,9 @@ use super::protocol::{self, Failure, Operation, Request};
 use database_engine::kv_shard::{self, KvShard};
 use database_engine::sql::{SqlQueryAccess, SqlStatementKind, SqlStore};
 use database_engine::{
-    DocumentDatabase, DocumentTransaction, DocumentTransactionMode, SqlDatabase, SqlError,
-    SqlLimits, SqlStatement, Store, StoreRecoveryLimits, TransactionFailure,
-    is_transaction_conflict,
+    BatchOperation, DocumentDatabase, DocumentTransaction, DocumentTransactionMode,
+    MutationFailure, SqlDatabase, SqlError, SqlLimits, SqlStatement, Store, StoreRecoveryLimits,
+    TransactionFailure, is_transaction_conflict,
 };
 use parking_lot::{Condvar, Mutex, RwLock};
 use serde::{Deserialize, Serialize};
@@ -1629,14 +1629,7 @@ impl Project {
             None
         };
         let lease = self.storage.lease(deadline)?;
-        let db = DocumentDatabase::new(&lease.stores.data);
-        db.transaction_detailed(
-            DocumentTransactionMode::ReadSet,
-            Some(deadline),
-            None,
-            |tx| execute_data(tx, request.operation),
-        )
-        .map_err(transaction_failure)
+        execute_data(&lease.stores.data, request.operation, deadline)
     }
 
     fn status(&self) -> Value {
@@ -1781,21 +1774,61 @@ impl Project {
     }
 }
 
-fn execute_data(tx: &mut DocumentTransaction<'_, '_>, op: Operation) -> io::Result<Value> {
-    Ok(match op {
-        Operation::KvGet { key } => tx
-            .get_raw(&kv_key(&key)?)?
-            .map_or(Value::Null, |value| protocol::hex(&value).into()),
+fn execute_data(store: &Store, op: Operation, deadline: Instant) -> Result<Value, Failure> {
+    if Instant::now() >= deadline {
+        return Err(Failure::Timeout);
+    }
+    let key_bytes = |key: &str| kv_key(key).map_err(|error| io_failure(&error));
+    let mutation = match op {
+        Operation::KvGet { key } => {
+            let value = store
+                .get(&key_bytes(&key)?)
+                .map_err(|error| io_failure(&error))?
+                .map_or(Value::Null, |value| protocol::hex(&value).into());
+            if Instant::now() >= deadline {
+                return Err(Failure::Timeout);
+            }
+            return Ok(value);
+        }
         Operation::KvPut { key, value_hex } => {
-            let value =
-                protocol::from_hex(&value_hex).ok_or_else(|| config_error("invalid hex value"))?;
-            tx.put_raw(&kv_key(&key)?, &value)?;
-            Value::Null
+            let value = protocol::from_hex(&value_hex).ok_or(Failure::InvalidOperation)?;
+            store.write_batch_detailed_until(
+                &[BatchOperation::Put {
+                    key: &key_bytes(&key)?,
+                    value: &value,
+                }],
+                deadline,
+            )
         }
-        Operation::KvDelete { key } => {
-            tx.delete_raw(&kv_key(&key)?)?;
-            Value::Null
+        Operation::KvDelete { key } => store.write_batch_detailed_until(
+            &[BatchOperation::Delete {
+                key: &key_bytes(&key)?,
+            }],
+            deadline,
+        ),
+        operation => {
+            let db = DocumentDatabase::new(store);
+            return db
+                .transaction_detailed(
+                    DocumentTransactionMode::ReadSet,
+                    Some(deadline),
+                    None,
+                    |tx| execute_document(tx, operation),
+                )
+                .map_err(transaction_failure);
         }
+    };
+    mutation
+        .map(|()| Value::Null)
+        .map_err(|failure| match failure {
+            MutationFailure::Rejected(error) => io_failure(&error),
+            MutationFailure::OutcomeUnknown(_) => Failure::OutcomeUnknown,
+            _ => Failure::Internal,
+        })
+}
+
+fn execute_document(tx: &mut DocumentTransaction<'_, '_>, op: Operation) -> io::Result<Value> {
+    Ok(match op {
         Operation::DocumentCreate { collection, schema } => {
             tx.create_collection(&collection, schema)?;
             Value::Null
@@ -1820,7 +1853,10 @@ fn execute_data(tx: &mut DocumentTransaction<'_, '_>, op: Operation) -> io::Resu
             Value::Null
         }
         Operation::DocumentDelete { collection, id } => json!(tx.delete(&collection, &id)?),
-        Operation::Sql { .. }
+        Operation::KvGet { .. }
+        | Operation::KvPut { .. }
+        | Operation::KvDelete { .. }
+        | Operation::Sql { .. }
         | Operation::SqlRead { .. }
         | Operation::ProjectStatus
         | Operation::ProjectUsage => {
@@ -1893,6 +1929,45 @@ fn io_failure(error: &io::Error) -> Failure {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn point_kv_works_when_full_index_snapshots_are_unavailable() {
+        let directory = tempfile::tempdir().unwrap();
+        let store = Store::open(directory.path()).unwrap();
+        store.set_snapshot_budget_limits(0, 0, 0).unwrap();
+        assert!(store.snapshot(1, 16).is_err());
+
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let put = |key: &str| Operation::KvPut {
+            key: key.into(),
+            value_hex: "37".into(),
+        };
+        let get = |key: &str| Operation::KvGet { key: key.into() };
+        assert_eq!(execute_data(&store, put("x"), deadline), Ok(Value::Null));
+        assert_eq!(execute_data(&store, get("x"), deadline), Ok(json!("37")));
+        assert_eq!(
+            execute_data(&store, put("expired"), Instant::now()),
+            Err(Failure::Timeout)
+        );
+        assert_eq!(
+            execute_data(&store, get("expired"), deadline),
+            Ok(Value::Null)
+        );
+        assert_eq!(
+            execute_data(&store, Operation::KvDelete { key: "x".into() }, deadline),
+            Ok(Value::Null)
+        );
+        assert_eq!(
+            execute_data(&store, put("durable"), deadline),
+            Ok(Value::Null)
+        );
+        drop(store);
+
+        let store = Store::open(directory.path()).unwrap();
+        assert_eq!(store.get(b"Kx").unwrap(), None);
+        assert_eq!(store.get(b"Kexpired").unwrap(), None);
+        assert_eq!(store.get(b"Kdurable").unwrap(), Some(vec![b'7']));
+    }
 
     #[test]
     fn rate_budget_refills_without_rounding_and_caps_accumulated_credit() {
