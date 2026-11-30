@@ -349,6 +349,13 @@ pooled sixteen-client write p99 and won that metric in five of
 nine paired rounds. It did not establish a write median advantage
 against the inline control.
 
+The [matched Atlas comparison](../benchmarks/results/2026-11-30-kv-one-inode-atlas/README.md)
+verified another 500,000 exact pairs. The one-inode candidate
+led all three competitors on single-client write p50 and completion
+in every round. Against SQLite it won three of five three-client
+write medians and none of five at sixteen. Embedded engines ran on
+CPUs 0–1. The Redis server used CPUs 2–3 and local TCP.
+
 The [preallocated block replay](../benchmarks/results/2026-11-29-kv-preallocated-block-replay/README.md)
 reopened exact records at the acknowledged cuts. A separate interrupted
 parallel-sync cut persisted the boundary ahead of the next log record.

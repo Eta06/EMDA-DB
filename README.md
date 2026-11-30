@@ -332,6 +332,11 @@ prototype reached 667,836 keys/s versus 324,006 for SQLite.
 SQLite retained lower batch p50 and peak RAM. The new layout is
 experimental and its physical power-cut qualification remains open.
 
+A [matched x86 Atlas run](benchmarks/results/2026-11-30-kv-one-inode-atlas/README.md)
+verified 500,000 reopened pairs and repeated the single-client wins
+against the three pinned competitors. SQLite retained its sixteen-client
+write-median lead. See the report for embedded and TCP conditions.
+
 The [full performance record](docs/PERFORMANCE.md) includes the benchmark
 index, historical comparisons, and additional write, recovery, and
 replication measurements. MySQL and MariaDB are still unmeasured.
