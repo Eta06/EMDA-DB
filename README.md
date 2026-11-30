@@ -430,6 +430,12 @@ EMDA led completion and batch write p99 in every paired run against
 SQLite, LMDB, and Redis TCP. SQLite led every paired batch median.
 All 15 cases verified 61,440,000 pairs after reopening.
 
+The [Pi 5 sync diagnostic](benchmarks/results/2026-11-30-kv-pi-marker-and-poll/README.md)
+tested changes to the separate commit-boundary write and submission
+of the two file syncs. The existing parallel buffered path remains
+the benchmark configuration for the three- and sixteen-client
+single-key write median targets.
+
 In the separate [authenticated TLS service comparison](benchmarks/results/2026-11-30-kv-tls-session/README.md),
 sixteen clients reached 4,344 keys/s with a persistent EMDA session,
 2,546 with persistent Redis TLS, and 517 with one TLS connection per

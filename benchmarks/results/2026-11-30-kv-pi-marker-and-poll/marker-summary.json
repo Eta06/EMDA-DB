@@ -1,0 +1,450 @@
+{
+  "host": "pi",
+  "case_count": 128,
+  "exact_records": 729600,
+  "exact_markers": 128,
+  "raw_sha256": "4cf25048882f26d7902b84359a7dbd3bfc98ee275ac23533b0b3dbcb4b83b87a",
+  "binary_sha256": "9261edc546942e30018e04794103bb0bd85403912a20f22d160827aeb6d8a2f9",
+  "summary": [
+    {
+      "group": 3,
+      "mode": "small",
+      "records_per_second": 6375.265240253961,
+      "p50_p95_p99_ns": [
+        465352,
+        487260,
+        529148
+      ],
+      "cpu_us": 19459.5,
+      "rss_kib": 544.0,
+      "wall_ns": 282341194.0,
+      "flushes": 1202.0,
+      "write_sectors": 10564.0
+    },
+    {
+      "group": 3,
+      "mode": "small-dsync",
+      "records_per_second": 6378.326503238232,
+      "p50_p95_p99_ns": [
+        465926,
+        484481,
+        501685
+      ],
+      "cpu_us": 19289.5,
+      "rss_kib": 544.0,
+      "wall_ns": 282205685.0,
+      "flushes": 1202.0,
+      "write_sectors": 10552.0
+    },
+    {
+      "group": 3,
+      "mode": "buffered-page",
+      "records_per_second": 6363.311723862561,
+      "p50_p95_p99_ns": [
+        463186,
+        482963,
+        500592
+      ],
+      "cpu_us": 19866.0,
+      "rss_kib": 544.0,
+      "wall_ns": 282871573.5,
+      "flushes": 1202.0,
+      "write_sectors": 10552.0
+    },
+    {
+      "group": 3,
+      "mode": "direct-page",
+      "records_per_second": 3528.7920534676928,
+      "p50_p95_p99_ns": [
+        843056,
+        875944,
+        909370
+      ],
+      "cpu_us": 19282.5,
+      "rss_kib": 544.0,
+      "wall_ns": 510089564.0,
+      "flushes": 1202.0,
+      "write_sectors": 10552.0
+    },
+    {
+      "group": 3,
+      "mode": "buffered-dsync",
+      "records_per_second": 6418.133480560561,
+      "p50_p95_p99_ns": [
+        463963,
+        483815,
+        520370
+      ],
+      "cpu_us": 19857.0,
+      "rss_kib": 544.0,
+      "wall_ns": 280455370.0,
+      "flushes": 1202.0,
+      "write_sectors": 10560.0
+    },
+    {
+      "group": 3,
+      "mode": "direct-dsync",
+      "records_per_second": 3186.162668292426,
+      "p50_p95_p99_ns": [
+        924963,
+        1011111,
+        1032018
+      ],
+      "cpu_us": 17665.0,
+      "rss_kib": 544.0,
+      "wall_ns": 564942907.0,
+      "flushes": 602.0,
+      "write_sectors": 10552.0
+    },
+    {
+      "group": 3,
+      "mode": "sector-buffered-dsync",
+      "records_per_second": 6450.2559450808585,
+      "p50_p95_p99_ns": [
+        461093,
+        480333,
+        489389
+      ],
+      "cpu_us": 19387.5,
+      "rss_kib": 544.0,
+      "wall_ns": 279058694.0,
+      "flushes": 1202.0,
+      "write_sectors": 10560.0
+    },
+    {
+      "group": 3,
+      "mode": "sector-direct-dsync",
+      "records_per_second": 3203.5347546199696,
+      "p50_p95_p99_ns": [
+        918537,
+        1002908,
+        1016537
+      ],
+      "cpu_us": 16866.0,
+      "rss_kib": 544.0,
+      "wall_ns": 561879342.0,
+      "flushes": 602.0,
+      "write_sectors": 6352.0
+    },
+    {
+      "group": 16,
+      "mode": "small",
+      "records_per_second": 34011.62944411207,
+      "p50_p95_p99_ns": [
+        466685,
+        497463,
+        535074
+      ],
+      "cpu_us": 23258.5,
+      "rss_kib": 544.0,
+      "wall_ns": 282256397.5,
+      "flushes": 1202.0,
+      "write_sectors": 13688.0
+    },
+    {
+      "group": 16,
+      "mode": "small-dsync",
+      "records_per_second": 33983.09512702859,
+      "p50_p95_p99_ns": [
+        466667,
+        485704,
+        494870
+      ],
+      "cpu_us": 23094.0,
+      "rss_kib": 544.0,
+      "wall_ns": 282493397.5,
+      "flushes": 1202.0,
+      "write_sectors": 13680.0
+    },
+    {
+      "group": 16,
+      "mode": "buffered-page",
+      "records_per_second": 33790.74254104293,
+      "p50_p95_p99_ns": [
+        469814,
+        489259,
+        511389
+      ],
+      "cpu_us": 23659.5,
+      "rss_kib": 544.0,
+      "wall_ns": 284101481.0,
+      "flushes": 1202.0,
+      "write_sectors": 13680.0
+    },
+    {
+      "group": 16,
+      "mode": "direct-page",
+      "records_per_second": 18714.783547440384,
+      "p50_p95_p99_ns": [
+        848741,
+        895482,
+        963074
+      ],
+      "cpu_us": 23173.5,
+      "rss_kib": 544.0,
+      "wall_ns": 512963453.5,
+      "flushes": 1202.0,
+      "write_sectors": 13688.0
+    },
+    {
+      "group": 16,
+      "mode": "buffered-dsync",
+      "records_per_second": 33928.43693917575,
+      "p50_p95_p99_ns": [
+        468352,
+        486945,
+        494703
+      ],
+      "cpu_us": 23407.0,
+      "rss_kib": 544.0,
+      "wall_ns": 282948490.0,
+      "flushes": 1202.0,
+      "write_sectors": 13688.0
+    },
+    {
+      "group": 16,
+      "mode": "direct-dsync",
+      "records_per_second": 16829.52222798198,
+      "p50_p95_p99_ns": [
+        922908,
+        1014556,
+        1042000
+      ],
+      "cpu_us": 25388.0,
+      "rss_kib": 544.0,
+      "wall_ns": 570426175.5,
+      "flushes": 602.0,
+      "write_sectors": 13684.0
+    },
+    {
+      "group": 16,
+      "mode": "sector-buffered-dsync",
+      "records_per_second": 33555.20729638968,
+      "p50_p95_p99_ns": [
+        469407,
+        487185,
+        505926
+      ],
+      "cpu_us": 23243.0,
+      "rss_kib": 544.0,
+      "wall_ns": 286095684.5,
+      "flushes": 1202.0,
+      "write_sectors": 13688.0
+    },
+    {
+      "group": 16,
+      "mode": "sector-direct-dsync",
+      "records_per_second": 17035.745199127367,
+      "p50_p95_p99_ns": [
+        930759,
+        1010055,
+        1024296
+      ],
+      "cpu_us": 20345.5,
+      "rss_kib": 544.0,
+      "wall_ns": 563520990.0,
+      "flushes": 602.0,
+      "write_sectors": 9488.0
+    }
+  ],
+  "paired": [
+    {
+      "group": 3,
+      "mode": "small-dsync",
+      "reference": "small",
+      "p50_wins": 4,
+      "p50_delta_ns": 490.0,
+      "p99_wins": 6,
+      "completion_wins": 4
+    },
+    {
+      "group": 3,
+      "mode": "buffered-page",
+      "reference": "small",
+      "p50_wins": 6,
+      "p50_delta_ns": -1454.5,
+      "p99_wins": 5,
+      "completion_wins": 4
+    },
+    {
+      "group": 3,
+      "mode": "direct-page",
+      "reference": "buffered-page",
+      "p50_wins": 0,
+      "p50_delta_ns": 379083.5,
+      "p99_wins": 0,
+      "completion_wins": 0
+    },
+    {
+      "group": 3,
+      "mode": "buffered-dsync",
+      "reference": "buffered-page",
+      "p50_wins": 4,
+      "p50_delta_ns": 1213.0,
+      "p99_wins": 6,
+      "completion_wins": 7
+    },
+    {
+      "group": 3,
+      "mode": "buffered-dsync",
+      "reference": "small",
+      "p50_wins": 4,
+      "p50_delta_ns": -56.0,
+      "p99_wins": 5,
+      "completion_wins": 4
+    },
+    {
+      "group": 3,
+      "mode": "direct-dsync",
+      "reference": "buffered-dsync",
+      "p50_wins": 0,
+      "p50_delta_ns": 478648.0,
+      "p99_wins": 0,
+      "completion_wins": 0
+    },
+    {
+      "group": 3,
+      "mode": "direct-dsync",
+      "reference": "small",
+      "p50_wins": 0,
+      "p50_delta_ns": 478787.0,
+      "p99_wins": 0,
+      "completion_wins": 0
+    },
+    {
+      "group": 3,
+      "mode": "sector-buffered-dsync",
+      "reference": "small",
+      "p50_wins": 6,
+      "p50_delta_ns": -3176.0,
+      "p99_wins": 7,
+      "completion_wins": 6
+    },
+    {
+      "group": 3,
+      "mode": "sector-buffered-dsync",
+      "reference": "small-dsync",
+      "p50_wins": 6,
+      "p50_delta_ns": -5389.0,
+      "p99_wins": 7,
+      "completion_wins": 7
+    },
+    {
+      "group": 3,
+      "mode": "sector-direct-dsync",
+      "reference": "small",
+      "p50_wins": 0,
+      "p50_delta_ns": 451639.0,
+      "p99_wins": 0,
+      "completion_wins": 0
+    },
+    {
+      "group": 3,
+      "mode": "sector-direct-dsync",
+      "reference": "sector-buffered-dsync",
+      "p50_wins": 0,
+      "p50_delta_ns": 458870.0,
+      "p99_wins": 0,
+      "completion_wins": 0
+    },
+    {
+      "group": 16,
+      "mode": "small-dsync",
+      "reference": "small",
+      "p50_wins": 4,
+      "p50_delta_ns": -2528.0,
+      "p99_wins": 5,
+      "completion_wins": 6
+    },
+    {
+      "group": 16,
+      "mode": "buffered-page",
+      "reference": "small",
+      "p50_wins": 4,
+      "p50_delta_ns": 1380.0,
+      "p99_wins": 2,
+      "completion_wins": 3
+    },
+    {
+      "group": 16,
+      "mode": "direct-page",
+      "reference": "buffered-page",
+      "p50_wins": 0,
+      "p50_delta_ns": 374898.5,
+      "p99_wins": 0,
+      "completion_wins": 0
+    },
+    {
+      "group": 16,
+      "mode": "buffered-dsync",
+      "reference": "buffered-page",
+      "p50_wins": 5,
+      "p50_delta_ns": -833.5,
+      "p99_wins": 6,
+      "completion_wins": 4
+    },
+    {
+      "group": 16,
+      "mode": "buffered-dsync",
+      "reference": "small",
+      "p50_wins": 4,
+      "p50_delta_ns": 2528.0,
+      "p99_wins": 4,
+      "completion_wins": 3
+    },
+    {
+      "group": 16,
+      "mode": "direct-dsync",
+      "reference": "buffered-dsync",
+      "p50_wins": 0,
+      "p50_delta_ns": 480222.0,
+      "p99_wins": 0,
+      "completion_wins": 0
+    },
+    {
+      "group": 16,
+      "mode": "direct-dsync",
+      "reference": "small",
+      "p50_wins": 0,
+      "p50_delta_ns": 478963.5,
+      "p99_wins": 0,
+      "completion_wins": 0
+    },
+    {
+      "group": 16,
+      "mode": "sector-buffered-dsync",
+      "reference": "small",
+      "p50_wins": 3,
+      "p50_delta_ns": 574.0,
+      "p99_wins": 4,
+      "completion_wins": 3
+    },
+    {
+      "group": 16,
+      "mode": "sector-buffered-dsync",
+      "reference": "small-dsync",
+      "p50_wins": 3,
+      "p50_delta_ns": 2629.5,
+      "p99_wins": 2,
+      "completion_wins": 2
+    },
+    {
+      "group": 16,
+      "mode": "sector-direct-dsync",
+      "reference": "small",
+      "p50_wins": 0,
+      "p50_delta_ns": 464759.0,
+      "p99_wins": 0,
+      "completion_wins": 0
+    },
+    {
+      "group": 16,
+      "mode": "sector-direct-dsync",
+      "reference": "sector-buffered-dsync",
+      "p50_wins": 0,
+      "p50_delta_ns": 459629.0,
+      "p99_wins": 0,
+      "completion_wins": 0
+    }
+  ]
+}
