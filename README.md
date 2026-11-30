@@ -375,8 +375,8 @@ sixteen-client medians in all seven rounds.
 
 An [inline short-key experiment](benchmarks/results/2026-11-30-kv-current-inline-index/README.md)
 cut the 4,096,000-key Atlas preallocated peak from 646 to 345 MiB
-and raised batch throughput 2.8%. The sixteen-client mixed workload
-took 2.5% longer.
+and raised batch throughput 2.8%. On Pi 5, peak RAM fell from
+671 to 358 MiB and batch throughput fell 5.1%.
 
 In an [8,192,000-key RyzenServer match](benchmarks/results/2026-11-30-kv-ryzen-matched-scale/README.md)
 the current engine reached 1.03 million keys/s and led all paired

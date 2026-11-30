@@ -27,8 +27,7 @@ The preallocated mixed three-client workload finished in
 519.37 ms with inline versus 568.22 ms for control. At sixteen
 clients it took 836.11 versus 815.79 ms, while pooled write p50
 fell from 0.727 to 0.710 ms. Default Store three-client pooled
-p99 rose from 2.730 to 3.808 ms. These results keep inline storage
-experimental while the short and large matches run on Pi NVMe.
+p99 rose from 2.730 to 3.808 ms. Inline storage remains experimental.
 
 | Workload | Clients | Build | Write p50 / p95 / p99 (ms) | Read p50 / p95 / p99 (µs) | Wall (ms) | Keys/s | CPU (s) | Peak RSS (MiB) |
 | --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -87,3 +86,39 @@ experimental while the short and large matches run on Pi NVMe.
 CPU and peak RSS cover setup through exact reopen verification.
 [Verified summary](summary.json) ·
 [Raw matrix, analyzer and source patch](raw-results.tar.gz).
+
+## Raspberry Pi 5 scale
+
+A second test ran preallocated Store on Pi 5 NVMe ext4. The
+same current engine and the inline candidate were compared
+with embedded SQLite 3.54.1 WAL/FULL and LMDB 1.0.2 with data
+and metadata syncs. Redis 8.12.0 ran over loopback TCP with AOF
+and `appendfsync always`. Embedded engines and clients used
+CPUs 0–1. Redis server used CPUs 2–3. All **15 cases verified
+61,440,000 exact pairs** at 4,096,000 keys per case.
+
+Inline lowered the median peak RSS from 671.02 to 358.44 MiB,
+a 46.6% reduction, and used less RSS in each paired round.
+Throughput fell 5.1% from 680,795 to 645,883 keys/s. The
+candidate was slower than the current engine in all three
+paired completion and batch p50 comparisons. It completed every
+paired workload ahead of the pinned competing engines. SQLite
+led all three paired batch medians and one of three p99s.
+
+| Clients | Engine | Write p50 / p95 / p99 (ms) | Window (s) | Keys/s | CPU (s) | Peak RSS (MiB) | Redis server CPU (s) / RSS (MiB) |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 16 | EMDA control | 23.758 / 27.942 / 31.410 | 6.016 | 680,795 | 11.017 | 671.02 | — |
+| 16 | SQLite | 2.793 / 7.920 / 188.387 | 12.684 | 322,922 | 7.389 | 16.36 | — |
+| 16 | LMDB | 50.844 / 99.569 / 147.530 | 13.443 | 304,687 | 8.686 | 584.70 | — |
+| 16 | Redis TCP client | 55.104 / 98.191 / 120.739 | 14.982 | 273,389 | 28.428 | 51.70 | 10.289 / 521.12 |
+| 16 | EMDA candidate | 24.732 / 29.291 / 33.376 | 6.342 | 645,883 | 11.740 | 358.44 | — |
+
+| Clients | Opponent | Write median wins | Write p99 wins | Completion wins | Paired p50 delta (µs) | Paired completion delta (ms) |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 16 | SQLite | 0/3 | 2/3 | 3/3 | +21,902.82 | -6,342.45 |
+| 16 | LMDB | 3/3 | 3/3 | 3/3 | -26,364.82 | -7,101.59 |
+| 16 | Redis TCP client | 3/3 | 3/3 | 3/3 | -30,509.26 | -8,669.51 |
+
+[Pi scale summary](pi-scale-summary.json) ·
+[Paired differences versus current EMDA](pi-scale-paired.json) ·
+[Scale raw samples and runner](raw-pi-scale.tar.gz).
