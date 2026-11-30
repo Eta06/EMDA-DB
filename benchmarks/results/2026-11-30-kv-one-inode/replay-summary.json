@@ -1,0 +1,29 @@
+{
+  "exact_pairs": 321,
+  "cases": [
+    {
+      "stage": "before",
+      "cut": "ack-80",
+      "entry": "340@19562",
+      "verified": 80
+    },
+    {
+      "stage": "before",
+      "cut": "held-before",
+      "entry": "345@19573",
+      "verified": 80
+    },
+    {
+      "stage": "after",
+      "cut": "ack-80",
+      "entry": "340@19562",
+      "verified": 80
+    },
+    {
+      "stage": "after",
+      "cut": "held-after",
+      "entry": "348@19588",
+      "verified": 81
+    }
+  ]
+}

@@ -314,6 +314,14 @@ SQLite retained the three-client p50 lead in fourteen rounds. EMDA
 led completion and write p99 in every round. Both changes remain
 experimental.
 
+The [one-inode boundary prototype](../benchmarks/results/2026-11-30-kv-one-inode/README.md)
+uses one data sync for two ranges in the preallocated file. Pi NVMe
+verified 492,000 exact pairs in the matched comparison. The three-client
+write median was within 1 µs of SQLite, with eight wins in fifteen
+paired rounds. SQLite led all seven sixteen-client medians. The report
+includes failure injection and software replay before and after the
+sync. Physical qualification for this layout is open.
+
 The [preallocated block replay](../benchmarks/results/2026-11-29-kv-preallocated-block-replay/README.md)
 reopened exact records at the acknowledged cuts. A separate interrupted
 parallel-sync cut persisted the boundary ahead of the next log record.
