@@ -336,6 +336,11 @@ lowered the three-client write p99 in all seven paired rounds
 against both EMDA controls. SQLite retained both concurrent
 write-median leads in that rotation.
 
+A [filesystem-scoped sync diagnostic](../benchmarks/results/2026-11-30-kv-isolated-syncfs/README.md)
+kept both independent files on a disposable ext4 VM volume.
+It lowered ordered-mode p50 and increased both p99 and completion time.
+It leaves the file-specific sync path unchanged.
+
 A [21-round repeat and scale trial](../benchmarks/results/2026-11-30-kv-one-inode-repeat-scale/README.md)
 measured a 3.43 µs paired three-client median advantage over SQLite
 and thirteen paired wins. At 4,096,000 batch keys the prototype ran
