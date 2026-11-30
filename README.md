@@ -404,6 +404,11 @@ and reduced peak RAM from 2,604 to 1,301 MiB. It led every paired
 completion and p99 against SQLite, LMDB and Redis TCP. SQLite led
 every paired batch median. All 15 cases verified 245,760,000 pairs.
 
+All 27 cases in the separate [authenticated TLS service comparison](benchmarks/results/2026-11-30-kv-tls-services-fixed/README.md)
+verified 180,000 exact pairs after restart.
+At sixteen clients, EMDA reached 565 keys/s versus 2,633 for Redis
+with persistent TLS and 182 when Redis reconnected per request.
+
 [Contiguous batch recovery](benchmarks/results/2026-11-30-kv-batch-recovery/README.md)
 lowered time to reopen and verify 4,096,000 keys on Atlas and Pi
 in every paired run on both Store paths. The same trials record

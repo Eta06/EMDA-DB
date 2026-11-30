@@ -240,6 +240,11 @@ LMDB 1.0.2 ran embedded. Redis 8.12.0 used loopback TCP with AOF and
 independent file syncs. SQLite used WAL/FULL and LMDB synchronized
 data and metadata.
 
+The November 30 release check confirmed the version pins against
+[SQLite's current release](https://sqlite.org/releaselog/current.html),
+[Redis's GA release](https://github.com/redis/redis/releases/tag/8.12.0),
+and the [LMDB change log](https://github.com/openldap/openldap/blob/master/libraries/liblmdb/CHANGES).
+
 The [packed-index Pi matrix](../benchmarks/results/2026-11-30-kv-packed-current/README.md#pinned-single-key-comparison-on-pi-5)
 verified 700,000 exact pairs across 105 cases. Packed EMDA led
 every paired completion and every single-client write median.
@@ -259,6 +264,12 @@ Private Pi loop-image trials with
 [ext4 writeback](../benchmarks/results/2026-11-30-kv-ext4-writeback/README.md)
 kept both independent file syncs and measured filesystem sensitivity.
 The native results remain the basis for both median targets.
+
+The [authenticated TLS service matrix](../benchmarks/results/2026-11-30-kv-tls-services-fixed/README.md)
+verified 180,000 pairs after restart. Redis with persistent TLS
+led each paired completion and write median. EMDA led both
+measures when Redis established a fresh authenticated connection
+per request. The report lists client and server resources separately.
 
 ### Earlier baseline
 

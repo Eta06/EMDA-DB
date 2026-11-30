@@ -1,0 +1,282 @@
+{
+  "case_count": 27,
+  "exact_pairs": 180000,
+  "emda_revision": "2bc4e84e937bf5a8241c60f55e181a30a1493c96",
+  "emda_sha256": "c9459cfb57fbeac36fbb006359731ebbf9cde5eb12e77c495463cc513a6cea3e",
+  "redis_image": "sha256:56a1737794e36c3ebe8a4544a8ab421af3ab1a6488fb2238aec228c404933fed",
+  "raw_sha256": "8208f1bb762351d5aece11f5819e17f632e2290b42e345bd914d5ccc239f6174",
+  "cases": [
+    {
+      "clients": 1,
+      "mode": "emda",
+      "window_ms": 6486.611904,
+      "verified_keys_per_second": 154.16368588096742,
+      "writes_us": [
+        3650.171,
+        4976.237,
+        6523.574
+      ],
+      "reads_us": [
+        2437.482,
+        3289.144,
+        3766.994
+      ],
+      "server_cpu_seconds": 3.13,
+      "client_cpu_seconds": 2.43365299,
+      "server_peak_rss_kib": 7840,
+      "client_peak_rss_kib": 39404
+    },
+    {
+      "clients": 1,
+      "mode": "redis-persistent",
+      "window_ms": 1482.586545,
+      "verified_keys_per_second": 674.4968807200391,
+      "writes_us": [
+        1112.429,
+        1915.597,
+        3364.177
+      ],
+      "reads_us": [
+        199.569,
+        306.073,
+        383.43
+      ],
+      "server_cpu_seconds": 0.21000000000000002,
+      "client_cpu_seconds": 0.312680926,
+      "server_peak_rss_kib": 20720,
+      "client_peak_rss_kib": 41156
+    },
+    {
+      "clients": 1,
+      "mode": "redis-reconnect",
+      "window_ms": 10745.278402,
+      "verified_keys_per_second": 93.06413129452949,
+      "writes_us": [
+        5878.525,
+        7872.703,
+        9280.814
+      ],
+      "reads_us": [
+        4695.301,
+        6293.074,
+        7177.939
+      ],
+      "server_cpu_seconds": 4.9,
+      "client_cpu_seconds": 5.948928775,
+      "server_peak_rss_kib": 20636,
+      "client_peak_rss_kib": 41840
+    },
+    {
+      "clients": 3,
+      "mode": "emda",
+      "window_ms": 8239.427933,
+      "verified_keys_per_second": 364.10294797101176,
+      "writes_us": [
+        4851.819,
+        7365.736,
+        8951.415
+      ],
+      "reads_us": [
+        3102.888,
+        4846.037,
+        5819.622
+      ],
+      "server_cpu_seconds": 8.88,
+      "client_cpu_seconds": 6.917686662,
+      "server_peak_rss_kib": 8464,
+      "client_peak_rss_kib": 39956
+    },
+    {
+      "clients": 3,
+      "mode": "redis-persistent",
+      "window_ms": 3139.443146,
+      "verified_keys_per_second": 955.5834778605033,
+      "writes_us": [
+        1812.862,
+        2953.774,
+        3984.247
+      ],
+      "reads_us": [
+        1100.847,
+        2564.634,
+        3361.331
+      ],
+      "server_cpu_seconds": 0.47000000000000003,
+      "client_cpu_seconds": 1.117094702,
+      "server_peak_rss_kib": 21052,
+      "client_peak_rss_kib": 41604
+    },
+    {
+      "clients": 3,
+      "mode": "redis-reconnect",
+      "window_ms": 18678.111865,
+      "verified_keys_per_second": 160.61580644141839,
+      "writes_us": [
+        9663.762,
+        14851.653,
+        17622.878
+      ],
+      "reads_us": [
+        8669.409,
+        13415.696,
+        16040.666
+      ],
+      "server_cpu_seconds": 12.91,
+      "client_cpu_seconds": 14.785804989,
+      "server_peak_rss_kib": 20876,
+      "client_peak_rss_kib": 43272
+    },
+    {
+      "clients": 16,
+      "mode": "emda",
+      "window_ms": 28322.896583,
+      "verified_keys_per_second": 564.9139717441026,
+      "writes_us": [
+        15321.284,
+        26599.095,
+        32613.849
+      ],
+      "reads_us": [
+        10539.018,
+        19631.662,
+        24656.388
+      ],
+      "server_cpu_seconds": 48.58,
+      "client_cpu_seconds": 38.703233342,
+      "server_peak_rss_kib": 10904,
+      "client_peak_rss_kib": 43796
+    },
+    {
+      "clients": 16,
+      "mode": "redis-persistent",
+      "window_ms": 6076.389199,
+      "verified_keys_per_second": 2633.14272275929,
+      "writes_us": [
+        2898.359,
+        5045.456,
+        6636.406
+      ],
+      "reads_us": [
+        2890.274,
+        5014.227,
+        6538.921
+      ],
+      "server_cpu_seconds": 1.49,
+      "client_cpu_seconds": 7.204024785,
+      "server_peak_rss_kib": 22664,
+      "client_peak_rss_kib": 45044
+    },
+    {
+      "clients": 16,
+      "mode": "redis-reconnect",
+      "window_ms": 88100.894494,
+      "verified_keys_per_second": 181.60996085107467,
+      "writes_us": [
+        43602.471,
+        56638.091,
+        66135.945
+      ],
+      "reads_us": [
+        42842.945,
+        55826.224,
+        64838.014
+      ],
+      "server_cpu_seconds": 70.92999999999999,
+      "client_cpu_seconds": 92.120852289,
+      "server_peak_rss_kib": 23060,
+      "client_peak_rss_kib": 50820
+    }
+  ],
+  "paired": [
+    {
+      "clients": 1,
+      "opponent": "redis-persistent",
+      "rounds": 3,
+      "emda_wins": [
+        0,
+        0,
+        0
+      ],
+      "median_deltas": [
+        2546.59,
+        4117.460999999999,
+        5099.188543
+      ]
+    },
+    {
+      "clients": 1,
+      "opponent": "redis-reconnect",
+      "rounds": 3,
+      "emda_wins": [
+        3,
+        3,
+        3
+      ],
+      "median_deltas": [
+        -2120.0869999999995,
+        -3112.045000000001,
+        -4163.503314
+      ]
+    },
+    {
+      "clients": 3,
+      "opponent": "redis-persistent",
+      "rounds": 3,
+      "emda_wins": [
+        0,
+        0,
+        0
+      ],
+      "median_deltas": [
+        3102.008,
+        5253.485000000001,
+        5469.951898
+      ]
+    },
+    {
+      "clients": 3,
+      "opponent": "redis-reconnect",
+      "rounds": 3,
+      "emda_wins": [
+        3,
+        3,
+        3
+      ],
+      "median_deltas": [
+        -4679.070000000001,
+        -8544.260000000002,
+        -10438.683932
+      ]
+    },
+    {
+      "clients": 16,
+      "opponent": "redis-persistent",
+      "rounds": 3,
+      "emda_wins": [
+        0,
+        0,
+        0
+      ],
+      "median_deltas": [
+        12473.509999999998,
+        26727.923000000003,
+        21617.643387
+      ]
+    },
+    {
+      "clients": 16,
+      "opponent": "redis-reconnect",
+      "rounds": 3,
+      "emda_wins": [
+        3,
+        3,
+        3
+      ],
+      "median_deltas": [
+        -27962.241,
+        -32664.023,
+        -60040.75142
+      ]
+    }
+  ]
+}
