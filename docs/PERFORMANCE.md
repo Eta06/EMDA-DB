@@ -294,6 +294,10 @@ full matrix. The earlier compact build kept a slightly shorter
 median wall window. The [Pi repeat](../benchmarks/results/2026-11-30-kv-encoded-batch-locations-pi/README.md)
 lowered the batch median from 24.90 to 24.49 ms, with a higher
 p99. It verified 61,725,000 pairs across all cases.
+The [current-engine Aydin repeat](../benchmarks/results/2026-11-30-kv-batch-engine-aydinsvr/README.md)
+verified 20,670,000 pairs. At 2,048,000 keys it reduced
+peak RSS and pooled p99 while keeping a similar write window.
+It did not lead the paired batch medians consistently.
 
 On [Atlas, a packed 16-byte key variant](../benchmarks/results/2026-11-30-kv-packed-index-atlas/README.md)
 lowered 4,096,000-key batch peak memory again. It slowed completion
