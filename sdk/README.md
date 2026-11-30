@@ -104,6 +104,21 @@ result = db.sql("SELECT name FROM users WHERE id = ?", [123])
 The Python client accepts an IP address for `host` and verifies the
 certificate against `server_name`. KV reads return `bytes` or `None`.
 
+To reuse one authenticated connection to a standalone server, open a session.
+The session exposes the same operation methods as the client.
+
+```python
+with db.open_session() as session:
+    session.kv_put("workers/current", b"ready")
+    status = session.kv_get("workers/current")
+```
+
+Sessions send one request at a time. The server closes an idle session
+after at most one second and caps it at 8,192 exchanges. An unsupported
+session handshake raises `ConnectError` before transmission. After a
+lost response, `ResponseUnknownError` retires the session. Reconcile
+an ambiguous write before sending it again.
+
 ## Sharded KV
 
 Provision a [fixed KV layout](../docs/SELF_HOSTED_SERVER.md#fixed-layout-kv-shards)

@@ -485,8 +485,9 @@ subsequent frames starts at the first byte. A malformed or unsupported
 request ends the session after its error response. Harbor ingress uses
 the single-request protocol.
 
-With the Rust SDK, call `Client::open_session()` and use the returned
-session's `request` method. Session negotiation failure sends no requests.
+The Rust SDK exposes `Client::open_session()`. The Python SDK exposes
+`Client.open_session()` as a context manager with the client's operation
+methods. Session negotiation failure sends no requests.
 A lost response retires the session and callers should reconcile any
 ambiguous write before retrying.
 

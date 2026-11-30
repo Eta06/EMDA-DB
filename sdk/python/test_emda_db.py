@@ -17,7 +17,10 @@ import threading
 import time
 import unittest
 
-from emda_db import Client, ConnectError, PartitionedProject, ServerError, ShardedKv, document_partition_index
+from emda_db import (
+    Client, ConnectError, PartitionedProject, ResponseUnknownError, ServerError, ShardedKv,
+    document_partition_index,
+)
 
 
 def ready_port(server):
@@ -232,6 +235,18 @@ class ClientTest(unittest.TestCase):
                     with self.assertRaises(ConnectError):
                         Client(**(options | {"server_name": "wrong.example"})).project_status()
                     self.check_session_frames(options, other_token)
+                    with client.open_session() as session:
+                        session.kv_put("python-session", b"saved")
+                        self.assertEqual(session.kv_get("python-session"), b"saved")
+                        with self.assertRaises(ValueError):
+                            session.kv_get("python-session", kv_layout="INVALID")
+                        self.assertEqual(session.kv_get("python-session"), b"saved")
+                        self.assertEqual(session._stream.recv(1), b"")
+                        with self.assertRaises(ResponseUnknownError):
+                            session.kv_put("python-session", b"must not retry")
+                        with self.assertRaises(ConnectError):
+                            session.kv_get("python-session")
+                    self.assertEqual(client.kv_get("python-session"), b"saved")
                     self.check_harbor_ingress(root, binary, key, config, options)
                 finally:
                     server.terminate()
@@ -335,6 +350,9 @@ class ClientTest(unittest.TestCase):
             thread.start()
             try:
                 remote = options | {"port": ready_port(ingress)}
+                with self.assertRaisesRegex(ConnectError, "did not negotiate"):
+                    Client(**remote).open_session()
+                self.assertEqual(wake_calls, [])
                 for overrides in [
                     {"token": "02" * 32},
                     {"credential": "expired", "token": "03" * 32},

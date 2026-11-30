@@ -7,16 +7,20 @@ import hashlib
 import ipaddress
 import json
 import math
+import os
 import re
 import socket
 import ssl
 import struct
+import threading
 import time
 
 PROTOCOL_VERSION = 1
 MAX_FRAME_BYTES = 256 * 1024
 _GROUP = "X25519MLKEM768"
 _CIPHER = "TLS_AES_256_GCM_SHA384"
+_SESSION_ALPN = "emda-session-v1"
+_MAX_SESSION_REQUESTS = 8192
 _ERROR_CODE = re.compile(r"[a-z_]{1,48}")
 _KV_LAYOUT = re.compile(r"[a-z0-9-]{1,48}")
 
@@ -80,76 +84,33 @@ def _validate_sql_value(value):
     raise ValueError("Invalid SQL parameter, expected a scalar with a supported numeric range")
 
 
-class Client:
-    """Reusable configuration for one authenticated TLS exchange per operation."""
+def _tls_context(ca_file, session=False):
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    context.minimum_version = context.maximum_version = ssl.TLSVersion.TLSv1_3
+    context.load_verify_locations(cafile=ca_file)
+    context.set_groups(_GROUP)
+    context.set_ciphersuites(_CIPHER)
+    if session:
+        context.set_alpn_protocols([_SESSION_ALPN])
+    return context
 
-    def __init__(self, *, host, port, server_name, project, credential, token, ca_file, timeout=3):
-        self._ip = ipaddress.ip_address(host)
-        if not isinstance(port, int) or isinstance(port, bool) or not 1 <= port <= 65535:
-            raise ValueError("Invalid EMDA-DB port")
-        if not all(isinstance(value, str) and value for value in (server_name, project, credential)):
-            raise ValueError("Server name, project and credential are required")
-        if not isinstance(token, str) or not re.fullmatch(r"[0-9a-fA-F]{64}", token):
-            raise ValueError("Invalid EMDA-DB token")
-        if not 0 < timeout <= 60:
-            raise ValueError("Invalid EMDA-DB timeout")
-        context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-        context.minimum_version = context.maximum_version = ssl.TLSVersion.TLSv1_3
-        context.load_verify_locations(cafile=ca_file)
-        context.set_groups(_GROUP)
-        context.set_ciphersuites(_CIPHER)
-        self._tls = context
-        self._port = port
-        self._server_name = server_name
-        self._project = project
-        self._credential = credential
-        self._token = token
-        self._timeout = timeout
 
-    def request(self, operation, *, kv_layout=None):
-        """Execute an operation and return its decoded result. Never retries."""
-        return self._request_until(operation, kv_layout, time.monotonic() + self._timeout)
+def _prepare_exchange(stream, deadline):
+    try:
+        stream.settimeout(_remaining(deadline))
+    except TimeoutError as error:
+        raise ConnectError("EMDA-DB deadline expired before transmission") from error
 
-    def _request_until(self, operation, kv_layout, deadline):
-        deadline = min(deadline, time.monotonic() + self._timeout)
-        envelope = {
-            "version": PROTOCOL_VERSION,
-            "project": self._project,
-            "credential": self._credential,
-            "token": self._token,
-            "operation": operation,
-        }
-        if kv_layout is not None:
-            if not isinstance(kv_layout, str) or not _KV_LAYOUT.fullmatch(kv_layout):
-                raise ValueError("Invalid KV shard layout")
-            envelope["kv_layout"] = kv_layout
-        body = json.dumps(envelope, ensure_ascii=False, allow_nan=False,
-                          separators=(",", ":")).encode("utf-8")
-        if len(body) > MAX_FRAME_BYTES:
-            raise ValueError("EMDA-DB request exceeds the frame limit")
-        frame = struct.pack("!I", len(body)) + body
-        family = socket.AF_INET if self._ip.version == 4 else socket.AF_INET6
-        try:
-            with socket.socket(family, socket.SOCK_STREAM) as tcp:
-                tcp.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
-                tcp.settimeout(_remaining(deadline))
-                tcp.connect((str(self._ip), self._port))
-                tcp.settimeout(_remaining(deadline))
-                with self._tls.wrap_socket(tcp, server_hostname=self._server_name) as stream:
-                    if (stream.group() or "").upper() != _GROUP or stream.cipher()[0] != _CIPHER:
-                        raise ConnectError("Unexpected EMDA-DB TLS parameters")
-                    try:
-                        stream.settimeout(_remaining(deadline))
-                    except TimeoutError as error:
-                        raise ConnectError("EMDA-DB deadline expired before transmission") from error
-                    try:
-                        stream.sendall(frame)
-                        return _decode_response(stream, deadline)
-                    except (EOFError, OSError, ValueError, RecursionError) as error:
-                        raise ResponseUnknownError("EMDA-DB response unknown") from error
-        except OSError as error:
-            raise ConnectError("EMDA-DB connection failed") from error
 
+def _exchange(stream, frame, deadline):
+    try:
+        stream.sendall(frame)
+        return _decode_response(stream, deadline)
+    except (EOFError, OSError, ValueError, RecursionError) as error:
+        raise ResponseUnknownError("EMDA-DB response unknown") from error
+
+
+class _OperationMethods:
     def project_status(self):
         return self.request({"op": "project_status"})
 
@@ -197,6 +158,135 @@ class Client:
     def sql_read(self, statement, params=()):
         """Execute a server-enforced read-only SQL statement."""
         return self.request(_sql_operation("sql_read", statement, params))
+
+
+
+class Client(_OperationMethods):
+    """Reusable configuration for one authenticated TLS exchange per operation."""
+
+    def __init__(self, *, host, port, server_name, project, credential, token, ca_file, timeout=3):
+        self._ip = ipaddress.ip_address(host)
+        if not isinstance(port, int) or isinstance(port, bool) or not 1 <= port <= 65535:
+            raise ValueError("Invalid EMDA-DB port")
+        if not all(isinstance(value, str) and value for value in (server_name, project, credential)):
+            raise ValueError("Server name, project and credential are required")
+        if not isinstance(token, str) or not re.fullmatch(r"[0-9a-fA-F]{64}", token):
+            raise ValueError("Invalid EMDA-DB token")
+        if not 0 < timeout <= 60:
+            raise ValueError("Invalid EMDA-DB timeout")
+        self._ca_file = os.path.abspath(ca_file)
+        self._tls = _tls_context(self._ca_file)
+        self._port = port
+        self._server_name = server_name
+        self._project = project
+        self._credential = credential
+        self._token = token
+        self._timeout = timeout
+
+    def request(self, operation, *, kv_layout=None):
+        """Execute an operation and return its decoded result. Never retries."""
+        return self._request_until(operation, kv_layout, time.monotonic() + self._timeout)
+
+    def open_session(self):
+        """Open a sequential session without sending or retrying any operation."""
+        deadline = time.monotonic() + self._timeout
+        try:
+            context = _tls_context(self._ca_file, session=True)
+        except OSError as error:
+            raise ConnectError("Could not configure EMDA-DB session TLS") from error
+        return Session(self, self._connect(context, deadline, session=True))
+
+    def _request_until(self, operation, kv_layout, deadline):
+        deadline = min(deadline, time.monotonic() + self._timeout)
+        frame = self._encode_request(operation, kv_layout)
+        with self._connect(self._tls, deadline) as stream:
+            _prepare_exchange(stream, deadline)
+            return _exchange(stream, frame, deadline)
+
+    def _encode_request(self, operation, kv_layout):
+        envelope = {
+            "version": PROTOCOL_VERSION,
+            "project": self._project,
+            "credential": self._credential,
+            "token": self._token,
+            "operation": operation,
+        }
+        if kv_layout is not None:
+            if not isinstance(kv_layout, str) or not _KV_LAYOUT.fullmatch(kv_layout):
+                raise ValueError("Invalid KV shard layout")
+            envelope["kv_layout"] = kv_layout
+        body = json.dumps(envelope, ensure_ascii=False, allow_nan=False,
+                          separators=(",", ":")).encode("utf-8")
+        if len(body) > MAX_FRAME_BYTES:
+            raise ValueError("EMDA-DB request exceeds the frame limit")
+        return struct.pack("!I", len(body)) + body
+
+    def _connect(self, context, deadline, session=False):
+        family = socket.AF_INET if self._ip.version == 4 else socket.AF_INET6
+        try:
+            with socket.socket(family, socket.SOCK_STREAM) as tcp:
+                tcp.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+                tcp.settimeout(_remaining(deadline))
+                tcp.connect((str(self._ip), self._port))
+                tcp.settimeout(_remaining(deadline))
+                stream = context.wrap_socket(tcp, server_hostname=self._server_name)
+        except OSError as error:
+            raise ConnectError("EMDA-DB connection failed") from error
+        try:
+            if (stream.group() or "").upper() != _GROUP or stream.cipher()[0] != _CIPHER:
+                raise ConnectError("Unexpected EMDA-DB TLS parameters")
+            if session and stream.selected_alpn_protocol() != _SESSION_ALPN:
+                raise ConnectError("Server did not negotiate an EMDA-DB session")
+        except BaseException:
+            stream.close()
+            raise
+        return stream
+
+
+class Session(_OperationMethods):
+    """A bounded TLS connection opened by Client.open_session()."""
+
+    def __init__(self, client, stream):
+        self._client = client
+        self._stream = stream
+        self._remaining_requests = _MAX_SESSION_REQUESTS
+        self._lock = threading.Lock()
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.close()
+
+    def close(self):
+        """Close the session and release its connection."""
+        with self._lock:
+            self._close_stream()
+
+    def _close_stream(self):
+        if self._stream is not None:
+            stream, self._stream = self._stream, None
+            stream.close()
+
+    def request(self, operation, *, kv_layout=None):
+        """Execute a request on this session. Never reconnects or retries."""
+        with self._lock:
+            if self._stream is None:
+                raise ConnectError("EMDA-DB session closed")
+            deadline = time.monotonic() + self._client._timeout
+            frame = self._client._encode_request(operation, kv_layout)
+            _prepare_exchange(self._stream, deadline)
+            self._remaining_requests -= 1
+            try:
+                return _exchange(self._stream, frame, deadline)
+            except ServerError:
+                raise
+            except BaseException:
+                self._close_stream()
+                raise
+            finally:
+                if self._remaining_requests == 0:
+                    self._close_stream()
 
 
 def _sql_operation(operation, statement, params):
