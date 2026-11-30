@@ -436,6 +436,12 @@ of the two file syncs. The existing parallel buffered path remains
 the benchmark configuration for the three- and sixteen-client
 single-key write median targets.
 
+The [Pi 5 short-key commit experiment](benchmarks/results/2026-11-30-kv-commit-inline-keys/README.md)
+measured 7.7% higher batch throughput and 13.0% lower process CPU
+at 4,096,000 keys, with 8.1% higher peak RSS. The three-client
+single-key median regressed. The report records the candidate
+separately from the production benchmark.
+
 In the separate [authenticated TLS service comparison](benchmarks/results/2026-11-30-kv-tls-session/README.md),
 sixteen clients reached 4,344 keys/s with a persistent EMDA session,
 2,546 with persistent Redis TLS, and 517 with one TLS connection per
