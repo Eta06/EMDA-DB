@@ -396,6 +396,12 @@ the paired sixteen-record median by 9.94 µs and raised pooled
 p99. Waiting for earlier writeback raised the paired median.
 The probe verified 136,800 records and 36 final markers.
 
+The [engine-level writeback repeat](../benchmarks/results/2026-11-30-kv-paired-writeback-engine/README.md)
+verified another 532,000 pairs. At sixteen clients the candidate
+raised pooled write p50 from 550 to 568 µs and p99 from 716 to
+2,979 µs relative to the same binary with hints disabled.
+The original paired sync path remains the reference.
+
 A [21-round repeat and scale trial](../benchmarks/results/2026-11-30-kv-one-inode-repeat-scale/README.md)
 measured a 3.43 µs paired three-client median advantage over SQLite
 and thirteen paired wins. At 4,096,000 batch keys the prototype ran
