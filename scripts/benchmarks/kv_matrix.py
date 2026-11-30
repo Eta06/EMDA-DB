@@ -13,6 +13,7 @@ import subprocess
 import sys
 import tempfile
 
+from .durable_kv_write import DEFAULT_REDIS_MEMORY_MIB, MAX_SCALE_KEYS
 from .telemetry import parse_cpus
 
 WORKLOADS = {"mixed": (1000, 1), "writes": (1000, 1), "batch": (1, 1000), "single": (1, 1)}
@@ -65,6 +66,11 @@ def validate(result, engine, clients, requests, batch, mixed, versions):
             for client in samples
         ):
             raise ValueError(f"Incorrect {field} for {engine}")
+
+
+def validate_redis_memory(result, memory_mib):
+    if result.get("service", {}).get("memory_limit_bytes") != memory_mib << 20:
+        raise ValueError("Redis did not report the requested container memory limit")
 
 
 def compare_competitors(results, comparisons, competitors):
@@ -177,11 +183,16 @@ def load_verified_prefix(path, report, dimensions, engines):
     }
     current_settings = {key: value for key, value in report.items() if key not in excluded}
     old_settings = {key: value for key, value in previous.items() if key not in excluded}
+    existing = previous["cases"]
+    old_settings.setdefault("redis_memory_mib", DEFAULT_REDIS_MEMORY_MIB)
+    # A failed Redis attempt contributes no samples. A larger container can
+    # then recover the run without discarding completed embedded cases.
+    if not any(case["variant"] == "redis" for case in existing):
+        old_settings["redis_memory_mib"] = report["redis_memory_mib"]
     if old_settings != current_settings:
         raise ValueError("Prior matrix engine revisions or fixture settings differ")
     if "case_order" in previous and previous["case_order"] != report["case_order"]:
         raise ValueError("Prior matrix case order differs")
-    existing = previous["cases"]
     prior_order = [[case[key] for key in ("workload", "clients", "round", "variant")] for case in existing]
     if prior_order != report["case_order"][:len(existing)]:
         raise ValueError("Prior matrix cases are not a prefix of the requested rotation")
@@ -191,6 +202,8 @@ def load_verified_prefix(path, report, dimensions, engines):
         engine, _ = engines[case["variant"]]
         result = case["result"]
         validate(result, engine, case["clients"], requests, batch, work == "mixed", report["versions"])
+        if engine == "redis":
+            validate_redis_memory(result, report["redis_memory_mib"])
         sqlite_timeout = report["sqlite_busy_timeout_seconds"]
         if (engine == "sqlite" and sqlite_timeout is not None
                 and result.get("sqlite_busy_timeout_seconds") != sqlite_timeout):
@@ -223,6 +236,8 @@ def main():
     parser.add_argument("--client-cpus", default="0-1")
     parser.add_argument("--server-cpus", default="2-3")
     parser.add_argument("--redis-image", required=True)
+    parser.add_argument("--redis-memory-mib", type=int, default=DEFAULT_REDIS_MEMORY_MIB,
+                        help="Docker memory limit in MiB for the Redis fixture (default 2048)")
     parser.add_argument("--sqlite-version", required=True)
     parser.add_argument("--sqlite-binary", type=Path,
                         help="use a separate pinned executable for SQLite")
@@ -239,6 +254,8 @@ def main():
         parser.error("Invalid rounds, duplicate dimensions, or missing candidate revision")
     if args.case_timeout <= 0:
         parser.error("case timeout must be positive")
+    if args.redis_memory_mib < 1:
+        parser.error("--redis-memory-mib must be positive")
     if bool(args.sqlite_binary) != bool(args.sqlite_revision):
         parser.error("--sqlite-binary and --sqlite-revision must be supplied together")
     if args.sqlite_busy_timeout is not None and not 1 <= args.sqlite_busy_timeout <= 2_147_483:
@@ -248,9 +265,9 @@ def main():
         for workload, (_, batch) in dimensions.items():
             if workload != "single":
                 dimensions[workload] = (args.scale_requests_per_client, batch)
-    if any(not 1 <= max(args.clients) * requests * batch <= 20_000_000
+    if any(not 1 <= max(args.clients) * requests * batch <= MAX_SCALE_KEYS
            for requests, batch in dimensions.values()):
-        parser.error("fixture must contain between 1 and 20,000,000 keys")
+        parser.error(f"fixture must contain between 1 and {MAX_SCALE_KEYS:,} keys")
     allowed = os.sched_getaffinity(0)
     client_cpus, server_cpus = map(parse_cpus, (args.client_cpus, args.server_cpus))
     if client_cpus & server_cpus or not (client_cpus | server_cpus) <= allowed:
@@ -285,6 +302,7 @@ def main():
         scale_requests_per_client=args.scale_requests_per_client,
         case_timeout_seconds=args.case_timeout,
         sqlite_busy_timeout_seconds=args.sqlite_busy_timeout,
+        redis_memory_mib=args.redis_memory_mib,
         case_order=order,
     )
     if args.resume_from:
@@ -303,7 +321,8 @@ def main():
                     command = [sys.executable, "-m", "scripts.benchmarks.durable_kv_write", engine, str(fixture)]
                 command.extend(map(str, (clients, requests, batch)))
                 if engine == "redis":
-                    command.extend(["--redis-image", args.redis_image, "--server-cpus", args.server_cpus])
+                    command.extend(["--redis-image", args.redis_image, "--server-cpus", args.server_cpus,
+                                    "--redis-memory-mib", str(args.redis_memory_mib)])
                 if engine == "lmdb":
                     command.extend(["--lmdb-series", versions["lmdb"].split(".")[0]])
                 if workload == "mixed":
@@ -319,6 +338,8 @@ def main():
                 }
                 result, process = run_case(command, fixture, args.case_timeout, environment)
                 validate(result, engine, clients, requests, batch, workload == "mixed", versions)
+                if engine == "redis":
+                    validate_redis_memory(result, args.redis_memory_mib)
                 if sqlite_timeout is not None and result.get("sqlite_busy_timeout_seconds") != sqlite_timeout:
                     raise ValueError("SQLite did not report the requested busy timeout")
                 report["cases"].append(dict(workload=workload, clients=clients, variant=variant,

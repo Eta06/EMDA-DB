@@ -292,6 +292,13 @@ restart. At sixteen clients it lowered paired write p50 and p99 by
 0.341 and 1.020 ms against the batch-record EMDA server. The paired
 write median rose at one and three clients.
 
+The durable KV benchmark accepts up to 40 million keys per case.
+On a host with sufficient free memory, pass `--redis-memory-mib 8192`
+to set an 8 GiB Redis container limit. The matrix records the setting
+and verifies what Docker applied. A resume can change that limit while
+its verified prefix contains only embedded runs. Once a Redis run
+succeeds, the limit is part of the matched settings for every resume.
+
 ### Earlier baseline
 
 | Original target | EMDA at `09363e10` | Closest competitor | Paired rounds led |

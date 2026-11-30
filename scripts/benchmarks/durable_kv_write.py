@@ -12,6 +12,9 @@ from .document_contention import resources, server_scope
 from .services import LocalService
 from .telemetry import read
 
+MAX_SCALE_KEYS = 40_000_000
+DEFAULT_REDIS_MEMORY_MIB = 2048
+
 
 def entry(index):
     key = index.to_bytes(8, "big")
@@ -78,7 +81,8 @@ def run_redis(args):
     from redis.backoff import NoBackoff
     from redis.retry import Retry
 
-    service = LocalService("redis", args.directory, args.server_cpus, image=args.redis_image)
+    service = LocalService("redis", args.directory, args.server_cpus, image=args.redis_image,
+                           memory_limit_bytes=args.redis_memory_mib << 20)
 
     def connect():
         return redis.Redis(host="127.0.0.1", port=service.port, socket_timeout=15,
@@ -177,15 +181,19 @@ def main():
     parser.add_argument("batch", type=int)
     parser.add_argument("--server-cpus", default="2-3")
     parser.add_argument("--redis-image", default="redis:8.12.0")
+    parser.add_argument("--redis-memory-mib", type=int, default=DEFAULT_REDIS_MEMORY_MIB,
+                        help="Docker memory limit in MiB for the Redis fixture (default 2048)")
     parser.add_argument("--lmdb-series", type=int, choices=(0, 1),
                         help="explicitly select the LMDB 0.9 or 1.0 engine in a dual-engine binding")
     parser.add_argument("--read-after-write", action="store_true")
     parser.add_argument("--scale", action="store_true")
     args = parser.parse_args()
     args.directory = args.directory.resolve(strict=True)
+    if args.redis_memory_mib < 1:
+        parser.error("--redis-memory-mib must be positive")
     if args.scale:
         if not (args.requests > 0 and 1 <= args.batch <= 1024
-                and args.clients * args.requests * args.batch <= 20_000_000):
+                and args.clients * args.requests * args.batch <= MAX_SCALE_KEYS):
             parser.error("unsupported scale request dimensions")
     elif (args.requests, args.batch) not in ((1, 1), (1000, 1), (1, 1000)):
         parser.error("unsupported request dimensions")

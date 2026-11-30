@@ -1,11 +1,13 @@
 import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from benchmarks.services import LocalService, docker_logs
+from benchmarks.kv_matrix import load_verified_prefix
 
 
 class DisposableServiceDiagnosticsTests(unittest.TestCase):
@@ -61,6 +63,55 @@ class DisposableServiceDiagnosticsTests(unittest.TestCase):
         )
         with self.assertRaisesRegex(RuntimeError, "did not become ready.*Running.*True"):
             self.service().start()
+
+    @patch("benchmarks.services.docker")
+    def test_explicit_memory_limit_is_applied_and_reported(self, docker):
+        def command(*args, **_kwargs):
+            if args[0] == "image":
+                return json.dumps([{"Id": "test-image"}])
+            if args[0] == "inspect":
+                return json.dumps([{"HostConfig": {"Memory": 8 << 30, "CpusetCpus": "2-3"}}])
+            return ""
+
+        docker.side_effect = command
+        with tempfile.TemporaryDirectory() as directory:
+            fixture = LocalService("redis", directory, "2-3", memory_limit_bytes=8 << 30)
+            try:
+                create = next(call.args for call in docker.call_args_list if call.args[0] == "create")
+                self.assertEqual(create[create.index("--memory") + 1], str(8 << 30))
+                self.assertEqual(fixture.metadata()["memory_limit_bytes"], 8 << 30)
+            finally:
+                fixture.close()
+
+    def test_redis_memory_change_can_resume_only_before_successful_redis_case(self):
+        order = [["single", 1, 1, engine] for engine in ("emda", "redis")]
+        report = {"case_order": order, "versions": {"redis": "8.12.0"},
+                  "redis_memory_mib": 8192, "sqlite_busy_timeout_seconds": None}
+        # Older manifests omitted the field and used a fixed 2 GiB cap.
+        previous = {key: value for key, value in report.items() if key != "redis_memory_mib"}
+        def case(engine):
+            result = {"engine": engine, "clients": 1, "requests_per_client": 1,
+                      "keys_per_request": 1, "verified_after_reopen": 1,
+                      "wall_ns": 20, "samples_ns": [[10]], "engine_version": "8.12.0"}
+            if engine == "redis":
+                result["service"] = {"memory_limit_bytes": 2 << 30}
+            return {"workload": "single", "clients": 1, "round": 1, "variant": engine,
+                    "result": result, "process": {"cpu_seconds": .01}}
+
+        dimensions = {"single": (1, 1)}
+        engines = {"emda": ("emda", None), "redis": ("redis", None)}
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "prefix.json"
+            previous["cases"] = [case("emda")]
+            path.write_text(json.dumps(previous))
+            self.assertEqual(load_verified_prefix(path, report, dimensions, engines), previous["cases"])
+
+            previous["cases"].append(case("redis"))
+            path.write_text(json.dumps(previous))
+            with self.assertRaisesRegex(ValueError, "fixture settings differ"):
+                load_verified_prefix(path, report, dimensions, engines)
+            self.assertEqual(load_verified_prefix(path, report | {"redis_memory_mib": 2048},
+                                                  dimensions, engines), previous["cases"])
 
 
 if __name__ == "__main__":

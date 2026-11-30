@@ -32,7 +32,7 @@ def docker_logs(name, timeout=10):
 
 
 class LocalService:
-    def __init__(self, backend, parent, cpus="1-3", *, image=None):
+    def __init__(self, backend, parent, cpus="1-3", *, image=None, memory_limit_bytes=2 << 30):
         self.backend = backend
         self.temp = tempfile.TemporaryDirectory(prefix=".comparison-" + backend + "-", dir=parent)
         self.path = Path(self.temp.name)
@@ -43,7 +43,7 @@ class LocalService:
         image = image or IMAGES[backend]
         self.image_name = image
         self.image = json.loads(docker("image", "inspect", image))[0]
-        args = ["create", "--name", self.name, "--cpuset-cpus", cpus, "--memory", "2g",
+        args = ["create", "--name", self.name, "--cpuset-cpus", cpus, "--memory", str(memory_limit_bytes),
                 "--label", "emda.benchmark=disposable", "--mount", f"type=bind,src={self.path},dst=/data"]
         try:
             if backend == "postgres":
@@ -150,9 +150,10 @@ class LocalService:
         docker("kill", "--signal", "KILL", self.name)
 
     def metadata(self):
+        host = json.loads(docker("inspect", self.name))[0]["HostConfig"]
         result = {"image": self.image_name, "image_id": self.image["Id"], "digests": self.image.get("RepoDigests"),
-                  "container_cpu_set": json.loads(docker("inspect", self.name))[0]["HostConfig"]["CpusetCpus"],
-                  "memory_limit_bytes": 2 * 1024**3, "port_binding": "127.0.0.1 only"}
+                  "container_cpu_set": host["CpusetCpus"],
+                  "memory_limit_bytes": host["Memory"], "port_binding": "127.0.0.1 only"}
         if self.backend == "foundationdb":
             result["status"] = json.loads(docker("exec", self.name, "/usr/bin/fdbcli", "-C", "/data/fdb.cluster", "--exec", "status json"))
         return result

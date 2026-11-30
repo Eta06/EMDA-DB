@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 
 type Entry = ([u8; 8], [u8; 64]);
 type Timing = (u128, Vec<ClientTiming>);
-const MAX_SCALE_KEYS: usize = 20_000_000;
+const MAX_SCALE_KEYS: usize = 40_000_000;
 
 enum Fixture {
     Prepared(Vec<Entry>),
@@ -375,7 +375,8 @@ fn main() {
         ),
         _ => panic!("unknown engine"),
     };
-    let peak_rss_kib = peak_rss_kib();
+    // Preserve the larger observation if Linux reports a lower VmHWM later.
+    let peak_rss_kib = peak_rss_kib().max(run.pre_reopen_peak_rss_kib);
     let (elapsed, samples) = run.timing;
     let (writes, reads): (Vec<_>, Vec<_>) =
         samples.into_iter().map(|s| (s.writes, s.reads)).unzip();
