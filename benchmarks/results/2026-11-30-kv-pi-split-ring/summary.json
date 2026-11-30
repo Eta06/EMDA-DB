@@ -1,0 +1,162 @@
+{
+  "raw_sha256": "7bb8f5983aaa0c0bcf8c94c825c9a9b2db971f15e0c008ba5b3e64d86daf493a",
+  "binary_sha256": "924bf862d9cba12100d88dd767d332ec4d6fe5e9d1538952c6291e6bcde85744",
+  "kernel": "6.12.47+rpt-rpi-2712",
+  "case_count": 64,
+  "exact_records": 425600,
+  "exact_markers": 64,
+  "summary": [
+    {
+      "group": 3,
+      "mode": "parallel",
+      "wall_ns": 330915093.0,
+      "records_per_second": 6346.038740517647,
+      "p50_p95_p99_ns": [
+        461592,
+        514037,
+        680166
+      ],
+      "paired_p50_delta_ns": 0.0,
+      "paired_p50_wins": 0,
+      "paired_p99_wins": 0,
+      "paired_window_wins": 0,
+      "cpu_us": 22653.0,
+      "rss_kib": 544.0,
+      "busy_cpu_seconds": 0.025,
+      "device_flushes": 1402.0
+    },
+    {
+      "group": 3,
+      "mode": "ring",
+      "wall_ns": 602510287.0,
+      "records_per_second": 3485.4176688936764,
+      "p50_p95_p99_ns": [
+        856000,
+        908185,
+        1032926
+      ],
+      "paired_p50_delta_ns": 393759.0,
+      "paired_p50_wins": 0,
+      "paired_p99_wins": 2,
+      "paired_window_wins": 0,
+      "cpu_us": 27155.0,
+      "rss_kib": 544.0,
+      "busy_cpu_seconds": 0.03,
+      "device_flushes": 1402.0
+    },
+    {
+      "group": 3,
+      "mode": "split-ring",
+      "wall_ns": 610023990.0,
+      "records_per_second": 3442.487565120185,
+      "p50_p95_p99_ns": [
+        868555,
+        958148,
+        1067463
+      ],
+      "paired_p50_delta_ns": 405537.0,
+      "paired_p50_wins": 0,
+      "paired_p99_wins": 2,
+      "paired_window_wins": 0,
+      "cpu_us": 27516.0,
+      "rss_kib": 544.0,
+      "busy_cpu_seconds": 0.02,
+      "device_flushes": 1402.0
+    },
+    {
+      "group": 3,
+      "mode": "ring-log-only",
+      "wall_ns": 328267045.5,
+      "records_per_second": 6397.230635202461,
+      "p50_p95_p99_ns": [
+        461851,
+        553574,
+        582871
+      ],
+      "paired_p50_delta_ns": 2777.5,
+      "paired_p50_wins": 3,
+      "paired_p99_wins": 5,
+      "paired_window_wins": 4,
+      "cpu_us": 21845.5,
+      "rss_kib": 544.0,
+      "busy_cpu_seconds": 0.025,
+      "device_flushes": 1402.0
+    },
+    {
+      "group": 16,
+      "mode": "parallel",
+      "wall_ns": 332975342.5,
+      "records_per_second": 33636.12427247522,
+      "p50_p95_p99_ns": [
+        469648,
+        507796,
+        540259
+      ],
+      "paired_p50_delta_ns": 0.0,
+      "paired_p50_wins": 0,
+      "paired_p99_wins": 0,
+      "paired_window_wins": 0,
+      "cpu_us": 32840.0,
+      "rss_kib": 544.0,
+      "busy_cpu_seconds": 0.03,
+      "device_flushes": 1402.0
+    },
+    {
+      "group": 16,
+      "mode": "ring",
+      "wall_ns": 607673425.5,
+      "records_per_second": 18430.952432689523,
+      "p50_p95_p99_ns": [
+        867963,
+        916315,
+        999593
+      ],
+      "paired_p50_delta_ns": 404509.0,
+      "paired_p50_wins": 0,
+      "paired_p99_wins": 0,
+      "paired_window_wins": 0,
+      "cpu_us": 34720.5,
+      "rss_kib": 544.0,
+      "busy_cpu_seconds": 0.05,
+      "device_flushes": 1402.0
+    },
+    {
+      "group": 16,
+      "mode": "split-ring",
+      "wall_ns": 617406898.0,
+      "records_per_second": 18140.386892794322,
+      "p50_p95_p99_ns": [
+        873537,
+        1032908,
+        1107259
+      ],
+      "paired_p50_delta_ns": 405481.0,
+      "paired_p50_wins": 0,
+      "paired_p99_wins": 0,
+      "paired_window_wins": 0,
+      "cpu_us": 37345.0,
+      "rss_kib": 544.0,
+      "busy_cpu_seconds": 0.05,
+      "device_flushes": 1402.0
+    },
+    {
+      "group": 16,
+      "mode": "ring-log-only",
+      "wall_ns": 336753064.5,
+      "records_per_second": 33258.791621182114,
+      "p50_p95_p99_ns": [
+        474333,
+        567796,
+        766870
+      ],
+      "paired_p50_delta_ns": 5592.5,
+      "paired_p50_wins": 1,
+      "paired_p99_wins": 2,
+      "paired_window_wins": 2,
+      "cpu_us": 32600.5,
+      "rss_kib": 544.0,
+      "busy_cpu_seconds": 0.035,
+      "device_flushes": 1402.0
+    }
+  ]
+}
