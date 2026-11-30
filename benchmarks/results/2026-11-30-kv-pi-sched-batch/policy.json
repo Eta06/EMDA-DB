@@ -1,0 +1,20 @@
+[
+  {
+    "policy": "other",
+    "threads": 18,
+    "cpus": [
+      0,
+      1
+    ],
+    "verified_pairs": 16000
+  },
+  {
+    "policy": "batch",
+    "threads": 18,
+    "cpus": [
+      0,
+      1
+    ],
+    "verified_pairs": 16000
+  }
+]
