@@ -1,0 +1,225 @@
+{
+  "exact_records": 608000,
+  "exact_markers": 64,
+  "case_count": 64,
+  "binary_sha256": "309c6149088f372abcf0752fecb8c70a822ce23d6eb26b921778be40ddcff0ad",
+  "raw_sha256": "9750c4ebb815828e9dbcda3818d4809f4951168f764c29db52ea16060dccc6a7",
+  "summary": [
+    {
+      "group": 3,
+      "mode": "parallel",
+      "p50_p95_p99_ns": [
+        466685,
+        500740,
+        539167
+      ],
+      "skew_p50_p95_p99_ns": [
+        2648,
+        5815,
+        8352
+      ],
+      "wall_ns": 471851036.5,
+      "records_per_second": 6357.938772907623,
+      "cpu_us": 32637.5,
+      "rss_kib": 544.0,
+      "flushes": 2002.0,
+      "write_sectors": 17480.0
+    },
+    {
+      "group": 3,
+      "mode": "pinned",
+      "p50_p95_p99_ns": [
+        461167,
+        480426,
+        499852
+      ],
+      "skew_p50_p95_p99_ns": [
+        2593,
+        3574,
+        4666
+      ],
+      "wall_ns": 477046861.0,
+      "records_per_second": 6288.6903683032515,
+      "cpu_us": 32483.5,
+      "rss_kib": 544.0,
+      "flushes": 2002.0,
+      "write_sectors": 17480.0
+    },
+    {
+      "group": 3,
+      "mode": "gate10",
+      "p50_p95_p99_ns": [
+        467759,
+        522704,
+        834833
+      ],
+      "skew_p50_p95_p99_ns": [
+        18,
+        445,
+        4648
+      ],
+      "wall_ns": 479299639.0,
+      "records_per_second": 6259.132609110937,
+      "cpu_us": 44884.0,
+      "rss_kib": 544.0,
+      "flushes": 2002.0,
+      "write_sectors": 17480.0
+    },
+    {
+      "group": 3,
+      "mode": "gate25",
+      "p50_p95_p99_ns": [
+        484074,
+        520111,
+        796037
+      ],
+      "skew_p50_p95_p99_ns": [
+        18,
+        19,
+        19
+      ],
+      "wall_ns": 493733592.5,
+      "records_per_second": 6076.151279903038,
+      "cpu_us": 75388.5,
+      "rss_kib": 544.0,
+      "flushes": 2002.0,
+      "write_sectors": 17480.0
+    },
+    {
+      "group": 16,
+      "mode": "parallel",
+      "p50_p95_p99_ns": [
+        469870,
+        513871,
+        770315
+      ],
+      "skew_p50_p95_p99_ns": [
+        2704,
+        9426,
+        17407
+      ],
+      "wall_ns": 472305592.0,
+      "records_per_second": 33876.37214339821,
+      "cpu_us": 38978.5,
+      "rss_kib": 544.0,
+      "flushes": 2002.0,
+      "write_sectors": 22692.0
+    },
+    {
+      "group": 16,
+      "mode": "pinned",
+      "p50_p95_p99_ns": [
+        474204,
+        501908,
+        548704
+      ],
+      "skew_p50_p95_p99_ns": [
+        2741,
+        4889,
+        7519
+      ],
+      "wall_ns": 483050407.0,
+      "records_per_second": 33122.83721976038,
+      "cpu_us": 49162.5,
+      "rss_kib": 800.0,
+      "flushes": 2002.0,
+      "write_sectors": 22680.0
+    },
+    {
+      "group": 16,
+      "mode": "gate10",
+      "p50_p95_p99_ns": [
+        474370,
+        498334,
+        509666
+      ],
+      "skew_p50_p95_p99_ns": [
+        18,
+        37,
+        37
+      ],
+      "wall_ns": 481485389.0,
+      "records_per_second": 33230.49954481589,
+      "cpu_us": 58015.5,
+      "rss_kib": 1056.0,
+      "flushes": 2002.0,
+      "write_sectors": 22680.0
+    },
+    {
+      "group": 16,
+      "mode": "gate25",
+      "p50_p95_p99_ns": [
+        488389,
+        518575,
+        898481
+      ],
+      "skew_p50_p95_p99_ns": [
+        18,
+        19,
+        37
+      ],
+      "wall_ns": 499113694.0,
+      "records_per_second": 32056.82431145638,
+      "cpu_us": 84486.5,
+      "rss_kib": 1056.0,
+      "flushes": 2002.0,
+      "write_sectors": 22680.0
+    }
+  ],
+  "paired": [
+    {
+      "group": 3,
+      "mode": "pinned",
+      "control": "parallel",
+      "p50_delta_ns": -9195.0,
+      "p50_wins": 6,
+      "p99_wins": 4,
+      "wall_wins": 5
+    },
+    {
+      "group": 3,
+      "mode": "gate10",
+      "control": "pinned",
+      "p50_delta_ns": 8101.5,
+      "p50_wins": 2,
+      "p99_wins": 1,
+      "wall_wins": 1
+    },
+    {
+      "group": 3,
+      "mode": "gate25",
+      "control": "pinned",
+      "p50_delta_ns": 20046.0,
+      "p50_wins": 0,
+      "p99_wins": 2,
+      "wall_wins": 2
+    },
+    {
+      "group": 16,
+      "mode": "pinned",
+      "control": "parallel",
+      "p50_delta_ns": 1565.5,
+      "p50_wins": 3,
+      "p99_wins": 3,
+      "wall_wins": 2
+    },
+    {
+      "group": 16,
+      "mode": "gate10",
+      "control": "pinned",
+      "p50_delta_ns": -5454.0,
+      "p50_wins": 5,
+      "p99_wins": 4,
+      "wall_wins": 5
+    },
+    {
+      "group": 16,
+      "mode": "gate25",
+      "control": "pinned",
+      "p50_delta_ns": 8935.0,
+      "p50_wins": 1,
+      "p99_wins": 1,
+      "wall_wins": 1
+    }
+  ]
+}
