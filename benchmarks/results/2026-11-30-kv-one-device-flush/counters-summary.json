@@ -1,0 +1,62 @@
+[
+  {
+    "group": 3,
+    "mode": "parallel-files",
+    "counts": [
+      1402,
+      1402,
+      1404
+    ],
+    "median": 1402
+  },
+  {
+    "group": 3,
+    "mode": "parallel-pages",
+    "counts": [
+      702,
+      702,
+      702
+    ],
+    "median": 702
+  },
+  {
+    "group": 3,
+    "mode": "queued-pages",
+    "counts": [
+      702,
+      702,
+      702
+    ],
+    "median": 702
+  },
+  {
+    "group": 16,
+    "mode": "parallel-files",
+    "counts": [
+      1402,
+      1402,
+      1402
+    ],
+    "median": 1402
+  },
+  {
+    "group": 16,
+    "mode": "parallel-pages",
+    "counts": [
+      702,
+      702,
+      702
+    ],
+    "median": 702
+  },
+  {
+    "group": 16,
+    "mode": "queued-pages",
+    "counts": [
+      702,
+      702,
+      702
+    ],
+    "median": 702
+  }
+]
