@@ -344,6 +344,13 @@ completed all paired workloads ahead of SQLite and verified 532,000 reopened
 pairs. SQLite still led median write latency in all seven rounds at both
 three clients (0.472 vs 0.487 ms) and sixteen clients (0.460 vs 0.558 ms).
 
+The [matched Atlas scale-up](benchmarks/results/2026-11-30-kv-independent-atlas-scale/README.md)
+compared writes of 8,192,000 keys in atomic batches. The experimental
+compact index handled 571,965 keys/s at 663 MiB peak RAM, while
+the EMDA control handled 591,772 keys/s at 1,374 MiB. Both led
+SQLite, LMDB, and Redis on completion. SQLite retained the fastest
+individual batch median and the lowest peak RAM.
+
 The [full performance record](docs/PERFORMANCE.md) includes the benchmark
 index, historical comparisons, and additional write, recovery, and
 replication measurements. MySQL and MariaDB are still unmeasured.

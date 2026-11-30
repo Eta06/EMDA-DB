@@ -280,6 +280,12 @@ round. Default Store three-client mixed p99 rose from 1.895 to
 the same inline build retained the single-client wins and lower
 memory. SQLite led the three- and sixteen-client write medians
 in every paired round.
+A [matched Atlas scale-up](../benchmarks/results/2026-11-30-kv-independent-atlas-scale/README.md)
+verified 184,320,000 pairs across all engines. At 8,192,000 keys
+the compact candidate reached 571,965 keys/s and 663 MiB peak
+RSS. The EMDA control reached 591,772 keys/s and 1,374 MiB.
+SQLite retained the lowest batch median and peak RSS.
+
 On [Atlas, a packed 16-byte key variant](../benchmarks/results/2026-11-30-kv-packed-index-atlas/README.md)
 lowered 4,096,000-key batch peak memory again. It slowed completion
 relative to both controls. Alternating the old and new binaries
