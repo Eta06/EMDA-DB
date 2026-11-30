@@ -416,6 +416,17 @@ and 36 markers. The [Pi repeat](../benchmarks/results/2026-11-30-kv-page-contain
 reduced paired sixteen-record p50 by 5.30 µs and increased
 pooled p99. No database format change was made.
 
+A [native Pi sync worker placement trial](../benchmarks/results/2026-11-30-kv-sync-worker-affinity-pi/README.md)
+verified 665,000 pairs. Pinning the worker to CPU 1 lowered the
+paired sixteen-client write median by 7.59 µs against the
+interposed control. SQLite still led all seven medians.
+
+A [direct-marker file trial](../benchmarks/results/2026-11-30-kv-direct-marker-atlas/README.md)
+kept the log buffered. The aligned direct marker write raised
+the paired sixteen-record median by 81.98 µs against an equal
+sized buffered marker. All 190,000 records and 50 marker pages
+verified exactly.
+
 A [21-round repeat and scale trial](../benchmarks/results/2026-11-30-kv-one-inode-repeat-scale/README.md)
 measured a 3.43 µs paired three-client median advantage over SQLite
 and thirteen paired wins. At 4,096,000 batch keys the prototype ran
