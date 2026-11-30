@@ -380,6 +380,11 @@ cut the 4,096,000-key Atlas preallocated peak from 646 to 345 MiB
 and raised batch throughput 2.8%. On Pi 5, peak RAM fell from
 671 to 358 MiB and batch throughput fell 5.1%.
 
+A [packed short-key candidate](benchmarks/results/2026-11-30-kv-packed-current/README.md)
+on the current engine reached 834,481 keys/s and 349 MiB at
+4,096,000 keys on Atlas. The control reached 590,943 keys/s and
+711 MiB. The three-client write median rose in that experiment.
+
 In an [8,192,000-key RyzenServer match](benchmarks/results/2026-11-30-kv-ryzen-matched-scale/README.md)
 the current engine reached 1.03 million keys/s and led all paired
 batch completion and p99 measurements. SQLite led the batch median.
