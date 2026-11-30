@@ -14,6 +14,8 @@ used CPUs 0–1. All 30 cases verified 20,670,000 exact pairs
 after reopening. Warnings-denied all-target Clippy and 86
 storage, transaction and recovery tests passed. CPU and RSS
 include setup and reopen verification.
+A macOS run on `882e77a9` also passed all 34 selected
+atomic-batch, checkpoint-view and durable-witness tests.
 
 | Workload | Clients | Mode | Write p50 / p95 / p99 (µs) | Read p50 / p95 / p99 (µs) | Wall (ms) | Keys/s | CPU (s) | Peak RSS (MiB) |
 | --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
