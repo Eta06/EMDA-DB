@@ -111,3 +111,15 @@ At three clients the pooled p50 stayed close and p95 increased.
 
 [Verified Pi results](pi-summary.json) ·
 [Raw Pi matrix and verification commands](raw-pi.tar.gz).
+
+## Cross-version recovery
+
+Independently built control and candidate binaries on AydinServer
+opened each other's standard and preallocated stores in both
+directions. They verified exact keys and values after an atomic
+batch and again after appending a batch with deletes. The fixtures
+include empty values and values of 65,535 to 65,537 bytes that
+exercise recovery buffer boundaries. Both builds rejected copies
+with a damaged child key in the acknowledged batch.
+
+[Cross-version source and logs](raw-cross-open.tar.gz).

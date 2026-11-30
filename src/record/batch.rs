@@ -96,7 +96,7 @@ impl<'a> BatchLayout<'a> {
         result.extend_from_slice(&header);
         result.push(0);
         append_payload(&mut result, self.operations, visit)?;
-        result.extend_from_slice(&crc32fast::hash(&result).to_le_bytes());
+        result.extend_from_slice(&super::crc32_ieee(&result).to_le_bytes());
         Ok(result)
     }
 }

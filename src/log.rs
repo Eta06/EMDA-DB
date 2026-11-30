@@ -7,7 +7,7 @@ use crate::checkpoint;
 use crate::log_io::LogIo;
 use crate::metadata_witness;
 use crate::record::batch::stream::{StreamValue, ValueHash};
-use crate::record::{self, HEADER_SIZE, Header, Operation};
+use crate::record::{self, HEADER_SIZE, Header, Operation, crc32_ieee};
 use crate::recovery::RecoveryReader;
 use crate::witness::{self, LOG_HEADER_SIZE, LogId, Witness};
 use sha2::Sha256;
@@ -49,83 +49,6 @@ const SCAN_READ_AHEAD_MAX_SKIPPED: usize = 8;
 const SCAN_READ_AHEAD_MAX_PEEK: usize = 512;
 
 pub(crate) type LocationPeek<'a> = &'a mut dyn FnMut(&mut dyn FnMut(ValueLocation) -> bool);
-
-/// Computes the IEEE CRC-32 checksum of `bytes`.
-///
-/// On `aarch64` with hardware CRC support, slices shorter than `crc32fast`'s
-/// 3-way parallel threshold run over unaligned 8/4/2/1-byte CRC instructions
-/// directly, avoiding alignment preludes and byte-by-byte head/tail loops.
-/// Larger slices and other targets delegate to `crc32fast::hash`.
-#[inline]
-pub(crate) fn crc32_ieee(bytes: &[u8]) -> u32 {
-    #[cfg(target_arch = "aarch64")]
-    {
-        if bytes.len() < 1536 && has_aarch64_crc() {
-            // SAFETY: `has_aarch64_crc()` checked that the CPU supports `crc`.
-            return unsafe { crc32_aarch64_short(bytes) };
-        }
-    }
-    crc32fast::hash(bytes)
-}
-
-#[cfg(target_arch = "aarch64")]
-#[inline]
-fn has_aarch64_crc() -> bool {
-    if cfg!(target_feature = "crc") {
-        return true;
-    }
-    use std::sync::atomic::{AtomicU8, Ordering};
-    static CACHED: AtomicU8 = AtomicU8::new(0);
-    match CACHED.load(Ordering::Relaxed) {
-        1 => false,
-        2 => true,
-        _ => {
-            let detected = std::arch::is_aarch64_feature_detected!("crc");
-            CACHED.store(if detected { 2 } else { 1 }, Ordering::Relaxed);
-            detected
-        }
-    }
-}
-
-#[cfg(target_arch = "aarch64")]
-#[target_feature(enable = "crc")]
-unsafe fn crc32_aarch64_short(mut bytes: &[u8]) -> u32 {
-    use core::arch::aarch64::{__crc32b, __crc32d, __crc32h, __crc32w};
-    let mut crc = !0_u32;
-    // Rust 1.85 requires `unsafe` for target-feature intrinsics under edition
-    // 2024 `unsafe_op_in_unsafe_fn`, while newer Rust treats them as safe here.
-    #[allow(unused_unsafe)]
-    // SAFETY: Caller verified the `crc` target feature is available.
-    unsafe {
-        while bytes.len() >= 32 {
-            let (head, rest) = bytes.split_at(32);
-            crc = __crc32d(crc, u64::from_le_bytes(head[0..8].try_into().unwrap()));
-            crc = __crc32d(crc, u64::from_le_bytes(head[8..16].try_into().unwrap()));
-            crc = __crc32d(crc, u64::from_le_bytes(head[16..24].try_into().unwrap()));
-            crc = __crc32d(crc, u64::from_le_bytes(head[24..32].try_into().unwrap()));
-            bytes = rest;
-        }
-        while bytes.len() >= 8 {
-            let (head, rest) = bytes.split_at(8);
-            crc = __crc32d(crc, u64::from_le_bytes(head.try_into().unwrap()));
-            bytes = rest;
-        }
-        if bytes.len() >= 4 {
-            let (head, rest) = bytes.split_at(4);
-            crc = __crc32w(crc, u32::from_le_bytes(head.try_into().unwrap()));
-            bytes = rest;
-        }
-        if bytes.len() >= 2 {
-            let (head, rest) = bytes.split_at(2);
-            crc = __crc32h(crc, u16::from_le_bytes(head.try_into().unwrap()));
-            bytes = rest;
-        }
-        if let Some(&byte) = bytes.first() {
-            crc = __crc32b(crc, byte);
-        }
-    }
-    !crc
-}
 
 /// Bounded, ephemeral read-ahead buffer for sequential and batched log reads.
 ///

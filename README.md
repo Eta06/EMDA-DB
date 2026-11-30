@@ -384,6 +384,11 @@ In an [8,192,000-key RyzenServer match](benchmarks/results/2026-11-30-kv-ryzen-m
 the current engine reached 1.03 million keys/s and led all paired
 batch completion and p99 measurements. SQLite led the batch median.
 
+[Contiguous batch recovery](benchmarks/results/2026-11-30-kv-batch-recovery/README.md)
+lowered time to reopen and verify 4,096,000 keys on Atlas and Pi
+in every paired run on both Store paths. The same trials record
+write p99 and peak memory trade-offs.
+
 The [full performance record](docs/PERFORMANCE.md) includes the benchmark
 index, historical comparisons, and additional write, recovery, and
 replication measurements. MySQL and MariaDB are still unmeasured.

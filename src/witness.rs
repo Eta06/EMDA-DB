@@ -22,14 +22,15 @@ pub(crate) fn new_header() -> io::Result<[u8; LOG_HEADER_SIZE]> {
     let mut header = [0_u8; LOG_HEADER_SIZE];
     header[..8].copy_from_slice(LOG_MAGIC);
     header[8..24].copy_from_slice(&id);
-    let checksum = crc32fast::hash(&header[..24]);
+    let checksum = crate::record::crc32_ieee(&header[..24]);
     header[24..].copy_from_slice(&checksum.to_le_bytes());
     Ok(header)
 }
 
 pub(crate) fn parse_header(header: &[u8; LOG_HEADER_SIZE]) -> io::Result<LogId> {
     if &header[..8] != LOG_MAGIC
-        || crc32fast::hash(&header[..24]) != u32::from_le_bytes(header[24..].try_into().unwrap())
+        || crate::record::crc32_ieee(&header[..24])
+            != u32::from_le_bytes(header[24..].try_into().unwrap())
     {
         return Err(record::invalid_data("invalid versioned log header"));
     }
@@ -41,7 +42,7 @@ pub(crate) fn encode(id: &LogId, offset: u64) -> [u8; WITNESS_SIZE] {
     bytes[..8].copy_from_slice(WITNESS_MAGIC);
     bytes[8..24].copy_from_slice(id);
     bytes[24..32].copy_from_slice(&offset.to_le_bytes());
-    let checksum = crc32fast::hash(&bytes[..32]);
+    let checksum = crate::record::crc32_ieee(&bytes[..32]);
     bytes[32..].copy_from_slice(&checksum.to_le_bytes());
     bytes
 }
@@ -103,7 +104,8 @@ fn read(file: &dyn WitnessIo, id: &LogId) -> io::Result<u64> {
 pub(crate) fn decode(bytes: &[u8; WITNESS_SIZE], id: &LogId) -> io::Result<u64> {
     if &bytes[..8] != WITNESS_MAGIC
         || &bytes[8..24] != id
-        || crc32fast::hash(&bytes[..32]) != u32::from_le_bytes(bytes[32..].try_into().unwrap())
+        || crate::record::crc32_ieee(&bytes[..32])
+            != u32::from_le_bytes(bytes[32..].try_into().unwrap())
     {
         return Err(record::invalid_data(
             "invalid commit witness or log identity",

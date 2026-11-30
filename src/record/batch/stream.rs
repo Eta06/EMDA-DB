@@ -8,6 +8,11 @@ pub(crate) trait ValueHash: Default {
     type Output;
     fn update_value(&mut self, bytes: &[u8]);
     fn finish(self) -> Self::Output;
+    fn hash_value(bytes: &[u8]) -> Self::Output {
+        let mut hash = Self::default();
+        hash.update_value(bytes);
+        hash.finish()
+    }
 }
 
 impl ValueHash for crc32fast::Hasher {
@@ -17,6 +22,9 @@ impl ValueHash for crc32fast::Hasher {
     }
     fn finish(self) -> u32 {
         self.finalize()
+    }
+    fn hash_value(bytes: &[u8]) -> u32 {
+        record::crc32_ieee(bytes)
     }
 }
 
@@ -174,6 +182,11 @@ impl<D: ValueHash, Admit: FnOnce(usize) -> io::Result<()>> BatchScan<D, Admit> {
                 rest
             }
             BatchPhase::Header { mut bytes, filled } => {
+                if filled == 0 {
+                    if let Some(rest) = self.consume_complete_child(input) {
+                        return rest;
+                    }
+                }
                 let (got, rest) = split_at_most(input, HEADER_SIZE - filled);
                 bytes[filled..filled + got.len()].copy_from_slice(got);
                 let filled = filled + got.len();
@@ -237,6 +250,42 @@ impl<D: ValueHash, Admit: FnOnce(usize) -> io::Result<()>> BatchScan<D, Admit> {
                 rest
             }
         }
+    }
+
+    /// Consume a full child already present in one bounded input chunk.
+    /// The streaming state handles children that span chunks or fail header checks.
+    fn consume_complete_child<'a>(&mut self, input: &'a [u8]) -> Option<&'a [u8]> {
+        let bytes: &[u8; HEADER_SIZE] = input.get(..HEADER_SIZE)?.try_into().ok()?;
+        let header = Header::parse(bytes).ok()?;
+        if header.operation == Operation::Batch {
+            return None;
+        }
+        let key_end = HEADER_SIZE + header.key_len;
+        let value_end = key_end + header.value_len;
+        let end = value_end + record::CHECKSUM_SIZE;
+        let rest = input.get(end..)?;
+        let next_pos = self.pos.checked_add(end)?;
+        let value_offset = self.pos + key_end;
+        let checksum = u32::from_le_bytes(input[value_end..end].try_into().expect("four bytes"));
+        if record::crc32_ieee(&input[..value_end]) != checksum {
+            self.fail(record::invalid_data("record checksum mismatch"));
+            return Some(&[]);
+        }
+        let mut key = Vec::new();
+        if key.try_reserve_exact(header.key_len).is_err() {
+            self.fail(io::Error::other("batch key allocation failed"));
+            return Some(&[]);
+        }
+        key.extend_from_slice(&input[HEADER_SIZE..key_end]);
+        self.pos = next_pos;
+        self.publish_child(
+            header.operation,
+            key,
+            value_offset,
+            header.value_len,
+            || D::hash_value(&input[key_end..value_end]),
+        );
+        Some(rest)
     }
 
     fn begin_child(&mut self, header_bytes: [u8; HEADER_SIZE]) {
@@ -309,16 +358,33 @@ impl<D: ValueHash, Admit: FnOnce(usize) -> io::Result<()>> BatchScan<D, Admit> {
             self.fail(record::invalid_data("record checksum mismatch"));
             return;
         }
-        let location = match child.operation {
+        self.publish_child(
+            child.operation,
+            child.key,
+            child.value_offset,
+            child.value_len,
+            || child.value_hash.finish(),
+        );
+    }
+
+    fn publish_child(
+        &mut self,
+        operation: Operation,
+        key: Vec<u8>,
+        value_offset: usize,
+        value_len: usize,
+        digest: impl FnOnce() -> D::Output,
+    ) {
+        let location = match operation {
             Operation::Put => {
-                let Some(offset) = self.payload_base.checked_add(child.value_offset as u64) else {
+                let Some(offset) = self.payload_base.checked_add(value_offset as u64) else {
                     self.fail(record::invalid_data("batch value offset overflow"));
                     return;
                 };
                 Some(StreamValue {
                     offset,
-                    length: child.value_len,
-                    digest: child.value_hash.finish(),
+                    length: value_len,
+                    digest: digest(),
                 })
             }
             Operation::Delete => None,
@@ -328,10 +394,7 @@ impl<D: ValueHash, Admit: FnOnce(usize) -> io::Result<()>> BatchScan<D, Admit> {
             }
         };
         debug_assert!(self.updates.len() < record::batch::MAX_ATOMIC_BATCH_OPERATIONS);
-        self.updates.push(Update {
-            key: child.key,
-            location,
-        });
+        self.updates.push(Update { key, location });
         self.ops_left -= 1;
         self.phase = if self.ops_left == 0 {
             BatchPhase::Trailing

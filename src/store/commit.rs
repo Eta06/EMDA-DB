@@ -387,7 +387,7 @@ impl Coordinator {
             key: key.to_vec(),
             encoded,
             value_len: value.len(),
-            checksum: crc32fast::hash(value),
+            checksum: record::crc32_ieee(value),
             completion: Arc::new(Completion::new()),
             pending_keys: Vec::new(),
         });
@@ -619,7 +619,7 @@ impl Coordinator {
         let bytes = HEADER_SIZE + key.len() + value.len() + CHECKSUM_SIZE;
         let reservation = self.reserve(bytes)?;
         let encoded = record::encode(operation, key, value)?;
-        let checksum = crc32fast::hash(value);
+        let checksum = record::crc32_ieee(value);
         let mut entry = Entry::new(operation, key.to_vec(), encoded, value.len(), checksum);
         entry.pending_keys.push(KeyChange {
             range: HEADER_SIZE..HEADER_SIZE + key.len(),
@@ -655,7 +655,7 @@ impl Coordinator {
                 present: kind == Operation::Put,
             });
         })?;
-        let checksum = crc32fast::hash(&encoded[PAYLOAD_START..PAYLOAD_START + value_len]);
+        let checksum = record::crc32_ieee(&encoded[PAYLOAD_START..PAYLOAD_START + value_len]);
         let mut entry = Entry::new(Operation::Batch, vec![0], encoded, value_len, checksum);
         entry.pending_keys = changes;
         self.submit(store, entry, reservation, tracker, (before_submit, || {}))
@@ -1032,7 +1032,7 @@ fn prepare_batch_updates(
             Some(ValueLocation {
                 offset,
                 length: value.len(),
-                checksum: crc32fast::hash(value),
+                checksum: record::crc32_ieee(value),
             })
         } else {
             None

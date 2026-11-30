@@ -54,7 +54,7 @@ impl PackedScan {
             super::packed_file::check_deadline(deadline).map_err(SqlError::Io)?;
             payload.resize(block.len, 0);
             reader.read_exact(&mut payload).map_err(SqlError::Io)?;
-            if crate::log::crc32_ieee(&payload) != block.checksum {
+            if crate::record::crc32_ieee(&payload) != block.checksum {
                 return Err(SqlError::Io(invalid()));
             }
             let mut bytes = payload.as_slice();
@@ -371,7 +371,7 @@ impl<'a> Builder<'a> {
         self.projection.blocks.push(Block {
             rows,
             len,
-            checksum: crate::log::crc32_ieee(&self.payload),
+            checksum: crate::record::crc32_ieee(&self.payload),
         });
         Ok(())
     }
