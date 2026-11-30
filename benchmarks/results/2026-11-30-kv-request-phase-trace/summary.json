@@ -1,0 +1,527 @@
+{
+  "summary": [
+    {
+      "workload": "mixed",
+      "clients": 3,
+      "variant": "control",
+      "write_p50_p95_p99_us": [
+        491.166,
+        516.776,
+        586.166
+      ],
+      "read_p50_p95_p99_us": [
+        1.463,
+        2.315,
+        3.463
+      ],
+      "median_wall_ms": 508.676293,
+      "median_entries_per_second": 5897.660341721488,
+      "median_cpu_seconds": 0.06590599999999999,
+      "median_peak_rss_kib": 3584,
+      "median_server_cpu_seconds": null,
+      "median_server_peak_rss_kib": null
+    },
+    {
+      "workload": "mixed",
+      "clients": 3,
+      "variant": "probe-off",
+      "write_p50_p95_p99_us": [
+        489.814,
+        511.443,
+        555.98
+      ],
+      "read_p50_p95_p99_us": [
+        1.518,
+        2.389,
+        2.778
+      ],
+      "median_wall_ms": 495.270825,
+      "median_entries_per_second": 6057.291987671593,
+      "median_cpu_seconds": 0.066092,
+      "median_peak_rss_kib": 3600,
+      "median_server_cpu_seconds": null,
+      "median_server_peak_rss_kib": null
+    },
+    {
+      "workload": "mixed",
+      "clients": 3,
+      "variant": "probe-on",
+      "write_p50_p95_p99_us": [
+        490.961,
+        515.555,
+        555.998
+      ],
+      "read_p50_p95_p99_us": [
+        1.556,
+        2.444,
+        3.278
+      ],
+      "median_wall_ms": 502.912806,
+      "median_entries_per_second": 5965.248775152487,
+      "median_cpu_seconds": 0.093945,
+      "median_peak_rss_kib": 3760,
+      "median_server_cpu_seconds": null,
+      "median_server_peak_rss_kib": null
+    },
+    {
+      "workload": "mixed",
+      "clients": 16,
+      "variant": "control",
+      "write_p50_p95_p99_us": [
+        556.092,
+        641.813,
+        715.758
+      ],
+      "read_p50_p95_p99_us": [
+        1.371,
+        16.092,
+        34.981
+      ],
+      "median_wall_ms": 569.266665,
+      "median_entries_per_second": 28106.33571877953,
+      "median_cpu_seconds": 0.18952999999999998,
+      "median_peak_rss_kib": 7840,
+      "median_server_cpu_seconds": null,
+      "median_server_peak_rss_kib": null
+    },
+    {
+      "workload": "mixed",
+      "clients": 16,
+      "variant": "probe-off",
+      "write_p50_p95_p99_us": [
+        556.925,
+        630.961,
+        1064.238
+      ],
+      "read_p50_p95_p99_us": [
+        1.351,
+        14.945,
+        33.518
+      ],
+      "median_wall_ms": 572.020845,
+      "median_entries_per_second": 27971.008643924506,
+      "median_cpu_seconds": 0.190457,
+      "median_peak_rss_kib": 7296,
+      "median_server_cpu_seconds": null,
+      "median_server_peak_rss_kib": null
+    },
+    {
+      "workload": "mixed",
+      "clients": 16,
+      "variant": "probe-on",
+      "write_p50_p95_p99_us": [
+        555.369,
+        613.925,
+        829.146
+      ],
+      "read_p50_p95_p99_us": [
+        1.351,
+        16.852,
+        34.518
+      ],
+      "median_wall_ms": 577.698793,
+      "median_entries_per_second": 27696.09387084179,
+      "median_cpu_seconds": 0.33161599999999997,
+      "median_peak_rss_kib": 8320,
+      "median_server_cpu_seconds": null,
+      "median_server_peak_rss_kib": null
+    }
+  ],
+  "cpu_affinity": [
+    0,
+    1
+  ],
+  "kernel": "6.12.47+rpt-rpi-2712",
+  "architecture": "aarch64",
+  "filesystem": "ext4",
+  "binary_sha256": {
+    "control": "1d7c752633ae3b03afec2d6738b272cb983b2a95c381c51df7607dea74c71c15",
+    "instrumented": "e8941323259747af1fe6bab12a25f85a30276c0b967a41384f5a2c748bc11378"
+  },
+  "case_count": 30,
+  "exact_pairs": 285000,
+  "traced_requests": 95000,
+  "request_weighted_group_counts": {
+    "3": {
+      "1": 12,
+      "3": 14964,
+      "2": 24
+    },
+    "16": {
+      "1": 7,
+      "16": 79008,
+      "8": 24,
+      "15": 330,
+      "14": 154,
+      "2": 10,
+      "12": 156,
+      "10": 50,
+      "13": 104,
+      "11": 66,
+      "5": 5,
+      "3": 6,
+      "9": 63,
+      "6": 6,
+      "4": 4,
+      "7": 7
+    }
+  },
+  "measurements": [
+    {
+      "clients": 3,
+      "scope": "all",
+      "requests": 15000,
+      "p50_p95_p99_us": {
+        "request": [
+          490.961,
+          515.555,
+          555.998
+        ],
+        "queue": [
+          7.408,
+          13.389,
+          17.092
+        ],
+        "append": [
+          5.055,
+          8.778,
+          11.666
+        ],
+        "synchronization": [
+          468.351,
+          487.944,
+          502.684
+        ],
+        "publication": [
+          1.463,
+          2.463,
+          10.093
+        ],
+        "outside": [
+          6.612,
+          14.945,
+          19.685
+        ],
+        "group_collection": [
+          9.037,
+          13.852,
+          18.796
+        ]
+      },
+      "median_sync_share": 0.9553156860557088
+    },
+    {
+      "clients": 3,
+      "scope": "at-or-above-p95",
+      "requests": 751,
+      "p50_p95_p99_us": {
+        "request": [
+          523.443,
+          1071.627,
+          4191.453
+        ],
+        "queue": [
+          10.334,
+          72.574,
+          503.221
+        ],
+        "append": [
+          6.963,
+          15.463,
+          26.982
+        ],
+        "synchronization": [
+          491.517,
+          1000.942,
+          4172.083
+        ],
+        "publication": [
+          1.814,
+          4.555,
+          19.759
+        ],
+        "outside": [
+          10.907,
+          23.537,
+          65.76
+        ],
+        "group_collection": [
+          12.038,
+          26.149,
+          79.222
+        ]
+      },
+      "median_sync_share": 0.9421630130327091
+    },
+    {
+      "clients": 16,
+      "scope": "all",
+      "requests": 80000,
+      "p50_p95_p99_us": {
+        "request": [
+          555.369,
+          613.925,
+          829.146
+        ],
+        "queue": [
+          23.408,
+          44.277,
+          66.778
+        ],
+        "append": [
+          7.333,
+          10.945,
+          19.592
+        ],
+        "synchronization": [
+          477.313,
+          497.739,
+          544.85
+        ],
+        "publication": [
+          6.537,
+          10.704,
+          19.871
+        ],
+        "outside": [
+          37.222,
+          98.796,
+          125.166
+        ],
+        "group_collection": [
+          37.407,
+          52.018,
+          83.685
+        ]
+      },
+      "median_sync_share": 0.8606974421178604
+    },
+    {
+      "clients": 16,
+      "scope": "at-or-above-p95",
+      "requests": 4003,
+      "p50_p95_p99_us": {
+        "request": [
+          639.11,
+          1307.534,
+          4203.045
+        ],
+        "queue": [
+          27.0,
+          525.999,
+          724.979
+        ],
+        "append": [
+          8.722,
+          39.648,
+          56.796
+        ],
+        "synchronization": [
+          496.295,
+          818.424,
+          4045.268
+        ],
+        "publication": [
+          7.611,
+          27.26,
+          87.093
+        ],
+        "outside": [
+          97.742,
+          215.555,
+          395.555
+        ],
+        "group_collection": [
+          49.611,
+          104.611,
+          150.593
+        ]
+      },
+      "median_sync_share": 0.7792726518522359
+    }
+  ],
+  "arithmetic_limits": {
+    "3": {
+      "request_minus_observed_queue_us": [
+        483.147,
+        506.091,
+        530.907
+      ],
+      "synchronization_alone_us": [
+        468.351,
+        487.944,
+        502.684
+      ]
+    },
+    "16": {
+      "request_minus_observed_queue_us": [
+        530.054,
+        597.609,
+        718.924
+      ],
+      "synchronization_alone_us": [
+        477.313,
+        497.739,
+        544.85
+      ]
+    }
+  },
+  "round_medians": [
+    {
+      "clients": 3,
+      "mode": "control",
+      "samples": [
+        {
+          "round": 1,
+          "p50_ns": 479017.0
+        },
+        {
+          "round": 2,
+          "p50_ns": 484443.5
+        },
+        {
+          "round": 3,
+          "p50_ns": 492721.0
+        },
+        {
+          "round": 4,
+          "p50_ns": 499341.0
+        },
+        {
+          "round": 5,
+          "p50_ns": 500313.5
+        }
+      ]
+    },
+    {
+      "clients": 3,
+      "mode": "probe-off",
+      "samples": [
+        {
+          "round": 1,
+          "p50_ns": 488517.0
+        },
+        {
+          "round": 2,
+          "p50_ns": 490184.0
+        },
+        {
+          "round": 3,
+          "p50_ns": 475360.0
+        },
+        {
+          "round": 4,
+          "p50_ns": 488129.0
+        },
+        {
+          "round": 5,
+          "p50_ns": 501832.0
+        }
+      ]
+    },
+    {
+      "clients": 3,
+      "mode": "probe-on",
+      "samples": [
+        {
+          "round": 1,
+          "p50_ns": 485777.0
+        },
+        {
+          "round": 2,
+          "p50_ns": 494461.5
+        },
+        {
+          "round": 3,
+          "p50_ns": 488998.5
+        },
+        {
+          "round": 4,
+          "p50_ns": 490684.0
+        },
+        {
+          "round": 5,
+          "p50_ns": 493202.5
+        }
+      ]
+    },
+    {
+      "clients": 16,
+      "mode": "control",
+      "samples": [
+        {
+          "round": 1,
+          "p50_ns": 599785.5
+        },
+        {
+          "round": 2,
+          "p50_ns": 542869.0
+        },
+        {
+          "round": 3,
+          "p50_ns": 562239.0
+        },
+        {
+          "round": 4,
+          "p50_ns": 541647.0
+        },
+        {
+          "round": 5,
+          "p50_ns": 547573.0
+        }
+      ]
+    },
+    {
+      "clients": 16,
+      "mode": "probe-off",
+      "samples": [
+        {
+          "round": 1,
+          "p50_ns": 569869.0
+        },
+        {
+          "round": 2,
+          "p50_ns": 543517.5
+        },
+        {
+          "round": 3,
+          "p50_ns": 570277.0
+        },
+        {
+          "round": 4,
+          "p50_ns": 542443.0
+        },
+        {
+          "round": 5,
+          "p50_ns": 562591.5
+        }
+      ]
+    },
+    {
+      "clients": 16,
+      "mode": "probe-on",
+      "samples": [
+        {
+          "round": 1,
+          "p50_ns": 550749.0
+        },
+        {
+          "round": 2,
+          "p50_ns": 549906.0
+        },
+        {
+          "round": 3,
+          "p50_ns": 560656.0
+        },
+        {
+          "round": 4,
+          "p50_ns": 549609.5
+        },
+        {
+          "round": 5,
+          "p50_ns": 563563.5
+        }
+      ]
+    }
+  ]
+}
