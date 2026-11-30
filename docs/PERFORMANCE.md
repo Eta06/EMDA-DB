@@ -328,6 +328,14 @@ The independently witnessed opener rejected that same records-file
 rollback. This disqualifies the inline layout as a replacement
 for the two-file preallocated mode.
 
+The [paired io_uring checks](../benchmarks/results/2026-11-30-kv-independent-uring/README.md)
+kept the two independent file syncs but ran slower than the
+worker-thread control. With the independent boundary, an
+[Atlas pending-map trial](../benchmarks/results/2026-11-30-kv-flat-pending-atlas/README.md)
+lowered the three-client write p99 in all seven paired rounds
+against both EMDA controls. SQLite retained both concurrent
+write-median leads in that rotation.
+
 A [21-round repeat and scale trial](../benchmarks/results/2026-11-30-kv-one-inode-repeat-scale/README.md)
 measured a 3.43 µs paired three-client median advantage over SQLite
 and thirteen paired wins. At 4,096,000 batch keys the prototype ran

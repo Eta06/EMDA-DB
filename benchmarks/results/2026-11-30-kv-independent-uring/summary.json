@@ -1,0 +1,119 @@
+{
+  "summary": [
+    {
+      "group": 3,
+      "mode": "parallel",
+      "p50_p95_p99_us": [
+        465.556,
+        498.167,
+        1707.407
+      ],
+      "median_pair_delta_us": 0.0,
+      "wall_ms": 284.048222,
+      "groups_per_second": 2112.3173937698507,
+      "cpu_ms": 21.418,
+      "rss_mib": 0.53125
+    },
+    {
+      "group": 3,
+      "mode": "ring",
+      "p50_p95_p99_us": [
+        882.0,
+        2312.907,
+        3492.555
+      ],
+      "median_pair_delta_us": 413.9445,
+      "wall_ms": 532.407463,
+      "groups_per_second": 1126.9564040652826,
+      "cpu_ms": 33.502,
+      "rss_mib": 0.53125
+    },
+    {
+      "group": 3,
+      "mode": "ring-async",
+      "p50_p95_p99_us": [
+        860.518,
+        2016.463,
+        2290.87
+      ],
+      "median_pair_delta_us": 394.6945,
+      "wall_ms": 521.867037,
+      "groups_per_second": 1149.7181417112574,
+      "cpu_ms": 24.22,
+      "rss_mib": 0.53125
+    },
+    {
+      "group": 3,
+      "mode": "combined",
+      "p50_p95_p99_us": [
+        450.482,
+        1702.741,
+        1770.481
+      ],
+      "median_pair_delta_us": -15.3975,
+      "wall_ms": 276.999722,
+      "groups_per_second": 2166.0671558363515,
+      "cpu_ms": 11.166,
+      "rss_mib": 0.53125
+    },
+    {
+      "group": 16,
+      "mode": "parallel",
+      "p50_p95_p99_us": [
+        469.556,
+        486.167,
+        491.351
+      ],
+      "median_pair_delta_us": 0.0,
+      "wall_ms": 285.010648,
+      "groups_per_second": 2105.1845052469757,
+      "cpu_ms": 23.77,
+      "rss_mib": 0.53125
+    },
+    {
+      "group": 16,
+      "mode": "ring",
+      "p50_p95_p99_us": [
+        866.389,
+        893.537,
+        910.574
+      ],
+      "median_pair_delta_us": 398.703,
+      "wall_ms": 520.729981,
+      "groups_per_second": 1152.2286441963095,
+      "cpu_ms": 27.835,
+      "rss_mib": 0.53125
+    },
+    {
+      "group": 16,
+      "mode": "ring-async",
+      "p50_p95_p99_us": [
+        865.223,
+        900.759,
+        923.315
+      ],
+      "median_pair_delta_us": 395.416,
+      "wall_ms": 525.564166,
+      "groups_per_second": 1141.630344714179,
+      "cpu_ms": 27.931,
+      "rss_mib": 0.53125
+    },
+    {
+      "group": 16,
+      "mode": "combined",
+      "p50_p95_p99_us": [
+        448.685,
+        467.426,
+        472.667
+      ],
+      "median_pair_delta_us": -16.7405,
+      "wall_ms": 268.031241,
+      "groups_per_second": 2238.5450209514943,
+      "cpu_ms": 13.696,
+      "rss_mib": 0.53125
+    }
+  ],
+  "exact_records": 638400,
+  "binary_sha256": "7415f410619cca48aff4b4d9480d37880f917a596f5bbea5f90c04e2324c609c",
+  "kernel": "6.12.47+rpt-rpi-2712"
+}
