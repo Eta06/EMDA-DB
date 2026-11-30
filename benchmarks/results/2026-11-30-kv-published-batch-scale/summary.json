@@ -1,0 +1,220 @@
+{
+  "platform": "Linux-6.12.47+rpt-rpi-2712-aarch64-with-glibc2.36",
+  "filesystem": "ext4",
+  "binaries": {
+    "baseline": {
+      "revision": "16ce382613a253afebb054b70cecc7519c7f484a",
+      "sha256": "29d2708183db363820171fcce48d0ecf6594ae5b236237487d40efafb44e68d7"
+    },
+    "sqlite": {
+      "revision": "1ceb991bebc86f5e8ba704f0d2d51714400abfab",
+      "sha256": "29d2708183db363820171fcce48d0ecf6594ae5b236237487d40efafb44e68d7"
+    },
+    "candidate": {
+      "revision": "09363e1089b35f276bc9525c011b79c884806c17",
+      "sha256": "0bf13e559cdbabed7b0e5c5ac1c4774affbd3d503ddffe30136b934817aa1049"
+    }
+  },
+  "client_cpus": [
+    0,
+    1
+  ],
+  "server_cpus": [
+    2,
+    3
+  ],
+  "versions": {
+    "sqlite": "3.54.1",
+    "redis": "8.12.0",
+    "lmdb": "1.0.2"
+  },
+  "redis_image": "redis@sha256:56a1737794e36c3ebe8a4544a8ab421af3ab1a6488fb2238aec228c404933fed",
+  "baseline_preallocated": true,
+  "candidate_preallocated": true,
+  "scale_requests_per_client": 256,
+  "case_timeout_seconds": 600,
+  "sqlite_busy_timeout_seconds": 15,
+  "summary": [
+    {
+      "workload": "batch",
+      "clients": 16,
+      "variant": "emda",
+      "write_p50_p95_p99_us": [
+        25429.901,
+        55393.438,
+        91610.292
+      ],
+      "read_p50_p95_p99_us": null,
+      "write_p999_p9999_us": [
+        96192.299,
+        98920.274
+      ],
+      "read_p999_p9999_us": null,
+      "median_wall_ms": 6183.828627,
+      "median_entries_per_second": 662372.819019585,
+      "median_cpu_seconds": 11.208834999999999,
+      "median_peak_rss_kib": 616560,
+      "median_server_cpu_seconds": null,
+      "median_server_peak_rss_kib": null,
+      "paired_competitor_comparison": {
+        "rounds": 3,
+        "write_p50_wins": 0,
+        "completion_wins": 3,
+        "per_competitor": {
+          "sqlite": {
+            "transport": "embedded",
+            "write_p50_wins": 0,
+            "write_p99_wins": 3,
+            "completion_wins": 3,
+            "median_paired_write_p50_delta_us": 21397.6605,
+            "median_paired_write_p99_delta_us": -538100.913,
+            "median_paired_completion_delta_ms": -6577.03056
+          },
+          "lmdb": {
+            "transport": "embedded",
+            "write_p50_wins": 3,
+            "write_p99_wins": 3,
+            "completion_wins": 3,
+            "median_paired_write_p50_delta_us": -26537.648,
+            "median_paired_write_p99_delta_us": -113928.146,
+            "median_paired_completion_delta_ms": -7143.262612
+          },
+          "redis": {
+            "transport": "loopback TCP",
+            "write_p50_wins": 3,
+            "write_p99_wins": 3,
+            "completion_wins": 3,
+            "median_paired_write_p50_delta_us": -30313.62,
+            "median_paired_write_p99_delta_us": -81901.41,
+            "median_paired_completion_delta_ms": -8739.049099
+          }
+        }
+      }
+    },
+    {
+      "workload": "batch",
+      "clients": 16,
+      "variant": "sqlite",
+      "write_p50_p95_p99_us": [
+        2830.141,
+        12822.487,
+        533553.247
+      ],
+      "read_p50_p95_p99_us": null,
+      "write_p999_p9999_us": [
+        8643064.139,
+        12459976.403
+      ],
+      "read_p999_p9999_us": null,
+      "median_wall_ms": 12825.432581,
+      "median_entries_per_second": 319365.4462827198,
+      "median_cpu_seconds": 7.541939999999999,
+      "median_peak_rss_kib": 18224,
+      "median_server_cpu_seconds": null,
+      "median_server_peak_rss_kib": null
+    },
+    {
+      "workload": "batch",
+      "clients": 16,
+      "variant": "lmdb",
+      "write_p50_p95_p99_us": [
+        50729.764,
+        100984.27,
+        147559.339
+      ],
+      "read_p50_p95_p99_us": null,
+      "write_p999_p9999_us": [
+        225051.595,
+        323794.26
+      ],
+      "read_p999_p9999_us": null,
+      "median_wall_ms": 13461.421744,
+      "median_entries_per_second": 304276.9239308368,
+      "median_cpu_seconds": 8.791499,
+      "median_peak_rss_kib": 598224,
+      "median_server_cpu_seconds": null,
+      "median_server_peak_rss_kib": null
+    },
+    {
+      "workload": "batch",
+      "clients": 16,
+      "variant": "redis",
+      "write_p50_p95_p99_us": [
+        55121.661,
+        97428.148,
+        120085.02
+      ],
+      "read_p50_p95_p99_us": null,
+      "write_p999_p9999_us": [
+        148499.561,
+        182554.309
+      ],
+      "read_p999_p9999_us": null,
+      "median_wall_ms": 15007.700823,
+      "median_entries_per_second": 272926.5493967397,
+      "median_cpu_seconds": 28.391185,
+      "median_peak_rss_kib": 52944,
+      "median_server_cpu_seconds": 10.315983,
+      "median_server_peak_rss_kib": 537664
+    },
+    {
+      "workload": "batch",
+      "clients": 16,
+      "variant": "candidate",
+      "write_p50_p95_p99_us": [
+        24489.588,
+        29631.076,
+        34636.73
+      ],
+      "read_p50_p95_p99_us": null,
+      "write_p999_p9999_us": [
+        40002.29,
+        41400.694
+      ],
+      "read_p999_p9999_us": null,
+      "median_wall_ms": 6129.578301,
+      "median_entries_per_second": 668235.2029554406,
+      "median_cpu_seconds": 11.16673,
+      "median_peak_rss_kib": 694768,
+      "median_server_cpu_seconds": null,
+      "median_server_peak_rss_kib": null,
+      "paired_competitor_comparison": {
+        "rounds": 3,
+        "write_p50_wins": 0,
+        "completion_wins": 3,
+        "per_competitor": {
+          "sqlite": {
+            "transport": "embedded",
+            "write_p50_wins": 0,
+            "write_p99_wins": 3,
+            "completion_wins": 3,
+            "median_paired_write_p50_delta_us": 21251.2815,
+            "median_paired_write_p99_delta_us": -597068.693,
+            "median_paired_completion_delta_ms": -6695.85428
+          },
+          "lmdb": {
+            "transport": "embedded",
+            "write_p50_wins": 3,
+            "write_p99_wins": 3,
+            "completion_wins": 3,
+            "median_paired_write_p50_delta_us": -26684.027,
+            "median_paired_write_p99_delta_us": -114765.309,
+            "median_paired_completion_delta_ms": -7173.72108
+          },
+          "redis": {
+            "transport": "loopback TCP",
+            "write_p50_wins": 3,
+            "write_p99_wins": 3,
+            "completion_wins": 3,
+            "median_paired_write_p50_delta_us": -31550.6265,
+            "median_paired_write_p99_delta_us": -86112.287,
+            "median_paired_completion_delta_ms": -8918.723877
+          }
+        }
+      }
+    }
+  ],
+  "case_count": 15,
+  "exact_pairs": 61440000,
+  "raw_sha256": "972dd1eed7452d1dd805c3a60accd66dbdad69e50767aba5960e040281ddad57"
+}

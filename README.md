@@ -362,6 +362,11 @@ ahead of SQLite, LMDB and Redis TCP. It won the three-client write
 median in three of five rounds against SQLite. SQLite led it in
 all five rounds at sixteen clients.
 
+At 4,096,000 keys the [current Pi batch matrix](benchmarks/results/2026-11-30-kv-published-batch-scale/README.md)
+measured 668,235 keys/s and 678 MiB peak RAM for EMDA. EMDA led
+all paired competitor completion and batch p99 measurements.
+SQLite led the batch median and used 17.80 MiB peak RAM.
+
 The [full performance record](docs/PERFORMANCE.md) includes the benchmark
 index, historical comparisons, and additional write, recovery, and
 replication measurements. MySQL and MariaDB are still unmeasured.

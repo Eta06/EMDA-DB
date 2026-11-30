@@ -263,6 +263,13 @@ lowest write median and used 17.37 MiB peak RSS versus 73.46 MiB for
 EMDA. This matrix verified 3,112,960 exact pairs across all cases.
 [Mixed scale comparison](../benchmarks/results/2026-11-30-kv-mixed-scale-16384/README.md)
 
+The [current native Pi batch matrix](../benchmarks/results/2026-11-30-kv-published-batch-scale/README.md)
+verified 61,440,000 pairs at 4,096,000 keys per case. The
+published EMDA build reached 668,235 keys/s and led every
+paired competitor completion and batch p99. SQLite retained
+the lowest batch median and peak RSS. EMDA reached 678 MiB
+peak RSS, higher than its control in each round.
+
 In the earlier Pi batch fixture, sixteen clients wrote 4,096,000 keys
 in atomic groups of 1,000. EMDA control led at 651,925 keys/s and
 660.81 MiB peak RSS. SQLite reached 325,516 keys/s and 17.52 MiB,
