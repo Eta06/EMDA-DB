@@ -411,6 +411,12 @@ and reduced peak RAM from 2,604 to 1,301 MiB. It led every paired
 completion and p99 against SQLite, LMDB and Redis TCP. SQLite led
 every paired batch median. All 15 cases verified 245,760,000 pairs.
 
+In the [32,768,000-key RyzenServer match](benchmarks/results/2026-11-30-kv-ryzen-32m/README.md),
+EMDA reached 820,018 keys/s, about 2.29× SQLite, 2.69× LMDB, and
+2.40× Redis TCP. It led every paired completion and batch write
+p99. SQLite led every batch write median and used the least RAM.
+All 12 cases verified 393,216,000 pairs after reopening or restart.
+
 In the [4,096,000-key Pi 5 repeat](benchmarks/results/2026-11-30-kv-current-refresh-scale/README.md),
 the current build reached 779,350 keys/s, 2.45× SQLite's 317,759 keys/s.
 EMDA led completion and batch write p99 in every paired run against

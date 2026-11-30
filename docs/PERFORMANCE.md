@@ -266,6 +266,13 @@ verified 245,760,000 exact pairs. Packed EMDA reached 1,122,501 keys/s
 with 1,301 MiB peak RSS and led every paired completion and batch
 p99. SQLite led every paired batch median.
 
+The [32,768,000-key RyzenServer match](../benchmarks/results/2026-11-30-kv-ryzen-32m/README.md)
+verified 393,216,000 exact pairs. Current EMDA reached 820,018 keys/s
+and 2,531.40 MiB peak RSS. It led every paired completion and batch
+write p99. SQLite led the batch median and had the lowest peak RSS.
+Redis's initial container hit its 2 GiB limit. The three successful
+Redis cases used 8 GiB with the same AOF settings and CPU allocation.
+
 The [4,096,000-key Pi 5 repeat](../benchmarks/results/2026-11-30-kv-current-refresh-scale/README.md)
 verified 61,440,000 exact pairs. The current build reached 779,350 keys/s
 with 394.92 MiB peak RSS. It led every paired completion and batch write
