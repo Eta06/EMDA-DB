@@ -360,6 +360,20 @@
         "3": 14955,
         "2": 34
       },
+      "group_class_p50_us": {
+        "full": {
+          "samples": 14955,
+          "request": 492.943,
+          "queue": 7.259,
+          "sync": 472.573
+        },
+        "partial": {
+          "samples": 45,
+          "request": 566.758,
+          "queue": 72.111,
+          "sync": 481.777
+        }
+      },
       "sqlite_p50_reference_us": 470.684,
       "sync_only_under_sqlite": 6558,
       "p50_without_queue_and_return_us": 479.795,
@@ -488,6 +502,20 @@
         "11": 121,
         "4": 32,
         "5": 5
+      },
+      "group_class_p50_us": {
+        "full": {
+          "samples": 77296,
+          "request": 565.536,
+          "queue": 25.463,
+          "sync": 483.129
+        },
+        "partial": {
+          "samples": 2704,
+          "request": 740.535,
+          "queue": 57.74,
+          "sync": 536.647
+        }
       },
       "sqlite_p50_reference_us": 464.443,
       "sync_only_under_sqlite": 5378,

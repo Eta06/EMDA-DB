@@ -69,5 +69,20 @@ instrumented cases locate time within the request.
 
 Process CPU and RSS include setup through exact reopen verification.
 
+## Group occupancy at sixteen clients
+
+The full groups accounted for 77,296 of 80,000 traced requests
+(96.62%). The other 2,704 requests already had higher medians
+for queue time and synchronization.
+
+| Observed group | Requests | Write p50 (µs) | Queue p50 (µs) | Sync p50 (µs) |
+| --- | ---: | ---: | ---: | ---: |
+| 16 writes | 77,296 | 565.54 | 25.46 | 483.13 |
+| Fewer than 16 writes | 2,704 | 740.53 | 57.74 | 536.65 |
+
+The benchmark observed these group sizes during normal collection.
+Changing the group cap would also change queueing and device timing.
+
+
 [Verified phase distributions and tail samples](summary.json) ·
 [Per-request timings, source recipe and reproduction commands](raw-results.tar.gz).
