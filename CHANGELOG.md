@@ -16,6 +16,8 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 - Collect small concurrent single-key writes into fewer synchronization
   rounds on Linux, preserving the existing log format and acknowledgement
   order. See the [matched KV benchmark](benchmarks/results/2026-11-29-v3-small-write-collection/README.md).
+- Reuse locally encoded child offsets when publishing atomic batch index
+  updates. [Pi 5 batch benchmark](benchmarks/results/2026-11-30-kv-batch-engine-pi/README.md)
 
 ## [0.3.1] - 2026-11-29
 

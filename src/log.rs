@@ -335,7 +335,8 @@ pub(crate) struct BatchUpdate {
     pub(crate) location: Option<ValueLocation>,
 }
 
-/// Decode and validate every child before the caller publishes any changes.
+/// Construct the replay result independently for decoder and encoder checks.
+#[cfg(test)]
 pub(crate) fn prepare_batch(payload: &[u8], outer: ValueLocation) -> io::Result<Vec<BatchUpdate>> {
     if payload.len() != outer.length {
         return Err(record::invalid_data("batch value length mismatch"));

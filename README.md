@@ -351,6 +351,11 @@ the EMDA control handled 591,772 keys/s at 1,374 MiB. Both led
 SQLite, LMDB, and Redis on completion. SQLite retained the fastest
 individual batch median and the lowest peak RAM.
 
+In a [Pi 5 atomic-batch comparison](benchmarks/results/2026-11-30-kv-batch-engine-pi/README.md),
+reusing encoded child offsets raised throughput from 668,588 to 691,550
+keys/s at 2,048,000 keys. Every paired batch median and completion window
+improved. The single-key write median targets remain separate.
+
 The [full performance record](docs/PERFORMANCE.md) includes the benchmark
 index, historical comparisons, and additional write, recovery, and
 replication measurements. MySQL and MariaDB are still unmeasured.

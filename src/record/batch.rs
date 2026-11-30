@@ -34,6 +34,7 @@ pub(crate) struct Decoded<'a> {
     // Relative to the beginning of the outer batch record's value.
     pub(crate) value_offset: usize,
     pub(crate) value_len: usize,
+    #[cfg(test)]
     pub(crate) checksum: u32,
 }
 
@@ -214,6 +215,7 @@ pub(crate) fn visit_payload<'a>(
             key: &payload[header_end..value_offset],
             value_offset,
             value_len: parsed.value_len,
+            #[cfg(test)]
             checksum: crc32fast::hash(&payload[value_offset..data_end]),
         })?;
         cursor = end;

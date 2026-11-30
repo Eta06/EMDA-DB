@@ -7,7 +7,7 @@ mod live_keys;
 
 use super::{Inner, Store};
 use crate::TimedTransactionError;
-use crate::log::{AppendRecord, Log, ValueLocation, prepare_batch};
+use crate::log::{AppendRecord, BatchUpdate, Log, ValueLocation};
 use crate::record::batch::BatchLayout;
 use crate::record::{self, CHECKSUM_SIZE, HEADER_SIZE, Operation};
 use live_keys::KeyUsage;
@@ -115,6 +115,7 @@ struct Entry {
 
 struct KeyChange {
     range: Range<usize>,
+    value_len: u32,
     present: bool,
 }
 
@@ -622,6 +623,7 @@ impl Coordinator {
         let mut entry = Entry::new(operation, key.to_vec(), encoded, value.len(), checksum);
         entry.pending_keys.push(KeyChange {
             range: HEADER_SIZE..HEADER_SIZE + key.len(),
+            value_len: 0,
             present: operation == Operation::Put,
         });
         self.submit(
@@ -646,9 +648,10 @@ impl Coordinator {
         let reservation = self.reserve(batch.encoded_len())?;
         let mut changes = Vec::with_capacity(batch.operations().len());
         let encoded = batch.encode_with_children(|op, value_offset| {
-            let (kind, key, _) = op.fields();
+            let (kind, key, value) = op.fields();
             changes.push(KeyChange {
                 range: value_offset - key.len()..value_offset,
+                value_len: u32::try_from(value.len()).expect("validated batch child value size"),
                 present: kind == Operation::Put,
             });
         })?;
@@ -830,9 +833,8 @@ impl Coordinator {
             value_len: entry.value_len,
             checksum: entry.checksum,
         }))?;
-        // Fully validate every batch and allocate its index updates before
-        // synchronization and before taking the publication lock. Once the
-        // lock is held, publication has no fallible parsing or offset math.
+        // Prepare all index updates before synchronization and publication.
+        // Only batches encoded and validated by this coordinator reach here.
         let mut batch_updates = Vec::with_capacity(batch.len());
         for (entry, &location) in batch.iter().zip(&locations) {
             if entry.operation == Operation::Batch {
@@ -844,7 +846,17 @@ impl Coordinator {
                     .encoded
                     .get(start..end)
                     .ok_or_else(|| record::invalid_data("incomplete encoded batch"))?;
-                batch_updates.push(Some(prepare_batch(payload, location)?));
+                let updates = prepare_batch_updates(&entry.pending_keys, start, payload, location)?;
+                #[cfg(test)]
+                {
+                    let decoded = crate::log::prepare_batch(payload, location)?;
+                    assert_eq!(updates.len(), decoded.len());
+                    for (prepared, decoded) in updates.iter().zip(decoded) {
+                        assert_eq!(prepared.key, decoded.key);
+                        assert_eq!(prepared.location, decoded.location);
+                    }
+                }
+                batch_updates.push(Some(updates));
             } else {
                 batch_updates.push(None);
             }
@@ -981,6 +993,56 @@ impl Coordinator {
         }
         Ok(())
     }
+}
+
+// The local encoder supplies the key ranges and lengths for every child.
+// Stored bytes are decoded and checked by the log's independent replay path.
+fn prepare_batch_updates(
+    children: &[KeyChange],
+    payload_start: usize,
+    payload: &[u8],
+    outer: ValueLocation,
+) -> io::Result<Vec<BatchUpdate>> {
+    let mut updates = Vec::with_capacity(children.len());
+    for child in children {
+        let key_start = child
+            .range
+            .start
+            .checked_sub(payload_start)
+            .ok_or_else(|| record::invalid_data("encoded batch key offset underflow"))?;
+        let value_start = child
+            .range
+            .end
+            .checked_sub(payload_start)
+            .ok_or_else(|| record::invalid_data("encoded batch value offset underflow"))?;
+        let key = payload
+            .get(key_start..value_start)
+            .ok_or_else(|| record::invalid_data("incomplete encoded batch key"))?;
+        let location = if child.present {
+            let end = value_start
+                .checked_add(child.value_len as usize)
+                .ok_or_else(|| record::invalid_data("encoded batch value offset overflow"))?;
+            let value = payload
+                .get(value_start..end)
+                .ok_or_else(|| record::invalid_data("incomplete encoded batch value"))?;
+            let offset = outer
+                .offset
+                .checked_add(value_start as u64)
+                .ok_or_else(|| record::invalid_data("batch value offset overflow"))?;
+            Some(ValueLocation {
+                offset,
+                length: value.len(),
+                checksum: crc32fast::hash(value),
+            })
+        } else {
+            None
+        };
+        updates.push(BatchUpdate {
+            key: key.to_vec(),
+            location,
+        });
+    }
+    Ok(updates)
 }
 
 // A failed or panicking preparation cannot strand the capacity it reserved.

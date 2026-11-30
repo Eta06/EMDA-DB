@@ -298,6 +298,9 @@ The [current-engine Aydin repeat](../benchmarks/results/2026-11-30-kv-batch-engi
 verified 20,670,000 pairs. At 2,048,000 keys it reduced
 peak RSS and pooled p99 while keeping a similar write window.
 It did not lead the paired batch medians consistently.
+A [native Pi comparison](../benchmarks/results/2026-11-30-kv-batch-engine-pi/README.md)
+with that same patch reduced all five paired batch medians and
+completion windows. It verified 20,670,000 exact reopened pairs.
 
 On [Atlas, a packed 16-byte key variant](../benchmarks/results/2026-11-30-kv-packed-index-atlas/README.md)
 lowered 4,096,000-key batch peak memory again. It slowed completion
