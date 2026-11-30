@@ -337,6 +337,11 @@ found that batching a synthetic trailer with the record write
 lowered storage latency. It did not establish the same recovery
 checks as a separately verifiable boundary.
 
+A [parallel-flush diagnostic](../benchmarks/results/2026-11-30-kv-flush-lanes/README.md)
+split the same synthetic records across one, two or four
+independently synchronized files on the Pi. The one-file case
+had both the lowest median and the highest throughput.
+
 A [collection-target screen](../benchmarks/results/2026-11-30-kv-inline-collection/README.md)
 on the same one-inode path found that starting sooner worsened
 sixteen-client write p99 and completion in every paired round
