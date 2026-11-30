@@ -356,6 +356,12 @@ reusing encoded child offsets raised throughput from 668,588 to 691,550
 keys/s at 2,048,000 keys. Every paired batch median and completion window
 improved. The single-key write median targets remain separate.
 
+The [current pinned Pi matrix](benchmarks/results/2026-11-30-kv-published-batch-matched/README.md)
+verified 500,000 reopened pairs. EMDA finished every paired workload
+ahead of SQLite, LMDB and Redis TCP. It won the three-client write
+median in three of five rounds against SQLite. SQLite led it in
+all five rounds at sixteen clients.
+
 The [full performance record](docs/PERFORMANCE.md) includes the benchmark
 index, historical comparisons, and additional write, recovery, and
 replication measurements. MySQL and MariaDB are still unmeasured.

@@ -254,6 +254,12 @@ At sixteen clients, the candidate's write p99 increased from
 verified 500,000 exact pairs after reopen or Redis restart.
 [Pinned comparison and resource measurements](../benchmarks/results/2026-11-30-kv-pi-matched-confirmation/README.md)
 
+The [published batch change's short matrix](../benchmarks/results/2026-11-30-kv-published-batch-matched/README.md)
+again verified 500,000 reopened pairs. Three-client write
+p50 was 0.492 ms versus SQLite's 0.494 ms with three of five
+paired wins. SQLite led every sixteen-client p50. EMDA
+completed every paired workload ahead of all three peers.
+
 The larger mixed workload exercised 262,144 keys with sixteen
 clients. The EMDA control completed in 26.119 s at 10,037 keys/s.
 Redis TCP was the next to finish at 310.659 s. SQLite kept the
