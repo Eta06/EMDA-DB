@@ -1,0 +1,133 @@
+{
+  "exact_records": 513000,
+  "exact_markers": 54,
+  "case_count": 54,
+  "binary_sha256": "f8c8fdd95053f2912b546d059d2a73ab7e8d7497b3fed3a9f5b74414525f9326",
+  "raw_sha256": "771aeea86bf10dd604dc62bd7f7c8b6876aca1e63cc7471322f90161da5b246a",
+  "summary": [
+    {
+      "group": 3,
+      "mode": "parallel",
+      "p50_p95_p99_ns": [
+        468648,
+        544852,
+        649222
+      ],
+      "wall_ns": 476213277,
+      "records_per_second": 6299.698359733049,
+      "cpu_us": 32678,
+      "rss_kib": 544,
+      "flushes": 2002,
+      "write_sectors": 17480
+    },
+    {
+      "group": 3,
+      "mode": "mapped-fdatasync",
+      "p50_p95_p99_ns": [
+        460074,
+        484407,
+        533000
+      ],
+      "wall_ns": 468779148,
+      "records_per_second": 6399.6020573850265,
+      "cpu_us": 33924,
+      "rss_kib": 544,
+      "flushes": 2002,
+      "write_sectors": 17480
+    },
+    {
+      "group": 3,
+      "mode": "mapped-msync",
+      "p50_p95_p99_ns": [
+        470019,
+        569815,
+        671741
+      ],
+      "wall_ns": 484837408,
+      "records_per_second": 6187.641362854576,
+      "cpu_us": 34757,
+      "rss_kib": 544,
+      "flushes": 2002,
+      "write_sectors": 17480
+    },
+    {
+      "group": 16,
+      "mode": "parallel",
+      "p50_p95_p99_ns": [
+        469149,
+        517463,
+        578426
+      ],
+      "wall_ns": 477773296,
+      "records_per_second": 33488.68623247625,
+      "cpu_us": 39005,
+      "rss_kib": 544,
+      "flushes": 2002,
+      "write_sectors": 22688
+    },
+    {
+      "group": 16,
+      "mode": "mapped-fdatasync",
+      "p50_p95_p99_ns": [
+        468796,
+        520241,
+        594982
+      ],
+      "wall_ns": 475989944,
+      "records_per_second": 33614.15551249545,
+      "cpu_us": 40280,
+      "rss_kib": 544,
+      "flushes": 2002,
+      "write_sectors": 22688
+    },
+    {
+      "group": 16,
+      "mode": "mapped-msync",
+      "p50_p95_p99_ns": [
+        470981,
+        488889,
+        509537
+      ],
+      "wall_ns": 481625241,
+      "records_per_second": 33220.85023363632,
+      "cpu_us": 40213,
+      "rss_kib": 544,
+      "flushes": 2002,
+      "write_sectors": 22688
+    }
+  ],
+  "paired": [
+    {
+      "group": 3,
+      "mode": "mapped-fdatasync",
+      "p50_delta_ns": -7889,
+      "p50_wins": 8,
+      "p99_wins": 8,
+      "wall_wins": 8
+    },
+    {
+      "group": 3,
+      "mode": "mapped-msync",
+      "p50_delta_ns": 5148,
+      "p50_wins": 4,
+      "p99_wins": 4,
+      "wall_wins": 7
+    },
+    {
+      "group": 16,
+      "mode": "mapped-fdatasync",
+      "p50_delta_ns": 2500,
+      "p50_wins": 3,
+      "p99_wins": 5,
+      "wall_wins": 4
+    },
+    {
+      "group": 16,
+      "mode": "mapped-msync",
+      "p50_delta_ns": -2019,
+      "p50_wins": 5,
+      "p99_wins": 6,
+      "wall_wins": 5
+    }
+  ]
+}
