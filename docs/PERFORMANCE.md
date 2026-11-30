@@ -299,6 +299,12 @@ The [sync timing diagnostic](../benchmarks/results/2026-11-30-kv-pi-sync-cost/RE
 gauges the storage interval separately from request time. The
 [synchronized-write trials](../benchmarks/results/2026-11-30-kv-paired-dsync/README.md)
 record how the same syscall variants behaved on virtio and NVMe.
+The [sync ownership trial](../benchmarks/results/2026-11-30-kv-sync-role-order/README.md)
+tested both acknowledgement gates and measured a higher sixteen-client
+p99 with the boundary on the worker. The
+[request-aligned trace](../benchmarks/results/2026-11-30-kv-request-phase-trace/README.md)
+joins 95,000 individual writes with their queue, synchronization and
+publication costs.
 
 ## Detailed benchmark reports
 
