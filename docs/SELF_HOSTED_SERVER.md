@@ -468,11 +468,27 @@ Use the issued PEM chain as `tls_cert` and the matching key as `tls_key`.
 Named-curve encoding lets the server match the certificate and private key
 at startup. Some certificate tools emit explicit curve parameters by default.
 
-Each TLS connection accepts one request and emits at most one response. Encode
-both as a four-byte unsigned big-endian length followed by that many UTF-8 JSON
+By default each TLS connection accepts one request and emits at most one
+response. Encode both as a four-byte unsigned big-endian length followed by that many UTF-8 JSON
 bytes. Both bodies are bounded at 256 KiB. The request contains `version: 1`,
 `project`, `credential`, `token` and an `operation` object with an `op` field.
 A response is `{"ok":true,"result":...}` or `{"ok":false,"error":"..."}`.
+
+The standalone server also supports an opt-in sequential session negotiated
+with TLS ALPN `emda-session-v1`. Wait for each response before sending the
+next request. Every frame carries its own credentials and undergoes the
+same authorization, admission, and durability checks. A session uses
+one global connection slot until close and permits up to 8,192 exchanges.
+Between frames it closes after one second of inactivity, or sooner if
+the configured request timeout is shorter. The request timeout for
+subsequent frames starts at the first byte. A malformed or unsupported
+request ends the session after its error response. Harbor ingress uses
+the single-request protocol.
+
+With the Rust SDK, call `Client::open_session()` and use the returned
+session's `request` method. Session negotiation failure sends no requests.
+A lost response retires the session and callers should reconcile any
+ambiguous write before retrying.
 
 | Operation | Fields in addition to `op` | Minimum role |
 | --- | --- | --- |

@@ -231,6 +231,7 @@ class ClientTest(unittest.TestCase):
                         Client(**(options | {"token": "02" * 32})).project_status()
                     with self.assertRaises(ConnectError):
                         Client(**(options | {"server_name": "wrong.example"})).project_status()
+                    self.check_session_frames(options, other_token)
                     self.check_harbor_ingress(root, binary, key, config, options)
                 finally:
                     server.terminate()
@@ -239,6 +240,48 @@ class ClientTest(unittest.TestCase):
                     except subprocess.TimeoutExpired:
                         server.kill()
                         server.wait()
+
+    def check_session_frames(self, options, other_token):
+        context = Client(**options)._tls
+        context.set_alpn_protocols(["emda-session-v1"])
+
+        def receive(stream, size):
+            data = bytearray()
+            while len(data) < size:
+                part = stream.recv(size - len(data))
+                self.assertTrue(part, "response closed before the declared frame length")
+                data.extend(part)
+            return data
+
+        def response(stream):
+            (length,) = struct.unpack("!I", receive(stream, 4))
+            return json.loads(receive(stream, length))
+
+        def send(stream, project, token, **operation):
+            body = json.dumps(dict(version=1, project=project, token=token,
+                                   credential=options["credential"], operation=operation)).encode()
+            stream.sendall(struct.pack("!I", len(body)) + body)
+            return response(stream)
+
+        def connect():
+            with socket.create_connection((options["host"], options["port"]), timeout=3) as tcp:
+                stream = context.wrap_socket(tcp, server_hostname=options["server_name"])
+            self.assertEqual(stream.selected_alpn_protocol(), "emda-session-v1")
+            return stream
+
+        with connect() as stream:
+            token = options["token"]
+            self.assertTrue(send(stream, "app", token, op="kv_put", key="session", value_hex="a1")["ok"])
+            self.assertEqual(send(stream, "app-other", token, op="kv_get", key="session")["error"],
+                             "unauthorized")
+            self.assertIsNone(send(stream, "app-other", other_token, op="kv_get", key="session")["result"])
+            self.assertEqual(send(stream, "app", token, op="kv_get", key="session")["result"], "a1")
+            stream.sendall(struct.pack("!I", 256 * 1024 + 1))
+            self.assertEqual(response(stream)["error"], "limit")
+            self.assertEqual(stream.recv(1), b"")
+        with connect() as stream:
+            self.assertEqual(send(stream, "app", token, op="kv_get", key="session")["result"], "a1")
+            self.assertEqual(stream.recv(1), b"")
 
     def check_harbor_ingress(self, root, binary, key, worker_config, options):
         deploy = Path(__file__).resolve().parents[2] / "deploy" / "harbor"

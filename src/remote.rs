@@ -21,6 +21,10 @@ pub use partitioned::{PartitionReadLimits, PartitionedProject, document_partitio
 pub const PROTOCOL_VERSION: u16 = 1;
 /// Largest allowed serialized request or response body in bytes.
 pub const MAX_FRAME_BYTES: usize = 256 * 1024;
+/// TLS ALPN identifier for sequential requests on a standalone connection.
+pub const SESSION_ALPN: &[u8] = b"emda-session-v1";
+/// Maximum number of exchanges over one negotiated connection.
+pub const MAX_SESSION_REQUESTS: usize = 8192;
 
 /// An authenticated operation sent to an EMDA-DB server.
 #[derive(Serialize)]
@@ -145,11 +149,19 @@ pub struct ClientOptions {
     pub timeout: Duration,
 }
 
-/// A reusable client configuration. Each request opens one TLS connection.
+/// A reusable client configuration. Requests open individual TLS connections
+/// unless sent through an explicitly opened session.
 pub struct Client {
     options: ClientOptions,
     server_name: ServerName<'static>,
     tls: Arc<ClientConfig>,
+}
+
+/// A negotiated standalone TLS connection for sequential requests.
+pub struct Session<'a> {
+    client: &'a Client,
+    stream: Option<StreamOwned<ClientConnection, DeadlineSocket>>,
+    remaining: usize,
 }
 
 /// Failure to issue a request or obtain its response.
@@ -246,6 +258,26 @@ impl Client {
         self.request_with_layout(operation, None)
     }
 
+    /// Open a sequential session. Failure does not fall back to another
+    /// protocol or send any application request.
+    pub fn open_session(&self) -> Result<Session<'_>, Error> {
+        let mut tls = self.tls.as_ref().clone();
+        tls.alpn_protocols = vec![SESSION_ALPN.to_vec()];
+        let deadline = Instant::now() + self.options.timeout;
+        let stream = self.connect(Arc::new(tls), deadline, true)?;
+        if stream.conn.alpn_protocol() != Some(SESSION_ALPN) {
+            return Err(Error::Connect(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "server did not negotiate an EMDA-DB session",
+            )));
+        }
+        Ok(Session {
+            client: self,
+            stream: Some(stream),
+            remaining: MAX_SESSION_REQUESTS,
+        })
+    }
+
     fn request_with_layout(
         &self,
         operation: &Operation<'_>,
@@ -260,6 +292,16 @@ impl Client {
         kv_layout: Option<&str>,
         deadline: Instant,
     ) -> Result<Value, Error> {
+        let body = self.encode_request(operation, kv_layout)?;
+        let mut stream = self.connect(Arc::clone(&self.tls), deadline, false)?;
+        exchange(&mut stream, &body)
+    }
+
+    fn encode_request(
+        &self,
+        operation: &Operation<'_>,
+        kv_layout: Option<&str>,
+    ) -> Result<Vec<u8>, Error> {
         #[derive(Serialize)]
         struct Request<'a, 'b> {
             version: u16,
@@ -270,7 +312,7 @@ impl Client {
             kv_layout: Option<&'a str>,
             operation: &'b Operation<'b>,
         }
-        let mut body = Frame(Vec::new());
+        let mut body = Frame(vec![0; 4]);
         serde_json::to_writer(
             &mut body,
             &Request {
@@ -283,7 +325,17 @@ impl Client {
             },
         )
         .map_err(|_| Error::Limit)?;
+        let length = (body.0.len() - 4) as u32;
+        body.0[..4].copy_from_slice(&length.to_be_bytes());
+        Ok(body.0)
+    }
 
+    fn connect(
+        &self,
+        tls: Arc<ClientConfig>,
+        deadline: Instant,
+        nodelay: bool,
+    ) -> Result<StreamOwned<ClientConnection, DeadlineSocket>, Error> {
         let left = deadline
             .checked_duration_since(Instant::now())
             .filter(|left| !left.is_zero())
@@ -295,22 +347,47 @@ impl Client {
             })?;
         let socket =
             TcpStream::connect_timeout(&self.options.address, left).map_err(Error::Connect)?;
+        if nodelay {
+            socket.set_nodelay(true).map_err(Error::Connect)?;
+        }
         let mut socket = DeadlineSocket { socket, deadline };
-        let mut connection = ClientConnection::new(Arc::clone(&self.tls), self.server_name.clone())
+        let mut connection = ClientConnection::new(tls, self.server_name.clone())
             .map_err(|err| Error::Connect(io::Error::other(err)))?;
         connection.set_buffer_limit(Some(MAX_FRAME_BYTES));
         connection
             .complete_io(&mut socket)
             .map_err(Error::Connect)?;
 
-        let mut stream = StreamOwned::new(connection, socket);
-        stream
-            .write_all(&(body.0.len() as u32).to_be_bytes())
-            .map_err(Error::ResponseUnknown)?;
-        stream.write_all(&body.0).map_err(Error::ResponseUnknown)?;
-        stream.flush().map_err(Error::ResponseUnknown)?;
-        read_response(&mut stream)
+        Ok(StreamOwned::new(connection, socket))
     }
+}
+
+impl Session<'_> {
+    /// Send an authenticated request on the same connection. A transport
+    /// failure retires the session without retrying the operation.
+    pub fn request(&mut self, operation: &Operation<'_>) -> Result<Value, Error> {
+        let stream = self.stream.as_mut().ok_or_else(|| {
+            Error::Connect(io::Error::new(
+                io::ErrorKind::NotConnected,
+                "EMDA-DB session closed",
+            ))
+        })?;
+        let deadline = Instant::now() + self.client.options.timeout;
+        let body = self.client.encode_request(operation, None)?;
+        stream.sock.deadline = deadline;
+        let result = exchange(stream, &body);
+        self.remaining -= 1;
+        if self.remaining == 0 || matches!(result, Err(Error::ResponseUnknown(_))) {
+            self.stream = None;
+        }
+        result
+    }
+}
+
+fn exchange(stream: &mut (impl Read + Write), body: &[u8]) -> Result<Value, Error> {
+    stream.write_all(body).map_err(Error::ResponseUnknown)?;
+    stream.flush().map_err(Error::ResponseUnknown)?;
+    read_response(stream)
 }
 
 /// Routes KV operations to one client in immutable shard-index order.
@@ -402,7 +479,7 @@ struct Frame(Vec<u8>);
 
 impl Write for Frame {
     fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
-        if bytes.len() > MAX_FRAME_BYTES.saturating_sub(self.0.len()) {
+        if bytes.len() > (MAX_FRAME_BYTES + 4).saturating_sub(self.0.len()) {
             return Err(io::Error::other("request exceeds frame limit"));
         }
         self.0.extend_from_slice(bytes);

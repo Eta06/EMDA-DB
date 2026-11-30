@@ -66,6 +66,10 @@ impl Handlers {
         self.state.lock().stopping = true;
         self.ready.notify_all();
     }
+
+    pub(super) fn is_stopping(&self) -> bool {
+        self.state.lock().stopping
+    }
 }
 
 #[cfg(test)]

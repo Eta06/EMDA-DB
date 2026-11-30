@@ -11,6 +11,7 @@ mod replication;
 mod reshard;
 
 use connections::{Connection, Handlers};
+use database_engine::remote::{MAX_SESSION_REQUESTS, SESSION_ALPN};
 use project::{Admission, Config, HostedProjects};
 use protocol::Failure;
 use rustix::event::{PollFd, PollFlags, poll};
@@ -100,12 +101,13 @@ fn load_server_tls(
 
 impl Server {
     fn open(config: &Config, single_project: bool) -> Result<Self, Box<dyn std::error::Error>> {
-        let tls = load_server_tls(
+        let mut tls = load_server_tls(
             &config.tls_cert,
             &config.tls_key,
             config.require_hybrid_kex,
             None,
         )?;
+        tls.alpn_protocols.push(SESSION_ALPN.to_vec());
         Ok(Self {
             tls: Arc::new(tls),
             backend: Backend::Local(config.open_projects(single_project)?),
@@ -241,21 +243,7 @@ impl Server {
         connection.set_buffer_limit(Some(protocol::MAX_FRAME));
         let mut stream = StreamOwned::new(connection, DeadlineSocket { socket, deadline });
         match &self.backend {
-            Backend::Local(hosted) => {
-                let result = protocol::read_request(&mut stream)?.and_then(|request| {
-                    if request.version != protocol::VERSION {
-                        return Err(Failure::UnsupportedVersion);
-                    }
-                    let project = hosted
-                        .projects
-                        .get(&request.project)
-                        .ok_or(Failure::Unauthorized)?;
-                    project.execute(request, deadline)
-                });
-                // Allow a short response window for mutations completing at the deadline.
-                stream.sock.deadline = Instant::now() + Duration::from_secs(1);
-                finish_tls_reply(&mut stream, &[&protocol::response_frame(result)?])
-            }
+            Backend::Local(hosted) => self.handle_local(hosted, stream, deadline),
             Backend::Harbor(ingress) => {
                 stream.sock.deadline = deadline.min(Instant::now() + Duration::from_secs(5));
                 let admitted = ingress.read_admitted(&mut stream)?;
@@ -276,6 +264,64 @@ impl Server {
         }
     }
 
+    fn handle_local(
+        &self,
+        hosted: &HostedProjects,
+        mut stream: StreamOwned<ServerConnection, DeadlineSocket<TcpStream>>,
+        mut deadline: Instant,
+    ) -> io::Result<()> {
+        let mut request = protocol::read_request(&mut stream)?;
+        for index in 1..=MAX_SESSION_REQUESTS {
+            let keep_open = stream.conn.alpn_protocol() == Some(SESSION_ALPN)
+                && index < MAX_SESSION_REQUESTS
+                && request
+                    .as_ref()
+                    .is_ok_and(|request| request.version == protocol::VERSION);
+            let result = request.and_then(|request| {
+                if request.version != protocol::VERSION {
+                    return Err(Failure::UnsupportedVersion);
+                }
+                let project = hosted
+                    .projects
+                    .get(&request.project)
+                    .ok_or(Failure::Unauthorized)?;
+                project.execute(request, deadline)
+            });
+            let close = !keep_open || self.handlers.is_stopping();
+            // Allow a short response window for mutations completing at the deadline.
+            stream.sock.deadline = Instant::now() + Duration::from_secs(1);
+            send_tls_reply(&mut stream, &[&protocol::response_frame(result)?], close)?;
+            if close {
+                return Ok(());
+            }
+            // Bound how long an idle connection retains a global slot. A
+            // following frame gets a full request deadline after its first byte.
+            stream.sock.deadline = Instant::now() + self.timeout.min(Duration::from_secs(1));
+            let mut first = [0];
+            match stream.read_exact(&mut first) {
+                Ok(()) => {}
+                Err(error)
+                    if matches!(
+                        error.kind(),
+                        io::ErrorKind::TimedOut | io::ErrorKind::UnexpectedEof
+                    ) =>
+                {
+                    stream.sock.deadline = Instant::now() + Duration::from_secs(1);
+                    return send_tls_reply(&mut stream, &[], true);
+                }
+                Err(error) => return Err(error),
+            }
+            deadline = Instant::now() + self.timeout;
+            stream.sock.deadline = deadline;
+            request = protocol::read_request(&mut first.as_slice().chain(&mut stream))?;
+            if self.handlers.is_stopping() {
+                stream.sock.deadline = Instant::now() + Duration::from_secs(1);
+                return send_tls_reply(&mut stream, &[], true);
+            }
+        }
+        unreachable!("last session exchange closes the connection");
+    }
+
     fn reload_credentials(&self, path: &Path) -> Result<(), &'static str> {
         match &self.backend {
             Backend::Local(hosted) => hosted
@@ -291,6 +337,14 @@ impl Server {
 fn finish_tls_reply(
     stream: &mut StreamOwned<ServerConnection, impl Read + Write>,
     parts: &[&[u8]],
+) -> io::Result<()> {
+    send_tls_reply(stream, parts, true)
+}
+
+fn send_tls_reply(
+    stream: &mut StreamOwned<ServerConnection, impl Read + Write>,
+    parts: &[&[u8]],
+    close: bool,
 ) -> io::Result<()> {
     if stream.conn.is_handshaking() {
         stream.conn.complete_io(&mut stream.sock)?;
@@ -309,7 +363,9 @@ fn finish_tls_reply(
     }
     // The TLS stream can send the final application record and the close
     // alert in a single vectored write, keeping that order on the wire.
-    stream.conn.send_close_notify();
+    if close {
+        stream.conn.send_close_notify();
+    }
     stream.flush()
 }
 
