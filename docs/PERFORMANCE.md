@@ -372,6 +372,10 @@ in every round. Against SQLite it won three of five three-client
 write medians and none of five at sixteen. Embedded engines ran on
 CPUs 0–1. The Redis server used CPUs 2–3 and local TCP.
 
+An [Atlas affinity sweep](../benchmarks/results/2026-11-30-kv-inline-affinity-atlas/README.md)
+found the same sixteen-client write-median gap on one, two and
+four logical CPUs. It verified 672,000 additional exact pairs.
+
 The [preallocated block replay](../benchmarks/results/2026-11-29-kv-preallocated-block-replay/README.md)
 reopened exact records at the acknowledged cuts. A separate interrupted
 parallel-sync cut persisted the boundary ahead of the next log record.
