@@ -31,6 +31,28 @@ struct ClientTiming {
     reads: Vec<u128>,
 }
 
+struct VerifiedRun {
+    timing: Timing,
+    pre_reopen_peak_rss_kib: Option<u64>,
+    reopen_verify_ns: u128,
+}
+
+fn peak_rss_kib() -> Option<u64> {
+    #[cfg(target_os = "linux")]
+    {
+        let status = std::fs::read_to_string("/proc/self/status").ok()?;
+        status.lines().find_map(|line| {
+            line.strip_prefix("VmHWM:")?
+                .split_whitespace()
+                .next()?
+                .parse()
+                .ok()
+        })
+    }
+    #[cfg(not(target_os = "linux"))]
+    None
+}
+
 fn entry(index: usize) -> Entry {
     let key = (index as u64).to_be_bytes();
     let mut value = [b'x'; 64];
@@ -123,7 +145,7 @@ fn emda(
     mixed: bool,
     streamed: bool,
     open: impl Fn(&Path) -> std::io::Result<Store>,
-) -> Timing {
+) -> VerifiedRun {
     let store = open(path).unwrap();
     let result = sample(
         clients,
@@ -153,7 +175,9 @@ fn emda(
             )
         },
     );
+    let pre_reopen_peak_rss_kib = peak_rss_kib();
     drop(store);
+    let reopen_started = Instant::now();
     let store = open(path).unwrap();
     let mut verified = 0;
     let mut after: Option<Vec<u8>> = None;
@@ -171,7 +195,11 @@ fn emda(
         }
     }
     assert_eq!(verified, clients * requests * batch);
-    result
+    VerifiedRun {
+        timing: result,
+        pre_reopen_peak_rss_kib,
+        reopen_verify_ns: reopen_started.elapsed().as_nanos(),
+    }
 }
 
 fn sqlite_connection(path: &Path, busy_timeout: Duration) -> rusqlite::Result<Connection> {
@@ -191,7 +219,7 @@ fn sqlite(
     mixed: bool,
     streamed: bool,
     busy_timeout: Duration,
-) -> Timing {
+) -> VerifiedRun {
     let keeper = sqlite_connection(path, busy_timeout).unwrap();
     keeper
         .execute_batch("PRAGMA journal_mode=WAL; CREATE TABLE kv (k BLOB PRIMARY KEY, v BLOB NOT NULL) WITHOUT ROWID;")
@@ -247,7 +275,9 @@ fn sqlite(
             )
         },
     );
+    let pre_reopen_peak_rss_kib = peak_rss_kib();
     drop(keeper);
+    let reopen_started = Instant::now();
     let conn = sqlite_connection(path, busy_timeout).unwrap();
     let mut statement = conn.prepare("SELECT k,v FROM kv ORDER BY k").unwrap();
     let mut rows = statement.query([]).unwrap();
@@ -258,7 +288,11 @@ fn sqlite(
         assert_eq!(row.get_ref(1).unwrap().as_blob().unwrap(), value);
     }
     assert!(rows.next().unwrap().is_none());
-    result
+    VerifiedRun {
+        timing: result,
+        pre_reopen_peak_rss_kib,
+        reopen_verify_ns: reopen_started.elapsed().as_nanos(),
+    }
 }
 
 fn main() {
@@ -313,7 +347,7 @@ fn main() {
         };
         Duration::from_secs(seconds)
     });
-    let (elapsed, samples) = match engine.as_str() {
+    let run = match engine.as_str() {
         "emda" => emda(&path, clients, requests, batch, mixed, streamed, |path| {
             if preallocated {
                 #[cfg(target_os = "linux")]
@@ -341,25 +375,14 @@ fn main() {
         ),
         _ => panic!("unknown engine"),
     };
-    #[cfg(target_os = "linux")]
-    let peak_rss_kib = std::fs::read_to_string("/proc/self/status")
-        .ok()
-        .and_then(|status| {
-            status.lines().find_map(|line| {
-                line.strip_prefix("VmHWM:")?
-                    .split_whitespace()
-                    .next()?
-                    .parse::<u64>()
-                    .ok()
-            })
-        });
-    #[cfg(not(target_os = "linux"))]
-    let peak_rss_kib: Option<u64> = None;
+    let peak_rss_kib = peak_rss_kib();
+    let (elapsed, samples) = run.timing;
     let (writes, reads): (Vec<_>, Vec<_>) =
         samples.into_iter().map(|s| (s.writes, s.reads)).unzip();
     let mut result = json!({"engine":engine,"clients":clients,"requests_per_client":requests,"keys_per_request":batch,
                "verified_after_reopen":count,"wall_ns":elapsed,"samples_ns":writes,
-               "peak_rss_kib":peak_rss_kib,"sqlite_version":(engine == "sqlite").then(rusqlite::version)});
+               "peak_rss_kib":peak_rss_kib,"pre_reopen_peak_rss_kib":run.pre_reopen_peak_rss_kib,
+               "reopen_verify_ns":run.reopen_verify_ns,"sqlite_version":(engine == "sqlite").then(rusqlite::version)});
     if mixed {
         result["read_samples_ns"] = json!(reads);
     }

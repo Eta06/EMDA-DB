@@ -49,6 +49,15 @@ def validate(result, engine, clients, requests, batch, mixed, versions):
     fields = ["samples_ns", "read_samples_ns"] if mixed else ["samples_ns"]
     if not mixed and "read_samples_ns" in result:
         raise ValueError("Unexpected read samples in a write-only workload")
+    pre_reopen = result.get("pre_reopen_peak_rss_kib")
+    if pre_reopen is not None:
+        peak = result.get("peak_rss_kib")
+        if type(pre_reopen) is not int or type(peak) is not int or not 0 < pre_reopen <= peak:
+            raise ValueError(f"Incorrect pre-reopen peak RSS for {engine}")
+    if "reopen_verify_ns" in result:
+        reopen_verify = result["reopen_verify_ns"]
+        if type(reopen_verify) is not int or reopen_verify <= 0:
+            raise ValueError(f"Incorrect reopen verification time for {engine}")
     for field in fields:
         samples = result.get(field, ())
         if len(samples) != clients or any(
@@ -136,6 +145,11 @@ def summary(cases):
             median_server_cpu_seconds=statistics.median(server_cpu) if len(server_cpu) == len(results) else None,
             median_server_peak_rss_kib=statistics.median(server_rss) if len(server_rss) == len(results) else None,
         )
+        if all(result.get("pre_reopen_peak_rss_kib") is not None for result in results):
+            cell["median_pre_reopen_peak_rss_kib"] = statistics.median(
+                result["pre_reopen_peak_rss_kib"] for result in results)
+        if all("reopen_verify_ns" in result for result in results):
+            cell["median_reopen_verify_ms"] = statistics.median(result["reopen_verify_ns"] for result in results) / 1e6
         if variant in ("emda", "candidate"):
             comparisons = [paired.get((workload, clients, run["round"]), {}) for run in runs]
             if all(len(engines) == len(competitors) for engines in comparisons):
