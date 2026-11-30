@@ -435,6 +435,9 @@ tested changes to the separate commit-boundary write and submission
 of the two file syncs. The existing parallel buffered path remains
 the benchmark configuration for the three- and sixteen-client
 single-key write median targets.
+In the [direct-log follow-up](benchmarks/results/2026-11-30-kv-pi-direct-log/README.md),
+the commit-boundary file stayed buffered. Direct I/O on the log
+raised the paired median for both group sizes.
 
 The [Pi 5 short-key commit experiment](benchmarks/results/2026-11-30-kv-commit-inline-keys/README.md)
 measured 7.7% higher batch throughput and 13.0% lower process CPU

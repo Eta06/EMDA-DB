@@ -1,0 +1,288 @@
+{
+  "host": "pi",
+  "case_count": 100,
+  "exact_records": 665000,
+  "exact_markers": 100,
+  "raw_sha256": "85cc8ae6e3e5836427b90f1be1ce263644f400b611d44a98e32cf6385db29855",
+  "binary_sha256": "926940e3f107b06f22596948d1555dfa3a4ec4479c333db1d531c2e5dc40f721",
+  "summary": [
+    {
+      "group": 3,
+      "mode": "packed",
+      "records_per_second": 6477.870648404406,
+      "p50_p95_p99_ns": [
+        458759,
+        534315,
+        575037
+      ],
+      "cpu_us": 22257.5,
+      "rss_kib": 544.0,
+      "wall_ns": 324180601.0,
+      "flushes": 1402.0,
+      "write_sectors": 12328.0
+    },
+    {
+      "group": 3,
+      "mode": "aligned",
+      "records_per_second": 6434.123788521896,
+      "p50_p95_p99_ns": [
+        462018,
+        533537,
+        582407
+      ],
+      "cpu_us": 22584.5,
+      "rss_kib": 544.0,
+      "wall_ns": 326384768.0,
+      "flushes": 1402.0,
+      "write_sectors": 12096.0
+    },
+    {
+      "group": 3,
+      "mode": "direct",
+      "records_per_second": 5846.916736000774,
+      "p50_p95_p99_ns": [
+        498685,
+        536111,
+        554092
+      ],
+      "cpu_us": 19824.0,
+      "rss_kib": 544.0,
+      "wall_ns": 359163657.5,
+      "flushes": 1402.0,
+      "write_sectors": 7196.0
+    },
+    {
+      "group": 3,
+      "mode": "aligned-dsync",
+      "records_per_second": 6494.736366426865,
+      "p50_p95_p99_ns": [
+        458556,
+        473388,
+        479759
+      ],
+      "cpu_us": 22381.0,
+      "rss_kib": 544.0,
+      "wall_ns": 323338759.5,
+      "flushes": 1402.0,
+      "write_sectors": 12116.0
+    },
+    {
+      "group": 3,
+      "mode": "direct-dsync",
+      "records_per_second": 3499.302032132756,
+      "p50_p95_p99_ns": [
+        913629,
+        1026759,
+        1156592
+      ],
+      "cpu_us": 22060.0,
+      "rss_kib": 544.0,
+      "wall_ns": 600119675.5,
+      "flushes": 702.0,
+      "write_sectors": 7212.0
+    },
+    {
+      "group": 16,
+      "mode": "packed",
+      "records_per_second": 34124.89303179038,
+      "p50_p95_p99_ns": [
+        464518,
+        486648,
+        520833
+      ],
+      "cpu_us": 23466.0,
+      "rss_kib": 544.0,
+      "wall_ns": 328206157.0,
+      "flushes": 1402.0,
+      "write_sectors": 15984.0
+    },
+    {
+      "group": 16,
+      "mode": "aligned",
+      "records_per_second": 34209.68596401707,
+      "p50_p95_p99_ns": [
+        461037,
+        483908,
+        537500
+      ],
+      "cpu_us": 23569.5,
+      "rss_kib": 544.0,
+      "wall_ns": 327392657.5,
+      "flushes": 1402.0,
+      "write_sectors": 14200.0
+    },
+    {
+      "group": 16,
+      "mode": "direct",
+      "records_per_second": 30921.793845540673,
+      "p50_p95_p99_ns": [
+        509018,
+        540296,
+        565982
+      ],
+      "cpu_us": 21067.5,
+      "rss_kib": 544.0,
+      "wall_ns": 362204083.5,
+      "flushes": 1402.0,
+      "write_sectors": 11408.0
+    },
+    {
+      "group": 16,
+      "mode": "aligned-dsync",
+      "records_per_second": 33767.56782401041,
+      "p50_p95_p99_ns": [
+        461334,
+        488074,
+        536871
+      ],
+      "cpu_us": 23742.5,
+      "rss_kib": 544.0,
+      "wall_ns": 331679203.5,
+      "flushes": 1402.0,
+      "write_sectors": 14196.0
+    },
+    {
+      "group": 16,
+      "mode": "direct-dsync",
+      "records_per_second": 18336.269446214385,
+      "p50_p95_p99_ns": [
+        929333,
+        1059666,
+        1199518
+      ],
+      "cpu_us": 18482.5,
+      "rss_kib": 544.0,
+      "wall_ns": 610811268.5,
+      "flushes": 702.0,
+      "write_sectors": 11396.0
+    }
+  ],
+  "paired": [
+    {
+      "group": 3,
+      "mode": "aligned",
+      "reference": "packed",
+      "p50_wins": 5,
+      "p50_delta_ns": 536.5,
+      "p99_wins": 8,
+      "completion_wins": 7
+    },
+    {
+      "group": 3,
+      "mode": "direct",
+      "reference": "packed",
+      "p50_wins": 1,
+      "p50_delta_ns": 31277.5,
+      "p99_wins": 4,
+      "completion_wins": 2
+    },
+    {
+      "group": 3,
+      "mode": "direct",
+      "reference": "aligned",
+      "p50_wins": 1,
+      "p50_delta_ns": 28778.0,
+      "p99_wins": 2,
+      "completion_wins": 2
+    },
+    {
+      "group": 3,
+      "mode": "aligned-dsync",
+      "reference": "packed",
+      "p50_wins": 4,
+      "p50_delta_ns": 2833.5,
+      "p99_wins": 6,
+      "completion_wins": 6
+    },
+    {
+      "group": 3,
+      "mode": "aligned-dsync",
+      "reference": "aligned",
+      "p50_wins": 7,
+      "p50_delta_ns": -5694.0,
+      "p99_wins": 7,
+      "completion_wins": 7
+    },
+    {
+      "group": 3,
+      "mode": "direct-dsync",
+      "reference": "packed",
+      "p50_wins": 0,
+      "p50_delta_ns": 453508.5,
+      "p99_wins": 1,
+      "completion_wins": 0
+    },
+    {
+      "group": 3,
+      "mode": "direct-dsync",
+      "reference": "aligned-dsync",
+      "p50_wins": 0,
+      "p50_delta_ns": 463000.0,
+      "p99_wins": 0,
+      "completion_wins": 0
+    },
+    {
+      "group": 16,
+      "mode": "aligned",
+      "reference": "packed",
+      "p50_wins": 4,
+      "p50_delta_ns": 1259.0,
+      "p99_wins": 6,
+      "completion_wins": 5
+    },
+    {
+      "group": 16,
+      "mode": "direct",
+      "reference": "packed",
+      "p50_wins": 0,
+      "p50_delta_ns": 43241.0,
+      "p99_wins": 0,
+      "completion_wins": 0
+    },
+    {
+      "group": 16,
+      "mode": "direct",
+      "reference": "aligned",
+      "p50_wins": 0,
+      "p50_delta_ns": 43564.5,
+      "p99_wins": 1,
+      "completion_wins": 0
+    },
+    {
+      "group": 16,
+      "mode": "aligned-dsync",
+      "reference": "packed",
+      "p50_wins": 4,
+      "p50_delta_ns": 1398.0,
+      "p99_wins": 4,
+      "completion_wins": 4
+    },
+    {
+      "group": 16,
+      "mode": "aligned-dsync",
+      "reference": "aligned",
+      "p50_wins": 5,
+      "p50_delta_ns": -1250.0,
+      "p99_wins": 5,
+      "completion_wins": 4
+    },
+    {
+      "group": 16,
+      "mode": "direct-dsync",
+      "reference": "packed",
+      "p50_wins": 0,
+      "p50_delta_ns": 464814.5,
+      "p99_wins": 0,
+      "completion_wins": 0
+    },
+    {
+      "group": 16,
+      "mode": "direct-dsync",
+      "reference": "aligned-dsync",
+      "p50_wins": 0,
+      "p50_delta_ns": 481481.5,
+      "p99_wins": 0,
+      "completion_wins": 0
+    }
+  ]
+}
