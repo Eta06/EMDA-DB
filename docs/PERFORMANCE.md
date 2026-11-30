@@ -360,6 +360,11 @@ groups of sixteen the last four admitted writes spent a median of
 45.65 µs between publication and return. The first four spent 19.57 µs.
 The combined admission mode retained this rank pattern.
 
+A [grouped futex wake trial](../benchmarks/results/2026-11-30-kv-inline-cohort-wake/README.md)
+confirmed a single call woke up to fifteen waiters and found
+lower read p95. It produced a higher pooled write p99 and did
+not consistently improve the paired write median.
+
 The [matched Atlas comparison](../benchmarks/results/2026-11-30-kv-one-inode-atlas/README.md)
 verified another 500,000 exact pairs. The one-inode candidate
 led all three competitors on single-client write p50 and completion
