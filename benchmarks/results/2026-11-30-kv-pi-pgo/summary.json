@@ -1,0 +1,300 @@
+{
+  "source_sha256": "6efe517907c26e709692a41b53c04343b148ed7d837943f407c62403326aba56",
+  "binaries": {
+    "baseline": "f1ab2e6f60f20ec1b3e9a051011f9f99b5c9fb5932569a0cdc1ab8784310d49f",
+    "candidate": "264b7a605d54683130c2f550d010346dbd2e77c8e043c05ba365a1477e06fe87",
+    "sqlite": "29d2708183db363820171fcce48d0ecf6594ae5b236237487d40efafb44e68d7"
+  },
+  "cases": 66,
+  "verified_pairs": 25044000,
+  "retries": 0,
+  "cells": [
+    {
+      "workload": "mixed",
+      "clients": 1,
+      "variant": "baseline",
+      "wall_ns": 481198787.0,
+      "keys_per_second": 2078.1432269071784,
+      "write_ns": [
+        474203,
+        502999,
+        663370
+      ],
+      "read_ns": [
+        1426,
+        2944,
+        4296
+      ],
+      "cpu_seconds": 0.03757399999999998,
+      "rss_kib": 3048.0
+    },
+    {
+      "workload": "mixed",
+      "clients": 1,
+      "variant": "candidate",
+      "wall_ns": 479060976.5,
+      "keys_per_second": 2087.416944928304,
+      "write_ns": [
+        471796,
+        488481,
+        509721
+      ],
+      "read_ns": [
+        1222,
+        1592,
+        2500
+      ],
+      "cpu_seconds": 0.036140500000000034,
+      "rss_kib": 3040.0
+    },
+    {
+      "workload": "mixed",
+      "clients": 1,
+      "variant": "sqlite",
+      "wall_ns": 984548532.5,
+      "keys_per_second": 1015.6939622476152,
+      "write_ns": [
+        1094480,
+        1350294,
+        1512813
+      ],
+      "read_ns": [
+        4519,
+        20686,
+        25963
+      ],
+      "cpu_seconds": 0.037598999999999966,
+      "rss_kib": 4472.0
+    },
+    {
+      "workload": "mixed",
+      "clients": 3,
+      "variant": "baseline",
+      "wall_ns": 499162225.5,
+      "keys_per_second": 6010.070167058345,
+      "write_ns": [
+        488666,
+        522166,
+        628092
+      ],
+      "read_ns": [
+        1500,
+        2685,
+        3685
+      ],
+      "cpu_seconds": 0.06459499999999996,
+      "rss_kib": 3584.0
+    },
+    {
+      "workload": "mixed",
+      "clients": 3,
+      "variant": "candidate",
+      "wall_ns": 507948971.0,
+      "keys_per_second": 5906.1050839297795,
+      "write_ns": [
+        494889,
+        623685,
+        1255313
+      ],
+      "read_ns": [
+        1426,
+        5556,
+        8019
+      ],
+      "cpu_seconds": 0.07347449999999994,
+      "rss_kib": 3600.0
+    },
+    {
+      "workload": "mixed",
+      "clients": 3,
+      "variant": "sqlite",
+      "wall_ns": 2201327563.0,
+      "keys_per_second": 1362.813990259386,
+      "write_ns": [
+        482481,
+        1196461,
+        1465423
+      ],
+      "read_ns": [
+        4500,
+        11796,
+        21759
+      ],
+      "cpu_seconds": 0.11801200000000009,
+      "rss_kib": 5184.0
+    },
+    {
+      "workload": "mixed",
+      "clients": 16,
+      "variant": "baseline",
+      "wall_ns": 559946305.5,
+      "keys_per_second": 28574.168349432926,
+      "write_ns": [
+        556036,
+        793609,
+        1793590
+      ],
+      "read_ns": [
+        1370,
+        10778,
+        34055
+      ],
+      "cpu_seconds": 0.18607450000000036,
+      "rss_kib": 6904.0
+    },
+    {
+      "workload": "mixed",
+      "clients": 16,
+      "variant": "candidate",
+      "wall_ns": 556947999.0,
+      "keys_per_second": 28727.996202029626,
+      "write_ns": [
+        542091,
+        593147,
+        645666
+      ],
+      "read_ns": [
+        1296,
+        16907,
+        32463
+      ],
+      "cpu_seconds": 0.1778575,
+      "rss_kib": 7096.0
+    },
+    {
+      "workload": "mixed",
+      "clients": 16,
+      "variant": "sqlite",
+      "wall_ns": 10229806757.5,
+      "keys_per_second": 1564.0569151777547,
+      "write_ns": [
+        461685,
+        1141738,
+        1484720
+      ],
+      "read_ns": [
+        4371,
+        14722,
+        21870
+      ],
+      "cpu_seconds": 0.6200484999999998,
+      "rss_kib": 10120.0
+    },
+    {
+      "workload": "batch",
+      "clients": 16,
+      "variant": "baseline",
+      "wall_ns": 5237498807,
+      "keys_per_second": 782052.6841028834,
+      "write_ns": [
+        20085651,
+        26612862,
+        34554571
+      ],
+      "read_ns": null,
+      "cpu_seconds": 7.627449000000006,
+      "rss_kib": 389056
+    },
+    {
+      "workload": "batch",
+      "clients": 16,
+      "variant": "candidate",
+      "wall_ns": 5126544159,
+      "keys_per_second": 798978.7804342211,
+      "write_ns": [
+        19812818,
+        25946825,
+        31510612
+      ],
+      "read_ns": null,
+      "cpu_seconds": 7.345648000000002,
+      "rss_kib": 383008
+    }
+  ],
+  "paired": [
+    {
+      "workload": "mixed",
+      "clients": 1,
+      "opponent": "baseline",
+      "rounds": 4,
+      "p50_delta_ns": -5166.75,
+      "p50_wins": 3,
+      "p99_delta_ns": 5944.0,
+      "p99_wins": 1,
+      "wall_delta_ns": -6105148.0,
+      "wall_wins": 3
+    },
+    {
+      "workload": "mixed",
+      "clients": 1,
+      "opponent": "sqlite",
+      "rounds": 4,
+      "p50_delta_ns": -622314.0,
+      "p50_wins": 4,
+      "p99_delta_ns": -730851.5,
+      "p99_wins": 4,
+      "wall_delta_ns": -505487556.0,
+      "wall_wins": 4
+    },
+    {
+      "workload": "mixed",
+      "clients": 3,
+      "opponent": "baseline",
+      "rounds": 8,
+      "p50_delta_ns": 6092.75,
+      "p50_wins": 2,
+      "p99_delta_ns": 59166.5,
+      "p99_wins": 3,
+      "wall_delta_ns": 5825982.0,
+      "wall_wins": 3
+    },
+    {
+      "workload": "mixed",
+      "clients": 3,
+      "opponent": "sqlite",
+      "rounds": 8,
+      "p50_delta_ns": 23250.25,
+      "p50_wins": 3,
+      "p99_delta_ns": -747249.0,
+      "p99_wins": 5,
+      "wall_delta_ns": -1697915776.5,
+      "wall_wins": 8
+    },
+    {
+      "workload": "mixed",
+      "clients": 16,
+      "opponent": "baseline",
+      "rounds": 8,
+      "p50_delta_ns": -7041.5,
+      "p50_wins": 7,
+      "p99_delta_ns": -20231.5,
+      "p99_wins": 5,
+      "wall_delta_ns": -4571928.5,
+      "wall_wins": 7
+    },
+    {
+      "workload": "mixed",
+      "clients": 16,
+      "opponent": "sqlite",
+      "rounds": 8,
+      "p50_delta_ns": 79226.5,
+      "p50_wins": 0,
+      "p99_delta_ns": -829831.5,
+      "p99_wins": 8,
+      "wall_delta_ns": -9667964389.5,
+      "wall_wins": 8
+    },
+    {
+      "workload": "batch",
+      "clients": 16,
+      "opponent": "baseline",
+      "rounds": 3,
+      "p50_delta_ns": -445860.0,
+      "p50_wins": 2,
+      "p99_delta_ns": -2565552,
+      "p99_wins": 3,
+      "wall_delta_ns": -92839546,
+      "wall_wins": 2
+    }
+  ]
+}

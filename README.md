@@ -465,6 +465,10 @@ The [Cortex-A76 and ThinLTO trial](benchmarks/results/2026-11-30-kv-pi-a76-thin-
 lowered the sixteen-client paired write median by 15.28 µs against
 standard EMDA and raised the three-client median by 18.98 µs.
 SQLite led both write medians. The default release profile stays in place.
+The [profile-guided build trial](benchmarks/results/2026-11-30-kv-pi-pgo/README.md)
+lowered the sixteen-client paired write median by 7.04 µs against
+standard EMDA and raised the three-client median by 6.09 µs.
+At 4,096,000 keys it reached 798,979 keys/s, with lower CPU and RSS.
 
 In the separate [authenticated TLS service comparison](benchmarks/results/2026-11-30-kv-tls-session/README.md),
 sixteen clients reached 4,344 keys/s with a persistent EMDA session,
