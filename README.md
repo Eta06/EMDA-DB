@@ -330,7 +330,9 @@ measured a three-client p50 lead over SQLite in 13 of 21 rounds, with
 a 3.4 µs median paired difference. At 4.096 million batch keys the
 prototype reached 667,836 keys/s versus 324,006 for SQLite.
 SQLite retained lower batch p50 and peak RAM. The new layout is
-experimental and its physical power-cut qualification remains open.
+experimental. A [single-file rollback test](benchmarks/results/2026-11-30-kv-single-inode-rollback/README.md)
+demonstrated loss that the existing independent boundary detected.
+The prototype is unsuitable as a replacement for that preallocated mode.
 
 A [matched x86 Atlas run](benchmarks/results/2026-11-30-kv-one-inode-atlas/README.md)
 verified 500,000 reopened pairs and repeated the single-client wins

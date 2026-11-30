@@ -1,0 +1,65 @@
+{
+  "cases": [
+    {
+      "layout": "independent",
+      "failure": "records-only",
+      "before": 80,
+      "opened": false,
+      "verified_after_injection": 0,
+      "verified_restoring_complete_snapshot": 80,
+      "older_sha256": "748dc5249d12f9c99efd24a173b22f02ec2acb1220942244402b5b21f0705314",
+      "latest_sha256": "e3892ceab4ac2b81f25e7ff66debf756f123f442f1745d4b338d37c852549b3c"
+    },
+    {
+      "layout": "independent",
+      "failure": "entire-records-inode",
+      "before": 80,
+      "opened": false,
+      "verified_after_injection": 0,
+      "verified_restoring_complete_snapshot": 80,
+      "older_sha256": "686c5500d548bbc1be47bb34b8d316cc7c8ccc5db53faeb8ecf56ae9221e1c87",
+      "latest_sha256": "ec17a4a8eea18cc8985ee7b7d64d24fc64f1bf4b26f30243ec368b1c1ba9549e"
+    },
+    {
+      "layout": "independent",
+      "failure": "boundary-only",
+      "before": 80,
+      "opened": true,
+      "verified_after_injection": 80,
+      "verified_restoring_complete_snapshot": 80,
+      "older_sha256": "3c9dd2289d629e7d198827b99ba2c645185e50324f33dca2cbb502fe9529d2a6",
+      "latest_sha256": "2d0f97f65287d4269de3bca5a4343ea2eda85603bf688646fe24b28580496a1c"
+    },
+    {
+      "layout": "inline",
+      "failure": "records-only",
+      "before": 80,
+      "opened": false,
+      "verified_after_injection": 0,
+      "verified_restoring_complete_snapshot": 80,
+      "older_sha256": "a30109b7a05c56ba7ddbf01f7f4b750c758bf7dd30fdae79506fb4a877ed50c8",
+      "latest_sha256": "12758a61f25875f82f57398c59e115f0e7f2bf6b8795d82a5facdf0a7176b8fb"
+    },
+    {
+      "layout": "inline",
+      "failure": "entire-records-inode",
+      "before": 80,
+      "opened": true,
+      "verified_after_injection": 64,
+      "verified_restoring_complete_snapshot": 80,
+      "older_sha256": "175da4ce58fc8c33b1a5ad157e6c6b7a8b407075a2c0777efdecc5dbae37a7ef",
+      "latest_sha256": "eeb6533d9066a9bacb59aef8118556200ad5435f4e9bc3416edea091f101c346"
+    },
+    {
+      "layout": "inline",
+      "failure": "boundary-only",
+      "before": 80,
+      "opened": true,
+      "verified_after_injection": 80,
+      "verified_restoring_complete_snapshot": 80,
+      "older_sha256": "977ea27b32fbb14030a96b6c03d06ff77dabb3f3a8d3df5f1595f90e3b9c7070",
+      "latest_sha256": "27a869f840f6e3d6f0a4670e241a07ea57dfd9ddf201de938d06d2890c438d8e"
+    }
+  ],
+  "exact_pairs": 1184
+}

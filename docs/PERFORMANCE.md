@@ -322,6 +322,12 @@ paired rounds. SQLite led all seven sixteen-client medians. The report
 includes failure injection and software replay before and after the
 sync. Physical qualification for this layout is open.
 
+The [single-file rollback comparison](../benchmarks/results/2026-11-30-kv-single-inode-rollback/README.md)
+showed that the inline boundary can roll back with the records.
+The independently witnessed opener rejected that same records-file
+rollback. This disqualifies the inline layout as a replacement
+for the two-file preallocated mode.
+
 A [21-round repeat and scale trial](../benchmarks/results/2026-11-30-kv-one-inode-repeat-scale/README.md)
 measured a 3.43 µs paired three-client median advantage over SQLite
 and thirteen paired wins. At 4,096,000 batch keys the prototype ran

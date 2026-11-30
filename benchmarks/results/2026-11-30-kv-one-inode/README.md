@@ -99,6 +99,11 @@ not cover arbitrary torn or reordered writes during the syscall.
 The inline layout remains a prototype pending physical recovery
 and stable paired latency evidence.
 
+The subsequent [single-file rollback test](../2026-11-30-kv-single-inode-rollback/README.md)
+showed the inline boundary can roll back with the data, exposing
+loss that the independent marker detected. The prototype does
+not qualify as a replacement for the two-file preallocated mode.
+
 [Software replay details](replay-summary.json) ·
 [Original block replay method](../2026-11-29-kv-preallocated-block-replay/README.md)
 
