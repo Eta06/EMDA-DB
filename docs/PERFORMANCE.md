@@ -337,6 +337,12 @@ found that batching a synthetic trailer with the record write
 lowered storage latency. It did not establish the same recovery
 checks as a separately verifiable boundary.
 
+A [collection-target screen](../benchmarks/results/2026-11-30-kv-inline-collection/README.md)
+on the same one-inode path found that starting sooner worsened
+sixteen-client write p99 and completion in every paired round
+for all three caps. The regular collection policy stayed ahead
+of the caps.
+
 The [preallocated block replay](../benchmarks/results/2026-11-29-kv-preallocated-block-replay/README.md)
 reopened exact records at the acknowledged cuts. A separate interrupted
 parallel-sync cut persisted the boundary ahead of the next log record.
