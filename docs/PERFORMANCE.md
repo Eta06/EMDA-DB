@@ -349,6 +349,12 @@ pooled sixteen-client write p99 and won that metric in five of
 nine paired rounds. It did not establish a write median advantage
 against the inline control.
 
+A [caller and publication timing trace](../benchmarks/results/2026-11-30-kv-one-inode-request-edges/README.md)
+joined 224,000 writes to both ends of the public call. In full
+groups of sixteen the last four admitted writes spent a median of
+45.65 µs between publication and return. The first four spent 19.57 µs.
+The combined admission mode retained this rank pattern.
+
 The [matched Atlas comparison](../benchmarks/results/2026-11-30-kv-one-inode-atlas/README.md)
 verified another 500,000 exact pairs. The one-inode candidate
 led all three competitors on single-client write p50 and completion

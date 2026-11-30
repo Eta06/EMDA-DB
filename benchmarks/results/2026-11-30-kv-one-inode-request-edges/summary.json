@@ -1,0 +1,894 @@
+{
+  "exact_pairs": 560000,
+  "joined_requests": 224000,
+  "binary_sha256": {
+    "sqlite": "29d2708183db363820171fcce48d0ecf6594ae5b236237487d40efafb44e68d7",
+    "instrumented": "bf8ea8bfd10d6b2f3f2a5ab27e0eaa9a2e27f3076bf6c071dd81234404b6f8d3"
+  },
+  "matrix_sha256": "504481cc802b0ceff8990d8a436d9dca2075bba49b1f321020e8078612434a10",
+  "workload_summary": [
+    {
+      "workload": "mixed",
+      "clients": 16,
+      "variant": "inline",
+      "write_p50_p95_p99_us": [
+        547.776,
+        625.832,
+        701.998
+      ],
+      "read_p50_p95_p99_us": [
+        1.352,
+        5.074,
+        29.722
+      ],
+      "median_wall_ms": 552.615374,
+      "median_entries_per_second": 28953.229954836544,
+      "median_cpu_seconds": 0.175688,
+      "median_peak_rss_kib": 7776,
+      "median_server_cpu_seconds": null,
+      "median_server_peak_rss_kib": null
+    },
+    {
+      "workload": "mixed",
+      "clients": 16,
+      "variant": "inline-traced",
+      "write_p50_p95_p99_us": [
+        542.555,
+        611.628,
+        667.313
+      ],
+      "read_p50_p95_p99_us": [
+        1.352,
+        4.0,
+        26.87
+      ],
+      "median_wall_ms": 557.54077,
+      "median_entries_per_second": 28697.45292348755,
+      "median_cpu_seconds": 0.431287,
+      "median_peak_rss_kib": 9808,
+      "median_server_cpu_seconds": null,
+      "median_server_peak_rss_kib": null
+    },
+    {
+      "workload": "mixed",
+      "clients": 16,
+      "variant": "combined",
+      "write_p50_p95_p99_us": [
+        540.98,
+        596.776,
+        672.128
+      ],
+      "read_p50_p95_p99_us": [
+        1.297,
+        4.723,
+        26.63
+      ],
+      "median_wall_ms": 558.459783,
+      "median_entries_per_second": 28650.227799841407,
+      "median_cpu_seconds": 0.179635,
+      "median_peak_rss_kib": 7344,
+      "median_server_cpu_seconds": null,
+      "median_server_peak_rss_kib": null
+    },
+    {
+      "workload": "mixed",
+      "clients": 16,
+      "variant": "combined-traced",
+      "write_p50_p95_p99_us": [
+        546.017,
+        600.905,
+        647.832
+      ],
+      "read_p50_p95_p99_us": [
+        1.296,
+        3.722,
+        25.5
+      ],
+      "median_wall_ms": 561.35272,
+      "median_entries_per_second": 28502.57855702561,
+      "median_cpu_seconds": 0.433211,
+      "median_peak_rss_kib": 9392,
+      "median_server_cpu_seconds": null,
+      "median_server_peak_rss_kib": null
+    },
+    {
+      "workload": "mixed",
+      "clients": 16,
+      "variant": "sqlite",
+      "write_p50_p95_p99_us": [
+        460.295,
+        1120.757,
+        1228.571
+      ],
+      "read_p50_p95_p99_us": [
+        4.296,
+        6.778,
+        9.629
+      ],
+      "median_wall_ms": 9933.983328,
+      "median_entries_per_second": 1610.6328621372134,
+      "median_cpu_seconds": 0.523379,
+      "median_peak_rss_kib": 10384,
+      "median_server_cpu_seconds": null,
+      "median_server_peak_rss_kib": null
+    }
+  ],
+  "phase_distributions": [
+    {
+      "mode": "inline-traced",
+      "subset": "all",
+      "requests": 112000,
+      "p50_p95_p99_us": {
+        "request": [
+          542.555,
+          611.628,
+          667.313
+        ],
+        "pre_admission": [
+          0.907,
+          59.444,
+          73.574
+        ],
+        "queue": [
+          26.222,
+          49.981,
+          66.722
+        ],
+        "append": [
+          7.333,
+          11.815,
+          15.389
+        ],
+        "sync": [
+          456.073,
+          475.147,
+          485.499
+        ],
+        "publication": [
+          6.703,
+          11.777,
+          18.055
+        ],
+        "post_publication": [
+          34.723,
+          61.204,
+          75.111
+        ],
+        "collection": [
+          42.389,
+          57.074,
+          75.759
+        ]
+      },
+      "request_minus_pre_admission_us": [
+        529.924,
+        577.054,
+        629.387
+      ],
+      "request_minus_post_publication_us": [
+        508.777,
+        565.48,
+        611.942
+      ]
+    },
+    {
+      "mode": "inline-traced",
+      "subset": "at-or-above-p95",
+      "requests": 5603,
+      "p50_p95_p99_us": {
+        "request": [
+          633.183,
+          1113.886,
+          4140.878
+        ],
+        "pre_admission": [
+          60.24,
+          92.444,
+          210.018
+        ],
+        "queue": [
+          23.629,
+          473.702,
+          555.814
+        ],
+        "append": [
+          9.556,
+          17.815,
+          24.593
+        ],
+        "sync": [
+          468.369,
+          556.666,
+          4048.841
+        ],
+        "publication": [
+          8.741,
+          15.982,
+          21.574
+        ],
+        "post_publication": [
+          56.537,
+          108.018,
+          201.111
+        ],
+        "collection": [
+          54.259,
+          81.37,
+          181.833
+        ]
+      },
+      "request_minus_pre_admission_us": [
+        572.424,
+        1062.127,
+        4125.526
+      ],
+      "request_minus_post_publication_us": [
+        578.054,
+        1067.701,
+        4098.156
+      ]
+    },
+    {
+      "mode": "inline-traced",
+      "subset": "rank-0-3",
+      "requests": 27772,
+      "p50_p95_p99_us": {
+        "request": [
+          534.351,
+          591.48,
+          684.498
+        ],
+        "pre_admission": [
+          0.87,
+          42.889,
+          59.333
+        ],
+        "queue": [
+          41.018,
+          56.444,
+          76.907
+        ],
+        "append": [
+          7.315,
+          11.759,
+          15.259
+        ],
+        "sync": [
+          456.054,
+          475.055,
+          485.221
+        ],
+        "publication": [
+          6.704,
+          11.777,
+          18.185
+        ],
+        "post_publication": [
+          19.574,
+          46.759,
+          61.741
+        ],
+        "collection": [
+          42.314,
+          56.389,
+          71.592
+        ]
+      },
+      "request_minus_pre_admission_us": [
+        530.499,
+        580.295,
+        674.498
+      ],
+      "request_minus_post_publication_us": [
+        514.591,
+        564.683,
+        637.388
+      ]
+    },
+    {
+      "mode": "inline-traced",
+      "subset": "rank-4-7",
+      "requests": 27772,
+      "p50_p95_p99_us": {
+        "request": [
+          540.887,
+          601.202,
+          663.406
+        ],
+        "pre_admission": [
+          0.833,
+          53.111,
+          66.241
+        ],
+        "queue": [
+          31.222,
+          43.611,
+          55.481
+        ],
+        "append": [
+          7.315,
+          11.759,
+          15.259
+        ],
+        "sync": [
+          456.054,
+          475.055,
+          485.221
+        ],
+        "publication": [
+          6.704,
+          11.777,
+          18.185
+        ],
+        "post_publication": [
+          33.111,
+          51.852,
+          65.5
+        ],
+        "collection": [
+          42.314,
+          56.389,
+          71.592
+        ]
+      },
+      "request_minus_pre_admission_us": [
+        533.128,
+        578.702,
+        625.091
+      ],
+      "request_minus_post_publication_us": [
+        508.147,
+        568.035,
+        614.591
+      ]
+    },
+    {
+      "mode": "inline-traced",
+      "subset": "rank-8-11",
+      "requests": 27772,
+      "p50_p95_p99_us": {
+        "request": [
+          544.999,
+          608.295,
+          661.757
+        ],
+        "pre_admission": [
+          0.963,
+          58.222,
+          71.463
+        ],
+        "queue": [
+          20.852,
+          30.87,
+          38.63
+        ],
+        "append": [
+          7.315,
+          11.759,
+          15.259
+        ],
+        "sync": [
+          456.054,
+          475.055,
+          485.221
+        ],
+        "publication": [
+          6.704,
+          11.777,
+          18.185
+        ],
+        "post_publication": [
+          42.259,
+          62.259,
+          72.444
+        ],
+        "collection": [
+          42.314,
+          56.389,
+          71.592
+        ]
+      },
+      "request_minus_pre_admission_us": [
+        531.776,
+        577.054,
+        615.184
+      ],
+      "request_minus_post_publication_us": [
+        501.851,
+        562.183,
+        596.665
+      ]
+    },
+    {
+      "mode": "inline-traced",
+      "subset": "rank-12-15",
+      "requests": 27772,
+      "p50_p95_p99_us": {
+        "request": [
+          554.628,
+          624.591,
+          660.906
+        ],
+        "pre_admission": [
+          40.518,
+          66.573,
+          79.315
+        ],
+        "queue": [
+          8.871,
+          16.833,
+          21.759
+        ],
+        "append": [
+          7.315,
+          11.759,
+          15.259
+        ],
+        "sync": [
+          456.054,
+          475.055,
+          485.221
+        ],
+        "publication": [
+          6.704,
+          11.777,
+          18.185
+        ],
+        "post_publication": [
+          45.648,
+          69.129,
+          80.944
+        ],
+        "collection": [
+          42.314,
+          56.389,
+          71.592
+        ]
+      },
+      "request_minus_pre_admission_us": [
+        522.906,
+        566.684,
+        599.554
+      ],
+      "request_minus_post_publication_us": [
+        508.202,
+        563.202,
+        587.906
+      ]
+    },
+    {
+      "mode": "combined-traced",
+      "subset": "all",
+      "requests": 112000,
+      "p50_p95_p99_us": {
+        "request": [
+          546.017,
+          600.905,
+          647.832
+        ],
+        "pre_admission": [
+          0.834,
+          57.518,
+          65.499
+        ],
+        "queue": [
+          27.241,
+          51.37,
+          62.166
+        ],
+        "append": [
+          7.112,
+          10.667,
+          14.759
+        ],
+        "sync": [
+          457.702,
+          474.092,
+          481.499
+        ],
+        "publication": [
+          6.426,
+          11.277,
+          17.297
+        ],
+        "post_publication": [
+          32.982,
+          58.37,
+          69.296
+        ],
+        "collection": [
+          43.185,
+          57.185,
+          68.055
+        ]
+      },
+      "request_minus_pre_admission_us": [
+        532.332,
+        565.535,
+        620.499
+      ],
+      "request_minus_post_publication_us": [
+        512.98,
+        563.869,
+        599.073
+      ]
+    },
+    {
+      "mode": "combined-traced",
+      "subset": "at-or-above-p95",
+      "requests": 5601,
+      "p50_p95_p99_us": {
+        "request": [
+          612.017,
+          1098.738,
+          4142.692
+        ],
+        "pre_admission": [
+          54.74,
+          87.388,
+          151.833
+        ],
+        "queue": [
+          24.666,
+          472.943,
+          548.999
+        ],
+        "append": [
+          7.537,
+          15.574,
+          25.351
+        ],
+        "sync": [
+          469.573,
+          552.869,
+          4034.416
+        ],
+        "publication": [
+          6.592,
+          15.333,
+          22.722
+        ],
+        "post_publication": [
+          49.111,
+          87.63,
+          166.036
+        ],
+        "collection": [
+          53.426,
+          78.444,
+          116.907
+        ]
+      },
+      "request_minus_pre_admission_us": [
+        558.313,
+        1018.312,
+        4111.249
+      ],
+      "request_minus_post_publication_us": [
+        564.794,
+        1052.627,
+        4091.878
+      ]
+    },
+    {
+      "mode": "combined-traced",
+      "subset": "rank-0-3",
+      "requests": 27752,
+      "p50_p95_p99_us": {
+        "request": [
+          538.925,
+          591.85,
+          697.628
+        ],
+        "pre_admission": [
+          0.814,
+          45.203,
+          56.722
+        ],
+        "queue": [
+          42.148,
+          56.371,
+          72.555
+        ],
+        "append": [
+          7.111,
+          10.537,
+          14.741
+        ],
+        "sync": [
+          457.703,
+          474.091,
+          481.072
+        ],
+        "publication": [
+          6.426,
+          11.388,
+          17.297
+        ],
+        "post_publication": [
+          19.981,
+          49.796,
+          65.685
+        ],
+        "collection": [
+          43.13,
+          56.759,
+          62.926
+        ]
+      },
+      "request_minus_pre_admission_us": [
+        534.128,
+        575.554,
+        680.739
+      ],
+      "request_minus_post_publication_us": [
+        517.981,
+        570.369,
+        664.35
+      ]
+    },
+    {
+      "mode": "combined-traced",
+      "subset": "rank-4-7",
+      "requests": 27752,
+      "p50_p95_p99_us": {
+        "request": [
+          543.961,
+          598.036,
+          646.128
+        ],
+        "pre_admission": [
+          0.778,
+          52.388,
+          60.685
+        ],
+        "queue": [
+          32.481,
+          44.185,
+          52.37
+        ],
+        "append": [
+          7.111,
+          10.537,
+          14.741
+        ],
+        "sync": [
+          457.703,
+          474.091,
+          481.072
+        ],
+        "publication": [
+          6.426,
+          11.388,
+          17.297
+        ],
+        "post_publication": [
+          31.297,
+          45.963,
+          56.148
+        ],
+        "collection": [
+          43.13,
+          56.759,
+          62.926
+        ]
+      },
+      "request_minus_pre_admission_us": [
+        534.98,
+        563.387,
+        619.98
+      ],
+      "request_minus_post_publication_us": [
+        511.536,
+        568.202,
+        601.813
+      ]
+    },
+    {
+      "mode": "combined-traced",
+      "subset": "rank-8-11",
+      "requests": 27752,
+      "p50_p95_p99_us": {
+        "request": [
+          549.332,
+          601.609,
+          638.868
+        ],
+        "pre_admission": [
+          0.926,
+          57.296,
+          63.704
+        ],
+        "queue": [
+          21.833,
+          30.648,
+          37.0
+        ],
+        "append": [
+          7.111,
+          10.537,
+          14.741
+        ],
+        "sync": [
+          457.703,
+          474.091,
+          481.072
+        ],
+        "publication": [
+          6.426,
+          11.388,
+          17.297
+        ],
+        "post_publication": [
+          40.426,
+          57.481,
+          67.759
+        ],
+        "collection": [
+          43.13,
+          56.759,
+          62.926
+        ]
+      },
+      "request_minus_pre_admission_us": [
+        533.61,
+        563.331,
+        601.165
+      ],
+      "request_minus_post_publication_us": [
+        505.388,
+        560.684,
+        580.351
+      ]
+    },
+    {
+      "mode": "combined-traced",
+      "subset": "rank-12-15",
+      "requests": 27752,
+      "p50_p95_p99_us": {
+        "request": [
+          556.147,
+          604.962,
+          633.073
+        ],
+        "pre_admission": [
+          39.019,
+          60.74,
+          69.463
+        ],
+        "queue": [
+          9.741,
+          16.463,
+          20.667
+        ],
+        "append": [
+          7.111,
+          10.537,
+          14.741
+        ],
+        "sync": [
+          457.703,
+          474.091,
+          481.072
+        ],
+        "publication": [
+          6.426,
+          11.388,
+          17.297
+        ],
+        "post_publication": [
+          45.018,
+          63.5,
+          73.925
+        ],
+        "collection": [
+          43.13,
+          56.759,
+          62.926
+        ]
+      },
+      "request_minus_pre_admission_us": [
+        525.295,
+        555.721,
+        581.054
+      ],
+      "request_minus_post_publication_us": [
+        511.295,
+        552.869,
+        569.757
+      ]
+    }
+  ],
+  "paired": [
+    {
+      "mode": "inline-traced",
+      "control": "inline",
+      "p50_wins": 5,
+      "p50_median_paired_delta_ns": -7204,
+      "round_deltas_ns": [
+        -7204,
+        -426,
+        -25814,
+        -9185,
+        -11204,
+        3500,
+        11908
+      ]
+    },
+    {
+      "mode": "inline-traced",
+      "control": "sqlite",
+      "p50_wins": 0,
+      "p50_median_paired_delta_ns": 81278,
+      "round_deltas_ns": [
+        82129,
+        81185,
+        72630,
+        110648,
+        60667,
+        81278,
+        85074
+      ]
+    },
+    {
+      "mode": "combined",
+      "control": "inline",
+      "p50_wins": 3,
+      "p50_median_paired_delta_ns": 221,
+      "round_deltas_ns": [
+        -7741,
+        7852,
+        -17815,
+        -42185,
+        9351,
+        221,
+        3075
+      ]
+    },
+    {
+      "mode": "combined",
+      "control": "sqlite",
+      "p50_wins": 0,
+      "p50_median_paired_delta_ns": 80629,
+      "round_deltas_ns": [
+        81592,
+        89463,
+        80629,
+        77648,
+        81222,
+        77999,
+        76241
+      ]
+    },
+    {
+      "mode": "combined-traced",
+      "control": "inline",
+      "p50_wins": 3,
+      "p50_median_paired_delta_ns": 5407,
+      "round_deltas_ns": [
+        -10963,
+        10889,
+        -18259,
+        -26500,
+        15351,
+        5407,
+        9463
+      ]
+    },
+    {
+      "mode": "combined-traced",
+      "control": "sqlite",
+      "p50_wins": 0,
+      "p50_median_paired_delta_ns": 83185,
+      "round_deltas_ns": [
+        78370,
+        92500,
+        80185,
+        93333,
+        87222,
+        83185,
+        82629
+      ]
+    }
+  ]
+}
