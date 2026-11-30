@@ -389,6 +389,10 @@ and 37.5%, respectively.
 In the Pi single-key match, the packed build led every paired
 completion. SQLite led the paired write median by 7.08 µs
 at three clients and 84.91 µs at sixteen.
+The [RyzenServer single-key match](benchmarks/results/2026-11-30-kv-packed-ryzen-point/README.md)
+repeated both results. Packed EMDA finished every paired run sooner
+and led write p99. SQLite led the paired write median by 32.32 µs
+at three clients and 191.93 µs at sixteen.
 
 In an [8,192,000-key RyzenServer match](benchmarks/results/2026-11-30-kv-ryzen-matched-scale/README.md)
 the current engine reached 1.03 million keys/s and led all paired
