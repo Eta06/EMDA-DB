@@ -1,0 +1,511 @@
+{
+  "summary": [
+    {
+      "workload": "mixed",
+      "clients": 3,
+      "variant": "control",
+      "write_p50_p95_p99_us": [
+        500.109,
+        634.591,
+        858.72
+      ],
+      "read_p50_p95_p99_us": [
+        1.648,
+        3.333,
+        8.241
+      ],
+      "write_p999_p9999_us": [
+        4182.582,
+        5599.504
+      ],
+      "read_p999_p9999_us": [
+        10.389,
+        89.889
+      ],
+      "median_wall_ms": 520.581191,
+      "median_entries_per_second": 5762.789843092891,
+      "median_cpu_seconds": 0.08671699999999999,
+      "median_peak_rss_kib": 3584,
+      "median_server_cpu_seconds": null,
+      "median_server_peak_rss_kib": null,
+      "median_pre_reopen_peak_rss_kib": 3328,
+      "median_reopen_verify_ms": 6.066429
+    },
+    {
+      "workload": "mixed",
+      "clients": 3,
+      "variant": "probe-off",
+      "write_p50_p95_p99_us": [
+        498.684,
+        573.61,
+        928.109
+      ],
+      "read_p50_p95_p99_us": [
+        1.574,
+        3.741,
+        5.296
+      ],
+      "write_p999_p9999_us": [
+        4191.619,
+        5411.059
+      ],
+      "read_p999_p9999_us": [
+        12.5,
+        30.241
+      ],
+      "median_wall_ms": 505.924358,
+      "median_entries_per_second": 5929.74019250522,
+      "median_cpu_seconds": 0.085989,
+      "median_peak_rss_kib": 3600,
+      "median_server_cpu_seconds": null,
+      "median_server_peak_rss_kib": null,
+      "median_pre_reopen_peak_rss_kib": 3344,
+      "median_reopen_verify_ms": 4.663358
+    },
+    {
+      "workload": "mixed",
+      "clients": 3,
+      "variant": "probe-on",
+      "write_p50_p95_p99_us": [
+        492.962,
+        581.221,
+        979.757
+      ],
+      "read_p50_p95_p99_us": [
+        1.481,
+        4.704,
+        6.741
+      ],
+      "write_p999_p9999_us": [
+        4416.822,
+        4763.283
+      ],
+      "read_p999_p9999_us": [
+        12.963,
+        33.944
+      ],
+      "median_wall_ms": 504.381748,
+      "median_entries_per_second": 5947.875814094685,
+      "median_cpu_seconds": 0.110652,
+      "median_peak_rss_kib": 3872,
+      "median_server_cpu_seconds": null,
+      "median_server_peak_rss_kib": null,
+      "median_pre_reopen_peak_rss_kib": 3616,
+      "median_reopen_verify_ms": 4.674821
+    },
+    {
+      "workload": "mixed",
+      "clients": 3,
+      "variant": "sqlite",
+      "write_p50_p95_p99_us": [
+        480.184,
+        1198.275,
+        1447.218
+      ],
+      "read_p50_p95_p99_us": [
+        4.518,
+        10.778,
+        21.889
+      ],
+      "write_p999_p9999_us": [
+        5759.929,
+        1631016.42
+      ],
+      "read_p999_p9999_us": [
+        44.037,
+        83.388
+      ],
+      "median_wall_ms": 2253.374177,
+      "median_entries_per_second": 1331.3368150841288,
+      "median_cpu_seconds": 0.134386,
+      "median_peak_rss_kib": 5184,
+      "median_server_cpu_seconds": null,
+      "median_server_peak_rss_kib": null
+    },
+    {
+      "workload": "mixed",
+      "clients": 16,
+      "variant": "control",
+      "write_p50_p95_p99_us": [
+        571.851,
+        822.646,
+        3418.713
+      ],
+      "read_p50_p95_p99_us": [
+        1.37,
+        9.444,
+        33.352
+      ],
+      "write_p999_p9999_us": [
+        5757.985,
+        6598.038
+      ],
+      "read_p999_p9999_us": [
+        73.371,
+        156.592
+      ],
+      "median_wall_ms": 589.421554,
+      "median_entries_per_second": 27145.25773857262,
+      "median_cpu_seconds": 0.191711,
+      "median_peak_rss_kib": 7328,
+      "median_server_cpu_seconds": null,
+      "median_server_peak_rss_kib": null,
+      "median_pre_reopen_peak_rss_kib": 6352,
+      "median_reopen_verify_ms": 16.935474
+    },
+    {
+      "workload": "mixed",
+      "clients": 16,
+      "variant": "probe-off",
+      "write_p50_p95_p99_us": [
+        557.628,
+        618.98,
+        777.498
+      ],
+      "read_p50_p95_p99_us": [
+        1.297,
+        14.445,
+        33.426
+      ],
+      "write_p999_p9999_us": [
+        4198.119,
+        5211.356
+      ],
+      "read_p999_p9999_us": [
+        48.611,
+        80.204
+      ],
+      "median_wall_ms": 566.320149,
+      "median_entries_per_second": 28252.570614435263,
+      "median_cpu_seconds": 0.188214,
+      "median_peak_rss_kib": 7888,
+      "median_server_cpu_seconds": null,
+      "median_server_peak_rss_kib": null,
+      "median_pre_reopen_peak_rss_kib": 6400,
+      "median_reopen_verify_ms": 16.474234
+    },
+    {
+      "workload": "mixed",
+      "clients": 16,
+      "variant": "probe-on",
+      "write_p50_p95_p99_us": [
+        566.832,
+        779.313,
+        1469.922
+      ],
+      "read_p50_p95_p99_us": [
+        1.333,
+        11.556,
+        34.759
+      ],
+      "write_p999_p9999_us": [
+        5050.079,
+        6323.113
+      ],
+      "read_p999_p9999_us": [
+        54.333,
+        120.481
+      ],
+      "median_wall_ms": 570.297523,
+      "median_entries_per_second": 28055.531288008067,
+      "median_cpu_seconds": 0.435575,
+      "median_peak_rss_kib": 8464,
+      "median_server_cpu_seconds": null,
+      "median_server_peak_rss_kib": null,
+      "median_pre_reopen_peak_rss_kib": 7904,
+      "median_reopen_verify_ms": 16.766011
+    },
+    {
+      "workload": "mixed",
+      "clients": 16,
+      "variant": "sqlite",
+      "write_p50_p95_p99_us": [
+        464.61,
+        1134.663,
+        1392.052
+      ],
+      "read_p50_p95_p99_us": [
+        4.352,
+        12.0,
+        20.76
+      ],
+      "write_p999_p9999_us": [
+        1633700.107,
+        8536066.755
+      ],
+      "read_p999_p9999_us": [
+        28.648,
+        105.036
+      ],
+      "median_wall_ms": 10239.321865,
+      "median_entries_per_second": 1562.6034820422162,
+      "median_cpu_seconds": 0.594054,
+      "median_peak_rss_kib": 9856,
+      "median_server_cpu_seconds": null,
+      "median_server_peak_rss_kib": null
+    }
+  ],
+  "cpu_affinity": [
+    0,
+    1
+  ],
+  "kernel": "6.12.47+rpt-rpi-2712",
+  "architecture": "aarch64",
+  "filesystem": "ext4",
+  "binary_sha256": {
+    "control": "2e9fc3fd8f97060b9438338f14931cee41dc09c907fdd444880987ac551bb5a0",
+    "instrumented": "1001a2b280078b5d73f643f6d0aede0f4db565ffdbdd012f1190b418c6b4f0e4",
+    "sqlite": "29d2708183db363820171fcce48d0ecf6594ae5b236237487d40efafb44e68d7"
+  },
+  "case_count": 40,
+  "exact_pairs": 380000,
+  "traced_requests": 95000,
+  "raw_sha256": "b0ace8ac04af3c94d6ac32c3be0d9eeff91478d8d07578e934a05e36747b7091",
+  "measurements": {
+    "3": {
+      "phases": {
+        "all": {
+          "samples": 15000,
+          "p50_p95_p99_us": {
+            "whole_request": [
+              492.962,
+              581.221,
+              979.757
+            ],
+            "before_admission": [
+              0.796,
+              2.166,
+              3.018
+            ],
+            "queue": [
+              7.259,
+              17.815,
+              26.796
+            ],
+            "append": [
+              4.815,
+              20.0,
+              30.722
+            ],
+            "sync": [
+              472.591,
+              514.703,
+              711.979
+            ],
+            "publication": [
+              1.278,
+              6.814,
+              10.704
+            ],
+            "retirement_and_return": [
+              5.462,
+              18.963,
+              32.018
+            ],
+            "collection_overlapping_queue": [
+              8.851,
+              21.537,
+              27.371
+            ]
+          }
+        },
+        "tail": {
+          "samples": 751,
+          "p50_p95_p99_us": {
+            "whole_request": [
+              606.036,
+              3360.639,
+              4451.321
+            ],
+            "before_admission": [
+              2.092,
+              3.926,
+              8.944
+            ],
+            "queue": [
+              16.444,
+              157.74,
+              696.832
+            ],
+            "append": [
+              20.185,
+              37.223,
+              45.259
+            ],
+            "sync": [
+              529.11,
+              2496.067,
+              4377.525
+            ],
+            "publication": [
+              6.204,
+              10.796,
+              33.907
+            ],
+            "retirement_and_return": [
+              23.222,
+              50.334,
+              411.832
+            ],
+            "collection_overlapping_queue": [
+              20.111,
+              80.629,
+              694.054
+            ]
+          }
+        }
+      },
+      "groups": {
+        "1": 11,
+        "3": 14955,
+        "2": 34
+      },
+      "sqlite_p50_reference_us": 470.684,
+      "sync_only_under_sqlite": 6558,
+      "p50_without_queue_and_return_us": 479.795,
+      "required_sync_reduction_us": 22.278,
+      "median_of_paired_deltas_us": {
+        "control": 18.259,
+        "probe-off": 27.166,
+        "probe-on": 27.944
+      },
+      "p50_without_one_phase_us": {
+        "before_admission": 492.202,
+        "queue": 486.184,
+        "append": 487.924,
+        "sync": 20.87,
+        "publication": 491.573,
+        "retirement_and_return": 486.554
+      }
+    },
+    "16": {
+      "phases": {
+        "all": {
+          "samples": 80000,
+          "p50_p95_p99_us": {
+            "whole_request": [
+              566.832,
+              779.313,
+              1469.922
+            ],
+            "before_admission": [
+              1.0,
+              59.333,
+              107.166
+            ],
+            "queue": [
+              25.834,
+              58.166,
+              369.462
+            ],
+            "append": [
+              7.593,
+              20.111,
+              30.685
+            ],
+            "sync": [
+              483.499,
+              544.461,
+              804.85
+            ],
+            "publication": [
+              6.0,
+              17.241,
+              24.926
+            ],
+            "retirement_and_return": [
+              35.371,
+              75.185,
+              137.463
+            ],
+            "collection_overlapping_queue": [
+              40.815,
+              81.981,
+              104.796
+            ]
+          }
+        },
+        "tail": {
+          "samples": 4001,
+          "p50_p95_p99_us": {
+            "whole_request": [
+              907.719,
+              3934.082,
+              5862.799
+            ],
+            "before_admission": [
+              8.889,
+              154.87,
+              282.925
+            ],
+            "queue": [
+              51.963,
+              924.998,
+              1625.347
+            ],
+            "append": [
+              20.296,
+              40.092,
+              49.981
+            ],
+            "sync": [
+              579.72,
+              2593.159,
+              4859.895
+            ],
+            "publication": [
+              16.963,
+              32.0,
+              52.74
+            ],
+            "retirement_and_return": [
+              73.222,
+              256.759,
+              2902.381
+            ],
+            "collection_overlapping_queue": [
+              79.796,
+              115.611,
+              399.073
+            ]
+          }
+        }
+      },
+      "groups": {
+        "1": 8,
+        "16": 77296,
+        "2": 10,
+        "14": 644,
+        "3": 6,
+        "8": 56,
+        "15": 1005,
+        "12": 228,
+        "13": 325,
+        "6": 42,
+        "10": 110,
+        "7": 49,
+        "9": 63,
+        "11": 121,
+        "4": 32,
+        "5": 5
+      },
+      "sqlite_p50_reference_us": 464.443,
+      "sync_only_under_sqlite": 5378,
+      "p50_without_queue_and_return_us": 504.184,
+      "required_sync_reduction_us": 102.389,
+      "median_of_paired_deltas_us": {
+        "control": 100.277,
+        "probe-off": 89.537,
+        "probe-on": 97.056
+      },
+      "p50_without_one_phase_us": {
+        "before_admission": 557.109,
+        "queue": 540.073,
+        "append": 558.759,
+        "sync": 82.666,
+        "publication": 560.184,
+        "retirement_and_return": 532.943
+      }
+    }
+  }
+}
