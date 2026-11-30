@@ -281,6 +281,13 @@ the same inline build retained the single-client wins and lower
 memory. SQLite led the three- and sixteen-client write medians
 in every paired round.
 
+The [Pi inline queue confirmation](../benchmarks/results/2026-11-30-kv-pi-inline-queue-matched/README.md)
+verified another 500,000 exact pairs. Its three-client pooled
+write median was within 0.3 µs of SQLite, with three of five
+paired wins. SQLite led the sixteen-client write median in
+all five rounds. The candidate's three-client write p99
+increased against the EMDA control in this rotation.
+
 The [sync timing diagnostic](../benchmarks/results/2026-11-30-kv-pi-sync-cost/README.md)
 gauges the storage interval separately from request time. The
 [synchronized-write trials](../benchmarks/results/2026-11-30-kv-paired-dsync/README.md)

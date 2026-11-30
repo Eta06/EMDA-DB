@@ -1,0 +1,1073 @@
+{
+  "platform": "Linux-6.12.47+rpt-rpi-2712-aarch64-with-glibc2.36",
+  "filesystem": "ext4",
+  "binaries": {
+    "baseline": {
+      "revision": "9e9ee0c5",
+      "sha256": "1edd99045a4f13cab780ef9107e4dec35225d2fbdadba5602d8dd670a6270ad0"
+    },
+    "sqlite": {
+      "revision": "1ceb991bebc86f5e8ba704f0d2d51714400abfab",
+      "sha256": "29d2708183db363820171fcce48d0ecf6594ae5b236237487d40efafb44e68d7"
+    },
+    "candidate": {
+      "revision": "pi-inline-pending-experiment",
+      "sha256": "1d7c752633ae3b03afec2d6738b272cb983b2a95c381c51df7607dea74c71c15"
+    }
+  },
+  "client_cpus": [
+    0,
+    1
+  ],
+  "server_cpus": [
+    2,
+    3
+  ],
+  "versions": {
+    "sqlite": "3.54.1",
+    "redis": "8.12.0",
+    "lmdb": "1.0.2"
+  },
+  "redis_image": "redis@sha256:56a1737794e36c3ebe8a4544a8ab421af3ab1a6488fb2238aec228c404933fed",
+  "baseline_preallocated": true,
+  "candidate_preallocated": true,
+  "scale_requests_per_client": null,
+  "case_timeout_seconds": 240,
+  "sqlite_busy_timeout_seconds": 15,
+  "case_order": [
+    [
+      "mixed",
+      1,
+      1,
+      "emda"
+    ],
+    [
+      "mixed",
+      1,
+      1,
+      "sqlite"
+    ],
+    [
+      "mixed",
+      1,
+      1,
+      "lmdb"
+    ],
+    [
+      "mixed",
+      1,
+      1,
+      "redis"
+    ],
+    [
+      "mixed",
+      1,
+      1,
+      "candidate"
+    ],
+    [
+      "mixed",
+      1,
+      2,
+      "sqlite"
+    ],
+    [
+      "mixed",
+      1,
+      2,
+      "lmdb"
+    ],
+    [
+      "mixed",
+      1,
+      2,
+      "redis"
+    ],
+    [
+      "mixed",
+      1,
+      2,
+      "candidate"
+    ],
+    [
+      "mixed",
+      1,
+      2,
+      "emda"
+    ],
+    [
+      "mixed",
+      1,
+      3,
+      "lmdb"
+    ],
+    [
+      "mixed",
+      1,
+      3,
+      "redis"
+    ],
+    [
+      "mixed",
+      1,
+      3,
+      "candidate"
+    ],
+    [
+      "mixed",
+      1,
+      3,
+      "emda"
+    ],
+    [
+      "mixed",
+      1,
+      3,
+      "sqlite"
+    ],
+    [
+      "mixed",
+      1,
+      4,
+      "redis"
+    ],
+    [
+      "mixed",
+      1,
+      4,
+      "candidate"
+    ],
+    [
+      "mixed",
+      1,
+      4,
+      "emda"
+    ],
+    [
+      "mixed",
+      1,
+      4,
+      "sqlite"
+    ],
+    [
+      "mixed",
+      1,
+      4,
+      "lmdb"
+    ],
+    [
+      "mixed",
+      1,
+      5,
+      "candidate"
+    ],
+    [
+      "mixed",
+      1,
+      5,
+      "emda"
+    ],
+    [
+      "mixed",
+      1,
+      5,
+      "sqlite"
+    ],
+    [
+      "mixed",
+      1,
+      5,
+      "lmdb"
+    ],
+    [
+      "mixed",
+      1,
+      5,
+      "redis"
+    ],
+    [
+      "mixed",
+      3,
+      1,
+      "sqlite"
+    ],
+    [
+      "mixed",
+      3,
+      1,
+      "lmdb"
+    ],
+    [
+      "mixed",
+      3,
+      1,
+      "redis"
+    ],
+    [
+      "mixed",
+      3,
+      1,
+      "candidate"
+    ],
+    [
+      "mixed",
+      3,
+      1,
+      "emda"
+    ],
+    [
+      "mixed",
+      3,
+      2,
+      "lmdb"
+    ],
+    [
+      "mixed",
+      3,
+      2,
+      "redis"
+    ],
+    [
+      "mixed",
+      3,
+      2,
+      "candidate"
+    ],
+    [
+      "mixed",
+      3,
+      2,
+      "emda"
+    ],
+    [
+      "mixed",
+      3,
+      2,
+      "sqlite"
+    ],
+    [
+      "mixed",
+      3,
+      3,
+      "redis"
+    ],
+    [
+      "mixed",
+      3,
+      3,
+      "candidate"
+    ],
+    [
+      "mixed",
+      3,
+      3,
+      "emda"
+    ],
+    [
+      "mixed",
+      3,
+      3,
+      "sqlite"
+    ],
+    [
+      "mixed",
+      3,
+      3,
+      "lmdb"
+    ],
+    [
+      "mixed",
+      3,
+      4,
+      "candidate"
+    ],
+    [
+      "mixed",
+      3,
+      4,
+      "emda"
+    ],
+    [
+      "mixed",
+      3,
+      4,
+      "sqlite"
+    ],
+    [
+      "mixed",
+      3,
+      4,
+      "lmdb"
+    ],
+    [
+      "mixed",
+      3,
+      4,
+      "redis"
+    ],
+    [
+      "mixed",
+      3,
+      5,
+      "emda"
+    ],
+    [
+      "mixed",
+      3,
+      5,
+      "sqlite"
+    ],
+    [
+      "mixed",
+      3,
+      5,
+      "lmdb"
+    ],
+    [
+      "mixed",
+      3,
+      5,
+      "redis"
+    ],
+    [
+      "mixed",
+      3,
+      5,
+      "candidate"
+    ],
+    [
+      "mixed",
+      16,
+      1,
+      "lmdb"
+    ],
+    [
+      "mixed",
+      16,
+      1,
+      "redis"
+    ],
+    [
+      "mixed",
+      16,
+      1,
+      "candidate"
+    ],
+    [
+      "mixed",
+      16,
+      1,
+      "emda"
+    ],
+    [
+      "mixed",
+      16,
+      1,
+      "sqlite"
+    ],
+    [
+      "mixed",
+      16,
+      2,
+      "redis"
+    ],
+    [
+      "mixed",
+      16,
+      2,
+      "candidate"
+    ],
+    [
+      "mixed",
+      16,
+      2,
+      "emda"
+    ],
+    [
+      "mixed",
+      16,
+      2,
+      "sqlite"
+    ],
+    [
+      "mixed",
+      16,
+      2,
+      "lmdb"
+    ],
+    [
+      "mixed",
+      16,
+      3,
+      "candidate"
+    ],
+    [
+      "mixed",
+      16,
+      3,
+      "emda"
+    ],
+    [
+      "mixed",
+      16,
+      3,
+      "sqlite"
+    ],
+    [
+      "mixed",
+      16,
+      3,
+      "lmdb"
+    ],
+    [
+      "mixed",
+      16,
+      3,
+      "redis"
+    ],
+    [
+      "mixed",
+      16,
+      4,
+      "emda"
+    ],
+    [
+      "mixed",
+      16,
+      4,
+      "sqlite"
+    ],
+    [
+      "mixed",
+      16,
+      4,
+      "lmdb"
+    ],
+    [
+      "mixed",
+      16,
+      4,
+      "redis"
+    ],
+    [
+      "mixed",
+      16,
+      4,
+      "candidate"
+    ],
+    [
+      "mixed",
+      16,
+      5,
+      "sqlite"
+    ],
+    [
+      "mixed",
+      16,
+      5,
+      "lmdb"
+    ],
+    [
+      "mixed",
+      16,
+      5,
+      "redis"
+    ],
+    [
+      "mixed",
+      16,
+      5,
+      "candidate"
+    ],
+    [
+      "mixed",
+      16,
+      5,
+      "emda"
+    ]
+  ],
+  "resumed_from_sha256": "bfb59939e8cd3b4759bcde2ba49cce6f0eef4c0a54fdf5f4fa483d47881595f8",
+  "summary": [
+    {
+      "workload": "mixed",
+      "clients": 1,
+      "variant": "emda",
+      "write_p50_p95_p99_us": [
+        478.776,
+        495.981,
+        540.072
+      ],
+      "read_p50_p95_p99_us": [
+        1.37,
+        2.537,
+        3.463
+      ],
+      "write_p999_p9999_us": [
+        2937.01,
+        4202.599
+      ],
+      "read_p999_p9999_us": [
+        7.167,
+        49.926
+      ],
+      "median_wall_ms": 488.732929,
+      "median_entries_per_second": 2046.1072718102037,
+      "median_cpu_seconds": 0.038981,
+      "median_peak_rss_kib": 3152,
+      "median_server_cpu_seconds": null,
+      "median_server_peak_rss_kib": null,
+      "paired_competitor_comparison": {
+        "rounds": 5,
+        "write_p50_wins": 5,
+        "completion_wins": 5
+      }
+    },
+    {
+      "workload": "mixed",
+      "clients": 1,
+      "variant": "sqlite",
+      "write_p50_p95_p99_us": [
+        1086.293,
+        1295.552,
+        1593.459
+      ],
+      "read_p50_p95_p99_us": [
+        4.537,
+        19.648,
+        24.667
+      ],
+      "write_p999_p9999_us": [
+        4902.078,
+        5676.41
+      ],
+      "read_p999_p9999_us": [
+        31.315,
+        143.63
+      ],
+      "median_wall_ms": 975.44263,
+      "median_entries_per_second": 1025.1756169401783,
+      "median_cpu_seconds": 0.037329,
+      "median_peak_rss_kib": 4496,
+      "median_server_cpu_seconds": null,
+      "median_server_peak_rss_kib": null
+    },
+    {
+      "workload": "mixed",
+      "clients": 1,
+      "variant": "lmdb",
+      "write_p50_p95_p99_us": [
+        998.72,
+        1177.423,
+        1744.681
+      ],
+      "read_p50_p95_p99_us": [
+        2.519,
+        14.982,
+        19.63
+      ],
+      "write_p999_p9999_us": [
+        4763.32,
+        6984.999
+      ],
+      "read_p999_p9999_us": [
+        24.518,
+        128.315
+      ],
+      "median_wall_ms": 1018.518689,
+      "median_entries_per_second": 981.8180174796969,
+      "median_cpu_seconds": 0.115897,
+      "median_peak_rss_kib": 18448,
+      "median_server_cpu_seconds": null,
+      "median_server_peak_rss_kib": null
+    },
+    {
+      "workload": "mixed",
+      "clients": 1,
+      "variant": "redis",
+      "write_p50_p95_p99_us": [
+        1205.238,
+        1825.717,
+        5439.892
+      ],
+      "read_p50_p95_p99_us": [
+        124.759,
+        420.202,
+        2462.401
+      ],
+      "write_p999_p9999_us": [
+        9247.159,
+        16132.473
+      ],
+      "read_p999_p9999_us": [
+        10557.582,
+        13677.424
+      ],
+      "median_wall_ms": 1716.965648,
+      "median_entries_per_second": 582.4228348219114,
+      "median_cpu_seconds": 0.642577,
+      "median_peak_rss_kib": 32304,
+      "median_server_cpu_seconds": 0.113366,
+      "median_server_peak_rss_kib": 25648
+    },
+    {
+      "workload": "mixed",
+      "clients": 1,
+      "variant": "candidate",
+      "write_p50_p95_p99_us": [
+        472.98,
+        572.331,
+        600.387
+      ],
+      "read_p50_p95_p99_us": [
+        1.389,
+        7.074,
+        8.852
+      ],
+      "write_p999_p9999_us": [
+        4057.062,
+        4348.691
+      ],
+      "read_p999_p9999_us": [
+        12.63,
+        431.018
+      ],
+      "median_wall_ms": 487.930541,
+      "median_entries_per_second": 2049.4720374554295,
+      "median_cpu_seconds": 0.038862999999999995,
+      "median_peak_rss_kib": 3056,
+      "median_server_cpu_seconds": null,
+      "median_server_peak_rss_kib": null,
+      "paired_competitor_comparison": {
+        "rounds": 5,
+        "write_p50_wins": 5,
+        "completion_wins": 5
+      }
+    },
+    {
+      "workload": "mixed",
+      "clients": 3,
+      "variant": "sqlite",
+      "write_p50_p95_p99_us": [
+        490.129,
+        1181.534,
+        1589.014
+      ],
+      "read_p50_p95_p99_us": [
+        4.907,
+        11.944,
+        20.556
+      ],
+      "write_p999_p9999_us": [
+        5741.928,
+        1630990.339
+      ],
+      "read_p999_p9999_us": [
+        32.278,
+        668.924
+      ],
+      "median_wall_ms": 2282.455708,
+      "median_entries_per_second": 1314.3738077742362,
+      "median_cpu_seconds": 0.12322799999999999,
+      "median_peak_rss_kib": 5200,
+      "median_server_cpu_seconds": null,
+      "median_server_peak_rss_kib": null
+    },
+    {
+      "workload": "mixed",
+      "clients": 3,
+      "variant": "lmdb",
+      "write_p50_p95_p99_us": [
+        3052.01,
+        5734.28,
+        8649.846
+      ],
+      "read_p50_p95_p99_us": [
+        5.241,
+        19.185,
+        42.537
+      ],
+      "write_p999_p9999_us": [
+        13119.278,
+        22681.437
+      ],
+      "read_p999_p9999_us": [
+        67.13,
+        3992.341
+      ],
+      "median_wall_ms": 3209.64364,
+      "median_entries_per_second": 934.6832036468696,
+      "median_cpu_seconds": 0.341715,
+      "median_peak_rss_kib": 19184,
+      "median_server_cpu_seconds": null,
+      "median_server_peak_rss_kib": null
+    },
+    {
+      "workload": "mixed",
+      "clients": 3,
+      "variant": "redis",
+      "write_p50_p95_p99_us": [
+        2114.198,
+        2769.548,
+        6252.186
+      ],
+      "read_p50_p95_p99_us": [
+        1184.7,
+        2532.733,
+        4592.024
+      ],
+      "write_p999_p9999_us": [
+        12386.965,
+        17560.432
+      ],
+      "read_p999_p9999_us": [
+        10767.433,
+        15824.9
+      ],
+      "median_wall_ms": 3320.382672,
+      "median_entries_per_second": 903.51031683736,
+      "median_cpu_seconds": 1.1379139999999999,
+      "median_peak_rss_kib": 33696,
+      "median_server_cpu_seconds": 0.235177,
+      "median_server_peak_rss_kib": 25984
+    },
+    {
+      "workload": "mixed",
+      "clients": 3,
+      "variant": "candidate",
+      "write_p50_p95_p99_us": [
+        490.388,
+        632.128,
+        1052.479
+      ],
+      "read_p50_p95_p99_us": [
+        1.481,
+        6.26,
+        8.741
+      ],
+      "write_p999_p9999_us": [
+        4693.302,
+        8288.125
+      ],
+      "read_p999_p9999_us": [
+        13.796,
+        31.518
+      ],
+      "median_wall_ms": 512.945178,
+      "median_entries_per_second": 5848.578227593749,
+      "median_cpu_seconds": 0.06555699999999999,
+      "median_peak_rss_kib": 3616,
+      "median_server_cpu_seconds": null,
+      "median_server_peak_rss_kib": null,
+      "paired_competitor_comparison": {
+        "rounds": 5,
+        "write_p50_wins": 3,
+        "completion_wins": 5
+      }
+    },
+    {
+      "workload": "mixed",
+      "clients": 3,
+      "variant": "emda",
+      "write_p50_p95_p99_us": [
+        489.165,
+        513.258,
+        557.425
+      ],
+      "read_p50_p95_p99_us": [
+        1.426,
+        1.778,
+        2.407
+      ],
+      "write_p999_p9999_us": [
+        4084.155,
+        4417.987
+      ],
+      "read_p999_p9999_us": [
+        4.481,
+        19.148
+      ],
+      "median_wall_ms": 501.546455,
+      "median_entries_per_second": 5981.499759578602,
+      "median_cpu_seconds": 0.066005,
+      "median_peak_rss_kib": 3936,
+      "median_server_cpu_seconds": null,
+      "median_server_peak_rss_kib": null,
+      "paired_competitor_comparison": {
+        "rounds": 5,
+        "write_p50_wins": 2,
+        "completion_wins": 5
+      }
+    },
+    {
+      "workload": "mixed",
+      "clients": 16,
+      "variant": "lmdb",
+      "write_p50_p95_p99_us": [
+        16454.03,
+        35451.681,
+        51519.508
+      ],
+      "read_p50_p95_p99_us": [
+        4.241,
+        18.963,
+        41.518
+      ],
+      "write_p999_p9999_us": [
+        102939.169,
+        112840.3
+      ],
+      "read_p999_p9999_us": [
+        70.055,
+        1319.163
+      ],
+      "median_wall_ms": 16989.060871,
+      "median_entries_per_second": 941.7824870656442,
+      "median_cpu_seconds": 1.418049,
+      "median_peak_rss_kib": 25552,
+      "median_server_cpu_seconds": null,
+      "median_server_peak_rss_kib": null
+    },
+    {
+      "workload": "mixed",
+      "clients": 16,
+      "variant": "redis",
+      "write_p50_p95_p99_us": [
+        2732.974,
+        6909.315,
+        15960.884
+      ],
+      "read_p50_p95_p99_us": [
+        2723.252,
+        6839.426,
+        15715.458
+      ],
+      "write_p999_p9999_us": [
+        37285.623,
+        39642.338
+      ],
+      "read_p999_p9999_us": [
+        37480.14,
+        40654.28
+      ],
+      "median_wall_ms": 5654.095866,
+      "median_entries_per_second": 2829.8069893390802,
+      "median_cpu_seconds": 5.008909,
+      "median_peak_rss_kib": 42784,
+      "median_server_cpu_seconds": 0.720672,
+      "median_server_peak_rss_kib": 27840
+    },
+    {
+      "workload": "mixed",
+      "clients": 16,
+      "variant": "candidate",
+      "write_p50_p95_p99_us": [
+        558.72,
+        1899.365,
+        1974.68
+      ],
+      "read_p50_p95_p99_us": [
+        1.371,
+        13.722,
+        33.574
+      ],
+      "write_p999_p9999_us": [
+        4284.915,
+        5381.448
+      ],
+      "read_p999_p9999_us": [
+        59.167,
+        161.184
+      ],
+      "median_wall_ms": 616.493216,
+      "median_entries_per_second": 25953.245850478263,
+      "median_cpu_seconds": 0.221986,
+      "median_peak_rss_kib": 6944,
+      "median_server_cpu_seconds": null,
+      "median_server_peak_rss_kib": null,
+      "paired_competitor_comparison": {
+        "rounds": 5,
+        "write_p50_wins": 0,
+        "completion_wins": 5
+      }
+    },
+    {
+      "workload": "mixed",
+      "clients": 16,
+      "variant": "emda",
+      "write_p50_p95_p99_us": [
+        592.757,
+        896.905,
+        1523.162
+      ],
+      "read_p50_p95_p99_us": [
+        1.407,
+        2.611,
+        5.74
+      ],
+      "write_p999_p9999_us": [
+        4861.209,
+        7062.685
+      ],
+      "read_p999_p9999_us": [
+        26.185,
+        103.444
+      ],
+      "median_wall_ms": 588.120691,
+      "median_entries_per_second": 27205.300280788793,
+      "median_cpu_seconds": 0.20782,
+      "median_peak_rss_kib": 9312,
+      "median_server_cpu_seconds": null,
+      "median_server_peak_rss_kib": null,
+      "paired_competitor_comparison": {
+        "rounds": 5,
+        "write_p50_wins": 0,
+        "completion_wins": 5
+      }
+    },
+    {
+      "workload": "mixed",
+      "clients": 16,
+      "variant": "sqlite",
+      "write_p50_p95_p99_us": [
+        463.832,
+        1159.349,
+        2479.327
+      ],
+      "read_p50_p95_p99_us": [
+        4.407,
+        12.056,
+        21.759
+      ],
+      "write_p999_p9999_us": [
+        2230803.707,
+        8134874.405
+      ],
+      "read_p999_p9999_us": [
+        28.686,
+        49.445
+      ],
+      "median_wall_ms": 10249.573611,
+      "median_entries_per_second": 1561.040547367605,
+      "median_cpu_seconds": 0.607548,
+      "median_peak_rss_kib": 10368,
+      "median_server_cpu_seconds": null,
+      "median_server_peak_rss_kib": null
+    }
+  ],
+  "targets": [
+    {
+      "clients": 1,
+      "metric": "p50",
+      "candidate_ms": 0.47298,
+      "competitor": "lmdb",
+      "competitor_ms": 0.99872,
+      "wins": 5,
+      "rounds": 5,
+      "pooled_lead": true
+    },
+    {
+      "clients": 1,
+      "metric": "completion",
+      "candidate_ms": 487.930541,
+      "competitor": "sqlite",
+      "competitor_ms": 975.44263,
+      "wins": 5,
+      "rounds": 5,
+      "pooled_lead": true
+    },
+    {
+      "clients": 3,
+      "metric": "p50",
+      "candidate_ms": 0.490388,
+      "competitor": "sqlite",
+      "competitor_ms": 0.49012900000000004,
+      "wins": 3,
+      "rounds": 5,
+      "pooled_lead": false
+    },
+    {
+      "clients": 16,
+      "metric": "p50",
+      "candidate_ms": 0.55872,
+      "competitor": "sqlite",
+      "competitor_ms": 0.46383199999999997,
+      "wins": 0,
+      "rounds": 5,
+      "pooled_lead": false
+    }
+  ],
+  "case_count": 75,
+  "exact_pairs": 500000,
+  "client_write_median_ranges": [
+    {
+      "clients": 3,
+      "variant": "candidate",
+      "fastest_p50_ms": 0.4895355,
+      "slowest_p50_ms": 0.4899155,
+      "spread_ratio": 1.0014769389678853
+    },
+    {
+      "clients": 3,
+      "variant": "emda",
+      "fastest_p50_ms": 0.488591,
+      "slowest_p50_ms": 0.488758,
+      "spread_ratio": 1.0006081991223985
+    },
+    {
+      "clients": 3,
+      "variant": "lmdb",
+      "fastest_p50_ms": 3.0106025,
+      "slowest_p50_ms": 3.080056,
+      "spread_ratio": 1.0203231745140715
+    },
+    {
+      "clients": 3,
+      "variant": "redis",
+      "fastest_p50_ms": 1.9920595,
+      "slowest_p50_ms": 2.1601695,
+      "spread_ratio": 1.0551956404916618
+    },
+    {
+      "clients": 3,
+      "variant": "sqlite",
+      "fastest_p50_ms": 0.4591655,
+      "slowest_p50_ms": 1.082932,
+      "spread_ratio": 2.3562315664002553
+    },
+    {
+      "clients": 16,
+      "variant": "candidate",
+      "fastest_p50_ms": 0.556443,
+      "slowest_p50_ms": 0.5600075,
+      "spread_ratio": 1.0064058672676266
+    },
+    {
+      "clients": 16,
+      "variant": "emda",
+      "fastest_p50_ms": 0.580776,
+      "slowest_p50_ms": 0.5827945,
+      "spread_ratio": 1.0066512422237541
+    },
+    {
+      "clients": 16,
+      "variant": "lmdb",
+      "fastest_p50_ms": 16.2768725,
+      "slowest_p50_ms": 16.577456,
+      "spread_ratio": 1.018886545790388
+    },
+    {
+      "clients": 16,
+      "variant": "redis",
+      "fastest_p50_ms": 2.5329375,
+      "slowest_p50_ms": 2.5992705,
+      "spread_ratio": 1.0296152923641997
+    },
+    {
+      "clients": 16,
+      "variant": "sqlite",
+      "fastest_p50_ms": 0.452536,
+      "slowest_p50_ms": 1.103192,
+      "spread_ratio": 2.4267792367204803
+    }
+  ]
+}
