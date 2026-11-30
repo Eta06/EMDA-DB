@@ -306,6 +306,14 @@ p99 with the boundary on the worker. The
 joins 95,000 individual writes with their queue, synchronization and
 publication costs.
 
+The [preallocated block replay](../benchmarks/results/2026-11-29-kv-preallocated-block-replay/README.md)
+reopened exact records at the acknowledged cuts. A separate interrupted
+parallel-sync cut persisted the boundary ahead of the next log record.
+Open rejected that image even though the earlier acknowledged prefix
+was intact. The ordered-barrier experiment reopened that cut and added
+406 µs to the sixteen-client mixed write median.
+[Ordered-barrier timings](../benchmarks/results/2026-11-29-kv-ordered-boundary-latency/README.md)
+
 ## Detailed benchmark reports
 
 The [paired row-store benchmark](../benchmarks/results/2026-11-29-pgrust-row-store/README.md)
