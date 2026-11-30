@@ -46,4 +46,13 @@ paired write median. EMDA retained every paired completion
 win. This is an experimental scheduler change with a
 separate repeat on native Pi storage.
 
+Two focused tests forced a transfer and paused the new leader's
+sync. Both writers stayed pending and reads kept seeing the
+old state. Success made the two values visible and verified
+them after reopen. Injected errors before and after the sync
+returned errors to both writers and disabled later access on
+the open instance. The nine-test wake suite passed, and the
+two focused tests passed in twenty additional repetitions.
+[Fault checks and source patch](fault-checks.tar.gz)
+
 [Summary and paired deltas](summary.json) · [Raw samples and source](raw-results.tar.gz)
