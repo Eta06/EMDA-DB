@@ -1,0 +1,42 @@
+{
+  "cases": [
+    {
+      "records": 1,
+      "log_cpu": 0,
+      "log_affinity_width": 2,
+      "boundary_cpu": 0
+    },
+    {
+      "records": 7,
+      "log_cpu": 0,
+      "log_affinity_width": 2,
+      "boundary_cpu": 0
+    },
+    {
+      "records": 8,
+      "log_cpu": 1,
+      "log_affinity_width": 1,
+      "boundary_cpu": 0
+    },
+    {
+      "records": 7,
+      "log_cpu": 0,
+      "log_affinity_width": 2,
+      "boundary_cpu": 0
+    },
+    {
+      "records": 16,
+      "log_cpu": 1,
+      "log_affinity_width": 1,
+      "boundary_cpu": 0
+    },
+    {
+      "records": 1,
+      "log_cpu": 0,
+      "log_affinity_width": 2,
+      "boundary_cpu": 0
+    }
+  ],
+  "reopened_records": 40,
+  "reopened_boundary": 1
+}
