@@ -354,6 +354,12 @@ flushes against SQLite's 16,092 and finished every paired workload
 first. SQLite kept all seven sixteen-client medians and six of seven
 three-client medians. Reuse did not consistently beat the EMDA tree.
 
+A [native NVMe trace](../benchmarks/results/2026-11-30-kv-pi-flush-timeline/README.md)
+found two device flush issues and completions inside each of the
+6,017 matched EMDA sync groups. The sixteen-client sync group
+median was 473 µs. The last completion preceded the end of the
+two-call interval by a median 4 µs.
+
 A [filesystem-scoped sync diagnostic](../benchmarks/results/2026-11-30-kv-isolated-syncfs/README.md)
 kept both independent files on a disposable ext4 VM volume.
 It lowered ordered-mode p50 and increased both p99 and completion time.

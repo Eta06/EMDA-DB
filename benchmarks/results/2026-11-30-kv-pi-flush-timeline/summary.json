@@ -1,0 +1,398 @@
+{
+  "exact_pairs": 228000,
+  "binaries": {
+    "emda": "c4c559b40255e43418f8320b7ea33488beec242488c468197c52717c5836da36",
+    "sqlite": "29d2708183db363820171fcce48d0ecf6594ae5b236237487d40efafb44e68d7"
+  },
+  "matrix_sha256": "c134c5add288540d373a2911f41119e4650692198584ef2d47ca5dd238f348a0",
+  "performance": [
+    {
+      "clients": 3,
+      "mode": "emda-control",
+      "write_p50_p95_p99_us": [
+        495.999,
+        585.592,
+        954.535
+      ],
+      "read_p50_p95_p99_us": [
+        1.519,
+        3.908,
+        6.519
+      ],
+      "median_wall_ms": 503.963797,
+      "keys_per_second": 5952.808550650712,
+      "cpu_seconds": 0.06727899999999999,
+      "peak_rss_kib": 3584
+    },
+    {
+      "clients": 3,
+      "mode": "sqlite-control",
+      "write_p50_p95_p99_us": [
+        465.017,
+        1205.59,
+        1479.756
+      ],
+      "read_p50_p95_p99_us": [
+        4.185,
+        6.129,
+        21.463
+      ],
+      "median_wall_ms": 2247.811121,
+      "keys_per_second": 1334.631709921147,
+      "cpu_seconds": 0.098852,
+      "peak_rss_kib": 5184
+    },
+    {
+      "clients": 3,
+      "mode": "emda-trace",
+      "write_p50_p95_p99_us": [
+        493.739,
+        511.258,
+        563.035
+      ],
+      "read_p50_p95_p99_us": [
+        1.556,
+        1.889,
+        2.593
+      ],
+      "median_wall_ms": 505.96407,
+      "keys_per_second": 5929.274780321852,
+      "cpu_seconds": 0.07470199999999999,
+      "peak_rss_kib": 3584
+    },
+    {
+      "clients": 3,
+      "mode": "sqlite-trace",
+      "write_p50_p95_p99_us": [
+        507.166,
+        1284.404,
+        2051.662
+      ],
+      "read_p50_p95_p99_us": [
+        4.63,
+        20.851,
+        24.889
+      ],
+      "median_wall_ms": 2326.982052,
+      "keys_per_second": 1289.2235234137509,
+      "cpu_seconds": 0.16453299999999998,
+      "peak_rss_kib": 5184
+    },
+    {
+      "clients": 16,
+      "mode": "emda-control",
+      "write_p50_p95_p99_us": [
+        583.684,
+        1011.368,
+        2734.401
+      ],
+      "read_p50_p95_p99_us": [
+        1.444,
+        8.889,
+        34.908
+      ],
+      "median_wall_ms": 645.987491,
+      "keys_per_second": 24768.281465066328,
+      "cpu_seconds": 0.234258,
+      "peak_rss_kib": 7344
+    },
+    {
+      "clients": 16,
+      "mode": "sqlite-control",
+      "write_p50_p95_p99_us": [
+        471.907,
+        1261.868,
+        2098.569
+      ],
+      "read_p50_p95_p99_us": [
+        4.426,
+        15.24,
+        22.223
+      ],
+      "median_wall_ms": 10311.698674,
+      "keys_per_second": 1551.6357203437808,
+      "cpu_seconds": 0.589025,
+      "peak_rss_kib": 10384
+    },
+    {
+      "clients": 16,
+      "mode": "emda-trace",
+      "write_p50_p95_p99_us": [
+        564.276,
+        623.295,
+        652.498
+      ],
+      "read_p50_p95_p99_us": [
+        1.388,
+        22.074,
+        37.723
+      ],
+      "median_wall_ms": 581.472379,
+      "keys_per_second": 27516.35430648719,
+      "cpu_seconds": 0.20735399999999998,
+      "peak_rss_kib": 6944
+    },
+    {
+      "clients": 16,
+      "mode": "sqlite-trace",
+      "write_p50_p95_p99_us": [
+        471.258,
+        1203.867,
+        2130.254
+      ],
+      "read_p50_p95_p99_us": [
+        4.666,
+        17.278,
+        22.796
+      ],
+      "median_wall_ms": 10320.424983,
+      "keys_per_second": 1550.3237537558293,
+      "cpu_seconds": 0.7126239999999999,
+      "peak_rss_kib": 9856
+    }
+  ],
+  "traces": [
+    {
+      "clients": 3,
+      "engine": "emda",
+      "counts": {
+        "physical_flushes": 6024,
+        "uniquely_paired_flushes": 2096,
+        "overlapping_issues": 1964,
+        "worker_calls": 3004,
+        "paired_sync_groups": 3004,
+        "groups_with_2_flush_issues": 3004,
+        "groups_with_2_flush_completions": 3004
+      },
+      "percentiles": {
+        "physical_flush_us": [
+          384,
+          411,
+          419
+        ],
+        "sync_group_us": [
+          464,
+          479,
+          495
+        ],
+        "syscall_overlap_us": [
+          435,
+          448,
+          457
+        ],
+        "issue_spacing_us": [
+          9,
+          414,
+          421
+        ],
+        "completion_spacing_us": [
+          23,
+          35,
+          38
+        ],
+        "second_issue_minus_first_completion_us": [
+          -390,
+          5,
+          6
+        ],
+        "last_flush_to_sync_return_us": [
+          4,
+          5,
+          8
+        ]
+      }
+    },
+    {
+      "clients": 3,
+      "engine": "sqlite",
+      "counts": {
+        "physical_flushes": 9068,
+        "uniquely_paired_flushes": 9066,
+        "overlapping_issues": 1,
+        "sqlite_client_syncs": 9045
+      },
+      "percentiles": {
+        "physical_flush_us": [
+          408,
+          424,
+          431
+        ],
+        "client_syscall_us": [
+          485,
+          1217,
+          1614
+        ]
+      }
+    },
+    {
+      "clients": 16,
+      "engine": "emda",
+      "counts": {
+        "physical_flushes": 6041,
+        "uniquely_paired_flushes": 2681,
+        "overlapping_issues": 1680,
+        "worker_calls": 3013,
+        "paired_sync_groups": 3013,
+        "groups_with_2_flush_issues": 3013,
+        "groups_with_2_flush_completions": 3013
+      },
+      "percentiles": {
+        "physical_flush_us": [
+          384,
+          421,
+          427
+        ],
+        "sync_group_us": [
+          473,
+          493,
+          501
+        ],
+        "syscall_overlap_us": [
+          441,
+          458,
+          462
+        ],
+        "issue_spacing_us": [
+          19,
+          425,
+          431
+        ],
+        "completion_spacing_us": [
+          24,
+          36,
+          38
+        ],
+        "second_issue_minus_first_completion_us": [
+          -378,
+          5,
+          6
+        ],
+        "last_flush_to_sync_return_us": [
+          4,
+          5,
+          8
+        ]
+      }
+    },
+    {
+      "clients": 16,
+      "engine": "sqlite",
+      "counts": {
+        "physical_flushes": 48311,
+        "uniquely_paired_flushes": 48303,
+        "overlapping_issues": 4,
+        "sqlite_client_syncs": 48320
+      },
+      "percentiles": {
+        "physical_flush_us": [
+          408,
+          467,
+          1247
+        ],
+        "client_syscall_us": [
+          459,
+          1178,
+          1791
+        ]
+      }
+    }
+  ],
+  "per_case_trace_counts": [
+    {
+      "clients": 3,
+      "engine": "emda",
+      "round": 1,
+      "sync_calls": 2024,
+      "flush_issues": 2007,
+      "unique_flushes": 1011
+    },
+    {
+      "clients": 3,
+      "engine": "sqlite",
+      "round": 1,
+      "sync_calls": 3024,
+      "flush_issues": 3025,
+      "unique_flushes": 3025
+    },
+    {
+      "clients": 3,
+      "engine": "emda",
+      "round": 2,
+      "sync_calls": 2026,
+      "flush_issues": 2010,
+      "unique_flushes": 1052
+    },
+    {
+      "clients": 3,
+      "engine": "sqlite",
+      "round": 2,
+      "sync_calls": 3024,
+      "flush_issues": 3022,
+      "unique_flushes": 3022
+    },
+    {
+      "clients": 3,
+      "engine": "emda",
+      "round": 3,
+      "sync_calls": 2024,
+      "flush_issues": 2007,
+      "unique_flushes": 33
+    },
+    {
+      "clients": 3,
+      "engine": "sqlite",
+      "round": 3,
+      "sync_calls": 3024,
+      "flush_issues": 3021,
+      "unique_flushes": 3019
+    },
+    {
+      "clients": 16,
+      "engine": "emda",
+      "round": 1,
+      "sync_calls": 2032,
+      "flush_issues": 2015,
+      "unique_flushes": 801
+    },
+    {
+      "clients": 16,
+      "engine": "sqlite",
+      "round": 1,
+      "sync_calls": 16106,
+      "flush_issues": 16093,
+      "unique_flushes": 16093
+    },
+    {
+      "clients": 16,
+      "engine": "emda",
+      "round": 2,
+      "sync_calls": 2030,
+      "flush_issues": 2013,
+      "unique_flushes": 921
+    },
+    {
+      "clients": 16,
+      "engine": "sqlite",
+      "round": 2,
+      "sync_calls": 16135,
+      "flush_issues": 16124,
+      "unique_flushes": 16116
+    },
+    {
+      "clients": 16,
+      "engine": "emda",
+      "round": 3,
+      "sync_calls": 2030,
+      "flush_issues": 2013,
+      "unique_flushes": 959
+    },
+    {
+      "clients": 16,
+      "engine": "sqlite",
+      "round": 3,
+      "sync_calls": 16106,
+      "flush_issues": 16094,
+      "unique_flushes": 16094
+    }
+  ]
+}
