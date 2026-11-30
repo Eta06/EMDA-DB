@@ -258,6 +258,11 @@ verified 245,760,000 exact pairs. Packed EMDA reached 1,122,501 keys/s
 with 1,301 MiB peak RSS and led every paired completion and batch
 p99. SQLite led every paired batch median.
 
+The [4,096,000-key Pi 5 repeat](../benchmarks/results/2026-11-30-kv-current-refresh-scale/README.md)
+verified 61,440,000 exact pairs. The current build reached 779,350 keys/s
+with 394.92 MiB peak RSS. It led every paired completion and batch write
+p99 against SQLite, LMDB, and Redis TCP. SQLite led each batch median.
+
 Private Pi loop-image trials with
 [strict F2FS](../benchmarks/results/2026-11-30-kv-f2fs-strict/README.md),
 [XFS](../benchmarks/results/2026-11-30-kv-xfs/README.md), and

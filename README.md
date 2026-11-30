@@ -404,6 +404,12 @@ and reduced peak RAM from 2,604 to 1,301 MiB. It led every paired
 completion and p99 against SQLite, LMDB and Redis TCP. SQLite led
 every paired batch median. All 15 cases verified 245,760,000 pairs.
 
+In the [4,096,000-key Pi 5 repeat](benchmarks/results/2026-11-30-kv-current-refresh-scale/README.md),
+the current build reached 779,350 keys/s, 2.45× SQLite's 317,759 keys/s.
+EMDA led completion and batch write p99 in every paired run against
+SQLite, LMDB, and Redis TCP. SQLite led every paired batch median.
+All 15 cases verified 61,440,000 pairs after reopening.
+
 All 27 cases in the separate [authenticated TLS service comparison](benchmarks/results/2026-11-30-kv-tls-services-fixed/README.md)
 verified 180,000 exact pairs after restart.
 At sixteen clients, EMDA reached 565 keys/s versus 2,633 for Redis
