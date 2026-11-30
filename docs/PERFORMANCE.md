@@ -287,6 +287,9 @@ write median was within 0.3 µs of SQLite, with three of five
 paired wins. SQLite led the sixteen-client write median in
 all five rounds. The candidate's three-client write p99
 increased against the EMDA control in this rotation.
+In an [eleven-round three-client repeat](../benchmarks/results/2026-11-30-kv-pi-queue-three-client-repeat/README.md),
+EMDA led the pooled median and completed every round first.
+SQLite led the write median in ten of eleven paired rounds.
 
 The [sync timing diagnostic](../benchmarks/results/2026-11-30-kv-pi-sync-cost/README.md)
 gauges the storage interval separately from request time. The
