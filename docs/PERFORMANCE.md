@@ -360,6 +360,12 @@ flushes against SQLite's 16,092 and finished every paired workload
 first. SQLite kept all seven sixteen-client medians and six of seven
 three-client medians. Reuse did not consistently beat the EMDA tree.
 
+A [reanalysis of two Pi matrices](../benchmarks/results/2026-11-30-kv-pi-tail-concentration/README.md)
+found that the slowest one percent of sixteen-client writes
+accounted for about 90% of summed SQLite write time and
+2.27% to 3.22% of EMDA write time. SQLite led concurrent
+write p50 while EMDA completed the workload earlier.
+
 A [native NVMe trace](../benchmarks/results/2026-11-30-kv-pi-flush-timeline/README.md)
 found two device flush issues and completions inside each of the
 6,017 matched EMDA sync groups. The sixteen-client sync group

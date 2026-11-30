@@ -1,0 +1,534 @@
+[
+  {
+    "archive": "2026-11-30-kv-pi-inline-queue-matched",
+    "matrix_sha256": "2f1d5f26dd73a9d148f22d88a2d0401e735fe1c9950bd63a73f0f27c012043e1",
+    "cells": [
+      {
+        "clients": 3,
+        "variant": "candidate",
+        "medians": {
+          "top_time_percent": 4.302847150077009,
+          "longest_write_ns": 4355469,
+          "wall_ns": 512945178
+        },
+        "runs": [
+          {
+            "round": 1,
+            "top_count": 30,
+            "top_write_time_ns": 23421100,
+            "total_write_time_ns": 1441225686,
+            "top_time_percent": 1.625082055330507,
+            "longest_write_ns": 1834402,
+            "wall_ns": 482213051
+          },
+          {
+            "round": 2,
+            "top_count": 30,
+            "top_write_time_ns": 51279469,
+            "total_write_time_ns": 1497144225,
+            "top_time_percent": 3.425152242764053,
+            "longest_write_ns": 4064303,
+            "wall_ns": 501314519
+          },
+          {
+            "round": 3,
+            "top_count": 30,
+            "top_write_time_ns": 117820686,
+            "total_write_time_ns": 1777005908,
+            "top_time_percent": 6.630292306265084,
+            "longest_write_ns": 4977893,
+            "wall_ns": 595726277
+          },
+          {
+            "round": 4,
+            "top_count": 30,
+            "top_write_time_ns": 65948275,
+            "total_write_time_ns": 1532665993,
+            "top_time_percent": 4.302847150077009,
+            "longest_write_ns": 4355469,
+            "wall_ns": 512945178
+          },
+          {
+            "round": 5,
+            "top_count": 30,
+            "top_write_time_ns": 138947874,
+            "total_write_time_ns": 1797168989,
+            "top_time_percent": 7.731486290408053,
+            "longest_write_ns": 8290940,
+            "wall_ns": 603749917
+          }
+        ]
+      },
+      {
+        "clients": 3,
+        "variant": "sqlite",
+        "medians": {
+          "top_time_percent": 57.1911133898042,
+          "longest_write_ns": 1630838184,
+          "wall_ns": 2282455708
+        },
+        "runs": [
+          {
+            "round": 1,
+            "top_count": 30,
+            "top_write_time_ns": 2719113637,
+            "total_write_time_ns": 4785588896,
+            "top_time_percent": 56.818788577363,
+            "longest_write_ns": 1630990339,
+            "wall_ns": 2208761728
+          },
+          {
+            "round": 2,
+            "top_count": 30,
+            "top_write_time_ns": 2743479615,
+            "total_write_time_ns": 4822000854,
+            "top_time_percent": 56.895046228044485,
+            "longest_write_ns": 1630838184,
+            "wall_ns": 2282455708
+          },
+          {
+            "round": 3,
+            "top_count": 30,
+            "top_write_time_ns": 2727892438,
+            "total_write_time_ns": 4753115729,
+            "top_time_percent": 57.39166882380785,
+            "longest_write_ns": 1630782973,
+            "wall_ns": 2199267958
+          },
+          {
+            "round": 4,
+            "top_count": 30,
+            "top_write_time_ns": 2764702594,
+            "total_write_time_ns": 4834147178,
+            "top_time_percent": 57.1911133898042,
+            "longest_write_ns": 1630777686,
+            "wall_ns": 2288073352
+          },
+          {
+            "round": 5,
+            "top_count": 30,
+            "top_write_time_ns": 3081855476,
+            "total_write_time_ns": 5212486083,
+            "top_time_percent": 59.124483536774555,
+            "longest_write_ns": 1831383735,
+            "wall_ns": 2395500295
+          }
+        ]
+      },
+      {
+        "clients": 16,
+        "variant": "candidate",
+        "medians": {
+          "top_time_percent": 3.2203655432516602,
+          "longest_write_ns": 4297581,
+          "wall_ns": 616493216
+        },
+        "runs": [
+          {
+            "round": 1,
+            "top_count": 160,
+            "top_write_time_ns": 480063576,
+            "total_write_time_ns": 9752554097,
+            "top_time_percent": 4.922439508924879,
+            "longest_write_ns": 5454171,
+            "wall_ns": 614612231
+          },
+          {
+            "round": 2,
+            "top_count": 160,
+            "top_write_time_ns": 313807971,
+            "total_write_time_ns": 9744482941,
+            "top_time_percent": 3.2203655432516602,
+            "longest_write_ns": 3632527,
+            "wall_ns": 616493216
+          },
+          {
+            "round": 3,
+            "top_count": 160,
+            "top_write_time_ns": 190376664,
+            "total_write_time_ns": 8949613287,
+            "top_time_percent": 2.127205476872802,
+            "longest_write_ns": 4161730,
+            "wall_ns": 563923261
+          },
+          {
+            "round": 4,
+            "top_count": 160,
+            "top_write_time_ns": 476152830,
+            "total_write_time_ns": 16125930437,
+            "top_time_percent": 2.9527153912774877,
+            "longest_write_ns": 4297581,
+            "wall_ns": 1011717131
+          },
+          {
+            "round": 5,
+            "top_count": 160,
+            "top_write_time_ns": 623138433,
+            "total_write_time_ns": 10160749310,
+            "top_time_percent": 6.132799993271362,
+            "longest_write_ns": 5211190,
+            "wall_ns": 641108444
+          }
+        ]
+      },
+      {
+        "clients": 16,
+        "variant": "sqlite",
+        "medians": {
+          "top_time_percent": 90.81058799881896,
+          "longest_write_ns": 8338376626,
+          "wall_ns": 10249573611
+        },
+        "runs": [
+          {
+            "round": 1,
+            "top_count": 160,
+            "top_write_time_ns": 89819888829,
+            "total_write_time_ns": 99122374109,
+            "top_time_percent": 90.61515085406397,
+            "longest_write_ns": 8134874405,
+            "wall_ns": 10249573611
+          },
+          {
+            "round": 2,
+            "top_count": 160,
+            "top_write_time_ns": 84155246859,
+            "total_write_time_ns": 93510801056,
+            "top_time_percent": 89.99521542821847,
+            "longest_write_ns": 9738732150,
+            "wall_ns": 10310264976
+          },
+          {
+            "round": 3,
+            "top_count": 160,
+            "top_write_time_ns": 91612936728,
+            "total_write_time_ns": 100883540947,
+            "top_time_percent": 90.81058799881896,
+            "longest_write_ns": 8338376626,
+            "wall_ns": 10228996714
+          },
+          {
+            "round": 4,
+            "top_count": 160,
+            "top_write_time_ns": 92913828371,
+            "total_write_time_ns": 102103242970,
+            "top_time_percent": 90.99987979647224,
+            "longest_write_ns": 8337506486,
+            "wall_ns": 10141163522
+          },
+          {
+            "round": 5,
+            "top_count": 160,
+            "top_write_time_ns": 108275304033,
+            "total_write_time_ns": 118771821966,
+            "top_time_percent": 91.16245102646926,
+            "longest_write_ns": 9237012403,
+            "wall_ns": 11676128663
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "archive": "2026-11-30-kv-protected-group-reuse",
+    "matrix_sha256": "192aaceabad0de4ec46a04ffeb26ff5ad0b247c272eb41be4761ef5aa6748220",
+    "cells": [
+      {
+        "clients": 3,
+        "variant": "reuse",
+        "medians": {
+          "top_time_percent": 3.285612704077601,
+          "longest_write_ns": 4226175,
+          "wall_ns": 512470844
+        },
+        "runs": [
+          {
+            "round": 1,
+            "top_count": 30,
+            "top_write_time_ns": 26122535,
+            "total_write_time_ns": 1464704902,
+            "top_time_percent": 1.7834674386854752,
+            "longest_write_ns": 3475085,
+            "wall_ns": 490029173
+          },
+          {
+            "round": 2,
+            "top_count": 30,
+            "top_write_time_ns": 27130141,
+            "total_write_time_ns": 1456064923,
+            "top_time_percent": 1.8632507775891254,
+            "longest_write_ns": 1845162,
+            "wall_ns": 487142197
+          },
+          {
+            "round": 3,
+            "top_count": 30,
+            "top_write_time_ns": 33440854,
+            "total_write_time_ns": 1492456071,
+            "top_time_percent": 2.2406591825241065,
+            "longest_write_ns": 4206453,
+            "wall_ns": 501045888
+          },
+          {
+            "round": 4,
+            "top_count": 30,
+            "top_write_time_ns": 159007399,
+            "total_write_time_ns": 2255027544,
+            "top_time_percent": 7.05123976969037,
+            "longest_write_ns": 9394812,
+            "wall_ns": 757595901
+          },
+          {
+            "round": 5,
+            "top_count": 30,
+            "top_write_time_ns": 50274295,
+            "total_write_time_ns": 1530134545,
+            "top_time_percent": 3.285612704077601,
+            "longest_write_ns": 5186285,
+            "wall_ns": 512470844
+          },
+          {
+            "round": 6,
+            "top_count": 30,
+            "top_write_time_ns": 58921255,
+            "total_write_time_ns": 1534696275,
+            "top_time_percent": 3.8392779053301607,
+            "longest_write_ns": 5607228,
+            "wall_ns": 512990972
+          },
+          {
+            "round": 7,
+            "top_count": 30,
+            "top_write_time_ns": 73198370,
+            "total_write_time_ns": 1568617141,
+            "top_time_percent": 4.666426758114841,
+            "longest_write_ns": 4226175,
+            "wall_ns": 525014315
+          }
+        ]
+      },
+      {
+        "clients": 3,
+        "variant": "sqlite",
+        "medians": {
+          "top_time_percent": 57.177483054495916,
+          "longest_write_ns": 1631025467,
+          "wall_ns": 2214928263
+        },
+        "runs": [
+          {
+            "round": 1,
+            "top_count": 30,
+            "top_write_time_ns": 2738374248,
+            "total_write_time_ns": 4804899089,
+            "top_time_percent": 56.99129570211043,
+            "longest_write_ns": 1630887155,
+            "wall_ns": 2200800574
+          },
+          {
+            "round": 2,
+            "top_count": 30,
+            "top_write_time_ns": 2943747250,
+            "total_write_time_ns": 5017982174,
+            "top_time_percent": 58.66396387880034,
+            "longest_write_ns": 1731197410,
+            "wall_ns": 2296741134
+          },
+          {
+            "round": 3,
+            "top_count": 30,
+            "top_write_time_ns": 2719695480,
+            "total_write_time_ns": 4756584821,
+            "top_time_percent": 57.177483054495916,
+            "longest_write_ns": 1634162018,
+            "wall_ns": 2214928263
+          },
+          {
+            "round": 4,
+            "top_count": 30,
+            "top_write_time_ns": 2714589987,
+            "total_write_time_ns": 4731345349,
+            "top_time_percent": 57.374589820921564,
+            "longest_write_ns": 1630972598,
+            "wall_ns": 2186174252
+          },
+          {
+            "round": 5,
+            "top_count": 30,
+            "top_write_time_ns": 2891282252,
+            "total_write_time_ns": 5188157234,
+            "top_time_percent": 55.728500922298764,
+            "longest_write_ns": 1733946735,
+            "wall_ns": 2534468150
+          },
+          {
+            "round": 6,
+            "top_count": 30,
+            "top_write_time_ns": 2744321600,
+            "total_write_time_ns": 4801830938,
+            "top_time_percent": 57.15156646358381,
+            "longest_write_ns": 1631025467,
+            "wall_ns": 2207439573
+          },
+          {
+            "round": 7,
+            "top_count": 30,
+            "top_write_time_ns": 2934292413,
+            "total_write_time_ns": 5006989379,
+            "top_time_percent": 58.60392724831462,
+            "longest_write_ns": 1630831319,
+            "wall_ns": 2259228603
+          }
+        ]
+      },
+      {
+        "clients": 16,
+        "variant": "reuse",
+        "medians": {
+          "top_time_percent": 2.272748880757201,
+          "longest_write_ns": 4180064,
+          "wall_ns": 560917308
+        },
+        "runs": [
+          {
+            "round": 1,
+            "top_count": 160,
+            "top_write_time_ns": 202556618,
+            "total_write_time_ns": 8912406457,
+            "top_time_percent": 2.272748880757201,
+            "longest_write_ns": 4180064,
+            "wall_ns": 560917308
+          },
+          {
+            "round": 2,
+            "top_count": 160,
+            "top_write_time_ns": 174113034,
+            "total_write_time_ns": 8825894594,
+            "top_time_percent": 1.972752247895246,
+            "longest_write_ns": 2907957,
+            "wall_ns": 556114947
+          },
+          {
+            "round": 3,
+            "top_count": 160,
+            "top_write_time_ns": 178498971,
+            "total_write_time_ns": 8741816012,
+            "top_time_percent": 2.041898053619205,
+            "longest_write_ns": 4265732,
+            "wall_ns": 550127997
+          },
+          {
+            "round": 4,
+            "top_count": 160,
+            "top_write_time_ns": 282872216,
+            "total_write_time_ns": 8999882981,
+            "top_time_percent": 3.143065488708936,
+            "longest_write_ns": 4286805,
+            "wall_ns": 566300904
+          },
+          {
+            "round": 5,
+            "top_count": 160,
+            "top_write_time_ns": 459551145,
+            "total_write_time_ns": 10190573440,
+            "top_time_percent": 4.509571004082769,
+            "longest_write_ns": 6048542,
+            "wall_ns": 646983314
+          },
+          {
+            "round": 6,
+            "top_count": 160,
+            "top_write_time_ns": 136397791,
+            "total_write_time_ns": 8771736887,
+            "top_time_percent": 1.5549690187600813,
+            "longest_write_ns": 1253071,
+            "wall_ns": 552261455
+          },
+          {
+            "round": 7,
+            "top_count": 160,
+            "top_write_time_ns": 252628280,
+            "total_write_time_ns": 9026203510,
+            "top_time_percent": 2.79883208616022,
+            "longest_write_ns": 3087845,
+            "wall_ns": 568938249
+          }
+        ]
+      },
+      {
+        "clients": 16,
+        "variant": "sqlite",
+        "medians": {
+          "top_time_percent": 90.4694315943685,
+          "longest_write_ns": 9039405562,
+          "wall_ns": 10237132799
+        },
+        "runs": [
+          {
+            "round": 1,
+            "top_count": 160,
+            "top_write_time_ns": 88687227164,
+            "total_write_time_ns": 97732823564,
+            "top_time_percent": 90.74456659478734,
+            "longest_write_ns": 8240307170,
+            "wall_ns": 10115538249
+          },
+          {
+            "round": 2,
+            "top_count": 160,
+            "top_write_time_ns": 98414855454,
+            "total_write_time_ns": 107502819467,
+            "top_time_percent": 91.5463017081243,
+            "longest_write_ns": 9037095436,
+            "wall_ns": 10311498316
+          },
+          {
+            "round": 3,
+            "top_count": 160,
+            "top_write_time_ns": 82750270140,
+            "total_write_time_ns": 91644645711,
+            "top_time_percent": 90.29471334413985,
+            "longest_write_ns": 9139546363,
+            "wall_ns": 10079238369
+          },
+          {
+            "round": 4,
+            "top_count": 160,
+            "top_write_time_ns": 83465433755,
+            "total_write_time_ns": 92620726873,
+            "top_time_percent": 90.11528690489162,
+            "longest_write_ns": 9039405562,
+            "wall_ns": 10237132799
+          },
+          {
+            "round": 5,
+            "top_count": 160,
+            "top_write_time_ns": 88312955261,
+            "total_write_time_ns": 97326859356,
+            "top_time_percent": 90.73852361553233,
+            "longest_write_ns": 9539749995,
+            "wall_ns": 10363286224
+          },
+          {
+            "round": 6,
+            "top_count": 160,
+            "top_write_time_ns": 86042287816,
+            "total_write_time_ns": 95106475524,
+            "top_time_percent": 90.4694315943685,
+            "longest_write_ns": 9742253954,
+            "wall_ns": 10284631745
+          },
+          {
+            "round": 7,
+            "top_count": 160,
+            "top_write_time_ns": 81388968011,
+            "total_write_time_ns": 90316446688,
+            "top_time_percent": 90.11533446633463,
+            "longest_write_ns": 8543371734,
+            "wall_ns": 10120235257
+          }
+        ]
+      }
+    ]
+  }
+]
