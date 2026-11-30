@@ -34,6 +34,11 @@ results remain useful as diagnostic evidence. The comparison here
 does not change the separately documented V3 metadata-witness
 contract for the ordinary Store.
 
+The production layout now has a regression test for a valid earlier
+image with the latest marker left in place. It passed all 21
+preallocated and durable-witness cases on Linux on both AydinServer
+and Atlas. Atlas also passed warnings-denied Clippy for the test target.
+
 [Summary](summary.json) · [Raw fixture and logs](raw-results.tar.gz) ·
 [Earlier modeled cuts](../2026-11-30-kv-one-inode/README.md) ·
 [Storage contract](../../../docs/STORAGE_TRANSACTION_CONTRACT.md)

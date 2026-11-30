@@ -336,6 +336,11 @@ lowered the three-client write p99 in all seven paired rounds
 against both EMDA controls. SQLite retained both concurrent
 write-median leads in that rotation.
 
+The [independently witnessed Pi repeat](../benchmarks/results/2026-11-30-kv-protected-flat-pending-pi/README.md)
+verified 532,000 pairs and did not reproduce that three-client
+tail improvement. SQLite led both concurrent write medians in
+all seven paired rounds.
+
 A [filesystem-scoped sync diagnostic](../benchmarks/results/2026-11-30-kv-isolated-syncfs/README.md)
 kept both independent files on a disposable ext4 VM volume.
 It lowered ordered-mode p50 and increased both p99 and completion time.
