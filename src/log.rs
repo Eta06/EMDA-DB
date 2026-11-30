@@ -97,12 +97,12 @@ impl<'a> LogReadAhead<'a> {
         peek_next: impl FnOnce(&mut dyn FnMut(ValueLocation) -> bool),
     ) -> io::Result<std::borrow::Cow<'_, [u8]>> {
         use std::borrow::Cow;
-        if location.length == 0 || location.length > SCAN_READ_AHEAD_BYTES {
+        if location.length() == 0 || location.length() > SCAN_READ_AHEAD_BYTES {
             return self.log.read(location).map(Cow::Owned);
         }
         let loc_end = location
             .offset
-            .checked_add(location.length as u64)
+            .checked_add(location.length() as u64)
             .ok_or_else(|| record::invalid_data("stored value offset overflow"))?;
         if self.start < self.end && location.offset >= self.start && loc_end <= self.end {
             return self.slice_verified(location, loc_end).map(Cow::Borrowed);
@@ -119,11 +119,11 @@ impl<'a> LogReadAhead<'a> {
             if peeked > SCAN_READ_AHEAD_MAX_PEEK {
                 return false;
             }
-            if next.length == 0 || next.length > SCAN_READ_AHEAD_BYTES {
+            if next.length() == 0 || next.length() > SCAN_READ_AHEAD_BYTES {
                 skipped += 1;
                 return skipped <= SCAN_READ_AHEAD_MAX_SKIPPED;
             }
-            let Some(next_end) = next.offset.checked_add(next.length as u64) else {
+            let Some(next_end) = next.offset.checked_add(next.length() as u64) else {
                 return false;
             };
             // If an upcoming entry is already inside our active window, keep
@@ -249,9 +249,35 @@ pub(crate) struct GenerationLocation {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) struct ValueLocation {
     pub(crate) offset: u64,
-    pub(crate) length: usize,
     pub(crate) checksum: u32,
+    size_plus_one: std::num::NonZeroU32,
 }
+
+const _: () = assert!(std::mem::size_of::<ValueLocation>() == 16);
+const _: () = assert!(std::mem::size_of::<Option<ValueLocation>>() == 16);
+
+impl ValueLocation {
+    pub(crate) fn new(offset: u64, length: usize, checksum: u32) -> Self {
+        assert!(
+            length <= record::MAX_VALUE,
+            "value location length was validated"
+        );
+        Self {
+            offset,
+            checksum,
+            // Keep zero available for an absent location in the index.
+            size_plus_one: std::num::NonZeroU32::new(length as u32 + 1).unwrap(),
+        }
+    }
+
+    pub(crate) fn length(self) -> usize {
+        (self.size_plus_one.get() - 1) as usize
+    }
+}
+
+mod live_key;
+pub(crate) use live_key::LiveKey;
+pub(crate) type LiveIndex = BTreeMap<LiveKey, ValueLocation>;
 
 pub(crate) struct BatchUpdate {
     pub(crate) key: Vec<u8>,
@@ -261,20 +287,20 @@ pub(crate) struct BatchUpdate {
 /// Construct the replay result independently for decoder and encoder checks.
 #[cfg(test)]
 pub(crate) fn prepare_batch(payload: &[u8], outer: ValueLocation) -> io::Result<Vec<BatchUpdate>> {
-    if payload.len() != outer.length {
+    if payload.len() != outer.length() {
         return Err(record::invalid_data("batch value length mismatch"));
     }
     let mut updates = Vec::with_capacity(record::batch::payload_count(payload)?);
     record::batch::visit_payload(payload, |entry| {
         let location = match entry.operation {
-            Operation::Put => Some(ValueLocation {
-                offset: outer
+            Operation::Put => Some(ValueLocation::new(
+                outer
                     .offset
                     .checked_add(entry.value_offset as u64)
                     .ok_or_else(|| record::invalid_data("batch value offset overflow"))?,
-                length: entry.value_len,
-                checksum: entry.checksum,
-            }),
+                entry.value_len,
+                entry.checksum,
+            )),
             Operation::Delete => None,
             Operation::Batch => return Err(record::invalid_data("nested batch")),
         };
@@ -448,7 +474,7 @@ impl Log {
         limits: StoreRecoveryLimits,
         master: &[u8; 32],
         checkpoint: Option<CheckpointSource<'_>>,
-    ) -> io::Result<(Self, BTreeMap<Vec<u8>, ValueLocation>)> {
+    ) -> io::Result<(Self, LiveIndex)> {
         use crate::encrypted_log_io::{EncryptedLogIo, EncryptedMarker};
         use crate::witness::WitnessIo;
 
@@ -661,10 +687,7 @@ impl Log {
         ))
     }
 
-    pub(crate) fn open(
-        path: &Path,
-        may_initialize: bool,
-    ) -> io::Result<(Self, BTreeMap<Vec<u8>, ValueLocation>)> {
+    pub(crate) fn open(path: &Path, may_initialize: bool) -> io::Result<(Self, LiveIndex)> {
         Self::open_with_recovery_limit_checked(
             path,
             may_initialize,
@@ -682,7 +705,7 @@ impl Log {
         max_log_scan_bytes: Option<u64>,
         before_adoption: impl FnOnce() -> io::Result<()>,
         adoption_tracker: Option<&crate::publication_outcome::TailAdoptionTracker>,
-    ) -> io::Result<(Self, BTreeMap<Vec<u8>, ValueLocation>)> {
+    ) -> io::Result<(Self, LiveIndex)> {
         Self::open_configured(
             path,
             may_initialize,
@@ -699,7 +722,7 @@ impl Log {
         trusted_digest: &[u8; 32],
         max_live_keys: Option<usize>,
         max_log_bytes: Option<u64>,
-    ) -> io::Result<(Self, BTreeMap<Vec<u8>, ValueLocation>)> {
+    ) -> io::Result<(Self, LiveIndex)> {
         Self::open_with_checkpoint_source(
             path,
             may_initialize,
@@ -715,7 +738,7 @@ impl Log {
         checkpoint: CheckpointSource<'_>,
         max_live_keys: Option<usize>,
         max_log_bytes: Option<u64>,
-    ) -> io::Result<(Self, BTreeMap<Vec<u8>, ValueLocation>)> {
+    ) -> io::Result<(Self, LiveIndex)> {
         Self::open_configured(
             path,
             may_initialize,
@@ -737,7 +760,7 @@ impl Log {
         path: &Path,
         may_initialize: bool,
         hook: impl FnMut(InitializationPoint) -> io::Result<()>,
-    ) -> io::Result<(Self, BTreeMap<Vec<u8>, ValueLocation>)> {
+    ) -> io::Result<(Self, LiveIndex)> {
         Self::open_configured(
             path,
             may_initialize,
@@ -757,7 +780,7 @@ impl Log {
             impl FnOnce() -> io::Result<()>,
             Option<&crate::publication_outcome::TailAdoptionTracker>,
         ),
-    ) -> io::Result<(Self, BTreeMap<Vec<u8>, ValueLocation>)> {
+    ) -> io::Result<(Self, LiveIndex)> {
         reject_preallocated_files(path)?;
         let log_path = path.join("records.log");
         let witness_exists = witness::exists(path)?;
@@ -895,9 +918,7 @@ impl Log {
 
     // Only used by the explicit, non-mutating empty-legacy upgrade path. The
     // caller holds the store lock and has independently accepted the ambiguity.
-    pub(crate) fn open_empty_legacy_for_upgrade(
-        path: &Path,
-    ) -> io::Result<(Self, BTreeMap<Vec<u8>, ValueLocation>)> {
+    pub(crate) fn open_empty_legacy_for_upgrade(path: &Path) -> io::Result<(Self, LiveIndex)> {
         let file = File::open(path.join("records.log"))?;
         let info = file.metadata()?;
         if !info.is_file()
@@ -1002,9 +1023,7 @@ impl Log {
     }
 
     #[cfg(test)]
-    pub(crate) fn from_io(
-        file: Box<dyn LogIo>,
-    ) -> io::Result<(Self, BTreeMap<Vec<u8>, ValueLocation>)> {
+    pub(crate) fn from_io(file: Box<dyn LogIo>) -> io::Result<(Self, LiveIndex)> {
         let (id, metadata) = log_identity(file.as_ref())?;
         // Backup readers contain only the log bytes; their length and digest
         // are verified separately before a fresh witness is installed.
@@ -1028,7 +1047,7 @@ impl Log {
         metadata: bool,
         (limits, max_log_scan_bytes): (StoreRecoveryLimits, Option<u64>),
         checkpoint: Option<CheckpointSource<'_>>,
-    ) -> io::Result<(Self, BTreeMap<Vec<u8>, ValueLocation>, ReplayedEnd)> {
+    ) -> io::Result<(Self, LiveIndex, ReplayedEnd)> {
         let ordered_barrier_sync =
             compute_ordered_barrier_sync(file.as_ref(), metadata, witness.as_ref());
         let log = Self {
@@ -1095,13 +1114,13 @@ impl Log {
     }
 
     pub(crate) fn read(&self, location: ValueLocation) -> io::Result<Vec<u8>> {
-        let mut value = vec![0; location.length];
+        let mut value = vec![0; location.length()];
         self.read_into(location, &mut value)?;
         Ok(value)
     }
 
     pub(crate) fn read_into(&self, location: ValueLocation, value: &mut [u8]) -> io::Result<()> {
-        if value.len() != location.length {
+        if value.len() != location.length() {
             return Err(record::invalid_data("stored value buffer length mismatch"));
         }
         self.file.read_exact_at(value, location.offset)?;
@@ -1157,12 +1176,12 @@ impl Log {
         let mut small = Vec::new();
         let mut direct = Vec::new();
         for (idx, location) in entries {
-            if location.length == 0 || location.length > SCAN_READ_AHEAD_BYTES {
+            if location.length() == 0 || location.length() > SCAN_READ_AHEAD_BYTES {
                 direct.push((idx, location));
             } else {
                 let end = location
                     .offset
-                    .checked_add(location.length as u64)
+                    .checked_add(location.length() as u64)
                     .ok_or_else(|| record::invalid_data("stored value offset overflow"))?;
                 small.push((location.offset, end, idx, location));
             }
@@ -1223,8 +1242,8 @@ impl Log {
             return Ok(expected.is_none());
         };
         let mut small = [0; INLINE_VALUE_COMPARE_BYTES];
-        if location.length <= small.len() {
-            let bytes = &mut small[..location.length];
+        if location.length() <= small.len() {
+            let bytes = &mut small[..location.length()];
             self.read_into(location, bytes)?;
             return Ok(expected == Some(bytes));
         }
@@ -1237,7 +1256,7 @@ impl Log {
         location: ValueLocation,
         expected: Option<&[u8]>,
     ) -> io::Result<bool> {
-        let mut expected = expected.filter(|bytes| bytes.len() == location.length);
+        let mut expected = expected.filter(|bytes| bytes.len() == location.length());
         let mut buffer = [0; crate::recovery::RECOVERY_READ_BUFFER_BYTES];
         // A mismatch still requires reading and checking the entire value.
         // Corruption or truncation must never be reported as a failed match.
@@ -1262,7 +1281,7 @@ impl Log {
         assert!(!buffer.is_empty());
         let mut checksum = crc32fast::Hasher::new();
         let mut offset = location.offset;
-        let mut remaining = location.length;
+        let mut remaining = location.length();
         while remaining > 0 {
             let count = remaining.min(buffer.len());
             let chunk = &mut buffer[..count];
@@ -1292,21 +1311,21 @@ impl Log {
         (buffer, other_buffer): (&mut [u8], &mut [u8]),
     ) -> io::Result<bool> {
         assert!(!buffer.is_empty() && buffer.len() == other_buffer.len());
-        let mut equal = location.length == other_location.length;
+        let mut equal = location.length() == other_location.length();
         let mut sides = [
             (
                 self,
                 location,
                 crc32fast::Hasher::new(),
                 location.offset,
-                location.length,
+                location.length(),
             ),
             (
                 other,
                 other_location,
                 crc32fast::Hasher::new(),
                 other_location.offset,
-                other_location.length,
+                other_location.length(),
             ),
         ];
         while sides.iter().any(|(_, _, _, _, remaining)| *remaining > 0) {
@@ -1341,7 +1360,7 @@ impl Log {
             return Ok(0);
         };
         let mut bytes = [0; 8];
-        if location.length != bytes.len() {
+        if location.length() != bytes.len() {
             // Validate malformed values too, preserving the checksum error.
             self.value_matches(Some(location), None)?;
             return Err(record::invalid_data(
@@ -1392,11 +1411,11 @@ impl Log {
             offset = offset
                 .checked_add(record.encoded.len() as u64)
                 .ok_or_else(|| io::Error::other("log offset overflow"))?;
-            Ok::<_, io::Error>(ValueLocation {
-                offset: value_offset,
-                length: record.value_len,
-                checksum: record.checksum,
-            })
+            Ok::<_, io::Error>(ValueLocation::new(
+                value_offset,
+                record.value_len,
+                record.checksum,
+            ))
         };
         if count == 1 {
             let record = records.next().expect("exact-size iterator with one record");
@@ -1653,16 +1672,13 @@ impl Log {
         Ok(())
     }
 
-    pub(crate) fn verify_index(
-        &self,
-        expected: &BTreeMap<Vec<u8>, ValueLocation>,
-    ) -> io::Result<usize> {
+    pub(crate) fn verify_index(&self, expected: &LiveIndex) -> io::Result<usize> {
         Ok(self.verify_index_peaks(expected)?.0)
     }
 
     pub(crate) fn verify_checkpoint_index(
         &self,
-        expected: &BTreeMap<Vec<u8>, ValueLocation>,
+        expected: &LiveIndex,
     ) -> io::Result<(usize, checkpoint::VerifiedLog)> {
         use sha2::Digest;
         let mut hasher = Sha256::new();
@@ -1674,16 +1690,13 @@ impl Log {
     /// Reconstruct both high-water marks from a fully verified ordered replay.
     /// The caller must exclude writes for the entire verification. This is not
     /// a stable export view or a provenance record.
-    pub(crate) fn verify_index_peaks(
-        &self,
-        expected: &BTreeMap<Vec<u8>, ValueLocation>,
-    ) -> io::Result<(usize, usize)> {
+    pub(crate) fn verify_index_peaks(&self, expected: &LiveIndex) -> io::Result<(usize, usize)> {
         self.verify_index_peaks_with_limits(expected, None)
     }
 
     pub(crate) fn verify_index_peaks_with_limits(
         &self,
-        expected: &BTreeMap<Vec<u8>, ValueLocation>,
+        expected: &LiveIndex,
         limits: Option<PeakVerificationLimits>,
     ) -> io::Result<(usize, usize)> {
         self.verify_index_peaks_at_boundary(expected, limits, None)
@@ -1691,7 +1704,7 @@ impl Log {
 
     pub(crate) fn verify_index_peaks_at_boundary(
         &self,
-        expected: &BTreeMap<Vec<u8>, ValueLocation>,
+        expected: &LiveIndex,
         limits: Option<PeakVerificationLimits>,
         boundary: Option<u64>,
     ) -> io::Result<(usize, usize)> {
@@ -1701,7 +1714,7 @@ impl Log {
 
     fn verify_index_replay(
         &self,
-        expected: &BTreeMap<Vec<u8>, ValueLocation>,
+        expected: &LiveIndex,
         limits: Option<PeakVerificationLimits>,
         boundary: Option<u64>,
         hasher: Option<&mut Sha256>,
@@ -1741,10 +1754,10 @@ impl Log {
     #[allow(dead_code)] // Reserved for internal consumers of verified prefixes.
     pub(crate) fn reconstruct_prefix_index_peaks(
         &self,
-        expected: &BTreeMap<Vec<u8>, ValueLocation>,
+        expected: &LiveIndex,
         boundary: u64,
         limits: PeakVerificationLimits,
-    ) -> io::Result<(BTreeMap<Vec<u8>, ValueLocation>, usize, usize)> {
+    ) -> io::Result<(LiveIndex, usize, usize)> {
         if self.witness.is_none() {
             return Err(io::Error::other("log has no attached commit witness"));
         }
@@ -1761,8 +1774,8 @@ impl Log {
         end: u64,
         boundary: Option<u64>,
         limits: Option<PeakVerificationLimits>,
-    ) -> io::Result<(BTreeMap<Vec<u8>, ValueLocation>, usize, usize)> {
-        let mut index = BTreeMap::<Vec<u8>, ValueLocation>::new();
+    ) -> io::Result<(LiveIndex, usize, usize)> {
+        let mut index = LiveIndex::new();
         let (mut bytes, mut peak_count, mut peak_bytes) = (0_usize, 0_usize, 0_usize);
         self.visit_locations(reader, end, boundary, None, |key, location| {
             match location {
@@ -1781,7 +1794,7 @@ impl Log {
                             ));
                         }
                         bytes = next_bytes;
-                        index.insert(key.into_owned(), location);
+                        index.insert(LiveKey::from(key), location);
                     }
                 }
                 None => {
@@ -1806,7 +1819,7 @@ impl Log {
         limits: StoreRecoveryLimits,
         start: Option<checkpoint::Loaded>,
         peak: &mut usize,
-    ) -> io::Result<(BTreeMap<Vec<u8>, ValueLocation>, ReplayedEnd)> {
+    ) -> io::Result<(LiveIndex, ReplayedEnd)> {
         use sha2::Digest;
         let (mut index, offset, log_hasher) = match start {
             Some(checkpoint) => (checkpoint.index, checkpoint.prefix, checkpoint.log_hasher),
@@ -1837,7 +1850,7 @@ impl Log {
                             live_key_bytes =
                                 add_recovery_key_bytes(live_key_bytes, key.len(), max)?;
                         }
-                        index.insert(key.into_owned(), location);
+                        index.insert(LiveKey::from(key), location);
                     }
                 }
                 None => {
@@ -1975,11 +1988,7 @@ impl Log {
             |key, value| {
                 visit(
                     key,
-                    value.map(|value| ValueLocation {
-                        offset: value.offset,
-                        length: value.length,
-                        checksum: value.digest,
-                    }),
+                    value.map(|value| ValueLocation::new(value.offset, value.length, value.digest)),
                 )
             },
         )

@@ -1,6 +1,8 @@
 //! Bounded read dependencies used by the opt-in serializable validator.
+
 use super::*;
 use crate::log::GenerationLocation;
+use crate::log::LiveIndex;
 use std::collections::BTreeSet;
 
 /// Maximum distinct point and range dependencies in one read-set transaction.
@@ -112,8 +114,8 @@ impl ReadSet {
     // that every observed point and whole requested range matches at commit.
     pub(super) fn matches(
         &self,
-        snapshot: &BTreeMap<Vec<u8>, ValueLocation>,
-        current: &BTreeMap<Vec<u8>, ValueLocation>,
+        snapshot: &LiveIndex,
+        current: &LiveIndex,
         snapshot_generation: Option<GenerationId>,
         current_generation: Option<GenerationId>,
     ) -> io::Result<bool> {
@@ -126,8 +128,8 @@ impl ReadSet {
                     location: *location,
                 })
             };
-            if qualify(snapshot.get(key), snapshot_generation)
-                != qualify(current.get(key), current_generation)
+            if qualify(snapshot.get(key.as_slice()), snapshot_generation)
+                != qualify(current.get(key.as_slice()), current_generation)
             {
                 return Ok(false);
             }
@@ -140,16 +142,16 @@ impl ReadSet {
             let mut previous = snapshot.range::<[u8], _>(bounds);
             let mut now = current.range::<[u8], _>(bounds);
             loop {
-                let left = previous.next();
-                let right = now.next();
+                let left = previous.next().map(|(key, loc)| (key.as_ref(), loc));
+                let right = now.next().map(|(key, loc)| (key.as_ref(), loc));
                 if left.is_none() && right.is_none() {
                     break;
                 }
                 self.inspect(&mut inspected)?;
                 fn qualify<'a>(
-                    entry: Option<(&'a Vec<u8>, &ValueLocation)>,
+                    entry: Option<(&'a [u8], &ValueLocation)>,
                     generation: Option<GenerationId>,
-                ) -> Option<(&'a Vec<u8>, GenerationLocation)> {
+                ) -> Option<(&'a [u8], GenerationLocation)> {
                     entry.map(|(key, location)| {
                         (
                             key,
@@ -257,12 +259,8 @@ mod tests {
         );
         let mut index = BTreeMap::new();
         index.insert(
-            b"missing".to_vec(),
-            ValueLocation {
-                offset: 1,
-                length: 2,
-                checksum: 3,
-            },
+            crate::log::LiveKey::from(b"missing".as_slice()),
+            ValueLocation::new(1, 2, 3),
         );
         assert!(!reads.matches(&empty, &index, None, None).unwrap());
         assert!(reads.matches(&index, &index, None, None).unwrap());

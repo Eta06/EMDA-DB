@@ -1,5 +1,7 @@
 //! Bounded in-process read-only index snapshots over immutable log locations.
+
 use super::*;
+use crate::log::LiveIndex;
 use std::sync::{Arc, TryLockError, Weak};
 use std::time::Instant;
 
@@ -199,7 +201,7 @@ enum SnapshotStatus {
 pub(super) struct SnapshotData {
     pub(super) log_generation: Option<GenerationId>,
     pub(super) log: Option<Arc<Log>>,
-    pub(super) index: Arc<BTreeMap<Vec<u8>, ValueLocation>>,
+    pub(super) index: Arc<LiveIndex>,
     owned_store: Option<Arc<Store>>,
     reserved_keys: usize,
     reserved_key_bytes: usize,
@@ -606,7 +608,7 @@ impl Snapshot<'_> {
             .get(key)
             .copied()
             .map(|location| {
-                admit(location.length)?;
+                admit(location.length())?;
                 data.log
                     .as_ref()
                     .expect("active snapshot retains its log")
@@ -660,8 +662,8 @@ impl Snapshot<'_> {
             let Some((key, &location)) = iter.next() else {
                 break;
             };
-            let size = key.len() + location.length;
-            if bytes + size > MAX_SCAN_BYTES || !admit(key, location.length) {
+            let size = key.len() + location.length();
+            if bytes + size > MAX_SCAN_BYTES || !admit(key, location.length()) {
                 break;
             }
             let remaining = limit - result.len() - 1;
@@ -673,7 +675,7 @@ impl Snapshot<'_> {
                 }
             })?;
             bytes += size;
-            result.push((key.clone(), value));
+            result.push((key.to_vec(), value));
         }
         Ok(result)
     }
@@ -726,7 +728,7 @@ impl SnapshotPointSession<'_> {
         let Some(&location) = self.data.index.get(key) else {
             return Ok(None);
         };
-        admit(location.length)?;
+        admit(location.length())?;
         let value = self.read_ahead.read_with_peek(location, |push| {
             peek_keys(&mut |next_key| {
                 if let Some(&next_loc) = self.data.index.get(next_key) {

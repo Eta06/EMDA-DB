@@ -1170,22 +1170,14 @@ fn project(updates: Vec<BatchUpdate>) -> Vec<Projected> {
                 update.key,
                 update
                     .location
-                    .map(|location| (location.offset, location.length, location.checksum)),
+                    .map(|location| (location.offset, location.length(), location.checksum)),
             )
         })
         .collect()
 }
 
 fn projected_batch(payload: &[u8], base: u64) -> io::Result<Vec<Projected>> {
-    prepare_batch(
-        payload,
-        ValueLocation {
-            offset: base,
-            length: payload.len(),
-            checksum: 0,
-        },
-    )
-    .map(project)
+    prepare_batch(payload, ValueLocation::new(base, payload.len(), 0)).map(project)
 }
 
 fn assert_scanner_matches_prepare_batch(payload: &[u8]) {
@@ -1241,7 +1233,7 @@ fn visit_projected_from(
     log.visit_records(offset, boundary, |key, location| {
         seen.push((
             key.into_owned(),
-            location.map(|location| (location.offset, location.length, location.checksum)),
+            location.map(|location| (location.offset, location.length(), location.checksum)),
         ));
         Ok(())
     })

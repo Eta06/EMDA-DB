@@ -1,6 +1,8 @@
 //! Explicit, verified index checkpoints. The log remains the source of truth.
+
 use crate::backup;
 use crate::checkpoint_view::{CheckpointViewLimits, MAX_CHECKPOINT_VIEW_BLOCK_BYTES};
+use crate::log::{LiveIndex, LiveKey};
 use crate::log::{Log, ValueLocation};
 use crate::record;
 use crate::recovery::PositionalReader;
@@ -35,7 +37,7 @@ const RECORD_CODEC_VERSION: u32 = 2;
 
 pub(crate) struct Loaded {
     pub(crate) prefix: u64,
-    pub(crate) index: BTreeMap<Vec<u8>, ValueLocation>,
+    pub(crate) index: LiveIndex,
     pub(crate) peak: usize,
     pub(crate) log_hasher: Sha256,
 }
@@ -178,7 +180,7 @@ fn read_checked(reader: &mut impl Read, digest: &mut Sha256, bytes: &mut [u8]) -
 
 pub(crate) fn create_with_sync(
     log: &Log,
-    index: &BTreeMap<Vec<u8>, ValueLocation>,
+    index: &LiveIndex,
     destination: &Path,
     sync_parent: impl FnOnce(&Path) -> io::Result<()>,
 ) -> io::Result<[u8; 32]> {
@@ -390,7 +392,7 @@ fn create_streaming_in_directory(
             let key_len = u16::try_from(key.len())
                 .map_err(|_| io::Error::other("index key too long"))?
                 .to_le_bytes();
-            let value_len = u32::try_from(location.length)
+            let value_len = u32::try_from(location.length())
                 .map_err(|_| io::Error::other("index value too large"))?;
             let mut tail = [0_u8; 16];
             tail[..8].copy_from_slice(&location.offset.to_le_bytes());
@@ -454,7 +456,7 @@ fn create_streaming_in_directory(
 
 pub(crate) fn create_with_hooks(
     log: &Log,
-    index: &BTreeMap<Vec<u8>, ValueLocation>,
+    index: &LiveIndex,
     destination: &Path,
     sync_parent: impl FnOnce(&Path) -> io::Result<()>,
     before_publish: impl FnOnce() -> io::Result<()>,
@@ -491,7 +493,7 @@ pub(crate) fn create_with_hooks(
         None,
         |_, _, key, _, location| {
             entries_match &= expected.next().is_some_and(|(live_key, live_location)| {
-                live_key.as_slice() == key && *live_location == location
+                live_key.as_ref() == key && *live_location == location
             });
             Ok(())
         },
@@ -519,7 +521,7 @@ pub(crate) fn create_with_hooks(
 
 fn write_index(
     mut out: impl Write,
-    index: &BTreeMap<Vec<u8>, ValueLocation>,
+    index: &LiveIndex,
     peak: usize,
     prefix: u64,
     log_digest: [u8; 32],
@@ -537,7 +539,7 @@ fn write_index(
         record::validate_key(key)?;
         let key_len =
             u16::try_from(key.len()).map_err(|_| io::Error::other("index key too long"))?;
-        let value_len = u32::try_from(location.length)
+        let value_len = u32::try_from(location.length())
             .map_err(|_| io::Error::other("index value too large"))?;
         write_checked(&mut out, &mut digest, &key_len.to_le_bytes())?;
         write_checked(&mut out, &mut digest, key)?;
@@ -554,7 +556,7 @@ fn write_index(
 #[cfg(feature = "encrypted-backup")]
 pub(crate) fn create_encrypted(
     log: &Log,
-    index: &BTreeMap<Vec<u8>, ValueLocation>,
+    index: &LiveIndex,
     destination: &Path,
     key: &[u8; 32],
     tracker: &crate::publication_outcome::Tracker,
@@ -632,7 +634,7 @@ pub(crate) fn load_encrypted(
             ..Default::default()
         },
         |_, _, key, _, location| {
-            index.insert(key.to_vec(), location);
+            index.insert(LiveKey::from(key), location);
             Ok(())
         },
     )?;
@@ -783,7 +785,7 @@ fn load_file(
         trusted_digest,
         None,
         |_, _, key, _, location| {
-            index.insert(key.to_vec(), location);
+            index.insert(LiveKey::from(key), location);
             Ok(())
         },
     )?;
@@ -1154,11 +1156,7 @@ fn visit_index_reader(
             &key_len_bytes,
             key,
             &tail,
-            ValueLocation {
-                offset,
-                length: value_len,
-                checksum,
-            },
+            ValueLocation::new(offset, value_len, checksum),
         )?;
         previous_len = key_len;
         std::mem::swap(&mut previous, &mut current);

@@ -174,7 +174,7 @@ fn accounting_failure_fixture(
         let state = reopened.read().unwrap();
         assert_eq!(
             state.index_key_bytes,
-            state.index.keys().map(Vec::len).sum::<usize>()
+            state.index.keys().map(|key| key.len()).sum::<usize>()
         );
     }
 }

@@ -130,7 +130,7 @@ impl CheckpointTransaction<'_> {
                 }
                 location
                     .map(|location| {
-                        admit(location.length)?;
+                        admit(location.length())?;
                         state.view.base.log.read(location)
                     })
                     .transpose()
@@ -420,7 +420,7 @@ impl CheckpointTransaction<'_> {
         let Some(location) = location else {
             return Ok(None);
         };
-        admit(location.length)?;
+        admit(location.length())?;
         read_location_borrowed(&state.view.base.log, location, visit).map(Some)
     }
 
@@ -528,7 +528,7 @@ impl<A: FnMut(&[u8], usize) -> bool, V: FnMut(&[u8], &[u8]) -> bool> ScanPage<'_
         location: ValueLocation,
         peek: crate::log::LocationPeek<'_>,
     ) -> io::Result<bool> {
-        if !self.has_room(key, location.length) || !(self.admit)(key, location.length) {
+        if !self.has_room(key, location.length()) || !(self.admit)(key, location.length()) {
             return Ok(false);
         }
         let remaining = self.limit - self.count - 1;
@@ -584,34 +584,34 @@ fn read_location_borrowed<R>(
     location: ValueLocation,
     visit: impl FnOnce(&[u8]) -> io::Result<R>,
 ) -> io::Result<R> {
-    if location.length == 0 {
+    if location.length() == 0 {
         log.read_into(location, &mut [])?;
         return visit(&[]);
     }
-    if location.length <= POINT_SCRATCH_MAX_BYTES {
+    if location.length() <= POINT_SCRATCH_MAX_BYTES {
         let acquired = POINT_READ_SCRATCH
             .try_with(|slot| {
                 let mut guard = slot.try_borrow_mut().ok()?;
                 match std::mem::replace(&mut *guard, PointScratchSlot::InUse) {
                     PointScratchSlot::Idle(buf) => Some(buf),
-                    PointScratchSlot::Uninit => Some(vec![0_u8; location.length.max(512)]),
+                    PointScratchSlot::Uninit => Some(vec![0_u8; location.length().max(512)]),
                     PointScratchSlot::InUse => None,
                 }
             })
             .ok()
             .flatten();
         if let Some(mut buf) = acquired {
-            if buf.len() < location.length {
-                buf.resize(location.length, 0);
+            if buf.len() < location.length() {
+                buf.resize(location.length(), 0);
             }
             let mut guard = PointScratchGuard(buf);
-            log.read_into(location, &mut guard.0[..location.length])?;
-            return visit(&guard.0[..location.length]);
+            log.read_into(location, &mut guard.0[..location.length()])?;
+            return visit(&guard.0[..location.length()]);
         }
-        if location.length <= 128 {
+        if location.length() <= 128 {
             let mut stack_buf = [0_u8; 128];
-            log.read_into(location, &mut stack_buf[..location.length])?;
-            return visit(&stack_buf[..location.length]);
+            log.read_into(location, &mut stack_buf[..location.length()])?;
+            return visit(&stack_buf[..location.length()]);
         }
     }
     let bytes = log.read(location)?;
@@ -690,8 +690,8 @@ fn visit_checkpoint_sub_read(
     let Some(location) = location else {
         return Ok(false);
     };
-    admit(location.length)?;
-    if !has_upcoming && !*used_read_ahead && location.length <= POINT_SCRATCH_MAX_BYTES {
+    admit(location.length())?;
+    if !has_upcoming && !*used_read_ahead && location.length() <= POINT_SCRATCH_MAX_BYTES {
         read_location_borrowed(&view.base.log, location, visit)?;
         return Ok(true);
     }
@@ -751,7 +751,7 @@ impl CheckpointPointSession<'_> {
         let Some(location) = location else {
             return Ok(None);
         };
-        admit(location.length)?;
+        admit(location.length())?;
         let value = self.read_ahead.read_with_peek(location, |push| {
             peek_keys(&mut |next_key| {
                 if self.tx.staged.contains_key(next_key) {
@@ -878,8 +878,8 @@ impl CheckpointPointSession<'_> {
         let Some(location) = location else {
             return Ok(None);
         };
-        admit(location.length)?;
-        if !has_upcoming && !*used_read_ahead && location.length <= POINT_SCRATCH_MAX_BYTES {
+        admit(location.length())?;
+        if !has_upcoming && !*used_read_ahead && location.length() <= POINT_SCRATCH_MAX_BYTES {
             let mut sub_read =
                 |sub_key: &[u8],
                  sub_upcoming: bool,

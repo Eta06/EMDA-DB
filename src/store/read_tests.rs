@@ -711,7 +711,7 @@ fn scan_and_bulk_read_ahead_detect_single_bit_corruption_and_handle_outliers() {
             .read()
             .unwrap()
             .index
-            .get(&keys[target_idx])
+            .get(keys[target_idx].as_slice())
             .unwrap();
         let mut original = [0_u8; 1];
         FileExt::read_exact_at(&log_file, &mut original, loc.offset).unwrap();

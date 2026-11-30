@@ -366,7 +366,7 @@ impl CheckpointSnapshotPointSession<'_> {
         let Some(location) = location else {
             return Ok(None);
         };
-        admit(location.length)?;
+        admit(location.length())?;
         let value = self.read_ahead.read_with_peek(location, |push| {
             peek_keys(&mut |next_key| {
                 let next_loc = match self.view.overlay.get(next_key) {

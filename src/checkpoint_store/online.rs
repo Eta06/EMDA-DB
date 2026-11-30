@@ -314,7 +314,7 @@ fn replay(
         .visit_records_with_digest(start, end, end, digest, |key, location| {
             let value = location
                 .map(|location| {
-                    budget.charge(location.length as u64)?;
+                    budget.charge(location.length() as u64)?;
                     source.log.read(location)
                 })
                 .transpose()?;
@@ -386,7 +386,7 @@ fn verify_candidate(
                     return Err(mismatch());
                 }
                 // Only the source value is charged; candidate reads are not.
-                budget.charge(expected.length as u64)?;
+                budget.charge(expected.length() as u64)?;
                 if !source.log.value_equals(
                     expected,
                     &candidate.log,
@@ -1418,7 +1418,7 @@ fn replacement_bytes(view: &super::RecoveredCheckpointView) -> io::Result<(u64, 
     view.visit_entries(None, None, |key, location| {
         let record = (crate::record::HEADER_SIZE
             + key.len()
-            + location.length
+            + location.length()
             + crate::record::CHECKSUM_SIZE) as u64;
         log = log.checked_add(record).ok_or_else(overflow)?;
         key_bytes = key_bytes

@@ -597,7 +597,7 @@ impl RunWriter {
         match state {
             None => {}
             Some(location) => {
-                let length = u32::try_from(location.length)
+                let length = u32::try_from(location.length())
                     .map_err(|_| io::Error::other("index value too large"))?;
                 tail[0] = 1;
                 tail[1..9].copy_from_slice(&location.offset.to_le_bytes());
@@ -1538,11 +1538,7 @@ fn decode_entry<'a>(
             {
                 return Err(record::invalid_data("spill value location is invalid"));
             }
-            Some(ValueLocation {
-                offset,
-                length: length as usize,
-                checksum,
-            })
+            Some(ValueLocation::new(offset, length as usize, checksum))
         }
         _ => return Err(record::invalid_data("unknown spill entry tag")),
     };
@@ -1569,13 +1565,10 @@ fn invalid_input(message: &str) -> io::Error {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::log::{LiveIndex, LiveKey};
 
     fn loc(offset: u64) -> ValueLocation {
-        ValueLocation {
-            offset,
-            length: 1,
-            checksum: offset as u32,
-        }
+        ValueLocation::new(offset, 1, offset as u32)
     }
 
     fn limits(chunk_keys: usize, spill_bytes: u64, operations: u64) -> SpillLimits {
@@ -1616,11 +1609,11 @@ mod tests {
         base_live: usize,
         base_peak: usize,
         ops: &[(Vec<u8>, Option<ValueLocation>)],
-    ) -> (BTreeMap<Vec<u8>, ValueLocation>, usize, usize) {
+    ) -> (LiveIndex, usize, usize) {
         let mut live = BTreeMap::new();
         for (key, state) in base {
             if let Some(location) = state {
-                live.insert(key.clone(), *location);
+                live.insert(LiveKey::from(key.as_slice()), *location);
             }
         }
         let mut current = base_live;
@@ -1628,13 +1621,13 @@ mod tests {
         for (key, location) in ops {
             match location {
                 Some(location) => {
-                    if !live.contains_key(key) {
+                    if !live.contains_key(key.as_slice()) {
                         current += 1;
                     }
-                    live.insert(key.clone(), *location);
+                    live.insert(LiveKey::from(key.as_slice()), *location);
                 }
                 None => {
-                    if live.remove(key).is_some() {
+                    if live.remove(key.as_slice()).is_some() {
                         current -= 1;
                     }
                 }
@@ -1644,17 +1637,14 @@ mod tests {
         (live, current, peak)
     }
 
-    fn assert_same_locations(
-        actual: &BTreeMap<Vec<u8>, ValueLocation>,
-        expected: &BTreeMap<Vec<u8>, ValueLocation>,
-    ) {
+    fn assert_same_locations(actual: &LiveIndex, expected: &LiveIndex) {
         assert_eq!(actual.len(), expected.len());
         for (key, location) in expected {
             let Some(found) = actual.get(key) else {
                 panic!("missing key {}", String::from_utf8_lossy(key));
             };
             assert_eq!(found.offset, location.offset);
-            assert_eq!(found.length, location.length);
+            assert_eq!(found.length(), location.length());
             assert_eq!(found.checksum, location.checksum);
         }
     }
@@ -1672,30 +1662,30 @@ mod tests {
     fn reconstruct(
         base: &BTreeMap<Vec<u8>, Option<ValueLocation>>,
         overlay: &BTreeMap<Vec<u8>, Option<ValueLocation>>,
-    ) -> BTreeMap<Vec<u8>, ValueLocation> {
+    ) -> LiveIndex {
         let mut live = BTreeMap::new();
         for (key, state) in base {
             if overlay.contains_key(key) {
                 continue;
             }
             if let Some(location) = state {
-                live.insert(key.clone(), *location);
+                live.insert(LiveKey::from(key.as_slice()), *location);
             }
         }
         for (key, state) in overlay {
             if let Some(location) = state {
-                live.insert(key.clone(), *location);
+                live.insert(LiveKey::from(key.as_slice()), *location);
             }
         }
         live
     }
 
-    fn emitted(session: &mut SpillSession) -> BTreeMap<Vec<u8>, ValueLocation> {
+    fn emitted(session: &mut SpillSession) -> LiveIndex {
         session.prepare_for_emit().unwrap();
         let mut live = BTreeMap::new();
         while let Some((key, state)) = session.next_latest().unwrap() {
             if let Some(location) = state {
-                assert!(live.insert(key, location).is_none());
+                assert!(live.insert(LiveKey::from(key), location).is_none());
             }
         }
         assert!(session.next_latest().unwrap().is_none());
@@ -1857,7 +1847,7 @@ mod tests {
         assert_eq!(session.peak(), 1);
         let found = emitted(&mut session).get(b"a".as_slice()).copied();
         assert_eq!(
-            found.map(|location| (location.offset, location.length, location.checksum)),
+            found.map(|location| (location.offset, location.length(), location.checksum)),
             Some((10, 1, 10))
         );
     }
@@ -2400,7 +2390,7 @@ mod tests {
                     (
                         key.clone(),
                         location.offset,
-                        location.length,
+                        location.length(),
                         location.checksum,
                     )
                 })
@@ -2643,7 +2633,7 @@ mod tests {
             match cursor.find(b"a").unwrap() {
                 Find::Found(Some(location)) => {
                     assert_eq!(
-                        (location.offset, location.length, location.checksum),
+                        (location.offset, location.length(), location.checksum),
                         (100, 1, 100)
                     );
                 }
@@ -2671,7 +2661,7 @@ mod tests {
         match cursor.find(b"b").unwrap() {
             Find::Found(Some(location)) => {
                 assert_eq!(
-                    (location.offset, location.length, location.checksum),
+                    (location.offset, location.length(), location.checksum),
                     (200, 1, 200)
                 );
             }
@@ -2969,7 +2959,7 @@ mod tests {
     }
 
     fn located(state: Option<ValueLocation>) -> Option<(u64, usize, u32)> {
-        state.map(|location| (location.offset, location.length, location.checksum))
+        state.map(|location| (location.offset, location.length(), location.checksum))
     }
 
     fn spill_entry_variants() -> Vec<SpillEntry> {
@@ -3210,7 +3200,7 @@ mod tests {
                 assert_ne!(offset, original.offset);
                 assert!(offset >= crate::witness::LOG_HEADER_SIZE as u64);
                 assert!(usize::try_from(length).unwrap() <= record::MAX_VALUE);
-                assert_eq!(usize::try_from(length).unwrap(), original.length);
+                assert_eq!(usize::try_from(length).unwrap(), original.length());
                 assert_eq!(checksum, original.checksum);
                 assert_eq!(&entry[2..tag_at], key.as_slice());
             }

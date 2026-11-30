@@ -1,12 +1,12 @@
 //! Snapshot verification and bounded replay into an unpublished target.
+
 use super::OnlineCompactionOptions;
-use crate::log::ValueLocation;
+use crate::log::{LiveIndex, LiveKey};
 use crate::store::compact::RestoreSize;
 use crate::store::{Snapshot, Store};
 use crate::{BatchOperation, MAX_ATOMIC_BATCH_BYTES};
 use sha2::Sha256;
 use std::borrow::Cow;
-use std::collections::BTreeMap;
 use std::io;
 
 const MAX_GROUP_RECORDS: usize = 64;
@@ -61,7 +61,7 @@ pub(super) fn verify_initial(
     budget: &mut SourceReadBudget,
 ) -> io::Result<()> {
     budget.charge(end)?;
-    let mut index = BTreeMap::<Vec<u8>, ValueLocation>::new();
+    let mut index = LiveIndex::new();
     let mut bytes = 0_usize;
     let data = snapshot.read_index()?;
     let log = data.log.as_ref().expect("active snapshot retains its log");
@@ -82,7 +82,7 @@ pub(super) fn verify_initial(
                         .ok_or_else(|| {
                             io::Error::other("historical key bytes exceed compaction limit")
                         })?;
-                    index.insert(key.into_owned(), location);
+                    index.insert(LiveKey::from(key), location);
                 }
             }
             None => {
@@ -179,7 +179,7 @@ pub(super) fn copy_snapshot(
             .ok_or_else(copy_size_overflow)?;
         size.payload = size
             .payload
-            .checked_add((key.len() + location.length) as u64)
+            .checked_add((key.len() + location.length()) as u64)
             .ok_or_else(copy_size_overflow)?;
     }
     budget.charge(size.payload - size.keys)?;
@@ -213,7 +213,7 @@ pub(super) fn replay(
         .visit_records_with_digest(start, end, end, digest, |key, location| {
             let value = location
                 .map(|location| {
-                    budget.charge(location.length as u64)?;
+                    budget.charge(location.length() as u64)?;
                     source.log.read(location)
                 })
                 .transpose()?;
@@ -240,7 +240,7 @@ pub(super) fn verify_target(
             .index
             .get(key)
             .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, "compacted key missing"))?;
-        budget.charge(location.length as u64)?;
+        budget.charge(location.length() as u64)?;
         if source.log.read(*location)? != target.log.read(*target_location)? {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,

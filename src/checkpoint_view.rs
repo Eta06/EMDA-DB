@@ -948,7 +948,7 @@ impl CheckpointView {
         record::validate_key(key)?;
         self.location(key)?
             .map(|location| {
-                admit(location.length)?;
+                admit(location.length())?;
                 self.log.read(location)
             })
             .transpose()
@@ -1012,10 +1012,10 @@ impl CheckpointView {
         let mut size = 0_usize;
         let mut read_ahead = crate::log::LogReadAhead::new(&self.log);
         self.visit_entries_with_peek(after, before, |key, location, peek| {
-            let bytes = key.len() + location.length;
+            let bytes = key.len() + location.length();
             if result.len() == limit
                 || size + bytes > MAX_SCAN_BYTES
-                || !admit(key, location.length)
+                || !admit(key, location.length())
             {
                 return Ok(ControlFlow::Break(()));
             }
@@ -1252,7 +1252,7 @@ impl CheckpointViewPointSession<'_> {
         let Some(location) = self.lookup.location(key)? else {
             return Ok(None);
         };
-        admit(location.length)?;
+        admit(location.length())?;
         let value = self.read_ahead.read_with_peek(location, |push| {
             peek_keys(&mut |next_key| {
                 if let Some(next_loc) = self.lookup.location_if_loaded(next_key) {
@@ -1344,14 +1344,7 @@ impl<'a> BlockCursor<'a> {
             ));
         }
         self.offset = end;
-        Ok(Some((
-            key,
-            ValueLocation {
-                offset,
-                length,
-                checksum,
-            },
-        )))
+        Ok(Some((key, ValueLocation::new(offset, length, checksum))))
     }
 }
 

@@ -3,6 +3,8 @@
 //! A single leader appends queued records in order, synchronizes the log, and
 //! publishes their index updates before waking the callers. Grouping is not a
 //! multi-key transaction: a failed or interrupted group has unknown outcomes.
+
+use crate::log::{LiveIndex, LiveKey};
 mod live_keys;
 
 use super::{Inner, Store};
@@ -74,13 +76,13 @@ type SnapshotCopyHook = Arc<dyn Fn(SnapshotCopyPoint) + Send + Sync>;
 pub(super) type SyncHook = Arc<dyn Fn() + Send + Sync>;
 
 fn put_index(
-    index: &mut BTreeMap<Vec<u8>, ValueLocation>,
+    index: &mut LiveIndex,
     key: Vec<u8>,
     location: ValueLocation,
     key_bytes: &mut usize,
 ) -> io::Result<()> {
     let length = key.len();
-    if index.insert(key, location).is_none() {
+    if index.insert(LiveKey::from(key), location).is_none() {
         *key_bytes = key_bytes
             .checked_add(length)
             .ok_or_else(|| io::Error::other("live index key byte count overflow"))?;
@@ -88,11 +90,7 @@ fn put_index(
     Ok(())
 }
 
-fn delete_index(
-    index: &mut BTreeMap<Vec<u8>, ValueLocation>,
-    key: &[u8],
-    key_bytes: &mut usize,
-) -> io::Result<()> {
+fn delete_index(index: &mut LiveIndex, key: &[u8], key_bytes: &mut usize) -> io::Result<()> {
     if index.remove(key).is_some() {
         *key_bytes = key_bytes
             .checked_sub(key.len())
@@ -1029,11 +1027,11 @@ fn prepare_batch_updates(
                 .offset
                 .checked_add(value_start as u64)
                 .ok_or_else(|| record::invalid_data("batch value offset overflow"))?;
-            Some(ValueLocation {
+            Some(ValueLocation::new(
                 offset,
-                length: value.len(),
-                checksum: record::crc32_ieee(value),
-            })
+                value.len(),
+                record::crc32_ieee(value),
+            ))
         } else {
             None
         };

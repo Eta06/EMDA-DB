@@ -1,5 +1,7 @@
 //! Verified, non-overwriting compaction to a separate store.
+
 use super::*;
+use crate::log::LiveIndex;
 use crate::log::PrivateCopyLog;
 use crate::retained_base_v2::index::OverlayValue;
 
@@ -7,11 +9,7 @@ pub(super) const MAX_COPY_RECORDS: usize = 64;
 pub(super) const MAX_COPY_BYTES: usize = 4 * 1024 * 1024;
 const LARGE_RESTORE_BUFFER_BYTES: usize = 1024 * 1024;
 
-fn copy_live_records(
-    source: &Log,
-    index: &BTreeMap<Vec<u8>, ValueLocation>,
-    target: &Log,
-) -> io::Result<()> {
+fn copy_live_records(source: &Log, index: &LiveIndex, target: &Log) -> io::Result<()> {
     let mut copy = GroupedCopy::new(target, None)?;
     for (key, &location) in index {
         copy.put_log_value(key, source, location, |_| {})?;
@@ -151,9 +149,9 @@ impl<'a> GroupedCopy<'a> {
         location: ValueLocation,
         mut observe: impl FnMut(&[u8]),
     ) -> io::Result<()> {
-        let length = record::HEADER_SIZE + key.len() + location.length + record::CHECKSUM_SIZE;
+        let length = record::HEADER_SIZE + key.len() + location.length() + record::CHECKSUM_SIZE;
         if length <= MAX_COPY_BYTES {
-            return self.put(key, location.length, |buffer| {
+            return self.put(key, location.length(), |buffer| {
                 source.read_into(location, buffer)?;
                 observe(buffer);
                 Ok(())
@@ -161,7 +159,7 @@ impl<'a> GroupedCopy<'a> {
         }
         self.put_large(
             key,
-            location.length,
+            location.length(),
             || Ok(()),
             |scratch, append| {
                 source.visit_value_chunks(location, scratch, |chunk| {
@@ -312,7 +310,7 @@ impl Store {
         &self,
         destination: &Path,
         sync_parent: impl FnOnce(&Path) -> io::Result<()>,
-        copy: impl FnOnce(&Log, &BTreeMap<Vec<u8>, ValueLocation>, &Log) -> io::Result<()>,
+        copy: impl FnOnce(&Log, &LiveIndex, &Log) -> io::Result<()>,
     ) -> io::Result<()> {
         self.compact_to_using_tracked(destination, sync_parent, copy, None, None)
     }
@@ -321,7 +319,7 @@ impl Store {
         &self,
         destination: &Path,
         sync_parent: impl FnOnce(&Path) -> io::Result<()>,
-        copy: impl FnOnce(&Log, &BTreeMap<Vec<u8>, ValueLocation>, &Log) -> io::Result<()>,
+        copy: impl FnOnce(&Log, &LiveIndex, &Log) -> io::Result<()>,
         tracker: Option<&crate::publication_outcome::Tracker>,
         verification_limits: Option<crate::log::PeakVerificationLimits>,
     ) -> io::Result<()> {

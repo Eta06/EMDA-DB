@@ -308,7 +308,7 @@ impl Store {
                             let (source_key, location) = prefix_rows.next().ok_or_else(|| {
                                 crate::record::invalid_data("candidate prefix count mismatch")
                             })?;
-                            if key != source_key || value.length != location.length {
+                            if key != source_key.as_ref() || value.length != location.length() {
                                 return Err(crate::record::invalid_data(
                                     "candidate prefix index mismatch",
                                 ));
@@ -379,7 +379,7 @@ impl Store {
                 let (live_key, location) = live_rows
                     .next()
                     .ok_or_else(|| crate::record::invalid_data("replay count mismatch"))?;
-                if key != live_key || value.length != location.length {
+                if key != live_key.as_ref() || value.length != location.length() {
                     return Err(crate::record::invalid_data("replay index mismatch"));
                 }
                 let digest = hash_log_range(
@@ -567,7 +567,7 @@ impl Store {
         let mut key_bytes = 0u64;
         for (key, location) in inner.index.iter() {
             crate::record::validate_key(key)?;
-            if location.length > crate::record::MAX_VALUE {
+            if location.length() > crate::record::MAX_VALUE {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidInput,
                     "value too large",
@@ -577,7 +577,7 @@ impl Store {
                 .checked_add(key.len() as u64)
                 .ok_or_else(|| io::Error::other("key bytes overflow"))?;
             let end = encoded
-                .checked_add(encoded_entry_bytes(key, location.length))
+                .checked_add(encoded_entry_bytes(key, location.length()))
                 .ok_or_else(|| io::Error::other("output overflow"))?;
             if let Some(layout) = &mut layout {
                 layout.admit(encoded, end, key.len())?;
@@ -620,14 +620,14 @@ impl Store {
         for (key, location) in inner.index.iter() {
             let mut lengths = [0u8; 8];
             lengths[..4].copy_from_slice(&(key.len() as u32).to_le_bytes());
-            lengths[4..].copy_from_slice(&(location.length as u32).to_le_bytes());
+            lengths[4..].copy_from_slice(&(location.length() as u32).to_le_bytes());
             file.write_all(&lengths)?;
             hash.update(lengths);
             file.write_all(key)?;
             hash.update(key);
             let mut crc = crc32fast::Hasher::new();
             let mut offset = location.offset;
-            let mut remaining = location.length;
+            let mut remaining = location.length();
             while remaining > 0 {
                 let n = remaining.min(buffer.len());
                 hook("value_read")?;

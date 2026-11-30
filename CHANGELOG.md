@@ -11,6 +11,8 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 ### Changed
 
+- Store short live-index keys inline and use smaller in-memory value
+  locations for Store and checkpoint overlays. [Performance and verification](benchmarks/results/2026-11-30-kv-packed-current/README.md)
 - Wake the preallocated log's group leader when the expected small writes
   arrive. See the [matched benchmark and repeat controls](benchmarks/results/2026-11-29-preallocated-ready-wake/README.md).
 - Collect small concurrent single-key writes into fewer synchronization

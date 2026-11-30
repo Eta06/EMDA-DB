@@ -1,5 +1,7 @@
 //! Optimistic, serializable point transactions over a bounded index snapshot.
+
 use super::*;
+use crate::log::{LiveIndex, LiveKey};
 use crate::record::batch::{
     BatchLayout, BatchOperation, MAX_ATOMIC_BATCH_BYTES, MAX_ATOMIC_BATCH_OPERATIONS,
 };
@@ -224,7 +226,7 @@ impl Transaction<'_> {
             .get(key)
             .copied()
             .map(|location| {
-                admit(location.length)?;
+                admit(location.length())?;
                 snapshot
                     .log
                     .as_ref()
@@ -344,11 +346,11 @@ impl Transaction<'_> {
                     let Some((key, location)) = base.next() else {
                         break;
                     };
-                    let size = key.len() + location.length;
+                    let size = key.len() + location.length();
                     if bytes + size > MAX_SCAN_BYTES {
                         break;
                     }
-                    if !admit(key, location.length) {
+                    if !admit(key, location.length()) {
                         break;
                     }
                     let remaining = limit - count - 1;
@@ -378,15 +380,17 @@ impl Transaction<'_> {
                     (None, None) => break,
                     (Some(_), None) => std::cmp::Ordering::Less,
                     (None, Some(_)) => std::cmp::Ordering::Greater,
-                    (Some((base_key, _)), Some((pending_key, _))) => base_key.cmp(pending_key),
+                    (Some((base_key, _)), Some((pending_key, _))) => {
+                        base_key.as_ref().cmp(pending_key.as_slice())
+                    }
                 };
                 if choice == std::cmp::Ordering::Less {
                     let (key, location) = base.next().expect("peeked base entry");
-                    let size = key.len() + location.length;
+                    let size = key.len() + location.length();
                     if bytes + size > MAX_SCAN_BYTES {
                         break;
                     }
-                    if !admit(key, location.length) {
+                    if !admit(key, location.length()) {
                         break;
                     }
                     let remaining = limit - count - 1;
@@ -477,16 +481,18 @@ impl Transaction<'_> {
                 (None, None) => break,
                 (Some(_), None) => std::cmp::Ordering::Less,
                 (None, Some(_)) => std::cmp::Ordering::Greater,
-                (Some((base_key, _)), Some((pending_key, _))) => base_key.cmp(pending_key),
+                (Some((base_key, _)), Some((pending_key, _))) => {
+                    base_key.as_ref().cmp(pending_key.as_slice())
+                }
             };
             let live_key = if choice == std::cmp::Ordering::Less {
-                Some(base.next().expect("peeked base entry").0)
+                Some(base.next().expect("peeked base entry").0.as_ref())
             } else {
                 if choice == std::cmp::Ordering::Equal {
                     base.next();
                 }
                 let (key, value) = pending.next().expect("peeked staged entry");
-                value.as_ref().map(|_| key)
+                value.as_ref().map(|_| key.as_slice())
             };
             if let Some(key) = live_key {
                 if count == max || !admit(key) {
@@ -528,7 +534,7 @@ impl Transaction<'_> {
         let Some(&location) = snapshot.index.get(key) else {
             return Ok(None);
         };
-        admit(location.length)?;
+        admit(location.length())?;
         let log = snapshot
             .log
             .as_ref()
@@ -660,34 +666,34 @@ fn read_location_borrowed<R>(
     location: ValueLocation,
     visit: impl FnOnce(&[u8]) -> io::Result<R>,
 ) -> io::Result<R> {
-    if location.length == 0 {
+    if location.length() == 0 {
         log.read_into(location, &mut [])?;
         return visit(&[]);
     }
-    if location.length <= POINT_SCRATCH_MAX_BYTES {
+    if location.length() <= POINT_SCRATCH_MAX_BYTES {
         let acquired = POINT_READ_SCRATCH
             .try_with(|slot| {
                 let mut guard = slot.try_borrow_mut().ok()?;
                 match std::mem::replace(&mut *guard, PointScratchSlot::InUse) {
                     PointScratchSlot::Idle(buf) => Some(buf),
-                    PointScratchSlot::Uninit => Some(vec![0_u8; location.length.max(512)]),
+                    PointScratchSlot::Uninit => Some(vec![0_u8; location.length().max(512)]),
                     PointScratchSlot::InUse => None,
                 }
             })
             .ok()
             .flatten();
         if let Some(mut buf) = acquired {
-            if buf.len() < location.length {
-                buf.resize(location.length, 0);
+            if buf.len() < location.length() {
+                buf.resize(location.length(), 0);
             }
             let mut guard = PointScratchGuard(buf);
-            log.read_into(location, &mut guard.0[..location.length])?;
-            return visit(&guard.0[..location.length]);
+            log.read_into(location, &mut guard.0[..location.length()])?;
+            return visit(&guard.0[..location.length()]);
         }
-        if location.length <= 128 {
+        if location.length() <= 128 {
             let mut stack_buf = [0_u8; 128];
-            log.read_into(location, &mut stack_buf[..location.length])?;
-            return visit(&stack_buf[..location.length]);
+            log.read_into(location, &mut stack_buf[..location.length()])?;
+            return visit(&stack_buf[..location.length()]);
         }
     }
     let bytes = log.read(location)?;
@@ -696,7 +702,7 @@ fn read_location_borrowed<R>(
 
 pub(crate) struct OrdinaryPointSession<'a> {
     tx: &'a Transaction<'a>,
-    snapshot_index: &'a BTreeMap<Vec<u8>, ValueLocation>,
+    snapshot_index: &'a LiveIndex,
     deadline: Option<Instant>,
     log: &'a crate::log::Log,
     read_ahead: crate::log::LogReadAhead<'a>,
@@ -704,26 +710,25 @@ pub(crate) struct OrdinaryPointSession<'a> {
     used_read_ahead: bool,
     used_unique_read_ahead: bool,
     read_set: Option<std::sync::MutexGuard<'a, super::read_set::ReadSet>>,
-    cursor:
-        Option<std::iter::Peekable<std::collections::btree_map::Range<'a, Vec<u8>, ValueLocation>>>,
+    cursor: Option<OrdinaryCursor<'a>>,
     peek_buf: Vec<u8>,
     peek_entries: Vec<(usize, usize, Option<ValueLocation>)>,
     peek_head: usize,
 }
 
 type OrdinaryCursor<'a> =
-    std::iter::Peekable<std::collections::btree_map::Range<'a, Vec<u8>, ValueLocation>>;
+    std::iter::Peekable<std::collections::btree_map::Range<'a, LiveKey, ValueLocation>>;
 
 #[inline]
 fn lookup_with_cursor<'a>(
-    index: &'a BTreeMap<Vec<u8>, ValueLocation>,
+    index: &'a LiveIndex,
     cursor: &mut Option<OrdinaryCursor<'a>>,
     key: &[u8],
 ) -> (Option<ValueLocation>, bool) {
     if let Some(iter) = cursor.as_mut() {
         for _ in 0..4 {
             match iter.peek() {
-                Some(&(cur_key, &loc)) => match cur_key.as_slice().cmp(key) {
+                Some(&(cur_key, &loc)) => match cur_key.as_ref().cmp(key) {
                     std::cmp::Ordering::Equal => {
                         let _ = iter.next();
                         return (Some(loc), true);
@@ -741,7 +746,7 @@ fn lookup_with_cursor<'a>(
         .range::<[u8], _>((std::ops::Bound::Included(key), Unbounded))
         .peekable();
     let found = match iter.peek() {
-        Some(&(cur_key, &loc)) if cur_key.as_slice() == key => {
+        Some(&(cur_key, &loc)) if cur_key.as_ref() == key => {
             let _ = iter.next();
             Some(loc)
         }
@@ -754,7 +759,7 @@ fn lookup_with_cursor<'a>(
 #[allow(clippy::too_many_arguments, clippy::type_complexity)]
 fn visit_ordinary_sub_read(
     tx: &Transaction<'_>,
-    snapshot_index: &BTreeMap<Vec<u8>, ValueLocation>,
+    snapshot_index: &LiveIndex,
     deadline: Option<Instant>,
     log: &crate::log::Log,
     read_ahead: &mut crate::log::LogReadAhead<'_>,
@@ -790,8 +795,8 @@ fn visit_ordinary_sub_read(
     let Some(&location) = snapshot_index.get(key) else {
         return Ok(false);
     };
-    admit(location.length)?;
-    if !has_upcoming && !*used_read_ahead && location.length <= POINT_SCRATCH_MAX_BYTES {
+    admit(location.length())?;
+    if !has_upcoming && !*used_read_ahead && location.length() <= POINT_SCRATCH_MAX_BYTES {
         read_location_borrowed(log, location, visit)?;
         return Ok(true);
     }
@@ -842,7 +847,7 @@ impl OrdinaryPointSession<'_> {
         let Some(&location) = self.snapshot_index.get(key) else {
             return Ok(None);
         };
-        admit(location.length)?;
+        admit(location.length())?;
         let value = self.read_ahead.read_with_peek(location, |push| {
             peek_keys(&mut |next_key| {
                 if self.tx.staged.contains_key(next_key) {
@@ -950,8 +955,8 @@ impl OrdinaryPointSession<'_> {
         let Some(location) = location else {
             return Ok(None);
         };
-        admit(location.length)?;
-        if !has_upcoming && !*used_read_ahead && location.length <= POINT_SCRATCH_MAX_BYTES {
+        admit(location.length())?;
+        if !has_upcoming && !*used_read_ahead && location.length() <= POINT_SCRATCH_MAX_BYTES {
             let mut sub_read =
                 |sub_key: &[u8],
                  sub_upcoming: bool,

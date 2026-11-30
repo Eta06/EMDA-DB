@@ -1,9 +1,10 @@
 //! Preallocated log and independently synchronized commit boundary.
-use super::{Log, LogIo, PREALLOCATED_BOUNDARY, PREALLOCATED_RECORDS, ValueLocation, entry_exists};
+
+use super::{Log, LogIo, PREALLOCATED_BOUNDARY, PREALLOCATED_RECORDS, entry_exists};
 use crate::StoreRecoveryLimits;
+use crate::log::LiveIndex;
 use crate::witness::{self, LOG_HEADER_SIZE, WITNESS_SIZE, Witness, WitnessIo};
 use crate::{metadata_witness, record};
-use std::collections::BTreeMap;
 use std::fs::{File, OpenOptions};
 use std::io::{self, IoSlice};
 use std::os::unix::fs::{FileExt, MetadataExt};
@@ -238,7 +239,7 @@ impl Log {
         initialize: bool,
         initial_bytes: u64,
         max_bytes: u64,
-    ) -> io::Result<(Log, BTreeMap<Vec<u8>, ValueLocation>)> {
+    ) -> io::Result<(Log, LiveIndex)> {
         if entry_exists(&directory.join("records.log"))? {
             return Err(io::Error::new(
                 io::ErrorKind::Unsupported,

@@ -98,14 +98,14 @@ fn copy_live(
     let mut count = 0_u64;
     let mut hash = Sha256::new();
     view.visit_entries(None, None, |key, location| {
-        options.charge_source_reads(location.length as u64)?;
-        reads.charge(location.length as u64)?;
+        options.charge_source_reads(location.length() as u64)?;
+        reads.charge(location.length() as u64)?;
         options.charge_target_log(
-            (record::HEADER_SIZE + key.len() + location.length + record::CHECKSUM_SIZE) as u64,
+            (record::HEADER_SIZE + key.len() + location.length() + record::CHECKSUM_SIZE) as u64,
         )?;
         let mut value = Sha256::new();
         copy.put_log_value(key, source, location, |chunk| value.update(chunk))?;
-        hash_entry(&mut hash, key, location.length, value.finalize().into());
+        hash_entry(&mut hash, key, location.length(), value.finalize().into());
         count = count
             .checked_add(1)
             .ok_or_else(|| io::Error::other("compacted key count overflow"))?;

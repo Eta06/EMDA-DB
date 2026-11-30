@@ -211,10 +211,12 @@ impl CheckpointStore {
         // but leaves their combined log length and every value offset intact.
         let record_start = next_log - length as u64;
         let mut updates = Vec::new();
-        let put_location = |offset: usize, value: &[u8]| ValueLocation {
-            offset: record_start + offset as u64,
-            length: value.len(),
-            checksum: crc32fast::hash(value),
+        let put_location = |offset: usize, value: &[u8]| {
+            ValueLocation::new(
+                record_start + offset as u64,
+                value.len(),
+                crc32fast::hash(value),
+            )
         };
         let (encoded, location) = match mutation {
             Mutation::Single(operation, key, value) => {

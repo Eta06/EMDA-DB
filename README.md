@@ -378,15 +378,15 @@ cut the 4,096,000-key Atlas preallocated peak from 646 to 345 MiB
 and raised batch throughput 2.8%. On Pi 5, peak RAM fell from
 671 to 358 MiB and batch throughput fell 5.1%.
 
-A [packed short-key candidate](benchmarks/results/2026-11-30-kv-packed-current/README.md)
-on the current engine reached 834,481 keys/s and 349 MiB at
+The [packed short-key index](benchmarks/results/2026-11-30-kv-packed-current/README.md)
+adopted on the development branch reached 834,481 keys/s and 349 MiB at
 4,096,000 keys on Atlas. On Pi it reached 779,638 keys/s and
 372 MiB, versus 661,771 keys/s and 693 MiB for the control.
 Atlas's sequential-key three-client write median rose. With 4,096,000
 permuted keys on Atlas, throughput rose 59.9% with 8-byte keys
 and 9.5% with mixed 8- and 16-byte keys. Peak RAM fell 45.2%
 and 37.5%, respectively.
-In the Pi single-key match, the candidate led every paired
+In the Pi single-key match, the packed build led every paired
 completion. SQLite led the paired write median by 7.08 µs
 at three clients and 84.91 µs at sixteen.
 

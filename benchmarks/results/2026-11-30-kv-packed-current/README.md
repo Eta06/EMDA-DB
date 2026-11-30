@@ -79,7 +79,6 @@ verification fell from 4.535 to 4.006 s. Against current
 EMDA it led all three paired write p50, p99, completion,
 CPU and RSS measurements. It led every competitor completion
 and p99 comparison. SQLite led every paired batch median.
-The candidate is an experimental build.
 
 | Clients | Engine | Write p50 / p95 / p99 (ms) | Window (s) | Keys/s | CPU (s) | Peak RSS (MiB) | Redis server CPU (s) / RSS (MiB) |
 | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -213,3 +212,15 @@ verification. Redis server CPU covers the write interval.
 [Verified single-key measurements](pi-mixed-summary.json) ·
 [Paired differences versus current EMDA](pi-mixed-paired.json) ·
 [Exact cases, prefix chain and retry logs](raw-pi-mixed.tar.gz).
+
+## Engine adoption
+
+The packed index is used by default for live Store and checkpoint
+overlays on the development branch. It changes the in-memory keys
+and value locations. The persisted encoding and sync gates are
+unchanged. The Linux x86-64 default suite passed 1,925 tests with
+one ignored. Rust 1.85 on macOS passed the library check and both
+packed-key ordering tests. The production patch scopes the
+relative key-size assertion to 64-bit targets.
+
+[Default-suite and macOS logs](raw-adoption-tests.tar.gz).

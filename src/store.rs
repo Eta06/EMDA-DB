@@ -1,5 +1,7 @@
 //! Public store operations, in-process coordination, and exclusive ownership.
 
+use crate::log::LiveIndex;
+
 use crate::log::{
     GenerationId, INLINE_VALUE_COMPARE_BYTES, Log, StoreRecoveryLimits, ValueLocation,
 };
@@ -67,7 +69,7 @@ struct Inner {
     // Published with the index; snapshots retain this exact log.
     log: Option<Arc<Log>>,
     log_generation: Option<GenerationId>,
-    index: Arc<BTreeMap<Vec<u8>, ValueLocation>>,
+    index: Arc<LiveIndex>,
     index_key_bytes: usize,
     generation: u64,
 }
@@ -504,14 +506,14 @@ impl Store {
 
     fn open_using(
         path: &Path,
-        open_log: impl FnOnce(&Path, bool) -> io::Result<(Log, BTreeMap<Vec<u8>, ValueLocation>)>,
+        open_log: impl FnOnce(&Path, bool) -> io::Result<(Log, LiveIndex)>,
     ) -> io::Result<Self> {
         Self::open_using_with_hook(path, open_log, || Ok(()))
     }
 
     fn open_using_with_hook(
         path: &Path,
-        open_log: impl FnOnce(&Path, bool) -> io::Result<(Log, BTreeMap<Vec<u8>, ValueLocation>)>,
+        open_log: impl FnOnce(&Path, bool) -> io::Result<(Log, LiveIndex)>,
         after_lock_open: impl FnOnce() -> io::Result<()>,
     ) -> io::Result<Self> {
         directory::create_and_sync(path)?;
@@ -628,7 +630,7 @@ impl Store {
         let mut locations = Vec::with_capacity(keys.len());
         for key in keys {
             let location = inner.index.get(*key).copied();
-            size += key.len() + location.map_or(0, |entry| entry.length);
+            size += key.len() + location.map_or(0, |entry| entry.length());
             if size > MAX_SCAN_BYTES {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidInput,
@@ -679,12 +681,12 @@ impl Store {
         let mut locations = Vec::new();
         let mut bytes = 0_usize;
         for (key, &location) in inner.index.range::<[u8], _>(bounds).take(limit) {
-            let size = key.len() + location.length;
+            let size = key.len() + location.length();
             if bytes + size > MAX_SCAN_BYTES {
                 break;
             }
             bytes += size;
-            locations.push((key.clone(), location));
+            locations.push((key.to_vec(), location));
         }
         let log = Arc::clone(inner.log.as_ref().expect("published log missing"));
         drop(inner);
@@ -763,7 +765,7 @@ impl Store {
             .map_err(|_| io::Error::other("write barrier poisoned"))?;
         let (log, location) = self.current_value(key)?;
         let (writer, matches) =
-            if location.is_some_and(|location| location.length > INLINE_VALUE_COMPARE_BYTES) {
+            if location.is_some_and(|location| location.length() > INLINE_VALUE_COMPARE_BYTES) {
                 // The captured log location is immutable while this store is
                 // borrowed. Let writes proceed during the streamed checksum,
                 // then establish which value is current under the barrier.
@@ -1056,7 +1058,7 @@ impl Store {
         &self,
         destination: &Path,
         max_scan_bytes: Option<u64>,
-        create: impl FnOnce(&Log, &BTreeMap<Vec<u8>, ValueLocation>, &Path) -> io::Result<[u8; 32]>,
+        create: impl FnOnce(&Log, &LiveIndex, &Path) -> io::Result<[u8; 32]>,
     ) -> io::Result<[u8; 32]> {
         self.log.require_plaintext_source()?;
         self.checkpoint_with_writer(destination, max_scan_bytes, create)
@@ -1081,7 +1083,7 @@ impl Store {
         &self,
         destination: &Path,
         max_scan_bytes: Option<u64>,
-        create: impl FnOnce(&Log, &BTreeMap<Vec<u8>, ValueLocation>, &Path) -> io::Result<[u8; 32]>,
+        create: impl FnOnce(&Log, &LiveIndex, &Path) -> io::Result<[u8; 32]>,
     ) -> io::Result<[u8; 32]> {
         let _writer = self
             .writes

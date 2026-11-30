@@ -368,7 +368,7 @@ impl RecoveredCheckpointView {
         record::validate_key(key)?;
         self.location(key)?
             .map(|location| {
-                admit(location.length)?;
+                admit(location.length())?;
                 self.base.log.read(location)
             })
             .transpose()
@@ -393,7 +393,7 @@ impl RecoveredCheckpointView {
                 None => lookup.location(key)?,
             };
             size = size
-                .checked_add(key.len() + location.map_or(0, |entry| entry.length))
+                .checked_add(key.len() + location.map_or(0, |entry| entry.length()))
                 .filter(|bytes| *bytes <= MAX_SCAN_BYTES)
                 .ok_or_else(|| {
                     io::Error::new(io::ErrorKind::InvalidInput, "bulk read exceeds 32 MiB")
@@ -438,10 +438,10 @@ impl RecoveredCheckpointView {
         let mut bytes = 0_usize;
         let mut read_ahead = crate::log::LogReadAhead::new(&self.base.log);
         self.visit_entries_with_peek(after, before, |key, location, peek| {
-            let size = key.len() + location.length;
+            let size = key.len() + location.length();
             if result.len() == limit
                 || bytes + size > MAX_SCAN_BYTES
-                || !admit(key, location.length)
+                || !admit(key, location.length())
             {
                 return Ok(ControlFlow::Break(()));
             }
