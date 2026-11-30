@@ -439,6 +439,11 @@ paired write p50 by 3.56 µs at three clients and 5.85 µs at sixteen
 against the shipped setting. SQLite led all paired write medians.
 The shorter deadline raised pooled three-client p99.
 
+An [equal CPU-budget Pi comparison](../benchmarks/results/2026-11-30-kv-pi-core-budget/README.md)
+verified 532,000 pairs. Four CPUs reduced the paired sixteen-client
+EMDA write median by 23.50 µs compared with two CPUs. At four CPUs
+SQLite's paired median lead was 84.78 µs.
+
 A [direct-marker file trial](../benchmarks/results/2026-11-30-kv-direct-marker-atlas/README.md)
 kept the log buffered. The aligned direct marker write raised
 the paired sixteen-record median by 81.98 µs against an equal

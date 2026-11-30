@@ -1,0 +1,407 @@
+{
+  "binary_sha256": {
+    "emda": "0bf13e559cdbabed7b0e5c5ac1c4774affbd3d503ddffe30136b934817aa1049",
+    "sqlite": "29d2708183db363820171fcce48d0ecf6594ae5b236237487d40efafb44e68d7"
+  },
+  "kernel": "6.12.47+rpt-rpi-2712",
+  "resumed_from_sha256": "3da943092fb1de628e191b3acfede35fa5767bd8be33a597065df3858df68830",
+  "summary": [
+    {
+      "workload": "mixed",
+      "clients": 3,
+      "variant": "emda-2",
+      "write_p50_p95_p99_us": [
+        489.147,
+        534.795,
+        824.627
+      ],
+      "read_p50_p95_p99_us": [
+        1.407,
+        2.796,
+        4.278
+      ],
+      "write_p999_p9999_us": [
+        4120.546,
+        4946.635
+      ],
+      "read_p999_p9999_us": [
+        14.314,
+        60.518
+      ],
+      "median_wall_ms": 507.960626,
+      "median_entries_per_second": 5905.969570169008,
+      "median_cpu_seconds": 0.06754199999999999,
+      "median_peak_rss_kib": 3968,
+      "median_server_cpu_seconds": null,
+      "median_server_peak_rss_kib": null
+    },
+    {
+      "workload": "mixed",
+      "clients": 3,
+      "variant": "sqlite-2",
+      "write_p50_p95_p99_us": [
+        472.425,
+        1197.052,
+        1504.718
+      ],
+      "read_p50_p95_p99_us": [
+        4.555,
+        9.055,
+        13.334
+      ],
+      "write_p999_p9999_us": [
+        5222.672,
+        1731118.715
+      ],
+      "read_p999_p9999_us": [
+        19.982,
+        33.185
+      ],
+      "median_wall_ms": 2276.429084,
+      "median_entries_per_second": 1317.8534842511262,
+      "median_cpu_seconds": 0.11063500000000001,
+      "median_peak_rss_kib": 5184,
+      "median_server_cpu_seconds": null,
+      "median_server_peak_rss_kib": null
+    },
+    {
+      "workload": "mixed",
+      "clients": 3,
+      "variant": "emda-4",
+      "write_p50_p95_p99_us": [
+        482.462,
+        507.498,
+        582.462
+      ],
+      "read_p50_p95_p99_us": [
+        1.444,
+        2.611,
+        3.111
+      ],
+      "write_p999_p9999_us": [
+        3105.011,
+        4162.008
+      ],
+      "read_p999_p9999_us": [
+        5.185,
+        13.76
+      ],
+      "median_wall_ms": 496.78645,
+      "median_entries_per_second": 6038.812048919611,
+      "median_cpu_seconds": 0.069213,
+      "median_peak_rss_kib": 3984,
+      "median_server_cpu_seconds": null,
+      "median_server_peak_rss_kib": null
+    },
+    {
+      "workload": "mixed",
+      "clients": 3,
+      "variant": "sqlite-4",
+      "write_p50_p95_p99_us": [
+        467.888,
+        1188.331,
+        1466.682
+      ],
+      "read_p50_p95_p99_us": [
+        4.445,
+        7.593,
+        11.352
+      ],
+      "write_p999_p9999_us": [
+        4864.932,
+        1631406.759
+      ],
+      "read_p999_p9999_us": [
+        20.519,
+        40.148
+      ],
+      "median_wall_ms": 2204.009281,
+      "median_entries_per_second": 1361.155792701038,
+      "median_cpu_seconds": 0.107122,
+      "median_peak_rss_kib": 5184,
+      "median_server_cpu_seconds": null,
+      "median_server_peak_rss_kib": null
+    },
+    {
+      "workload": "mixed",
+      "clients": 16,
+      "variant": "emda-2",
+      "write_p50_p95_p99_us": [
+        579.72,
+        1987.254,
+        2405.105
+      ],
+      "read_p50_p95_p99_us": [
+        1.389,
+        4.945,
+        35.074
+      ],
+      "write_p999_p9999_us": [
+        33510.028,
+        33807.471
+      ],
+      "read_p999_p9999_us": [
+        66.852,
+        158.24
+      ],
+      "median_wall_ms": 633.060982,
+      "median_entries_per_second": 25274.02644442238,
+      "median_cpu_seconds": 0.218976,
+      "median_peak_rss_kib": 9328,
+      "median_server_cpu_seconds": null,
+      "median_server_peak_rss_kib": null
+    },
+    {
+      "workload": "mixed",
+      "clients": 16,
+      "variant": "sqlite-2",
+      "write_p50_p95_p99_us": [
+        461.388,
+        1126.608,
+        1284.904
+      ],
+      "read_p50_p95_p99_us": [
+        4.334,
+        7.537,
+        10.944
+      ],
+      "write_p999_p9999_us": [
+        1930327.794,
+        8135739.047
+      ],
+      "read_p999_p9999_us": [
+        19.334,
+        60.685
+      ],
+      "median_wall_ms": 10030.187055,
+      "median_entries_per_second": 1595.1846074519694,
+      "median_cpu_seconds": 0.533446,
+      "median_peak_rss_kib": 10384,
+      "median_server_cpu_seconds": null,
+      "median_server_peak_rss_kib": null
+    },
+    {
+      "workload": "mixed",
+      "clients": 16,
+      "variant": "emda-4",
+      "write_p50_p95_p99_us": [
+        551.572,
+        1888.662,
+        2902.27
+      ],
+      "read_p50_p95_p99_us": [
+        1.537,
+        11.222,
+        28.111
+      ],
+      "write_p999_p9999_us": [
+        33640.472,
+        33738.028
+      ],
+      "read_p999_p9999_us": [
+        49.907,
+        211.203
+      ],
+      "median_wall_ms": 591.995571,
+      "median_entries_per_second": 27027.229229051107,
+      "median_cpu_seconds": 0.23463199999999998,
+      "median_peak_rss_kib": 9312,
+      "median_server_cpu_seconds": null,
+      "median_server_peak_rss_kib": null
+    },
+    {
+      "workload": "mixed",
+      "clients": 16,
+      "variant": "sqlite-4",
+      "write_p50_p95_p99_us": [
+        464.147,
+        1758.792,
+        3693.62
+      ],
+      "read_p50_p95_p99_us": [
+        4.5,
+        7.908,
+        12.093
+      ],
+      "write_p999_p9999_us": [
+        2431655.994,
+        8641017.223
+      ],
+      "read_p999_p9999_us": [
+        20.222,
+        36.26
+      ],
+      "median_wall_ms": 10045.998561,
+      "median_entries_per_second": 1592.6739291118638,
+      "median_cpu_seconds": 0.5580419999999999,
+      "median_peak_rss_kib": 9536,
+      "median_server_cpu_seconds": null,
+      "median_server_peak_rss_kib": null
+    }
+  ],
+  "case_count": 56,
+  "verified_exact": 532000,
+  "raw_sha256": "49caea407f64172fa3ec30fb5488d25b410f08518a714056180fde0a13185da0",
+  "comparisons": [
+    {
+      "clients": 3,
+      "candidate": "emda-2",
+      "reference": "sqlite-2",
+      "rounds": 7,
+      "paired": {
+        "p50": {
+          "wins": 2,
+          "median_delta_ns": 21444
+        },
+        "p99": {
+          "wins": 7,
+          "median_delta_ns": -670498
+        },
+        "wall": {
+          "wins": 7,
+          "median_delta_ns": -1728017614
+        }
+      }
+    },
+    {
+      "clients": 3,
+      "candidate": "emda-4",
+      "reference": "sqlite-4",
+      "rounds": 7,
+      "paired": {
+        "p50": {
+          "wins": 2,
+          "median_delta_ns": 10869
+        },
+        "p99": {
+          "wins": 7,
+          "median_delta_ns": -884183
+        },
+        "wall": {
+          "wins": 7,
+          "median_delta_ns": -1709081382
+        }
+      }
+    },
+    {
+      "clients": 3,
+      "candidate": "emda-4",
+      "reference": "emda-2",
+      "rounds": 7,
+      "paired": {
+        "p50": {
+          "wins": 5,
+          "median_delta_ns": -3927
+        },
+        "p99": {
+          "wins": 4,
+          "median_delta_ns": -12240
+        },
+        "wall": {
+          "wins": 6,
+          "median_delta_ns": -13199171
+        }
+      }
+    },
+    {
+      "clients": 3,
+      "candidate": "sqlite-4",
+      "reference": "sqlite-2",
+      "rounds": 7,
+      "paired": {
+        "p50": {
+          "wins": 3,
+          "median_delta_ns": 1333
+        },
+        "p99": {
+          "wins": 5,
+          "median_delta_ns": -86277
+        },
+        "wall": {
+          "wins": 6,
+          "median_delta_ns": -58840576
+        }
+      }
+    },
+    {
+      "clients": 16,
+      "candidate": "emda-2",
+      "reference": "sqlite-2",
+      "rounds": 7,
+      "paired": {
+        "p50": {
+          "wins": 0,
+          "median_delta_ns": 119259
+        },
+        "p99": {
+          "wins": 4,
+          "median_delta_ns": -123629
+        },
+        "wall": {
+          "wins": 7,
+          "median_delta_ns": -9459429579
+        }
+      }
+    },
+    {
+      "clients": 16,
+      "candidate": "emda-4",
+      "reference": "sqlite-4",
+      "rounds": 7,
+      "paired": {
+        "p50": {
+          "wins": 0,
+          "median_delta_ns": 84777
+        },
+        "p99": {
+          "wins": 3,
+          "median_delta_ns": 35925
+        },
+        "wall": {
+          "wins": 7,
+          "median_delta_ns": -9460568546
+        }
+      }
+    },
+    {
+      "clients": 16,
+      "candidate": "emda-4",
+      "reference": "emda-2",
+      "rounds": 7,
+      "paired": {
+        "p50": {
+          "wins": 6,
+          "median_delta_ns": -23500
+        },
+        "p99": {
+          "wins": 3,
+          "median_delta_ns": 244684
+        },
+        "wall": {
+          "wins": 6,
+          "median_delta_ns": -20003858
+        }
+      }
+    },
+    {
+      "clients": 16,
+      "candidate": "sqlite-4",
+      "reference": "sqlite-2",
+      "rounds": 7,
+      "paired": {
+        "p50": {
+          "wins": 1,
+          "median_delta_ns": 3537
+        },
+        "p99": {
+          "wins": 4,
+          "median_delta_ns": -15074
+        },
+        "wall": {
+          "wins": 4,
+          "median_delta_ns": -10389323
+        }
+      }
+    }
+  ]
+}
