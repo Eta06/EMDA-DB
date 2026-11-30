@@ -378,6 +378,10 @@ cut the 4,096,000-key Atlas preallocated peak from 646 to 345 MiB
 and raised batch throughput 2.8%. The sixteen-client mixed workload
 took 2.5% longer.
 
+In an [8,192,000-key RyzenServer match](benchmarks/results/2026-11-30-kv-ryzen-matched-scale/README.md)
+the current engine reached 1.03 million keys/s and led all paired
+batch completion and p99 measurements. SQLite led the batch median.
+
 The [full performance record](docs/PERFORMANCE.md) includes the benchmark
 index, historical comparisons, and additional write, recovery, and
 replication measurements. MySQL and MariaDB are still unmeasured.
