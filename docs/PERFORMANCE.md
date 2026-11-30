@@ -343,6 +343,11 @@ sixteen-client write p99 and completion in every paired round
 for all three caps. The regular collection policy stayed ahead
 of the caps.
 
+A [three-client short-wait trial](../benchmarks/results/2026-11-30-kv-inline-short-wait/README.md)
+tested two, five and ten microseconds of bounded readiness
+checking before the normal condition wait. It found higher
+CPU usage and no clear advantage over the regular collector.
+
 A [combined admission trial](../benchmarks/results/2026-11-30-kv-inline-admission/README.md)
 removed one queue-lock transition for small writes. It reduced
 pooled sixteen-client write p99 and won that metric in five of

@@ -1,0 +1,575 @@
+{
+  "summary": [
+    {
+      "workload": "mixed",
+      "clients": 3,
+      "variant": "inline",
+      "write_p50_p95_p99_us": [
+        463.314,
+        497.221,
+        524.221
+      ],
+      "read_p50_p95_p99_us": [
+        1.351,
+        2.074,
+        3.685
+      ],
+      "median_wall_ms": 474.051974,
+      "median_entries_per_second": 6328.420014131193,
+      "median_cpu_seconds": 0.051023,
+      "median_peak_rss_kib": 3552,
+      "median_server_cpu_seconds": null,
+      "median_server_peak_rss_kib": null
+    },
+    {
+      "workload": "mixed",
+      "clients": 3,
+      "variant": "spin2",
+      "write_p50_p95_p99_us": [
+        464.518,
+        487.184,
+        532.351
+      ],
+      "read_p50_p95_p99_us": [
+        1.333,
+        1.612,
+        3.575
+      ],
+      "median_wall_ms": 473.013311,
+      "median_entries_per_second": 6342.3162313502,
+      "median_cpu_seconds": 0.054035,
+      "median_peak_rss_kib": 3552,
+      "median_server_cpu_seconds": null,
+      "median_server_peak_rss_kib": null
+    },
+    {
+      "workload": "mixed",
+      "clients": 3,
+      "variant": "spin5",
+      "write_p50_p95_p99_us": [
+        465.369,
+        493.424,
+        522.462
+      ],
+      "read_p50_p95_p99_us": [
+        1.352,
+        2.056,
+        2.723
+      ],
+      "median_wall_ms": 472.831496,
+      "median_entries_per_second": 6344.755003376509,
+      "median_cpu_seconds": 0.056367,
+      "median_peak_rss_kib": 3536,
+      "median_server_cpu_seconds": null,
+      "median_server_peak_rss_kib": null
+    },
+    {
+      "workload": "mixed",
+      "clients": 3,
+      "variant": "spin10",
+      "write_p50_p95_p99_us": [
+        466.776,
+        502.313,
+        542.628
+      ],
+      "read_p50_p95_p99_us": [
+        1.352,
+        2.092,
+        3.593
+      ],
+      "median_wall_ms": 479.340832,
+      "median_entries_per_second": 6258.594719508477,
+      "median_cpu_seconds": 0.058462999999999994,
+      "median_peak_rss_kib": 3552,
+      "median_server_cpu_seconds": null,
+      "median_server_peak_rss_kib": null
+    },
+    {
+      "workload": "mixed",
+      "clients": 3,
+      "variant": "sqlite",
+      "write_p50_p95_p99_us": [
+        464.277,
+        1188.645,
+        1265.83
+      ],
+      "read_p50_p95_p99_us": [
+        4.334,
+        7.222,
+        10.166
+      ],
+      "median_wall_ms": 2195.905798,
+      "median_entries_per_second": 1366.1788236691928,
+      "median_cpu_seconds": 0.099861,
+      "median_peak_rss_kib": 5184,
+      "median_server_cpu_seconds": null,
+      "median_server_peak_rss_kib": null
+    }
+  ],
+  "paired": [
+    {
+      "clients": 3,
+      "mode": "spin2",
+      "reference": "inline",
+      "rounds": 11,
+      "metrics": {
+        "write_p50": {
+          "wins": 5,
+          "median_delta_ns": 925,
+          "delta_ns": [
+            8074,
+            -5999,
+            -352,
+            -2592,
+            9223,
+            8018,
+            -7759,
+            7315,
+            -26555,
+            925,
+            3630
+          ]
+        },
+        "write_p99": {
+          "wins": 3,
+          "median_delta_ns": 8537,
+          "delta_ns": [
+            6111,
+            17816,
+            395721,
+            -129778,
+            22352,
+            23444,
+            14129,
+            -45795,
+            -13870,
+            5222,
+            8537
+          ]
+        },
+        "read_p95": {
+          "wins": 6,
+          "median_delta_ns": -19,
+          "delta_ns": [
+            92,
+            259,
+            -1073,
+            -833,
+            -19,
+            1296,
+            -537,
+            -111,
+            -1815,
+            18,
+            203
+          ]
+        },
+        "wall": {
+          "wins": 5,
+          "median_delta_ns": 2203124,
+          "delta_ns": [
+            15375701,
+            -2424623,
+            29466907,
+            -14536241,
+            11399157,
+            15564221,
+            -8674774,
+            7732277,
+            -30032703,
+            2203124,
+            -7414055
+          ]
+        }
+      }
+    },
+    {
+      "clients": 3,
+      "mode": "spin2",
+      "reference": "sqlite",
+      "rounds": 11,
+      "metrics": {
+        "write_p50": {
+          "wins": 7,
+          "median_delta_ns": -944,
+          "delta_ns": [
+            -6481,
+            -6222,
+            19240,
+            -2667,
+            -944,
+            -371,
+            -2889,
+            9685,
+            -6407,
+            2018,
+            13130
+          ]
+        },
+        "write_p99": {
+          "wins": 11,
+          "median_delta_ns": -751184,
+          "delta_ns": [
+            -930943,
+            -759590,
+            -302093,
+            -844257,
+            -773368,
+            -844351,
+            -751184,
+            -715017,
+            -687239,
+            -719424,
+            -680054
+          ]
+        },
+        "read_p95": {
+          "wins": 11,
+          "median_delta_ns": -5019,
+          "delta_ns": [
+            -5093,
+            -6000,
+            -3481,
+            -5037,
+            -5759,
+            -5019,
+            -4649,
+            -3870,
+            -6074,
+            -3907,
+            -3408
+          ]
+        },
+        "wall": {
+          "wins": 11,
+          "median_delta_ns": -1726963871,
+          "delta_ns": [
+            -1752462452,
+            -1727590571,
+            -1671630676,
+            -1726963871,
+            -1824523034,
+            -1805869195,
+            -1719339414,
+            -1723346887,
+            -1727893821,
+            -1708535629,
+            -1714220803
+          ]
+        }
+      }
+    },
+    {
+      "clients": 3,
+      "mode": "spin5",
+      "reference": "inline",
+      "rounds": 11,
+      "metrics": {
+        "write_p50": {
+          "wins": 6,
+          "median_delta_ns": -295,
+          "delta_ns": [
+            -3112,
+            12501,
+            -3296,
+            -295,
+            11907,
+            23203,
+            -15759,
+            -8037,
+            -26147,
+            9777,
+            15982
+          ]
+        },
+        "write_p99": {
+          "wins": 4,
+          "median_delta_ns": 14722,
+          "delta_ns": [
+            -16481,
+            54649,
+            -30500,
+            -114945,
+            11388,
+            58722,
+            14722,
+            -27629,
+            92426,
+            20648,
+            25389
+          ]
+        },
+        "read_p95": {
+          "wins": 6,
+          "median_delta_ns": -1,
+          "delta_ns": [
+            55,
+            629,
+            -1944,
+            -777,
+            -1,
+            815,
+            -555,
+            296,
+            -1741,
+            18,
+            -37
+          ]
+        },
+        "wall": {
+          "wins": 6,
+          "median_delta_ns": -323481,
+          "delta_ns": [
+            -323481,
+            11280286,
+            -4003953,
+            -8984329,
+            14399482,
+            32154309,
+            -18277824,
+            -8085850,
+            -32781844,
+            11047601,
+            6370281
+          ]
+        }
+      }
+    },
+    {
+      "clients": 3,
+      "mode": "spin5",
+      "reference": "sqlite",
+      "rounds": 11,
+      "metrics": {
+        "write_p50": {
+          "wins": 5,
+          "median_delta_ns": 1740,
+          "delta_ns": [
+            -17667,
+            12278,
+            16296,
+            -370,
+            1740,
+            14814,
+            -10889,
+            -5667,
+            -5999,
+            10870,
+            25482
+          ]
+        },
+        "write_p99": {
+          "wins": 11,
+          "median_delta_ns": -728314,
+          "delta_ns": [
+            -953535,
+            -722757,
+            -728314,
+            -829424,
+            -784332,
+            -809073,
+            -750591,
+            -696851,
+            -580943,
+            -703998,
+            -663202
+          ]
+        },
+        "read_p95": {
+          "wins": 11,
+          "median_delta_ns": -4981,
+          "delta_ns": [
+            -5130,
+            -5630,
+            -4352,
+            -4981,
+            -5741,
+            -5500,
+            -4667,
+            -3463,
+            -6000,
+            -3907,
+            -3648
+          ]
+        },
+        "wall": {
+          "wins": 11,
+          "median_delta_ns": -1728942464,
+          "delta_ns": [
+            -1768161634,
+            -1713885662,
+            -1705101536,
+            -1721411959,
+            -1821522709,
+            -1789279107,
+            -1728942464,
+            -1739165014,
+            -1730642962,
+            -1699691152,
+            -1700436467
+          ]
+        }
+      }
+    },
+    {
+      "clients": 3,
+      "mode": "spin10",
+      "reference": "inline",
+      "rounds": 11,
+      "metrics": {
+        "write_p50": {
+          "wins": 4,
+          "median_delta_ns": 4557,
+          "delta_ns": [
+            -3390,
+            16056,
+            -11295,
+            4557,
+            6426,
+            20778,
+            -12574,
+            13444,
+            -34500,
+            18444,
+            1130
+          ]
+        },
+        "write_p99": {
+          "wins": 3,
+          "median_delta_ns": 23167,
+          "delta_ns": [
+            12186,
+            29519,
+            -16130,
+            -51648,
+            29110,
+            60575,
+            1574,
+            109001,
+            -21389,
+            76462,
+            23167
+          ]
+        },
+        "read_p95": {
+          "wins": 4,
+          "median_delta_ns": 19,
+          "delta_ns": [
+            1185,
+            648,
+            -1852,
+            -629,
+            0,
+            1001,
+            -573,
+            19,
+            -2000,
+            1000,
+            92
+          ]
+        },
+        "wall": {
+          "wins": 4,
+          "median_delta_ns": 4097249,
+          "delta_ns": [
+            2871659,
+            14530834,
+            -6511410,
+            4097249,
+            11734490,
+            30529146,
+            -17458234,
+            23176293,
+            -35408634,
+            31532068,
+            -1086534
+          ]
+        }
+      }
+    },
+    {
+      "clients": 3,
+      "mode": "spin10",
+      "reference": "sqlite",
+      "rounds": 11,
+      "metrics": {
+        "write_p50": {
+          "wins": 4,
+          "median_delta_ns": 8297,
+          "delta_ns": [
+            -17945,
+            15833,
+            8297,
+            4482,
+            -3741,
+            12389,
+            -7704,
+            15814,
+            -14352,
+            19537,
+            10630
+          ]
+        },
+        "write_p99": {
+          "wins": 11,
+          "median_delta_ns": -747887,
+          "delta_ns": [
+            -924868,
+            -747887,
+            -713944,
+            -766127,
+            -766610,
+            -807220,
+            -763739,
+            -560221,
+            -694758,
+            -648184,
+            -665424
+          ]
+        },
+        "read_p95": {
+          "wins": 11,
+          "median_delta_ns": -4685,
+          "delta_ns": [
+            -4000,
+            -5611,
+            -4260,
+            -4833,
+            -5740,
+            -5314,
+            -4685,
+            -3740,
+            -6259,
+            -2925,
+            -3519
+          ]
+        },
+        "wall": {
+          "wins": 11,
+          "median_delta_ns": -1710635114,
+          "delta_ns": [
+            -1764966494,
+            -1710635114,
+            -1707608993,
+            -1708330381,
+            -1824187701,
+            -1790904270,
+            -1728122874,
+            -1707902871,
+            -1733269752,
+            -1679206685,
+            -1707893282
+          ]
+        }
+      }
+    }
+  ],
+  "case_count": 55,
+  "tests": 71,
+  "exact_pairs": 165000,
+  "binary_sha256": {
+    "emda": "cc5d0cdbca20863098522423219b2e505c90a1a3070f9d2b819fed6b2bc87fb5",
+    "sqlite": "29d2708183db363820171fcce48d0ecf6594ae5b236237487d40efafb44e68d7"
+  },
+  "matrix_sha256": "898ff56e54982ea7e576e839bfd84530f95f1a8c7b1698375f546cf7ea9e3b6a"
+}
