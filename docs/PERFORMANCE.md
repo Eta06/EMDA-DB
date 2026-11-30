@@ -253,6 +253,14 @@ and 84.91 µs at sixteen. The
 [RyzenServer repeat](../benchmarks/results/2026-11-30-kv-packed-ryzen-point/README.md)
 also found faster completion and the same two open median targets.
 
+The [current Pi 5 single-key repeat](../benchmarks/results/2026-11-30-kv-current-refresh-mixed/README.md)
+verified 700,000 exact pairs across 105 successful cases and records
+three SQLite lock timeouts at sixteen clients. EMDA led all paired
+completion times and single-client write medians. SQLite led the
+paired write median by 22.60 µs at three clients and 88.72 µs at
+sixteen. At sixteen clients EMDA had 6.78 MiB peak RSS versus
+SQLite's 9.59 MiB.
+
 The [16,384,000-key batch comparison](../benchmarks/results/2026-11-30-kv-packed-ryzen-16m/README.md)
 verified 245,760,000 exact pairs. Packed EMDA reached 1,122,501 keys/s
 with 1,301 MiB peak RSS and led every paired completion and batch

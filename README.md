@@ -394,6 +394,13 @@ repeated both results. Packed EMDA finished every paired run sooner
 and led write p99. SQLite led the paired write median by 32.32 µs
 at three clients and 191.93 µs at sixteen.
 
+The [current Pi 5 single-key repeat](benchmarks/results/2026-11-30-kv-current-refresh-mixed/README.md)
+verified all 700,000 pairs after reopening. With sixteen clients,
+EMDA reached 25,121 keys/s and SQLite reached 1,583 keys/s.
+EMDA led every paired completion against all three competitors.
+SQLite still led the paired write median by 22.60 µs at three
+clients and 88.72 µs at sixteen.
+
 In an [8,192,000-key RyzenServer match](benchmarks/results/2026-11-30-kv-ryzen-matched-scale/README.md)
 the current engine reached 1.03 million keys/s and led all paired
 batch completion and p99 measurements. SQLite led the batch median.
