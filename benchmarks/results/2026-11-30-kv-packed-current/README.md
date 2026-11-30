@@ -99,3 +99,53 @@ and permuted-key matches run.
 [Verified Pi scale measurements](pi-scale-summary.json) ·
 [Paired differences versus current EMDA](pi-scale-paired.json) ·
 [Exact cases, source patch and replay commands](raw-pi-scale.tar.gz).
+
+## Permuted keys and mixed widths on AtlasServer
+
+A follow-up on the same x86-64 ext4 host and CPU assignment
+used preallocated Store for both builds. Both executables used
+the same key generator and independently synchronized boundary.
+The write order used a deterministic affine permutation. One
+fixture used 8-byte keys. The mixed-width fixture used 75%
+8-byte and 25% 16-byte keys, which exercises the boxed-key
+path in the candidate. All **52 cases verified 49,532,000 exact
+key/value pairs** after reopen.
+
+At 4,096,000 keys, packed short keys improved throughput
+59.9%, reduced peak RSS 45.2% and reduced total CPU 39.4%.
+With mixed widths, throughput improved 9.5%, peak RSS fell
+37.5% and CPU fell 15.8%. The candidate led all three paired
+batch medians, p99 values, completion windows and reopen
+checks in both distributions. Single-key results varied.
+The three-client short-key p99 rose from 1.177 to 1.298 ms.
+At sixteen clients with mixed widths, p99 fell from 1.559
+to 1.423 ms and improved in all five rounds.
+
+| Workload | Clients | Build | Write p50 / p95 / p99 (ms) | Read p50 / p95 / p99 (µs) | Write window (ms) | Keys/s | CPU (s) | Peak RSS before reopen / total (MiB) | Reopen and verify (ms) |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| permuted-short-mixed | 3 | control | 0.556 / 0.829 / 1.177 | 3.54 / 7.51 / 15.32 | 574.47 | 5,222 | 0.143 | 4.04 / 4.36 | 5.06 |
+| permuted-short-mixed | 3 | candidate | 0.522 / 0.767 / 1.298 | 3.08 / 6.48 / 12.24 | 577.12 | 5,198 | 0.131 | 3.86 / 4.12 | 4.62 |
+| permuted-short-mixed | 16 | control | 0.629 / 1.258 / 1.562 | 1.39 / 6.03 / 21.14 | 700.36 | 22,845 | 0.347 | 7.82 / 8.97 | 19.81 |
+| permuted-short-mixed | 16 | candidate | 0.634 / 1.258 / 1.555 | 1.25 / 5.57 / 19.27 | 720.06 | 22,220 | 0.341 | 7.20 / 7.52 | 17.63 |
+| permuted-short-batch-4m | 16 | control | 59.330 / 85.677 / 95.801 | — | 15,700.84 | 260,878 | 38.634 | 491.21 / 862.52 | 18,424.63 |
+| permuted-short-batch-4m | 16 | candidate | 38.782 / 60.000 / 70.841 | — | 9,816.98 | 417,236 | 23.397 | 308.57 / 472.23 | 11,919.24 |
+| permuted-mixed-mixed | 3 | control | 0.478 / 0.626 / 0.810 | 2.50 / 6.02 / 10.69 | 500.63 | 5,992 | 0.130 | 3.98 / 4.38 | 5.47 |
+| permuted-mixed-mixed | 3 | candidate | 0.481 / 0.651 / 0.824 | 2.77 / 6.04 / 11.96 | 485.83 | 6,175 | 0.128 | 3.88 / 4.15 | 4.56 |
+| permuted-mixed-mixed | 16 | control | 0.656 / 1.301 / 1.559 | 1.53 / 6.29 / 21.62 | 707.22 | 22,624 | 0.353 | 7.89 / 8.93 | 21.21 |
+| permuted-mixed-mixed | 16 | candidate | 0.631 / 1.225 / 1.423 | 1.39 / 5.63 / 18.90 | 698.39 | 22,910 | 0.345 | 7.34 / 7.91 | 19.65 |
+| permuted-mixed-batch-4m | 16 | control | 57.199 / 78.246 / 87.170 | — | 14,604.88 | 280,454 | 37.631 | 491.53 / 861.94 | 17,362.85 |
+| permuted-mixed-batch-4m | 16 | candidate | 52.940 / 67.933 / 77.455 | — | 13,341.74 | 307,006 | 31.678 | 340.33 / 538.52 | 15,236.68 |
+
+| Workload | Clients | Candidate p50 wins | Candidate p99 wins | Write completion wins | Reopen verification wins | Paired reopen change (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| permuted-short-mixed | 3 | 3/5 | 1/5 | 3/5 | 4/5 | -0.20 |
+| permuted-short-mixed | 16 | 3/5 | 3/5 | 3/5 | 4/5 | -1.81 |
+| permuted-short-batch-4m | 16 | 3/3 | 3/3 | 3/3 | 3/3 | -5,810.49 |
+| permuted-mixed-mixed | 3 | 2/5 | 2/5 | 3/5 | 4/5 | -0.67 |
+| permuted-mixed-mixed | 16 | 3/5 | 5/5 | 3/5 | 5/5 | -1.79 |
+| permuted-mixed-batch-4m | 16 | 3/3 | 3/3 | 3/3 | 3/3 | -2,430.82 |
+
+Write latency percentiles pool request samples across rotations.
+CPU and peak RSS include setup and reopen verification.
+[Verified mixed-width and permuted-key measurements](atlas-key-layout-summary.json) ·
+[Exact cases, key generator, build log and verifier](raw-atlas-key-layout.tar.gz).
