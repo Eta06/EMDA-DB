@@ -4,7 +4,7 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 ## [Unreleased]
 
-## [0.4.0] - 2026-11-30
+## [0.4.1] - 2026-11-30
 
 ### Added
 
@@ -18,24 +18,29 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 - Store short live-index keys inline and use smaller value locations for
   Store and checkpoint overlays. Rebuild unrestricted indexes with a single
-  ordered lookup for each short-key put. [Index measurements](https://github.com/Eta06/EMDA-DB/blob/v0.4.0/benchmarks/results/2026-11-30-kv-packed-current/README.md) · [Reopen measurements](https://github.com/Eta06/EMDA-DB/blob/v0.4.0/benchmarks/results/2026-11-30-kv-reopen-phases/README.md)
+  ordered lookup for each short-key put. [Index measurements](https://github.com/Eta06/EMDA-DB/blob/v0.4.1/benchmarks/results/2026-11-30-kv-packed-current/README.md) · [Reopen measurements](https://github.com/Eta06/EMDA-DB/blob/v0.4.1/benchmarks/results/2026-11-30-kv-reopen-phases/README.md)
 - Collect small concurrent Linux mutations into fewer sync rounds and wake
-  preallocated-store writers individually under contention. [Matched KV benchmark](https://github.com/Eta06/EMDA-DB/blob/v0.4.0/benchmarks/results/2026-11-30-kv-current-refresh-mixed/README.md)
+  preallocated-store writers individually under contention. [Matched KV benchmark](https://github.com/Eta06/EMDA-DB/blob/v0.4.1/benchmarks/results/2026-11-30-kv-current-refresh-mixed/README.md)
 - Reuse encoded child offsets for atomic batch publication and validate batch
-  children directly during log recovery. [Pi 5 batch benchmark](https://github.com/Eta06/EMDA-DB/blob/v0.4.0/benchmarks/results/2026-11-30-kv-batch-engine-pi/README.md)
+  children directly during log recovery. [Pi 5 batch benchmark](https://github.com/Eta06/EMDA-DB/blob/v0.4.1/benchmarks/results/2026-11-30-kv-batch-engine-pi/README.md)
 - Use timed point records for standalone KV writes and avoid copying the full
-  index for point requests. [TLS service benchmarks](https://github.com/Eta06/EMDA-DB/blob/v0.4.0/benchmarks/results/2026-11-30-kv-tls-point-record/README.md)
+  index for point requests. [TLS service benchmarks](https://github.com/Eta06/EMDA-DB/blob/v0.4.1/benchmarks/results/2026-11-30-kv-tls-point-record/README.md)
 - Decode only required columns for eligible packed SQL aggregates.
+
+### Fixed
+
+- Release the SQL projection publication lock on every exit, including
+  publication failures while another process holds an inherited descriptor.
 
 ### Limitations
 
 - SQLite led the paired durable single-key write medians at three and sixteen
   clients on Pi 5. EMDA led all paired completion windows in the same matrix.
-  [Embedded and loopback KV comparison](https://github.com/Eta06/EMDA-DB/blob/v0.4.0/benchmarks/results/2026-11-30-kv-current-refresh-mixed/README.md)
+  [Embedded and loopback KV comparison](https://github.com/Eta06/EMDA-DB/blob/v0.4.1/benchmarks/results/2026-11-30-kv-current-refresh-mixed/README.md)
 - At 32,768,000 keys per case, embedded EMDA reached 820,018 keys/s and
   led completion against embedded SQLite and LMDB and loopback Redis.
   SQLite led batch write median and used the least peak RAM. All 12 cases
-  verified 393,216,000 pairs after reopening or restart. [Large-scale benchmark](https://github.com/Eta06/EMDA-DB/blob/v0.4.0/benchmarks/results/2026-11-30-kv-ryzen-32m/README.md)
+  verified 393,216,000 pairs after reopening or restart. [Large-scale benchmark](https://github.com/Eta06/EMDA-DB/blob/v0.4.1/benchmarks/results/2026-11-30-kv-ryzen-32m/README.md)
 
 ## [0.3.1] - 2026-11-29
 

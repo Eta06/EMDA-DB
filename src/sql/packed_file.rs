@@ -248,7 +248,7 @@ pub(super) fn publish_managed(
         expected,
         binding,
         scan,
-        || Ok(()),
+        |_| Ok(()),
         crate::directory::sync_existing,
     )
 }
@@ -259,7 +259,7 @@ fn publish_managed_with(
     expected: Option<[u8; 32]>,
     binding: &Binding,
     scan: &PackedScan,
-    before_replace: impl FnOnce() -> io::Result<()>,
+    before_replace: impl FnOnce(&crate::store_lock::StoreLock) -> io::Result<()>,
     sync_parent: impl FnOnce(&Path) -> io::Result<()>,
 ) -> io::Result<[u8; 32]> {
     let parent = crate::backup::parent_directory(path)?;
@@ -275,6 +275,7 @@ fn publish_managed_with(
         return Err(invalid());
     }
     fs2::FileExt::try_lock_exclusive(&lock)?;
+    let lock = crate::store_lock::StoreLock::acquired(lock);
     let current = load_managed(path, key)?;
     if current.as_ref().map(|(_, _, tag)| *tag) != expected {
         return Err(io::Error::other(
@@ -295,7 +296,7 @@ fn publish_managed_with(
     let tag: [u8; 32] = mac(key, &hash).finalize().into_bytes().into();
     file.write_all(&tag)?;
     file.sync_all()?;
-    before_replace()?;
+    before_replace(&lock)?;
     stage.replace_file(path)?;
     sync_parent(parent)?;
     stage.publication_synchronized();
@@ -487,13 +488,17 @@ mod managed_tests {
         fs2::FileExt::unlock(&lock).unwrap();
         drop(lock);
 
+        let mut inherited_descriptor = None;
         let failed = publish_managed_with(
             &file,
             &key,
             Some(tag),
             &second,
             &scan,
-            || {
+            |lock| {
+                // Keep a duplicate of the publication's own descriptor
+                // alive while the next publisher acquires the lock.
+                inherited_descriptor = Some(lock.duplicate_descriptor()?);
                 Err(io::Error::from_raw_os_error(
                     rustix::io::Errno::NOSPC.raw_os_error(),
                 ))
@@ -513,13 +518,15 @@ mod managed_tests {
             Some(tag),
             &second,
             &scan,
-            || Ok(()),
+            |_| Ok(()),
             |_| Err(io::Error::other("injected parent sync failure")),
         );
         assert_eq!(
             failed.unwrap_err().to_string(),
             "injected parent sync failure"
         );
+        assert!(inherited_descriptor.is_some());
+        drop(inherited_descriptor);
         let (binding, _, new_tag) = load_managed(&file, &key).unwrap().unwrap();
         assert_eq!(binding.end, second.end);
         assert_ne!(tag, new_tag);
@@ -584,7 +591,7 @@ mod managed_tests {
                 hash: [2; 32],
             },
             &empty(),
-            || {
+            |_| {
                 if phase == "before" {
                     std::process::exit(73);
                 }
