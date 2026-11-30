@@ -7,7 +7,30 @@ from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from benchmarks.services import LocalService, docker_logs
-from benchmarks.kv_matrix import load_verified_prefix
+from benchmarks.kv_matrix import load_verified_prefix, summary, validate
+
+
+class ReopenPhaseTests(unittest.TestCase):
+    def test_phases_preserve_combined_time_and_legacy_results(self):
+        result = {"engine": "emda", "clients": 1, "requests_per_client": 1,
+                  "keys_per_request": 1, "verified_after_reopen": 1,
+                  "wall_ns": 100, "samples_ns": [[90]], "reopen_verify_ns": 3000000}
+        case = {"workload": "single", "clients": 1, "round": 1, "variant": "emda",
+                "result": result, "process": {"cpu_seconds": .01}}
+        validate(result, "emda", 1, 1, 1, False, {})
+        self.assertNotIn("median_reopen_ms", next(summary([case])))
+        result["reopen_ns"] = 2000000
+        with self.assertRaisesRegex(ValueError, "phase times"):
+            validate(result, "emda", 1, 1, 1, False, {})
+        result["verify_ns"] = 2000001
+        with self.assertRaisesRegex(ValueError, "phase times"):
+            validate(result, "emda", 1, 1, 1, False, {})
+        result["verify_ns"] = 1000000
+        validate(result, "emda", 1, 1, 1, False, {})
+        item = next(summary([case]))
+        self.assertEqual(item["median_reopen_ms"], 2)
+        self.assertEqual(item["median_verify_ms"], 1)
+        self.assertEqual(item["median_reopen_verify_ms"], 3)
 
 
 class DisposableServiceDiagnosticsTests(unittest.TestCase):

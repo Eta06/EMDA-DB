@@ -59,6 +59,11 @@ def validate(result, engine, clients, requests, batch, mixed, versions):
         reopen_verify = result["reopen_verify_ns"]
         if type(reopen_verify) is not int or reopen_verify <= 0:
             raise ValueError(f"Incorrect reopen verification time for {engine}")
+    if "reopen_ns" in result or "verify_ns" in result:
+        phases = (result.get("reopen_ns"), result.get("verify_ns"))
+        if (any(type(elapsed) is not int or elapsed < 0 for elapsed in phases)
+                or sum(phases) != result.get("reopen_verify_ns")):
+            raise ValueError(f"Incorrect reopen and verification phase times for {engine}")
     for field in fields:
         samples = result.get(field, ())
         if len(samples) != clients or any(
@@ -157,6 +162,9 @@ def summary(cases):
                 result["pre_reopen_peak_rss_kib"] for result in results)
         if all("reopen_verify_ns" in result for result in results):
             cell["median_reopen_verify_ms"] = statistics.median(result["reopen_verify_ns"] for result in results) / 1e6
+        if all("reopen_ns" in result and "verify_ns" in result for result in results):
+            cell["median_reopen_ms"] = statistics.median(result["reopen_ns"] for result in results) / 1e6
+            cell["median_verify_ms"] = statistics.median(result["verify_ns"] for result in results) / 1e6
         if variant in ("emda", "candidate"):
             comparisons = [paired.get((workload, clients, run["round"]), {}) for run in runs]
             if all(len(engines) == len(competitors) for engines in comparisons):

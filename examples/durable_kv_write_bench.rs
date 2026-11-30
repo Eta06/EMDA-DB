@@ -34,7 +34,8 @@ struct ClientTiming {
 struct VerifiedRun {
     timing: Timing,
     pre_reopen_peak_rss_kib: Option<u64>,
-    reopen_verify_ns: u128,
+    reopen_ns: u128,
+    verify_ns: u128,
 }
 
 fn peak_rss_kib() -> Option<u64> {
@@ -179,6 +180,7 @@ fn emda(
     drop(store);
     let reopen_started = Instant::now();
     let store = open(path).unwrap();
+    let reopened = Instant::now();
     let mut verified = 0;
     let mut after: Option<Vec<u8>> = None;
     loop {
@@ -198,7 +200,8 @@ fn emda(
     VerifiedRun {
         timing: result,
         pre_reopen_peak_rss_kib,
-        reopen_verify_ns: reopen_started.elapsed().as_nanos(),
+        reopen_ns: reopened.duration_since(reopen_started).as_nanos(),
+        verify_ns: reopened.elapsed().as_nanos(),
     }
 }
 
@@ -279,6 +282,7 @@ fn sqlite(
     drop(keeper);
     let reopen_started = Instant::now();
     let conn = sqlite_connection(path, busy_timeout).unwrap();
+    let reopened = Instant::now();
     let mut statement = conn.prepare("SELECT k,v FROM kv ORDER BY k").unwrap();
     let mut rows = statement.query([]).unwrap();
     for i in 0..clients * requests * batch {
@@ -291,7 +295,8 @@ fn sqlite(
     VerifiedRun {
         timing: result,
         pre_reopen_peak_rss_kib,
-        reopen_verify_ns: reopen_started.elapsed().as_nanos(),
+        reopen_ns: reopened.duration_since(reopen_started).as_nanos(),
+        verify_ns: reopened.elapsed().as_nanos(),
     }
 }
 
@@ -383,7 +388,8 @@ fn main() {
     let mut result = json!({"engine":engine,"clients":clients,"requests_per_client":requests,"keys_per_request":batch,
                "verified_after_reopen":count,"wall_ns":elapsed,"samples_ns":writes,
                "peak_rss_kib":peak_rss_kib,"pre_reopen_peak_rss_kib":run.pre_reopen_peak_rss_kib,
-               "reopen_verify_ns":run.reopen_verify_ns,"sqlite_version":(engine == "sqlite").then(rusqlite::version)});
+               "reopen_ns":run.reopen_ns,"verify_ns":run.verify_ns,
+               "reopen_verify_ns":run.reopen_ns + run.verify_ns,"sqlite_version":(engine == "sqlite").then(rusqlite::version)});
     if mixed {
         result["read_samples_ns"] = json!(reads);
     }
