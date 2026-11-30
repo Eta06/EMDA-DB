@@ -448,6 +448,11 @@ sixteen-client single-key medians to the EMDA control. A
 [separate-ring sync experiment](benchmarks/results/2026-11-30-kv-pi-split-ring/README.md)
 also favored the existing parallel file sync path on Pi 5.
 
+The [queue notification experiment](benchmarks/results/2026-11-30-kv-notify-after-unlock/README.md)
+lowered the sixteen-client paired write median by 7.41 µs against
+the current EMDA build. SQLite led by 80.03 µs. The report also
+records the smaller-group and large-batch regressions.
+
 In the separate [authenticated TLS service comparison](benchmarks/results/2026-11-30-kv-tls-session/README.md),
 sixteen clients reached 4,344 keys/s with a persistent EMDA session,
 2,546 with persistent Redis TLS, and 517 with one TLS connection per
