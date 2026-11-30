@@ -456,6 +456,11 @@ The [large-group follow-up](benchmarks/results/2026-11-30-kv-gated-notify-unlock
 reduced sixteen-client process CPU and raised pooled write p99.
 It won four of eight paired write medians against the same-binary control.
 
+The [single-lock admission trial](benchmarks/results/2026-11-30-kv-tiny-single-admission/README.md)
+split the eight three-client write median rounds with SQLite, which
+led by 4.41 µs at the paired median. At sixteen clients SQLite led
+by 90.01 µs. The published engine retains the existing admission path.
+
 In the separate [authenticated TLS service comparison](benchmarks/results/2026-11-30-kv-tls-session/README.md),
 sixteen clients reached 4,344 keys/s with a persistent EMDA session,
 2,546 with persistent Redis TLS, and 517 with one TLS connection per
