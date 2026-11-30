@@ -452,6 +452,11 @@ sync interval alone was 477 µs against a 461 µs median across
 the observed queue and outside intervals brought the EMDA
 arithmetic median within one microsecond of its reference.
 
+An [Atlas witness comparison](../benchmarks/results/2026-11-30-kv-witness-canonical-cache-atlas/README.md)
+read and compared the full expected marker instead of decoding it
+on success. It verified 300,000 pairs without a consistent write
+latency improvement. The engine retains its decoder path.
+
 A [parallel-flush diagnostic](../benchmarks/results/2026-11-30-kv-flush-lanes/README.md)
 split the same synthetic records across one, two or four
 independently synchronized files on the Pi. The one-file case
