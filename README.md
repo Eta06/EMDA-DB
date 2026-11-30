@@ -380,8 +380,9 @@ and raised batch throughput 2.8%. On Pi 5, peak RAM fell from
 
 A [packed short-key candidate](benchmarks/results/2026-11-30-kv-packed-current/README.md)
 on the current engine reached 834,481 keys/s and 349 MiB at
-4,096,000 keys on Atlas. The control reached 590,943 keys/s and
-711 MiB. The three-client write median rose in that experiment.
+4,096,000 keys on Atlas. On Pi it reached 779,638 keys/s and
+372 MiB, versus 661,771 keys/s and 693 MiB for the control.
+The three-client write median rose in the Atlas experiment.
 
 In an [8,192,000-key RyzenServer match](benchmarks/results/2026-11-30-kv-ryzen-matched-scale/README.md)
 the current engine reached 1.03 million keys/s and led all paired
