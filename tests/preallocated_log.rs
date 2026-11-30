@@ -100,6 +100,37 @@ fn reserved_bytes_are_charged_and_layouts_do_not_cross_open() {
 }
 
 #[test]
+fn valid_earlier_records_are_rejected_with_the_latest_boundary() {
+    use std::io::Write;
+
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("kv");
+    let records = path.join(RECORDS);
+    let marker = path.join(BOUNDARY);
+    let open = || Store::open_preallocated(&path, 4096, 4096);
+    let store = open().unwrap();
+    store.put(b"first", b"acknowledged").unwrap();
+    let earlier_records = fs::read(&records).unwrap();
+    let earlier_marker = fs::read(&marker).unwrap();
+    store.put(b"second", b"acknowledged").unwrap();
+    drop(store);
+    let latest_marker = fs::read(&marker).unwrap();
+    assert_ne!(earlier_marker, latest_marker);
+    let latest_records = fs::read(&records).unwrap();
+    assert_eq!(earlier_records.len(), latest_records.len());
+    assert_ne!(earlier_records, latest_records);
+
+    let mut file = fs::OpenOptions::new().write(true).open(&records).unwrap();
+    file.write_all(&earlier_records).unwrap();
+    file.sync_all().unwrap();
+    drop(file);
+
+    assert_eq!(open().err().unwrap().kind(), ErrorKind::InvalidData);
+    assert_eq!(fs::read(&marker).unwrap(), latest_marker);
+    assert_eq!(fs::read(&records).unwrap(), earlier_records);
+}
+
+#[test]
 fn backup_and_compaction_export_a_grown_store_to_standard_layout() {
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("kv");
