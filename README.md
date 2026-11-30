@@ -364,10 +364,10 @@ SQLite led the three- and sixteen-client medians in all seven
 rounds. The [earlier five-round result](benchmarks/results/2026-11-30-kv-published-batch-matched/README.md)
 had three three-client wins for EMDA.
 
-At 4,096,000 keys the [current Pi batch matrix](benchmarks/results/2026-11-30-kv-published-batch-scale/README.md)
-measured 668,235 keys/s and 678 MiB peak RAM for EMDA. EMDA led
-all paired competitor completion and batch p99 measurements.
-SQLite led the batch median and used 17.80 MiB peak RAM.
+At 4,096,000 keys the [current Pi batch matrix](benchmarks/results/2026-11-30-kv-recovery-pinned/README.md)
+measured 683,392 keys/s and 702 MiB peak RAM for EMDA. EMDA led
+all paired competitor completion measurements. SQLite led the
+batch median and used 12.53 MiB peak RAM.
 
 An [experimental compact index location](benchmarks/results/2026-11-30-kv-current-compact-location/README.md)
 cut preallocated batch peak RAM from 624 to 564 MiB on Pi 5 and
