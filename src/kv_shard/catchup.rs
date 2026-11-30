@@ -289,7 +289,7 @@ pub fn advance_checkpoints(
                 }
                 let index = crate::remote::kv_shard_index(name, options.destination_shards)
                     .expect("valid key and layout");
-                let bytes = raw.len() + location.map_or(0, |value| value.length);
+                let bytes = raw.len() + location.map_or(0, |value| value.length());
                 if page.changes.len() == PAGE_ENTRIES
                     || page.bytes + bytes > crate::record::MAX_VALUE
                 {

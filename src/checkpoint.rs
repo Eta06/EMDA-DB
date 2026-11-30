@@ -590,7 +590,7 @@ pub(crate) fn create_encrypted(
         IndexAdmission::default(),
         |_, _, key, _, location| {
             if expected.next().is_none_or(|(live_key, live_location)| {
-                live_key.as_slice() != key || *live_location != location
+                live_key.as_ref() != key || *live_location != location
             }) {
                 return Err(record::invalid_data("encrypted checkpoint index changed"));
             }
