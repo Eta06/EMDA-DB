@@ -1,0 +1,353 @@
+{
+  "case_count": 45,
+  "exact_pairs": 61725000,
+  "tests": 50,
+  "summary": [
+    {
+      "workload": "mixed",
+      "clients": 3,
+      "variant": "decode",
+      "write_p50_p95_p99_us": [
+        503.999,
+        648.425,
+        1070.59
+      ],
+      "read_p50_p95_p99_us": [
+        1.852,
+        5.5,
+        8.222
+      ],
+      "median_wall_ms": 517.684635,
+      "median_entries_per_second": 5795.033881969473,
+      "median_cpu_seconds": 0.095464,
+      "median_peak_rss_kib": 3552,
+      "median_server_cpu_seconds": null,
+      "median_server_peak_rss_kib": null
+    },
+    {
+      "workload": "mixed",
+      "clients": 3,
+      "variant": "encoded",
+      "write_p50_p95_p99_us": [
+        492.702,
+        516.24,
+        615.276
+      ],
+      "read_p50_p95_p99_us": [
+        1.518,
+        2.408,
+        3.63
+      ],
+      "median_wall_ms": 505.20161,
+      "median_entries_per_second": 5938.223356018204,
+      "median_cpu_seconds": 0.063717,
+      "median_peak_rss_kib": 3600,
+      "median_server_cpu_seconds": null,
+      "median_server_peak_rss_kib": null
+    },
+    {
+      "workload": "mixed",
+      "clients": 3,
+      "variant": "sqlite",
+      "write_p50_p95_p99_us": [
+        473.647,
+        1297.608,
+        1744.347
+      ],
+      "read_p50_p95_p99_us": [
+        4.518,
+        16.426,
+        23.537
+      ],
+      "median_wall_ms": 2261.111763,
+      "median_entries_per_second": 1326.7809442641867,
+      "median_cpu_seconds": 0.141711,
+      "median_peak_rss_kib": 5184,
+      "median_server_cpu_seconds": null,
+      "median_server_peak_rss_kib": null
+    },
+    {
+      "workload": "mixed",
+      "clients": 16,
+      "variant": "decode",
+      "write_p50_p95_p99_us": [
+        565.294,
+        747.906,
+        1193.219
+      ],
+      "read_p50_p95_p99_us": [
+        1.333,
+        9.907,
+        34.685
+      ],
+      "median_wall_ms": 577.536271,
+      "median_entries_per_second": 27703.887709591145,
+      "median_cpu_seconds": 0.194218,
+      "median_peak_rss_kib": 6928,
+      "median_server_cpu_seconds": null,
+      "median_server_peak_rss_kib": null
+    },
+    {
+      "workload": "mixed",
+      "clients": 16,
+      "variant": "encoded",
+      "write_p50_p95_p99_us": [
+        556.425,
+        671.795,
+        1771.996
+      ],
+      "read_p50_p95_p99_us": [
+        1.333,
+        12.463,
+        35.055
+      ],
+      "median_wall_ms": 575.933217,
+      "median_entries_per_second": 27780.99878201677,
+      "median_cpu_seconds": 0.192126,
+      "median_peak_rss_kib": 7808,
+      "median_server_cpu_seconds": null,
+      "median_server_peak_rss_kib": null
+    },
+    {
+      "workload": "mixed",
+      "clients": 16,
+      "variant": "sqlite",
+      "write_p50_p95_p99_us": [
+        461.314,
+        1125.608,
+        1389.552
+      ],
+      "read_p50_p95_p99_us": [
+        4.315,
+        15.297,
+        21.87
+      ],
+      "median_wall_ms": 10106.967122,
+      "median_entries_per_second": 1583.0663943857637,
+      "median_cpu_seconds": 0.60412,
+      "median_peak_rss_kib": 10384,
+      "median_server_cpu_seconds": null,
+      "median_server_peak_rss_kib": null
+    },
+    {
+      "workload": "batch-4m",
+      "clients": 16,
+      "variant": "decode",
+      "write_p50_p95_p99_us": [
+        24902.366,
+        32096.367,
+        40153.608
+      ],
+      "read_p50_p95_p99_us": null,
+      "median_wall_ms": 6512.287632,
+      "median_entries_per_second": 628964.8479089168,
+      "median_cpu_seconds": 11.712261000000002,
+      "median_peak_rss_kib": 386768,
+      "median_server_cpu_seconds": null,
+      "median_server_peak_rss_kib": null
+    },
+    {
+      "workload": "batch-4m",
+      "clients": 16,
+      "variant": "encoded",
+      "write_p50_p95_p99_us": [
+        24494.423,
+        33380.809,
+        41382.049
+      ],
+      "read_p50_p95_p99_us": null,
+      "median_wall_ms": 6409.697444,
+      "median_entries_per_second": 639031.7227584885,
+      "median_cpu_seconds": 11.652142,
+      "median_peak_rss_kib": 378752,
+      "median_server_cpu_seconds": null,
+      "median_server_peak_rss_kib": null
+    },
+    {
+      "workload": "batch-4m",
+      "clients": 16,
+      "variant": "sqlite",
+      "write_p50_p95_p99_us": [
+        2787.493,
+        11042.751,
+        433462.664
+      ],
+      "read_p50_p95_p99_us": null,
+      "median_wall_ms": 12836.621699,
+      "median_entries_per_second": 319087.06948332733,
+      "median_cpu_seconds": 7.464827,
+      "median_peak_rss_kib": 17088,
+      "median_server_cpu_seconds": null,
+      "median_server_peak_rss_kib": null
+    }
+  ],
+  "raw_sha256": "3ffb5da3879e0424e9dd658dc8732b2719a9aab54ef2e3261dbf694d7f23337f",
+  "binary_sha256": {
+    "sqlite": "29d2708183db363820171fcce48d0ecf6594ae5b236237487d40efafb44e68d7",
+    "current": "dd63928b2ca1e3635f8ec14c75a5f9a674ef9ee1f002d75a3879f8f99b062960"
+  },
+  "paired": [
+    {
+      "workload": "mixed",
+      "clients": 3,
+      "reference": "decode",
+      "comparison": {
+        "write_p50": {
+          "wins": 4,
+          "median_delta": -8796
+        },
+        "write_p99": {
+          "wins": 3,
+          "median_delta": -169999
+        },
+        "wall_ns": {
+          "wins": 4,
+          "median_delta": -5495468
+        },
+        "cpu_seconds": {
+          "wins": 4,
+          "median_delta": -0.011137000000000001
+        },
+        "rss_kib": {
+          "wins": 0,
+          "median_delta": 32
+        }
+      }
+    },
+    {
+      "workload": "mixed",
+      "clients": 3,
+      "reference": "sqlite",
+      "comparison": {
+        "write_p50": {
+          "wins": 1,
+          "median_delta": 25149
+        },
+        "write_p99": {
+          "wins": 5,
+          "median_delta": -833387
+        },
+        "wall_ns": {
+          "wins": 5,
+          "median_delta": -1769502213
+        },
+        "cpu_seconds": {
+          "wins": 5,
+          "median_delta": -0.049976000000000007
+        },
+        "rss_kib": {
+          "wins": 5,
+          "median_delta": -1584
+        }
+      }
+    },
+    {
+      "workload": "mixed",
+      "clients": 16,
+      "reference": "decode",
+      "comparison": {
+        "write_p50": {
+          "wins": 4,
+          "median_delta": -6184
+        },
+        "write_p99": {
+          "wins": 2,
+          "median_delta": 35814
+        },
+        "wall_ns": {
+          "wins": 3,
+          "median_delta": -1182776
+        },
+        "cpu_seconds": {
+          "wins": 3,
+          "median_delta": -0.0011870000000000214
+        },
+        "rss_kib": {
+          "wins": 0,
+          "median_delta": 880
+        }
+      }
+    },
+    {
+      "workload": "mixed",
+      "clients": 16,
+      "reference": "sqlite",
+      "comparison": {
+        "write_p50": {
+          "wins": 0,
+          "median_delta": 93926
+        },
+        "write_p99": {
+          "wins": 3,
+          "median_delta": -685073
+        },
+        "wall_ns": {
+          "wins": 5,
+          "median_delta": -9443772721
+        },
+        "cpu_seconds": {
+          "wins": 5,
+          "median_delta": -0.39634899999999995
+        },
+        "rss_kib": {
+          "wins": 5,
+          "median_delta": -2560
+        }
+      }
+    },
+    {
+      "workload": "batch-4m",
+      "clients": 16,
+      "reference": "decode",
+      "comparison": {
+        "write_p50": {
+          "wins": 5,
+          "median_delta": -430611
+        },
+        "write_p99": {
+          "wins": 1,
+          "median_delta": 620998
+        },
+        "wall_ns": {
+          "wins": 4,
+          "median_delta": -60542387
+        },
+        "cpu_seconds": {
+          "wins": 3,
+          "median_delta": -0.042495000000000616
+        },
+        "rss_kib": {
+          "wins": 3,
+          "median_delta": -432
+        }
+      }
+    },
+    {
+      "workload": "batch-4m",
+      "clients": 16,
+      "reference": "sqlite",
+      "comparison": {
+        "write_p50": {
+          "wins": 0,
+          "median_delta": 21703373
+        },
+        "write_p99": {
+          "wins": 5,
+          "median_delta": -294626683
+        },
+        "wall_ns": {
+          "wins": 5,
+          "median_delta": -6414730482
+        },
+        "cpu_seconds": {
+          "wins": 0,
+          "median_delta": 4.214786
+        },
+        "rss_kib": {
+          "wins": 0,
+          "median_delta": 362896
+        }
+      }
+    }
+  ]
+}

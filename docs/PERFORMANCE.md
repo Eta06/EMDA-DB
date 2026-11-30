@@ -291,7 +291,9 @@ reused the local encoder's child locations. At 4,096,000 keys
 it lowered batch p50 from 28.56 to 26.01 ms against the
 same-binary decoder and verified 61,725,000 pairs across the
 full matrix. The earlier compact build kept a slightly shorter
-median wall window.
+median wall window. The [Pi repeat](../benchmarks/results/2026-11-30-kv-encoded-batch-locations-pi/README.md)
+lowered the batch median from 24.90 to 24.49 ms, with a higher
+p99. It verified 61,725,000 pairs across all cases.
 
 On [Atlas, a packed 16-byte key variant](../benchmarks/results/2026-11-30-kv-packed-index-atlas/README.md)
 lowered 4,096,000-key batch peak memory again. It slowed completion
@@ -406,7 +408,9 @@ An [Atlas file-placement probe](../benchmarks/results/2026-11-30-kv-page-contain
 kept both independent syncs and avoided groups spanning a 4 KiB
 page. Pooled sixteen-record p50 fell from 496 to 467 µs while
 the logical span grew by 14%. The probe verified 205,200 records
-and 36 markers. It does not change the database format.
+and 36 markers. The [Pi repeat](../benchmarks/results/2026-11-30-kv-page-contained-pi/README.md)
+reduced paired sixteen-record p50 by 5.30 µs and increased
+pooled p99. No database format change was made.
 
 A [21-round repeat and scale trial](../benchmarks/results/2026-11-30-kv-one-inode-repeat-scale/README.md)
 measured a 3.43 µs paired three-client median advantage over SQLite

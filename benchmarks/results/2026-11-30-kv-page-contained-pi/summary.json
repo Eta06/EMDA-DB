@@ -1,0 +1,142 @@
+{
+  "host": "pi",
+  "case_count": 36,
+  "exact_records": 205200,
+  "exact_markers": 36,
+  "raw_sha256": "3d3a86e6ad1df383073dc19b8a01251469f85e513cf5b13cd2e9d47b4defb3a1",
+  "binary_sha256": "02d8d60935812a16254303e746a5bb564994b09bd978ef2a90c252fda2c69813",
+  "summary": [
+    {
+      "group": 3,
+      "mode": "dense",
+      "records_per_second": 6427.909307999067,
+      "p50_p95_p99_ns": [
+        467741,
+        511889,
+        719870
+      ],
+      "cpu_us": 30489.0,
+      "rss_kib": 544.0,
+      "wall_ns": 280028842.0,
+      "flushes": 1202.0,
+      "write_sectors": 15008.0,
+      "logical_end": 201600.0,
+      "crossings": 47.0
+    },
+    {
+      "group": 3,
+      "mode": "contained",
+      "records_per_second": 6302.357347922721,
+      "p50_p95_p99_ns": [
+        466463,
+        485981,
+        558278
+      ],
+      "cpu_us": 26684.5,
+      "rss_kib": 544.0,
+      "wall_ns": 285607416.5,
+      "flushes": 1202.0,
+      "write_sectors": 14616.0,
+      "logical_end": 204736.0,
+      "crossings": 0.0
+    },
+    {
+      "group": 3,
+      "mode": "page-slot",
+      "records_per_second": 6299.038088066407,
+      "p50_p95_p99_ns": [
+        469963,
+        533278,
+        870963
+      ],
+      "cpu_us": 30679.0,
+      "rss_kib": 544.0,
+      "wall_ns": 285757916.5,
+      "flushes": 1202.0,
+      "write_sectors": 14604.0,
+      "logical_end": 2453840.0,
+      "crossings": 0.0
+    },
+    {
+      "group": 16,
+      "mode": "dense",
+      "records_per_second": 34032.97453839495,
+      "p50_p95_p99_ns": [
+        463278,
+        495629,
+        542556
+      ],
+      "cpu_us": 24304.0,
+      "rss_kib": 544.0,
+      "wall_ns": 282079369.5,
+      "flushes": 1202.0,
+      "write_sectors": 16416.0,
+      "logical_end": 1075200.0,
+      "crossings": 225.0
+    },
+    {
+      "group": 16,
+      "mode": "contained",
+      "records_per_second": 34456.66215471033,
+      "p50_p95_p99_ns": [
+        458722,
+        502926,
+        574056
+      ],
+      "cpu_us": 24568.5,
+      "rss_kib": 544.0,
+      "wall_ns": 278610852.0,
+      "flushes": 1202.0,
+      "write_sectors": 14612.0,
+      "logical_end": 1228288.0,
+      "crossings": 0.0
+    },
+    {
+      "group": 16,
+      "mode": "page-slot",
+      "records_per_second": 34694.24941894315,
+      "p50_p95_p99_ns": [
+        459037,
+        520129,
+        590852
+      ],
+      "cpu_us": 24304.5,
+      "rss_kib": 544.0,
+      "wall_ns": 276702916.5,
+      "flushes": 1202.0,
+      "write_sectors": 14608.0,
+      "logical_end": 2455296.0,
+      "crossings": 0.0
+    }
+  ],
+  "paired": [
+    {
+      "group": 3,
+      "mode": "contained",
+      "p50_wins": 2,
+      "p50_delta_ns": 2472.0,
+      "completion_wins": 2
+    },
+    {
+      "group": 3,
+      "mode": "page-slot",
+      "p50_wins": 3,
+      "p50_delta_ns": 1138.5,
+      "completion_wins": 2
+    },
+    {
+      "group": 16,
+      "mode": "contained",
+      "p50_wins": 4,
+      "p50_delta_ns": -5296.0,
+      "completion_wins": 4
+    },
+    {
+      "group": 16,
+      "mode": "page-slot",
+      "p50_wins": 4,
+      "p50_delta_ns": -2713.5,
+      "completion_wins": 4
+    }
+  ]
+}
