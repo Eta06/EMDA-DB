@@ -280,6 +280,10 @@ round. Default Store three-client mixed p99 rose from 1.895 to
 the same inline build retained the single-client wins and lower
 memory. SQLite led the three- and sixteen-client write medians
 in every paired round.
+On [Atlas, a packed 16-byte key variant](../benchmarks/results/2026-11-30-kv-packed-index-atlas/README.md)
+lowered 4,096,000-key batch peak memory again. It slowed completion
+relative to both controls. Alternating the old and new binaries
+on the same stores verified 73,728 exact reopened pairs.
 
 The [Pi inline queue confirmation](../benchmarks/results/2026-11-30-kv-pi-inline-queue-matched/README.md)
 verified another 500,000 exact pairs. Its three-client pooled
