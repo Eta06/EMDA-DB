@@ -455,6 +455,12 @@ groups of sixteen the last four admitted writes spent a median of
 45.65 µs between publication and return. The first four spent 19.57 µs.
 The combined admission mode retained this rank pattern.
 
+An [Atlas collector handoff trial](../benchmarks/results/2026-11-30-kv-collector-handoff-atlas/README.md)
+let the last small write lead a full group. It lowered the
+paired write median by 25.81 µs at three clients and 15.67 µs
+at sixteen. It verified 285,000 timed reopened pairs.
+SQLite retained every paired write median.
+
 A [grouped futex wake trial](../benchmarks/results/2026-11-30-kv-inline-cohort-wake/README.md)
 confirmed a single call woke up to fifteen waiters and found
 lower read p95. It produced a higher pooled write p99 and did
