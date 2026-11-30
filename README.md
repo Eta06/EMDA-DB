@@ -452,6 +452,9 @@ The [queue notification experiment](benchmarks/results/2026-11-30-kv-notify-afte
 lowered the sixteen-client paired write median by 7.41 µs against
 the current EMDA build. SQLite led by 80.03 µs. The report also
 records the smaller-group and large-batch regressions.
+The [large-group follow-up](benchmarks/results/2026-11-30-kv-gated-notify-unlock/README.md)
+reduced sixteen-client process CPU and raised pooled write p99.
+It won four of eight paired write medians against the same-binary control.
 
 In the separate [authenticated TLS service comparison](benchmarks/results/2026-11-30-kv-tls-session/README.md),
 sixteen clients reached 4,344 keys/s with a persistent EMDA session,
