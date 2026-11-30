@@ -59,3 +59,55 @@ then checking every key and value.
 
 [Verified Atlas results](atlas-summary.json) ·
 [Raw Atlas matrix, source patch and runner](raw-atlas.tar.gz).
+
+## Raspberry Pi 5 NVMe
+
+The same source and fixture rotated on Pi 5 ARM64 with ext4 and
+CPUs 0–1. All **72 cases verified 49,552,000 exact pairs**.
+The candidate passed the same 69 log, atomic-batch, witness and
+recovery checks as Atlas. Record and value checksums used the
+short-slice hardware path on ARM64 where available.
+
+At 4,096,000 keys, median reopen and full verification dropped
+from 4.892 to 4.568 s in the default Store and from 4.882 to
+4.655 s in preallocated Store. The candidate won all three
+paired reopen measurements on both paths. Default Store batch
+throughput rose 4.7%, with higher peak RSS through reopen.
+Preallocated batch throughput moved from 675,993 to 674,654
+keys/s and its pooled write p99 rose from 35.724 to 38.120 ms.
+At sixteen clients, preallocated single-key pooled p50 fell
+from 572.4 to 559.2 µs and p99 fell from 1,272.7 to 805.8 µs.
+At three clients the pooled p50 stayed close and p95 increased.
+
+| Workload | Clients | Build | Write p50 / p95 / p99 (ms) | Read p50 / p95 / p99 (µs) | Write window (ms) | Keys/s | CPU (s) | Peak RSS before reopen / total (MiB) | Reopen and verify (ms) |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| standard-mixed | 1 | control | 1.065 / 1.127 / 1.384 | 1.83 / 3.00 / 5.17 | 1,077.77 | 928 | 0.040 | 2.77 / 2.97 | 0.95 |
+| standard-mixed | 1 | candidate | 1.085 / 1.291 / 1.892 | 1.70 / 10.43 / 12.00 | 1,084.66 | 922 | 0.036 | 2.75 / 2.95 | 0.95 |
+| standard-mixed | 3 | control | 1.117 / 1.361 / 2.292 | 1.55 / 5.68 / 11.52 | 1,144.05 | 2,622 | 0.063 | 3.27 / 3.73 | 3.19 |
+| standard-mixed | 3 | candidate | 1.108 / 1.368 / 1.661 | 1.45 / 4.39 / 10.76 | 1,128.14 | 2,659 | 0.055 | 3.25 / 3.73 | 2.77 |
+| standard-mixed | 16 | control | 1.187 / 1.544 / 3.004 | 1.31 / 2.61 / 5.91 | 1,218.54 | 13,131 | 0.196 | 6.58 / 8.73 | 18.54 |
+| standard-mixed | 16 | candidate | 1.179 / 1.589 / 2.910 | 1.33 / 2.81 / 6.11 | 1,221.57 | 13,098 | 0.201 | 6.59 / 8.75 | 18.88 |
+| standard-batch-4m | 16 | control | 23.165 / 30.750 / 38.440 | — | 5,866.89 | 698,155 | 11.167 | 508.34 / 647.03 | 4,891.89 |
+| standard-batch-4m | 16 | candidate | 22.320 / 28.536 / 35.833 | — | 5,604.77 | 730,806 | 10.586 | 508.22 / 717.25 | 4,568.27 |
+| preallocated-mixed | 1 | control | 0.480 / 0.558 / 0.607 | 1.28 / 8.15 / 9.50 | 485.85 | 2,058 | 0.038 | 2.86 / 3.06 | 3.35 |
+| preallocated-mixed | 1 | candidate | 0.476 / 0.507 / 0.558 | 1.37 / 2.61 / 3.83 | 480.10 | 2,083 | 0.039 | 2.88 / 3.08 | 3.24 |
+| preallocated-mixed | 3 | control | 0.492 / 0.525 / 0.913 | 1.54 / 2.37 / 4.68 | 508.03 | 5,905 | 0.066 | 3.39 / 3.88 | 5.07 |
+| preallocated-mixed | 3 | candidate | 0.492 / 0.624 / 0.924 | 1.61 / 4.93 / 7.44 | 510.68 | 5,874 | 0.074 | 3.39 / 3.66 | 5.81 |
+| preallocated-mixed | 16 | control | 0.572 / 0.681 / 1.273 | 1.46 / 7.50 / 38.57 | 584.64 | 27,367 | 0.222 | 6.91 / 9.06 | 26.45 |
+| preallocated-mixed | 16 | candidate | 0.559 / 0.637 / 0.806 | 1.39 / 16.63 / 36.05 | 574.20 | 27,865 | 0.203 | 6.91 / 9.05 | 20.02 |
+| preallocated-batch-4m | 16 | control | 23.772 / 28.966 / 35.724 | — | 6,059.23 | 675,993 | 11.203 | 510.03 / 603.70 | 4,882.45 |
+| preallocated-batch-4m | 16 | candidate | 23.565 / 30.825 / 38.120 | — | 6,071.26 | 674,654 | 10.827 | 509.41 / 559.03 | 4,655.39 |
+
+| Workload | Clients | Candidate p50 wins | Candidate p99 wins | Write completion wins | Reopen verification wins | Paired reopen change (ms) |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| standard-mixed | 1 | 0/5 | 1/5 | 1/5 | 3/5 | -0.02 |
+| standard-mixed | 3 | 4/5 | 3/5 | 3/5 | 5/5 | -0.22 |
+| standard-mixed | 16 | 4/5 | 3/5 | 3/5 | 1/5 | +0.56 |
+| standard-batch-4m | 16 | 3/3 | 3/3 | 3/3 | 3/3 | -323.63 |
+| preallocated-mixed | 1 | 3/5 | 2/5 | 4/5 | 4/5 | -0.06 |
+| preallocated-mixed | 3 | 1/5 | 2/5 | 1/5 | 3/5 | -0.00 |
+| preallocated-mixed | 16 | 3/5 | 3/5 | 3/5 | 4/5 | -6.00 |
+| preallocated-batch-4m | 16 | 3/3 | 1/3 | 2/3 | 3/3 | -245.07 |
+
+[Verified Pi results](pi-summary.json) ·
+[Raw Pi matrix and verification commands](raw-pi.tar.gz).
