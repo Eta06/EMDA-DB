@@ -375,6 +375,11 @@ lowered the pooled sixteen-client write median by 11.83 µs with
 both changes enabled. It produced less consistent three-client
 performance and did not justify the wider queue entry layout.
 
+The [one-inode gather and cleanup trial](../benchmarks/results/2026-11-30-kv-inline-gather-clear/README.md)
+did not reproduce the earlier two-file latency gains. The combined
+mode's sixteen-client pooled median and p99 rose against the inline
+control while its median completion time decreased.
+
 The [matched Atlas comparison](../benchmarks/results/2026-11-30-kv-one-inode-atlas/README.md)
 verified another 500,000 exact pairs. The one-inode candidate
 led all three competitors on single-client write p50 and completion
