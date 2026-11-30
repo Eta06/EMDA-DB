@@ -365,6 +365,11 @@ confirmed a single call woke up to fifteen waiters and found
 lower read p95. It produced a higher pooled write p99 and did
 not consistently improve the paired write median.
 
+A [small-allocation screen](../benchmarks/results/2026-11-30-kv-inline-small-allocations/README.md)
+lowered the pooled sixteen-client write median by 11.83 µs with
+both changes enabled. It produced less consistent three-client
+performance and did not justify the wider queue entry layout.
+
 The [matched Atlas comparison](../benchmarks/results/2026-11-30-kv-one-inode-atlas/README.md)
 verified another 500,000 exact pairs. The one-inode candidate
 led all three competitors on single-client write p50 and completion
