@@ -75,8 +75,7 @@ RSS in two. Median throughput rose 1.4% from 676,910 to 686,540
 keys/s. Peak RSS fell 9.6% from 623.72 to 563.86 MiB. The candidate
 finished ahead of all three pinned competitors in every round.
 SQLite led all three batch medians and two of the three per-round
-p99 comparisons. The compact layout remains a candidate pending
-the matched single-key results and the cross-host throughput trade-off.
+p99 comparisons. The compact layout remains experimental.
 
 | Clients | Engine | Write p50 / p95 / p99 (ms) | Window (s) | Keys/s | CPU (s) | Peak RSS (MiB) | Redis server CPU (s) / RSS (MiB) |
 | ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
@@ -95,3 +94,56 @@ the matched single-key results and the cross-host throughput trade-off.
 CPU and peak RSS cover the process through exact reopen verification.
 [Atlas summary](atlas-summary.json) · [Pi scale summary](pi-scale-summary.json) ·
 [Raw results, build logs, and replay recipes](raw-results.tar.gz).
+
+## Pi 5 single-key latency
+
+Seven rotated rounds at one, three and sixteen clients used the same
+pinned engines and transport settings. Each client wrote 1,000
+single-key records with an immediate read after each write. All
+**105 cases verified 700,000 exact pairs** after reopening. SQLite
+hit its 15-second busy timeout during one sixteen-client round.
+The runner retained the verified 82-case prefix and resumed the
+remaining rotation with the same settings and binaries.
+
+Against the current engine, the compact layout improved paired
+write p50 in five of seven rounds at three clients, by 2.24 µs
+at the median paired difference. At sixteen clients it improved
+p50 in two rounds and raised pooled p99 from 4.14 to 4.33 ms.
+The candidate finished ahead of SQLite, LMDB and Redis TCP in
+every round at every client count. SQLite led write p50 in all
+seven rounds at three and sixteen clients. The candidate leaves
+both latency targets open and remains experimental.
+
+| Clients | Engine | Write p50 / p95 / p99 (ms) | Window (s) | Keys/s | CPU (s) | Peak RSS (MiB) | Redis server CPU (s) / RSS (MiB) |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | EMDA control | 0.480 / 0.500 / 0.553 | 0.488 | 2,049 | 0.041 | 3.06 | — |
+| 1 | SQLite | 1.084 / 1.195 / 1.431 | 0.980 | 1,021 | 0.041 | 4.38 | — |
+| 1 | LMDB | 0.996 / 1.030 / 1.665 | 1.011 | 989 | 0.119 | 18.08 | — |
+| 1 | Redis TCP client | 1.238 / 1.558 / 3.660 | 1.507 | 664 | 0.630 | 31.58 | 0.101 / 24.36 |
+| 1 | EMDA candidate | 0.478 / 0.504 / 0.538 | 0.492 | 2,034 | 0.041 | 3.05 | — |
+| 3 | SQLite | 0.468 / 1.164 / 1.293 | 2.205 | 1,361 | 0.107 | 5.06 | — |
+| 3 | LMDB | 3.045 / 5.358 / 8.674 | 3.160 | 949 | 0.294 | 18.72 | — |
+| 3 | Redis TCP client | 2.123 / 2.797 / 5.242 | 3.218 | 932 | 1.159 | 32.94 | 0.242 / 24.66 |
+| 3 | EMDA candidate | 0.488 / 0.527 / 0.617 | 0.511 | 5,870 | 0.070 | 3.77 | — |
+| 3 | EMDA control | 0.492 / 0.531 / 0.621 | 0.510 | 5,880 | 0.069 | 3.88 | — |
+| 16 | LMDB | 16.446 / 34.591 / 48.640 | 16.870 | 948 | 1.359 | 24.81 | — |
+| 16 | Redis TCP client | 2.670 / 4.924 / 7.874 | 5.771 | 2,773 | 5.158 | 41.80 | 0.788 / 26.50 |
+| 16 | EMDA candidate | 0.565 / 0.697 / 4.327 | 0.600 | 26,672 | 0.212 | 8.53 | — |
+| 16 | EMDA control | 0.564 / 1.007 / 4.144 | 0.590 | 27,112 | 0.215 | 9.05 | — |
+| 16 | SQLite | 0.461 / 1.133 / 2.361 | 10.086 | 1,586 | 0.532 | 10.14 | — |
+
+| Clients | Opponent | Write median wins | Write p99 wins | Completion wins | Paired p50 delta (µs) | Paired completion delta (ms) |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | SQLite | 7/7 | 7/7 | 7/7 | -606.82 | -487.12 |
+| 1 | LMDB | 7/7 | 7/7 | 7/7 | -521.35 | -530.51 |
+| 1 | Redis TCP client | 7/7 | 7/7 | 7/7 | -769.41 | -1,001.18 |
+| 3 | SQLite | 0/7 | 7/7 | 7/7 | +17.93 | -1,699.05 |
+| 3 | LMDB | 7/7 | 7/7 | 7/7 | -2,556.09 | -2,645.20 |
+| 3 | Redis TCP client | 7/7 | 7/7 | 7/7 | -1,631.62 | -2,692.27 |
+| 16 | SQLite | 0/7 | 4/7 | 7/7 | +103.93 | -9,492.65 |
+| 16 | LMDB | 7/7 | 7/7 | 7/7 | -15,860.10 | -16,262.71 |
+| 16 | Redis TCP client | 7/7 | 6/7 | 7/7 | -2,101.73 | -5,166.33 |
+
+[Pi single-key summary](pi-mixed-summary.json) ·
+[Paired compact vs current differences](pi-mixed-paired.json) ·
+[Single-key raw samples and retry logs](raw-pi-mixed.tar.gz).
