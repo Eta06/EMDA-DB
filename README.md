@@ -305,6 +305,22 @@ all rounds. SQLite led the 16-client write median at 0.464 ms versus
 0.563 ms, and the experiment's write p99 rose relative to the EMDA
 control. The run verified 500,000 exact key/value pairs.
 
+A later [inline-queue comparison](benchmarks/results/2026-11-30-kv-pi-inline-queue-matched/README.md)
+on Pi 5 confirmed two of the four KV targets. The experimental build
+won the single-client write median in all five rounds (0.473 ms against
+LMDB's 0.999 ms) and finished the single-client workload in 0.488 s
+against SQLite's 0.975 s. SQLite won the 16-client write median in all
+five rounds (0.464 ms against 0.559 ms) and the three-client write median
+in ten of eleven rounds in the
+[follow-up](benchmarks/results/2026-11-30-kv-pi-queue-three-client-repeat/README.md).
+EMDA completed every paired workload first at all three client counts.
+
+The [completion cleanup trial](benchmarks/results/2026-11-30-kv-completion-cleanup/README.md)
+lowered the 16-client write median slightly and increased the read
+p95. The [ext4 data-journal trial](benchmarks/results/2026-11-30-kv-ext4-data-journal/README.md)
+recovered the interrupted cuts in software replay, with a higher write
+median in a separate VM benchmark.
+
 The [full performance record](docs/PERFORMANCE.md) includes the benchmark
 index, historical comparisons, and additional write, recovery, and
 replication measurements. MySQL and MariaDB are still unmeasured.
