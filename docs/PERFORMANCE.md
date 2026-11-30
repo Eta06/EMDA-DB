@@ -459,7 +459,10 @@ An [Atlas collector handoff trial](../benchmarks/results/2026-11-30-kv-collector
 let the last small write lead a full group. It lowered the
 paired write median by 25.81 µs at three clients and 15.67 µs
 at sixteen. It verified 285,000 timed reopened pairs.
-SQLite retained every paired write median.
+A [native Pi repeat](../benchmarks/results/2026-11-30-kv-collector-handoff-pi/README.md)
+did not reproduce the median gains and lowered pooled
+sixteen-client write p99. SQLite retained every paired write
+median on both hosts.
 
 A [grouped futex wake trial](../benchmarks/results/2026-11-30-kv-inline-cohort-wake/README.md)
 confirmed a single call woke up to fifteen waiters and found
