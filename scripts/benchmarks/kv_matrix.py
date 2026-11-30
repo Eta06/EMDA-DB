@@ -100,6 +100,15 @@ def compare_competitors(results, comparisons, competitors):
     )
 
 
+def latency_us(results, field):
+    samples = sorted(value for result in results for client in result.get(field, ()) for value in client)
+    if not samples:
+        return None, None
+    percentiles = (.5, .95, .99, .999, .9999)
+    values = [samples[math.ceil(p * len(samples)) - 1] / 1000 for p in percentiles]
+    return values[:3], values[3:]
+
+
 def summary(cases):
     dimensions = defaultdict(list)
     paired = defaultdict(dict)
@@ -110,16 +119,8 @@ def summary(cases):
             paired[case["workload"], case["clients"], case["round"]][case["variant"]] = case["result"]
     for (workload, clients, variant), runs in dimensions.items():
         results = [case["result"] for case in runs]
-        def latency_us(field):
-            samples = sorted(value for run in results for client in run.get(field, ()) for value in client)
-            if not samples:
-                return None, None
-            percentiles = (.5, .95, .99, .999, .9999)
-            values = [samples[math.ceil(p * len(samples)) - 1] / 1000 for p in percentiles]
-            return values[:3], values[3:]
-
-        write_latency, write_tail = latency_us("samples_ns")
-        read_latency, read_tail = latency_us("read_samples_ns")
+        write_latency, write_tail = latency_us(results, "samples_ns")
+        read_latency, read_tail = latency_us(results, "read_samples_ns")
         median_wall = statistics.median(result["wall_ns"] for result in results)
         rss = [result["peak_rss_kib"] for result in results if result.get("peak_rss_kib") is not None]
         server_rss = [result["server_peak_rss_kib"] for result in results
@@ -323,8 +324,16 @@ def main():
                 report["cases"].append(dict(workload=workload, clients=clients, variant=variant,
                                             round=round_number, result=result, process=process))
                 pairs = result["verified_after_reopen"]
+                latency, _ = latency_us([result], "samples_ns")
+                percentiles = "/".join(f"{value:.1f}" for value in latency)
+                rate = pairs * 1e9 / result["wall_ns"]
+                scope = "client" if engine == "redis" else "process"
+                rss = result.get("peak_rss_kib")
+                memory = f" / {scope} peak RSS {rss / 1024:.2f} MiB" if rss is not None else ""
                 print(f"Case {position + 1}/{len(order)} / {workload} / {clients} clients / "
-                      f"round {round_number} / {variant} exact reopen count {pairs:,}",
+                      f"round {round_number} / {variant} exact reopen count {pairs:,} / "
+                      f"write p50/p95/p99 {percentiles} µs / {rate:,.0f} keys/s / "
+                      f"{scope} CPU {process['cpu_seconds']:.3f} s{memory}",
                       file=sys.stderr, flush=True)
         except Exception as error:
             report["failure"] = dict(case=order[position], error_type=type(error).__name__)
