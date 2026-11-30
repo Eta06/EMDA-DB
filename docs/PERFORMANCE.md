@@ -341,6 +341,12 @@ verified 532,000 pairs and did not reproduce that three-client
 tail improvement. SQLite led both concurrent write medians in
 all seven paired rounds.
 
+A [queue-backed pending-key trial](../benchmarks/results/2026-11-30-kv-protected-pending-view/README.md)
+lowered sixteen-client read p95 from 17.20 to 3.70 µs and raised
+write p99 from 669.91 to 777.52 µs against its same-binary tree.
+All 532,000 reopened pairs matched. SQLite led both write medians
+in all seven paired rounds.
+
 A [filesystem-scoped sync diagnostic](../benchmarks/results/2026-11-30-kv-isolated-syncfs/README.md)
 kept both independent files on a disposable ext4 VM volume.
 It lowered ordered-mode p50 and increased both p99 and completion time.

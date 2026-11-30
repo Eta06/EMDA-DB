@@ -339,6 +339,11 @@ verified 500,000 reopened pairs and repeated the single-client wins
 against the three pinned competitors. SQLite retained its sixteen-client
 write-median lead. See the report for embedded and TCP conditions.
 
+With the independent commit boundary, a [Pi 5 queue trial](benchmarks/results/2026-11-30-kv-protected-pending-view/README.md)
+completed all paired workloads ahead of SQLite and verified 532,000 reopened
+pairs. SQLite still led median write latency in all seven rounds at both
+three clients (0.472 vs 0.487 ms) and sixteen clients (0.460 vs 0.558 ms).
+
 The [full performance record](docs/PERFORMANCE.md) includes the benchmark
 index, historical comparisons, and additional write, recovery, and
 replication measurements. MySQL and MariaDB are still unmeasured.
