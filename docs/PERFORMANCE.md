@@ -240,25 +240,21 @@ LMDB 1.0.2 ran embedded. Redis 8.12.0 used loopback TCP with AOF and
 independent file syncs. SQLite used WAL/FULL and LMDB synchronized
 data and metadata.
 
-| Original target | EMDA candidate | Closest competitor | Paired rounds led |
-| --- | ---: | --- | ---: |
-| One-client write p50 | 0.474 ms | LMDB 1.000 ms | 5/5 |
-| One-client completion | 0.484 s | SQLite 0.986 s | 5/5 |
-| Three-client write p50 | 0.485 ms | SQLite 0.501 ms | 2/5 |
-| Sixteen-client write p50 | 0.563 ms | SQLite 0.464 ms | 0/5 |
+| Original target | EMDA at `09363e10` | Closest competitor | Paired rounds led |
+| --- | ---: | ---: | ---: |
+| One-client write p50 | 0.478 ms | LMDB 1.000 ms | 5/5 |
+| One-client completion | 0.486 s | SQLite 1.013 s | 5/5 |
+| Three-client write p50 | 0.492 ms | SQLite 0.494 ms | 3/5 |
+| Sixteen-client write p50 | 0.578 ms | SQLite 0.468 ms | 0/5 |
 
-The candidate led completion in all five rounds at every client
-count. The three-client write median lead was inconsistent.
-At sixteen clients, the candidate's write p99 increased from
-1.009 to 1.993 ms relative to the EMDA control. The 75 cases
-verified 500,000 exact pairs after reopen or Redis restart.
-[Pinned comparison and resource measurements](../benchmarks/results/2026-11-30-kv-pi-matched-confirmation/README.md)
-
-The [published batch change's short matrix](../benchmarks/results/2026-11-30-kv-published-batch-matched/README.md)
-again verified 500,000 reopened pairs. Three-client write
-p50 was 0.492 ms versus SQLite's 0.494 ms with three of five
-paired wins. SQLite led every sixteen-client p50. EMDA
-completed every paired workload ahead of all three peers.
+EMDA completed all paired workloads ahead of the three competitors.
+SQLite retained all sixteen-client write medians. At three clients
+EMDA led three paired medians and SQLite led two. The 75 completed
+cases verified 500,000 exact pairs after reopen or Redis restart.
+The [current matrix](../benchmarks/results/2026-11-30-kv-published-batch-matched/README.md)
+includes the recovery of the 66-case prefix after a SQLite lock timeout.
+The [earlier queue-policy confirmation](../benchmarks/results/2026-11-30-kv-pi-matched-confirmation/README.md)
+covers the preceding policy and its tail latency trade-offs.
 
 The larger mixed workload exercised 262,144 keys with sixteen
 clients. The EMDA control completed in 26.119 s at 10,037 keys/s.
@@ -267,7 +263,7 @@ lowest write median and used 17.37 MiB peak RSS versus 73.46 MiB for
 EMDA. This matrix verified 3,112,960 exact pairs across all cases.
 [Mixed scale comparison](../benchmarks/results/2026-11-30-kv-mixed-scale-16384/README.md)
 
-In the largest batch fixture, sixteen clients wrote 4,096,000 keys
+In the earlier Pi batch fixture, sixteen clients wrote 4,096,000 keys
 in atomic groups of 1,000. EMDA control led at 651,925 keys/s and
 660.81 MiB peak RSS. SQLite reached 325,516 keys/s and 17.52 MiB,
 and had the lowest per-batch median. The 40 scale cases verified
