@@ -417,6 +417,13 @@ EMDA reached 820,018 keys/s, about 2.29× SQLite, 2.69× LMDB, and
 p99. SQLite led every batch write median and used the least RAM.
 All 12 cases verified 393,216,000 pairs after reopening or restart.
 
+The [RyzenServer reopen diagnostic](benchmarks/results/2026-11-30-kv-reopen-phases/README.md)
+measured short-key replay separately from full value verification.
+The replay optimization reduced median reopen time from 1.84 to
+1.10 seconds at 4,096,000 keys across three paired rounds, and from
+15.00 to 9.62 seconds in one 32,768,000-key pair. Every run verified
+all stored key/value pairs.
+
 In the [4,096,000-key Pi 5 repeat](benchmarks/results/2026-11-30-kv-current-refresh-scale/README.md),
 the current build reached 779,350 keys/s, 2.45× SQLite's 317,759 keys/s.
 EMDA led completion and batch write p99 in every paired run against
