@@ -278,11 +278,13 @@ Private Pi loop-image trials with
 kept both independent file syncs and measured filesystem sensitivity.
 The native results remain the basis for both median targets.
 
-The [authenticated TLS service matrix](../benchmarks/results/2026-11-30-kv-tls-services-fixed/README.md)
-verified 180,000 pairs after restart. Redis with persistent TLS
-led each paired completion and write median. EMDA led both
-measures when Redis established a fresh authenticated connection
-per request. The report lists client and server resources separately.
+The [persistent authenticated TLS service matrix](../benchmarks/results/2026-11-30-kv-tls-session/README.md)
+verified 180,000 exact pairs after restart. At sixteen clients, EMDA
+sessions reached 4,344 keys/s, persistent Redis TLS reached 2,546,
+and single-request EMDA reached 517. EMDA sessions led all paired
+completion times. Redis led write p50 and p99 at three clients.
+The [earlier matrix](../benchmarks/results/2026-11-30-kv-tls-services-fixed/README.md)
+also measured Redis reconnecting for every request.
 
 ### Earlier baseline
 

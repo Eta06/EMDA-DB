@@ -417,10 +417,12 @@ EMDA led completion and batch write p99 in every paired run against
 SQLite, LMDB, and Redis TCP. SQLite led every paired batch median.
 All 15 cases verified 61,440,000 pairs after reopening.
 
-All 27 cases in the separate [authenticated TLS service comparison](benchmarks/results/2026-11-30-kv-tls-services-fixed/README.md)
-verified 180,000 exact pairs after restart.
-At sixteen clients, EMDA reached 565 keys/s versus 2,633 for Redis
-with persistent TLS and 182 when Redis reconnected per request.
+In the separate [authenticated TLS service comparison](benchmarks/results/2026-11-30-kv-tls-session/README.md),
+sixteen clients reached 4,344 keys/s with a persistent EMDA session,
+2,546 with persistent Redis TLS, and 517 with one TLS connection per
+EMDA request. EMDA sessions led completion at every tested concurrency.
+Redis led three-client write p50 and p99. All 27 cases verified
+180,000 exact pairs after restart.
 
 [Contiguous batch recovery](benchmarks/results/2026-11-30-kv-batch-recovery/README.md)
 lowered time to reopen and verify 4,096,000 keys on Atlas and Pi
