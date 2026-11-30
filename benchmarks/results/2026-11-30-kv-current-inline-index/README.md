@@ -122,3 +122,56 @@ led all three paired batch medians and one of three p99s.
 [Pi scale summary](pi-scale-summary.json) ·
 [Paired differences versus current EMDA](pi-scale-paired.json) ·
 [Scale raw samples and runner](raw-pi-scale.tar.gz).
+
+## Raspberry Pi 5 single-key latency
+
+Each client issued 1,000 durable writes with immediate readback.
+Seven rotated rounds at one, three and sixteen clients used the
+same pinned engines and CPU assignments as the scale test. One
+sixteen-client SQLite run reached its 15-second busy timeout.
+The runner retained 86 verified cases and resumed with the
+same settings and binaries. All **105 cases verified 700,000
+exact pairs** after reopening.
+
+The inline candidate led completion against every pinned
+competitor in every round. SQLite led six of seven paired write
+medians at three clients and all seven at sixteen. Against
+current EMDA, inline reduced the median paired p50 by 3.83 µs
+at three clients and 7.61 µs at sixteen. It increased the
+sixteen-client paired p99 by 171.04 µs and raised the paired
+completion window by 8.08 ms. It stays experimental given the
+tail and scale regressions.
+
+| Clients | Engine | Write p50 / p95 / p99 (ms) | Window (s) | Keys/s | CPU (s) | Peak RSS (MiB) | Redis server CPU (s) / RSS (MiB) |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 1 | EMDA control | 0.475 / 0.498 / 0.542 | 0.480 | 2,085 | 0.042 | 3.06 | — |
+| 1 | SQLite | 1.094 / 1.213 / 1.619 | 1.001 | 999 | 0.042 | 4.38 | — |
+| 1 | LMDB | 1.002 / 1.037 / 1.695 | 1.024 | 976 | 0.129 | 18.12 | — |
+| 1 | Redis TCP client | 1.221 / 1.472 / 3.255 | 1.440 | 694 | 0.645 | 31.66 | 0.094 / 24.25 |
+| 1 | EMDA candidate | 0.478 / 0.508 / 0.552 | 0.489 | 2,047 | 0.045 | 2.97 | — |
+| 3 | SQLite | 0.466 / 1.181 / 1.332 | 2.197 | 1,365 | 0.100 | 5.06 | — |
+| 3 | LMDB | 3.044 / 5.305 / 8.592 | 3.133 | 957 | 0.289 | 18.83 | — |
+| 3 | Redis TCP client | 2.128 / 2.804 / 5.295 | 3.245 | 924 | 1.142 | 33.00 | 0.247 / 24.56 |
+| 3 | EMDA candidate | 0.489 / 0.532 / 0.791 | 0.506 | 5,929 | 0.070 | 3.52 | — |
+| 3 | EMDA control | 0.491 / 0.524 / 0.870 | 0.508 | 5,904 | 0.071 | 3.86 | — |
+| 16 | LMDB | 16.413 / 63.728 / 124.687 | 16.952 | 944 | 1.411 | 25.31 | — |
+| 16 | Redis TCP client | 2.729 / 6.962 / 10.055 | 5.826 | 2,746 | 5.180 | 41.69 | 0.792 / 26.39 |
+| 16 | EMDA candidate | 0.564 / 0.672 / 1.257 | 0.587 | 27,267 | 0.203 | 7.16 | — |
+| 16 | EMDA control | 0.564 / 0.674 / 1.193 | 0.589 | 27,143 | 0.209 | 9.09 | — |
+| 16 | SQLite | 0.461 / 1.191 / 2.599 | 10.264 | 1,559 | 0.591 | 10.14 | — |
+
+| Clients | Opponent | Write median wins | Write p99 wins | Completion wins | Paired p50 delta (µs) | Paired completion delta (ms) |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 1 | SQLite | 7/7 | 7/7 | 7/7 | -618.29 | -513.92 |
+| 1 | LMDB | 7/7 | 7/7 | 7/7 | -527.48 | -538.95 |
+| 1 | Redis TCP client | 7/7 | 7/7 | 7/7 | -732.61 | -946.60 |
+| 3 | SQLite | 1/7 | 7/7 | 7/7 | +25.38 | -1,688.15 |
+| 3 | LMDB | 7/7 | 7/7 | 7/7 | -2,550.62 | -2,627.23 |
+| 3 | Redis TCP client | 7/7 | 7/7 | 7/7 | -1,641.90 | -2,740.04 |
+| 16 | SQLite | 0/7 | 6/7 | 7/7 | +106.46 | -9,626.58 |
+| 16 | LMDB | 7/7 | 7/7 | 7/7 | -15,803.52 | -16,390.16 |
+| 16 | Redis TCP client | 7/7 | 7/7 | 7/7 | -2,096.14 | -5,239.58 |
+
+[Pi single-key summary](pi-mixed-summary.json) ·
+[Paired differences versus current EMDA](pi-mixed-paired.json) ·
+[Exact samples, prefix and retry logs](raw-pi-mixed.tar.gz).
