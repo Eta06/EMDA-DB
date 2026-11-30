@@ -224,3 +224,11 @@ packed-key ordering tests. The production patch scopes the
 relative key-size assertion to 64-bit targets.
 
 [Default-suite and macOS logs](raw-adoption-tests.tar.gz).
+
+With every feature enabled, the first check found two stale
+index accesses in checkpoint verification and shard catch-up.
+Commit `49c5dfbd` corrected those accesses. Warnings-denied
+all-target Clippy and all 16 selected tests then passed. The
+tests covered packed-key ordering, interrupted shard cutover,
+checkpoint Store, checkpoint compaction and the SQLite oracle.
+[Feature build, test logs and source fingerprints](raw-all-features.tar.gz).
