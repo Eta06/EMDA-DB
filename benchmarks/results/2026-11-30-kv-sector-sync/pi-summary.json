@@ -1,0 +1,186 @@
+{
+  "runner_sha256": "b416c1a448f32151efad7585afc87f63bdd5d0ffca211e6045b0af8e5e324600",
+  "cpu_affinity": [
+    0,
+    1
+  ],
+  "kernel": "6.12.47+rpt-rpi-2712",
+  "machine": "aarch64",
+  "filesystem": "ext4",
+  "case_count": 50,
+  "verified_log_slots": 24000,
+  "verified_final_boundaries": 50,
+  "raw_sha256": "215398822bed8e6f55bf32f2e826ab9331598224e6098466b1dbba5097cb660e",
+  "summary": [
+    {
+      "group": 3,
+      "mode": "small-buffered",
+      "log_bytes": 279,
+      "marker_bytes": 36,
+      "p50_p95_p99_us": [
+        488.258,
+        534.924,
+        701.758
+      ],
+      "wall_ms": 238.363822,
+      "groups_per_second": 2013.728408835465,
+      "process_cpu_ms": 80.77999999999999,
+      "process_peak_rss_mib": 17.21875,
+      "paired_median_delta_us": -8.0275,
+      "paired_wins": 3
+    },
+    {
+      "group": 3,
+      "mode": "sector-buffered",
+      "log_bytes": 512,
+      "marker_bytes": 512,
+      "p50_p95_p99_us": [
+        490.481,
+        589.313,
+        675.11
+      ],
+      "wall_ms": 240.562113,
+      "groups_per_second": 1995.3266705800843,
+      "process_cpu_ms": 92.54899999999999,
+      "process_peak_rss_mib": 17.21875,
+      "paired_median_delta_us": 0.0,
+      "paired_wins": 0
+    },
+    {
+      "group": 3,
+      "mode": "sector-dsync",
+      "log_bytes": 512,
+      "marker_bytes": 512,
+      "p50_p95_p99_us": [
+        485.703,
+        530.943,
+        880.016
+      ],
+      "wall_ms": 234.984385,
+      "groups_per_second": 2042.6889216489853,
+      "process_cpu_ms": 78.766,
+      "process_peak_rss_mib": 16.71875,
+      "paired_median_delta_us": 0.231,
+      "paired_wins": 2
+    },
+    {
+      "group": 3,
+      "mode": "sector-direct-dsync",
+      "log_bytes": 512,
+      "marker_bytes": 512,
+      "p50_p95_p99_us": [
+        600.24,
+        712.184,
+        764.554
+      ],
+      "wall_ms": 289.9803,
+      "groups_per_second": 1655.2848590059393,
+      "process_cpu_ms": 70.73400000000001,
+      "process_peak_rss_mib": 16.71875,
+      "paired_median_delta_us": 103.148,
+      "paired_wins": 0
+    },
+    {
+      "group": 3,
+      "mode": "4k-direct-dsync",
+      "log_bytes": 4096,
+      "marker_bytes": 4096,
+      "p50_p95_p99_us": [
+        602.61,
+        676.147,
+        805.739
+      ],
+      "wall_ms": 296.015083,
+      "groups_per_second": 1621.5389943491493,
+      "process_cpu_ms": 75.137,
+      "process_peak_rss_mib": 17.21875,
+      "paired_median_delta_us": 106.2595,
+      "paired_wins": 0
+    },
+    {
+      "group": 16,
+      "mode": "small-buffered",
+      "log_bytes": 1488,
+      "marker_bytes": 36,
+      "p50_p95_p99_us": [
+        495.888,
+        620.517,
+        1096.609
+      ],
+      "wall_ms": 248.245021,
+      "groups_per_second": 1933.5735237163126,
+      "process_cpu_ms": 95.48499999999999,
+      "process_peak_rss_mib": 17.21875,
+      "paired_median_delta_us": 1.416,
+      "paired_wins": 1
+    },
+    {
+      "group": 16,
+      "mode": "sector-buffered",
+      "log_bytes": 1536,
+      "marker_bytes": 512,
+      "p50_p95_p99_us": [
+        494.406,
+        604.017,
+        1602.663
+      ],
+      "wall_ms": 243.395884,
+      "groups_per_second": 1972.0957976429872,
+      "process_cpu_ms": 81.414,
+      "process_peak_rss_mib": 17.71875,
+      "paired_median_delta_us": 0.0,
+      "paired_wins": 0
+    },
+    {
+      "group": 16,
+      "mode": "sector-dsync",
+      "log_bytes": 1536,
+      "marker_bytes": 512,
+      "p50_p95_p99_us": [
+        490.499,
+        528.518,
+        644.388
+      ],
+      "wall_ms": 237.485176,
+      "groups_per_second": 2021.178787176173,
+      "process_cpu_ms": 80.479,
+      "process_peak_rss_mib": 17.21875,
+      "paired_median_delta_us": 1.7865,
+      "paired_wins": 2
+    },
+    {
+      "group": 16,
+      "mode": "sector-direct-dsync",
+      "log_bytes": 1536,
+      "marker_bytes": 512,
+      "p50_p95_p99_us": [
+        596.573,
+        643.369,
+        734.832
+      ],
+      "wall_ms": 288.369914,
+      "groups_per_second": 1664.528706694416,
+      "process_cpu_ms": 71.88,
+      "process_peak_rss_mib": 17.21875,
+      "paired_median_delta_us": 104.935,
+      "paired_wins": 0
+    },
+    {
+      "group": 16,
+      "mode": "4k-direct-dsync",
+      "log_bytes": 4096,
+      "marker_bytes": 4096,
+      "p50_p95_p99_us": [
+        602.961,
+        696.276,
+        758.184
+      ],
+      "wall_ms": 290.825372,
+      "groups_per_second": 1650.4749798789908,
+      "process_cpu_ms": 74.438,
+      "process_peak_rss_mib": 17.21875,
+      "paired_median_delta_us": 115.352,
+      "paired_wins": 0
+    }
+  ]
+}
