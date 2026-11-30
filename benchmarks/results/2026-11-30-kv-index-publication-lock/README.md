@@ -53,3 +53,34 @@ candidate remains experimental.
 CPU and RSS include setup through exact reopen.
 [Verified Ryzen results](ryzen-summary.json) ·
 [Raw results, source patch, test logs and preserved Aydin prefixes](raw-results.tar.gz).
+
+## Raspberry Pi 5
+
+The same source and fixture ran on ARM64 NVMe ext4 with CPUs 0–1.
+The binary passed 36 snapshot, wake, recovery, and transaction
+checks. **All 48 cases verified 24,975,000 exact pairs** after
+reopening.
+
+The candidate's three-client paired p50 improved by 1.37 µs.
+At sixteen clients the paired p50 rose by 9.61 µs and pooled
+p99 rose from 721.83 to 3,024.18 µs. SQLite won six of seven
+candidate p50 comparisons at three clients and all seven at
+sixteen. Both EMDA builds finished ahead of SQLite in every
+matched round. At 4,096,000 keys candidate throughput rose from
+662,804 to 679,812 keys/s. It won all three paired batch p50,
+p99 and completion comparisons. The single-key tail regression
+leaves the combined candidate experimental.
+
+| Workload | Clients | Build | Write p50 / p95 / p99 (µs) | Write window (ms) | Keys/s | CPU (s) | Peak RSS (MiB) |
+| --- | ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| mixed | 3 | control | 491.26 / 555.24 / 844.79 | 502.08 | 5,975 | 0.066 | 3.86 |
+| mixed | 3 | candidate | 492.93 / 649.46 / 1,042.83 | 506.77 | 5,920 | 0.078 | 3.88 |
+| mixed | 3 | sqlite | 466.91 / 1,204.03 / 1,502.44 | 2,194.81 | 1,367 | 0.103 | 5.06 |
+| mixed | 16 | control | 557.85 / 628.41 / 721.83 | 572.93 | 27,927 | 0.202 | 9.06 |
+| mixed | 16 | candidate | 574.98 / 873.44 / 3,024.18 | 577.17 | 27,721 | 0.203 | 9.08 |
+| mixed | 16 | sqlite | 462.48 / 1,128.31 / 1,431.22 | 10,274.17 | 1,557 | 0.608 | 10.12 |
+| batch-4m | 16 | control | 23,730.65 / 30,992.98 / 39,678.85 | 6,179.80 | 662,804 | 11.042 | 643.53 |
+| batch-4m | 16 | candidate | 23,615.61 / 29,234.26 / 35,787.90 | 6,025.20 | 679,812 | 11.082 | 600.16 |
+
+[Verified Pi results and paired differences](pi-summary.json) ·
+[Raw samples, test logs and reproduction commands](raw-pi.tar.gz).
