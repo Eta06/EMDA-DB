@@ -370,7 +370,8 @@ SQLite led the batch median and used 17.80 MiB peak RAM.
 An [experimental compact index location](benchmarks/results/2026-11-30-kv-current-compact-location/README.md)
 cut preallocated batch peak RAM from 624 to 564 MiB on Pi 5 and
 636 to 572 MiB on Atlas. Throughput rose 1.4% on Pi and fell 2.2%
-on Atlas.
+on Atlas. In Pi single-key writes, SQLite led the three- and
+sixteen-client medians in all seven rounds.
 
 The [full performance record](docs/PERFORMANCE.md) includes the benchmark
 index, historical comparisons, and additional write, recovery, and
