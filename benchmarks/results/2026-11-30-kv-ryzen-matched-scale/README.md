@@ -47,3 +47,40 @@ versus 35.493 ms for current EMDA.
 
 [Verified results](summary.json) ·
 [Exact samples, binary pins and reproduction commands](raw-results.tar.gz).
+
+## RyzenServer single-key latency
+
+Five more rotated rounds used the same binaries, storage settings
+and CPU assignments at three and sixteen clients. Each client
+wrote 1,000 distinct keys and immediately verified them. All
+**50 cases verified 475,000 exact pairs** after reopening.
+
+Current EMDA led every paired completion and write p99 against
+all three competitors at both client counts. SQLite led three
+of five current EMDA write medians at three clients and all
+five at sixteen. Compact locations increased the current
+EMDA pooled write median at both client counts on this host.
+
+| Clients | Engine | Write p50 / p95 / p99 (ms) | Window (s) | Keys/s | CPU (s) | Peak RSS (MiB) | Redis server CPU (s) / RSS (MiB) |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 3 | EMDA control | 0.243 / 0.396 / 0.520 | 0.273 | 10,980 | 0.073 | 4.52 | — |
+| 3 | SQLite | 0.233 / 0.976 / 1.404 | 1.334 | 2,248 | 0.136 | 5.75 | — |
+| 3 | LMDB | 0.466 / 2.844 / 7.972 | 1.223 | 2,454 | 0.238 | 20.55 | — |
+| 3 | Redis TCP client | 1.182 / 2.050 / 2.712 | 2.085 | 1,439 | 0.960 | 35.40 | 0.212 / 30.21 |
+| 3 | EMDA candidate | 0.261 / 0.405 / 0.515 | 0.287 | 10,441 | 0.078 | 4.37 | — |
+| 16 | SQLite | 0.198 / 0.795 / 1.243 | 5.189 | 3,083 | 0.593 | 10.97 | — |
+| 16 | LMDB | 5.269 / 16.538 / 40.576 | 6.884 | 2,324 | 1.095 | 26.88 | — |
+| 16 | Redis TCP client | 1.489 / 2.441 / 3.202 | 2.978 | 5,373 | 2.740 | 44.10 | 0.450 / 31.29 |
+| 16 | EMDA candidate | 0.338 / 0.533 / 0.790 | 0.373 | 42,882 | 0.203 | 9.11 | — |
+| 16 | EMDA control | 0.324 / 0.517 / 0.764 | 0.353 | 45,307 | 0.189 | 9.60 | — |
+
+| Clients | Opponent | Write median wins | Write p99 wins | Completion wins | Paired p50 delta (µs) | Paired completion delta (ms) |
+| ---: | --- | ---: | ---: | ---: | ---: | ---: |
+| 3 | SQLite | 1/5 | 5/5 | 5/5 | +25.80 | -1,092.81 |
+| 3 | LMDB | 5/5 | 5/5 | 5/5 | -212.60 | -936.76 |
+| 3 | Redis TCP client | 5/5 | 5/5 | 5/5 | -968.73 | -1,815.88 |
+| 16 | SQLite | 0/5 | 5/5 | 5/5 | +160.16 | -4,816.24 |
+| 16 | LMDB | 5/5 | 5/5 | 5/5 | -4,887.03 | -6,506.39 |
+| 16 | Redis TCP client | 5/5 | 5/5 | 5/5 | -1,106.11 | -2,634.02 |
+
+[Single-key summary](mixed-summary.json) · [Exact single-key samples](raw-mixed.tar.gz).
