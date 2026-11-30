@@ -1,0 +1,155 @@
+{
+  "exact_records": 513000,
+  "exact_markers": 54,
+  "case_count": 54,
+  "binary_sha256": "56db1ce5a57b24a72fca21a54373d316503c71dfe37357de05f32fa0c3560491",
+  "raw_sha256": "2029f33a179529869442a91f1c59286466999964a098ae7647ee351ac23ba0de",
+  "summary": [
+    {
+      "group": 3,
+      "mode": "parallel",
+      "p50_p95_p99_ns": [
+        465038,
+        513556,
+        568630
+      ],
+      "wall_ns": 471486352,
+      "records_per_second": 6362.856501093376,
+      "cpu_us": 32700,
+      "rss_kib": 544,
+      "flushes": 2002,
+      "write_sectors": 17472
+    },
+    {
+      "group": 3,
+      "mode": "worker-write",
+      "p50_p95_p99_ns": [
+        461796,
+        485222,
+        561945
+      ],
+      "wall_ns": 466813370,
+      "records_per_second": 6426.551150409424,
+      "cpu_us": 32935,
+      "rss_kib": 544,
+      "flushes": 2002,
+      "write_sectors": 17472
+    },
+    {
+      "group": 3,
+      "mode": "log-dsync",
+      "p50_p95_p99_ns": [
+        469426,
+        525759,
+        675593
+      ],
+      "wall_ns": 485147963,
+      "records_per_second": 6183.680503261229,
+      "cpu_us": 42716,
+      "rss_kib": 544,
+      "flushes": 2002,
+      "write_sectors": 17472
+    },
+    {
+      "group": 16,
+      "mode": "parallel",
+      "p50_p95_p99_ns": [
+        468926,
+        519667,
+        624129
+      ],
+      "wall_ns": 479194462,
+      "records_per_second": 33389.36750900932,
+      "cpu_us": 38720,
+      "rss_kib": 544,
+      "flushes": 2002,
+      "write_sectors": 22680
+    },
+    {
+      "group": 16,
+      "mode": "worker-write",
+      "p50_p95_p99_ns": [
+        468611,
+        545204,
+        711722
+      ],
+      "wall_ns": 478250444,
+      "records_per_second": 33455.274743038186,
+      "cpu_us": 39015,
+      "rss_kib": 544,
+      "flushes": 2002,
+      "write_sectors": 22680
+    },
+    {
+      "group": 16,
+      "mode": "log-dsync",
+      "p50_p95_p99_ns": [
+        464667,
+        488277,
+        551371
+      ],
+      "wall_ns": 472913000,
+      "records_per_second": 33832.861435401435,
+      "cpu_us": 38777,
+      "rss_kib": 544,
+      "flushes": 2002,
+      "write_sectors": 22680
+    }
+  ],
+  "paired": [
+    {
+      "group": 3,
+      "mode": "worker-write",
+      "control": "parallel",
+      "p50_delta_ns": -962,
+      "p50_wins": 5,
+      "p99_wins": 5,
+      "wall_wins": 4
+    },
+    {
+      "group": 3,
+      "mode": "log-dsync",
+      "control": "parallel",
+      "p50_delta_ns": 2537,
+      "p50_wins": 3,
+      "p99_wins": 3,
+      "wall_wins": 3
+    },
+    {
+      "group": 3,
+      "mode": "log-dsync",
+      "control": "worker-write",
+      "p50_delta_ns": 9092,
+      "p50_wins": 2,
+      "p99_wins": 3,
+      "wall_wins": 4
+    },
+    {
+      "group": 16,
+      "mode": "worker-write",
+      "control": "parallel",
+      "p50_delta_ns": 2074,
+      "p50_wins": 4,
+      "p99_wins": 5,
+      "wall_wins": 4
+    },
+    {
+      "group": 16,
+      "mode": "log-dsync",
+      "control": "parallel",
+      "p50_delta_ns": -1999,
+      "p50_wins": 7,
+      "p99_wins": 7,
+      "wall_wins": 7
+    },
+    {
+      "group": 16,
+      "mode": "log-dsync",
+      "control": "worker-write",
+      "p50_delta_ns": -3519,
+      "p50_wins": 6,
+      "p99_wins": 6,
+      "wall_wins": 5
+    }
+  ]
+}
