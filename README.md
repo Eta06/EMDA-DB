@@ -461,6 +461,11 @@ split the eight three-client write median rounds with SQLite, which
 led by 4.41 µs at the paired median. At sixteen clients SQLite led
 by 90.01 µs. The published engine retains the existing admission path.
 
+The [Cortex-A76 and ThinLTO trial](benchmarks/results/2026-11-30-kv-pi-a76-thin-lto/README.md)
+lowered the sixteen-client paired write median by 15.28 µs against
+standard EMDA and raised the three-client median by 18.98 µs.
+SQLite led both write medians. The default release profile stays in place.
+
 In the separate [authenticated TLS service comparison](benchmarks/results/2026-11-30-kv-tls-session/README.md),
 sixteen clients reached 4,344 keys/s with a persistent EMDA session,
 2,546 with persistent Redis TLS, and 517 with one TLS connection per
