@@ -306,6 +306,11 @@ p99 with the boundary on the worker. The
 joins 95,000 individual writes with their queue, synchronization and
 publication costs.
 
+The [completed-batch cleanup trial](../benchmarks/results/2026-11-30-kv-completion-cleanup/README.md)
+reopened 16,060,000 exact pairs on Pi NVMe. Moving buffer destruction
+outside the coordinator lock lowered the sixteen-client write p50 and
+increased the read p95. Both changes remain experimental.
+
 The [preallocated block replay](../benchmarks/results/2026-11-29-kv-preallocated-block-replay/README.md)
 reopened exact records at the acknowledged cuts. A separate interrupted
 parallel-sync cut persisted the boundary ahead of the next log record.
@@ -313,6 +318,12 @@ Open rejected that image even though the earlier acknowledged prefix
 was intact. The ordered-barrier experiment reopened that cut and added
 406 µs to the sixteen-client mixed write median.
 [Ordered-barrier timings](../benchmarks/results/2026-11-29-kv-ordered-boundary-latency/README.md)
+
+In the [ext4 data-journal trial](../benchmarks/results/2026-11-30-kv-ext4-data-journal/README.md),
+software replay opened all held cuts under `data=journal`. The separate
+nested-VM timing comparison measured a higher write median for both
+embedded engines with the journal. Physical recovery under this
+configuration remains unverified.
 
 ## Detailed benchmark reports
 
