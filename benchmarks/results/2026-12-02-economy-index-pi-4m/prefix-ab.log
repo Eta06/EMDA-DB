@@ -1,0 +1,62 @@
+start 2026-12-02T21:38:03+03:00 bench=efda0801618a85d7 cpu=Raspberry Pi 5 Model B Rev 1.1 fs=/dev/nvme0n1p2 ext4 label=diagnostic-not-64MiB-acceptance no-drop-caches
+=== rep=1 every=none variant=baseline load=2.12 1.01 0.57 top= 3.1 freqtrade; 3.1 freqtrade; 2.6 python;
+phase=grow-worker keys=1000000 publish_every=None seconds=5.9 keys_per_s=168136 client_end_to_end[p50_us=2319.80 p99_us=42345.29 max_us=1344778.4] refused=0 max_runs=10 worker_steps=72 merges=28 folds=1 stale=0 errors=0 worker_busy_s=4.10 worker_longest_step_ms=1412 worker_cpu_ticks=276 worker_read_mib=0.0 worker_write_mib=88.8 fold_busy_s=1.41 longest_fold_ms=1412 fold_read_mib=0.0 fold_write_mib=26.0 waits=1 rejections=0 process_cpu_ticks=536 disk_write_mib=235.7 write_amp=3.1 disk_read_mib=0.0 rss_mib=7.6 peak_mib=7.6 last_error=None
+cleanup runs=0 stages=0
+open_timings [("total", 494.766654ms), ("suffix_replay", 4.332654ms), ("prefix_verify", 71.374266ms), ("runs_verify", 307.661089ms), ("adoption", 0ns)]
+phase=verify engine=delta keys=1000000 open_s=0.495 rss_after_open_mib=5.5 verify_s=59.0 present=1000000 deleted=0 rss_mib=12.6 peak_mib=12.6 result=exact
+=== rep=1 every=none variant=cached load=1.38 1.01 0.60 top= 3.1 freqtrade; 3.1 freqtrade; 2.6 python;
+phase=grow-worker keys=1000000 publish_every=None seconds=5.8 keys_per_s=171731 client_end_to_end[p50_us=2293.06 p99_us=38994.83 max_us=1281093.0] refused=0 max_runs=10 worker_steps=74 merges=28 folds=1 stale=0 errors=0 worker_busy_s=3.87 worker_longest_step_ms=1341 worker_cpu_ticks=268 worker_read_mib=0.0 worker_write_mib=88.8 fold_busy_s=1.34 longest_fold_ms=1341 fold_read_mib=0.0 fold_write_mib=26.0 waits=1 rejections=0 process_cpu_ticks=524 disk_write_mib=235.7 write_amp=3.1 disk_read_mib=0.0 rss_mib=7.5 peak_mib=7.5 last_error=None
+cleanup runs=0 stages=0
+open_timings [("total", 478.715206ms), ("suffix_replay", 4.302934ms), ("prefix_verify", 70.864762ms), ("runs_verify", 292.060099ms), ("adoption", 0ns)]
+phase=verify engine=delta keys=1000000 open_s=0.479 rss_after_open_mib=5.5 verify_s=58.8 present=1000000 deleted=0 rss_mib=12.6 peak_mib=12.6 result=exact
+=== rep=1 every=1000 variant=baseline load=1.24 1.04 0.64 top= 3.1 freqtrade; 3.1 freqtrade; 2.6 python;
+phase=grow-worker keys=1000000 publish_every=Some(1000) seconds=20.2 keys_per_s=49481 client_end_to_end[p50_us=10924.04 p99_us=446140.59 max_us=911619.4] refused=0 max_runs=10 worker_steps=1095 merges=459 folds=19 stale=0 errors=0 worker_busy_s=18.13 worker_longest_step_ms=807 worker_cpu_ticks=958 worker_read_mib=0.0 worker_write_mib=391.0 fold_busy_s=8.81 longest_fold_ms=807 fold_read_mib=0.0 fold_write_mib=309.5 waits=19 rejections=0 process_cpu_ticks=1254 disk_write_mib=581.1 write_amp=7.6 disk_read_mib=0.0 rss_mib=12.7 peak_mib=12.7 last_error=None
+cleanup runs=18 stages=0
+open_timings [("total", 256.873744ms), ("suffix_replay", 6.852µs), ("prefix_verify", 84.035524ms), ("runs_verify", 39.209863ms), ("adoption", 0ns)]
+phase=verify engine=delta keys=1000000 open_s=0.257 rss_after_open_mib=4.0 verify_s=138.9 present=1000000 deleted=0 rss_mib=11.5 peak_mib=11.5 result=exact
+=== rep=1 every=1000 variant=cached load=1.03 1.04 0.72 top= 3.1 freqtrade; 3.1 freqtrade; 2.6 python;
+phase=grow-worker keys=1000000 publish_every=Some(1000) seconds=20.0 keys_per_s=49999 client_end_to_end[p50_us=10923.85 p99_us=462916.79 max_us=904161.8] refused=0 max_runs=10 worker_steps=1078 merges=458 folds=19 stale=0 errors=0 worker_busy_s=18.17 worker_longest_step_ms=830 worker_cpu_ticks=967 worker_read_mib=0.0 worker_write_mib=391.1 fold_busy_s=8.62 longest_fold_ms=830 fold_read_mib=0.0 fold_write_mib=309.8 waits=19 rejections=0 process_cpu_ticks=1266 disk_write_mib=581.2 write_amp=7.6 disk_read_mib=0.0 rss_mib=12.7 peak_mib=12.7 last_error=None
+cleanup runs=18 stages=0
+open_timings [("total", 254.304882ms), ("suffix_replay", 6.963µs), ("prefix_verify", 83.930934ms), ("runs_verify", 38.565338ms), ("adoption", 0ns)]
+phase=verify engine=delta keys=1000000 open_s=0.254 rss_after_open_mib=3.9 verify_s=140.6 present=1000000 deleted=0 rss_mib=11.4 peak_mib=11.4 result=exact
+=== rep=2 every=none variant=cached load=1.05 1.09 0.80 top= 3.1 freqtrade; 3.1 freqtrade; 2.6 python;
+phase=grow-worker keys=1000000 publish_every=None seconds=5.8 keys_per_s=173075 client_end_to_end[p50_us=2279.10 p99_us=41875.52 max_us=1266633.0] refused=0 max_runs=10 worker_steps=72 merges=28 folds=1 stale=0 errors=0 worker_busy_s=4.00 worker_longest_step_ms=1330 worker_cpu_ticks=267 worker_read_mib=0.0 worker_write_mib=88.8 fold_busy_s=1.33 longest_fold_ms=1330 fold_read_mib=0.0 fold_write_mib=26.0 waits=1 rejections=0 process_cpu_ticks=523 disk_write_mib=235.7 write_amp=3.1 disk_read_mib=0.0 rss_mib=7.5 peak_mib=7.5 last_error=None
+cleanup runs=0 stages=0
+open_timings [("total", 476.081025ms), ("suffix_replay", 4.324274ms), ("prefix_verify", 71.281688ms), ("runs_verify", 289.697634ms), ("adoption", 0ns)]
+phase=verify engine=delta keys=1000000 open_s=0.476 rss_after_open_mib=5.5 verify_s=58.7 present=1000000 deleted=0 rss_mib=12.6 peak_mib=12.6 result=exact
+=== rep=2 every=none variant=baseline load=1.14 1.11 0.83 top= 3.1 freqtrade; 3.1 freqtrade; 2.6 python;
+phase=grow-worker keys=1000000 publish_every=None seconds=5.8 keys_per_s=173304 client_end_to_end[p50_us=2283.28 p99_us=35866.58 max_us=1291698.8] refused=0 max_runs=10 worker_steps=72 merges=28 folds=1 stale=0 errors=0 worker_busy_s=4.09 worker_longest_step_ms=1507 worker_cpu_ticks=276 worker_read_mib=0.0 worker_write_mib=88.8 fold_busy_s=1.51 longest_fold_ms=1507 fold_read_mib=0.0 fold_write_mib=26.0 waits=1 rejections=0 process_cpu_ticks=526 disk_write_mib=235.7 write_amp=3.1 disk_read_mib=0.0 rss_mib=7.6 peak_mib=7.6 last_error=None
+cleanup runs=0 stages=0
+open_timings [("total", 475.438997ms), ("suffix_replay", 4.298164ms), ("prefix_verify", 73.397411ms), ("runs_verify", 286.797458ms), ("adoption", 0ns)]
+phase=verify engine=delta keys=1000000 open_s=0.475 rss_after_open_mib=5.5 verify_s=59.1 present=1000000 deleted=0 rss_mib=12.6 peak_mib=12.6 result=exact
+=== rep=2 every=1000 variant=cached load=1.10 1.12 0.86 top= 3.1 freqtrade; 3.1 freqtrade; 2.6 python;
+phase=grow-worker keys=1000000 publish_every=Some(1000) seconds=19.2 keys_per_s=51959 client_end_to_end[p50_us=10830.84 p99_us=405481.09 max_us=868117.4] refused=0 max_runs=10 worker_steps=1079 merges=460 folds=19 stale=0 errors=0 worker_busy_s=17.31 worker_longest_step_ms=762 worker_cpu_ticks=876 worker_read_mib=0.0 worker_write_mib=390.6 fold_busy_s=7.93 longest_fold_ms=762 fold_read_mib=0.0 fold_write_mib=309.1 waits=19 rejections=0 process_cpu_ticks=1175 disk_write_mib=580.7 write_amp=7.6 disk_read_mib=0.0 rss_mib=12.7 peak_mib=12.7 last_error=None
+cleanup runs=18 stages=0
+open_timings [("total", 257.29891ms), ("suffix_replay", 8.111µs), ("prefix_verify", 83.931707ms), ("runs_verify", 39.948364ms), ("adoption", 0ns)]
+phase=verify engine=delta keys=1000000 open_s=0.257 rss_after_open_mib=4.0 verify_s=139.7 present=1000000 deleted=0 rss_mib=11.4 peak_mib=11.4 result=exact
+=== rep=2 every=1000 variant=baseline load=1.08 1.14 0.92 top= 3.1 freqtrade; 3.1 freqtrade; 2.6 python;
+phase=grow-worker keys=1000000 publish_every=Some(1000) seconds=20.0 keys_per_s=49935 client_end_to_end[p50_us=10782.30 p99_us=447279.36 max_us=894037.9] refused=0 max_runs=10 worker_steps=1085 merges=460 folds=19 stale=0 errors=0 worker_busy_s=18.24 worker_longest_step_ms=809 worker_cpu_ticks=949 worker_read_mib=0.0 worker_write_mib=390.6 fold_busy_s=8.75 longest_fold_ms=809 fold_read_mib=0.0 fold_write_mib=309.1 waits=19 rejections=0 process_cpu_ticks=1245 disk_write_mib=580.7 write_amp=7.6 disk_read_mib=0.0 rss_mib=12.5 peak_mib=12.5 last_error=None
+cleanup runs=18 stages=0
+open_timings [("total", 258.371962ms), ("suffix_replay", 8.111µs), ("prefix_verify", 84.322045ms), ("runs_verify", 40.298021ms), ("adoption", 0ns)]
+phase=verify engine=delta keys=1000000 open_s=0.258 rss_after_open_mib=4.0 verify_s=139.7 present=1000000 deleted=0 rss_mib=11.4 peak_mib=11.4 result=exact
+=== rep=3 every=none variant=baseline load=1.03 1.12 0.96 top= 3.1 freqtrade; 3.1 freqtrade; 2.6 python;
+phase=grow-worker keys=1000000 publish_every=None seconds=5.9 keys_per_s=170619 client_end_to_end[p50_us=2276.18 p99_us=31187.70 max_us=1497885.0] refused=0 max_runs=10 worker_steps=73 merges=28 folds=1 stale=0 errors=0 worker_busy_s=4.09 worker_longest_step_ms=1506 worker_cpu_ticks=277 worker_read_mib=0.0 worker_write_mib=88.8 fold_busy_s=1.51 longest_fold_ms=1506 fold_read_mib=0.0 fold_write_mib=26.0 waits=1 rejections=0 process_cpu_ticks=523 disk_write_mib=235.7 write_amp=3.1 disk_read_mib=0.0 rss_mib=7.6 peak_mib=7.6 last_error=None
+cleanup runs=0 stages=0
+open_timings [("total", 487.666854ms), ("suffix_replay", 4.31013ms), ("prefix_verify", 70.982434ms), ("runs_verify", 301.116976ms), ("adoption", 0ns)]
+phase=verify engine=delta keys=1000000 open_s=0.488 rss_after_open_mib=5.5 verify_s=58.6 present=1000000 deleted=0 rss_mib=12.6 peak_mib=12.6 result=exact
+=== rep=3 every=none variant=cached load=1.04 1.10 0.97 top= 3.1 freqtrade; 3.1 freqtrade; 2.6 python;
+phase=grow-worker keys=1000000 publish_every=None seconds=6.0 keys_per_s=167934 client_end_to_end[p50_us=2327.05 p99_us=42642.56 max_us=1285347.3] refused=0 max_runs=10 worker_steps=77 merges=28 folds=1 stale=0 errors=0 worker_busy_s=3.78 worker_longest_step_ms=1335 worker_cpu_ticks=268 worker_read_mib=0.0 worker_write_mib=88.8 fold_busy_s=1.33 longest_fold_ms=1335 fold_read_mib=0.0 fold_write_mib=26.0 waits=1 rejections=0 process_cpu_ticks=533 disk_write_mib=235.7 write_amp=3.1 disk_read_mib=0.0 rss_mib=7.5 peak_mib=7.5 last_error=None
+cleanup runs=0 stages=0
+open_timings [("total", 470.886163ms), ("suffix_replay", 4.333093ms), ("prefix_verify", 70.857977ms), ("runs_verify", 284.450753ms), ("adoption", 0ns)]
+phase=verify engine=delta keys=1000000 open_s=0.471 rss_after_open_mib=5.5 verify_s=59.0 present=1000000 deleted=0 rss_mib=12.6 peak_mib=12.6 result=exact
+=== rep=3 every=1000 variant=baseline load=1.10 1.12 0.99 top= 3.1 freqtrade; 3.1 freqtrade; 2.6 python;
+phase=grow-worker keys=1000000 publish_every=Some(1000) seconds=20.1 keys_per_s=49796 client_end_to_end[p50_us=10748.84 p99_us=444842.95 max_us=878968.9] refused=0 max_runs=10 worker_steps=1082 merges=459 folds=19 stale=0 errors=0 worker_busy_s=18.15 worker_longest_step_ms=804 worker_cpu_ticks=949 worker_read_mib=0.0 worker_write_mib=390.8 fold_busy_s=8.75 longest_fold_ms=804 fold_read_mib=0.0 fold_write_mib=309.3 waits=19 rejections=0 process_cpu_ticks=1242 disk_write_mib=580.9 write_amp=7.6 disk_read_mib=0.0 rss_mib=12.6 peak_mib=12.6 last_error=None
+cleanup runs=18 stages=0
+open_timings [("total", 326.477876ms), ("suffix_replay", 12.907µs), ("prefix_verify", 94.669308ms), ("runs_verify", 58.373608ms), ("adoption", 0ns)]
+phase=verify engine=delta keys=1000000 open_s=0.326 rss_after_open_mib=4.0 verify_s=154.4 present=1000000 deleted=0 rss_mib=11.5 peak_mib=11.5 result=exact
+=== rep=3 every=1000 variant=cached load=1.01 1.07 1.00 top= 3.1 freqtrade; 3.1 freqtrade; 2.6 python;
+phase=grow-worker keys=1000000 publish_every=Some(1000) seconds=19.2 keys_per_s=52113 client_end_to_end[p50_us=10712.88 p99_us=405187.01 max_us=798967.3] refused=0 max_runs=10 worker_steps=1086 merges=459 folds=19 stale=0 errors=0 worker_busy_s=17.39 worker_longest_step_ms=724 worker_cpu_ticks=868 worker_read_mib=0.0 worker_write_mib=390.9 fold_busy_s=7.96 longest_fold_ms=724 fold_read_mib=0.0 fold_write_mib=309.5 waits=19 rejections=0 process_cpu_ticks=1162 disk_write_mib=581.0 write_amp=7.6 disk_read_mib=0.0 rss_mib=12.7 peak_mib=12.7 last_error=None
+cleanup runs=18 stages=0
+open_timings [("total", 254.803117ms), ("suffix_replay", 6.833µs), ("prefix_verify", 83.788605ms), ("runs_verify", 39.665228ms), ("adoption", 0ns)]
+phase=verify engine=delta keys=1000000 open_s=0.255 rss_after_open_mib=4.0 verify_s=139.6 present=1000000 deleted=0 rss_mib=11.5 peak_mib=11.5 result=exact
+done 2026-12-02T22:00:44+03:00
