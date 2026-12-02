@@ -516,6 +516,11 @@ fn is_boundary_nonce(stem: &str) -> bool {
             .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
+fn cached_prefix_enabled() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| std::env::var_os("EMDA_PROBE_FOLD_CACHED_PREFIX").is_some())
+}
+
 fn nonce() -> u128 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
@@ -1193,7 +1198,7 @@ impl CheckpointStore {
         >,
     ) -> io::Result<MaintenanceOutcome> {
         // Capture under the writer gate.
-        let (captured, inputs, base_view, base, log_generation, lock, claim) = {
+        let (captured, inputs, base_view, base, log_generation, lock, claim, cached_prefix) = {
             let state = self.write()?;
             if !self.delta_mode {
                 return Err(unsupported("delta runs need open_managed_with_deltas"));
@@ -1223,6 +1228,15 @@ impl CheckpointStore {
                 path,
                 published: false,
             };
+            // Experimental (`EMDA_PROBE_FOLD_CACHED_PREFIX`): reuse the
+            // running prefix hash instead of rereading the prefix, only when
+            // it is for this log and exactly the fold boundary. The new base
+            // is still opened and verified against the whole log prefix.
+            let cached_prefix = cached_prefix_enabled()
+                .then(|| state.prefix_hash.as_ref())
+                .flatten()
+                .filter(|prefix| prefix.boundary == boundary && prefix.log_id == self.log.id())
+                .map(|prefix| prefix.hasher.clone());
             (
                 chain.runs.clone(),
                 state.view.deltas.as_ref().clone(),
@@ -1231,13 +1245,17 @@ impl CheckpointStore {
                 state.log_generation,
                 state.view.base.share_store_lock()?,
                 claim,
+                cached_prefix,
             )
         };
         (barriers.after_capture)()?;
         // Build and prove the new base without the writer gate.
         let boundary = captured.last().expect("non-empty chain").boundary;
         let refs: Vec<&BlockRun> = inputs.iter().map(Arc::as_ref).collect();
-        let hasher = crate::checkpoint::hash_log_prefix(&self.log, boundary)?;
+        let hasher = match cached_prefix {
+            Some(hasher) => hasher,
+            None => crate::checkpoint::hash_log_prefix(&self.log, boundary)?,
+        };
         if <[u8; 32]>::from(hasher.clone().finalize())
             != refs.last().expect("non-empty chain").header.prefix_digest
         {

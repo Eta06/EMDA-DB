@@ -1,0 +1,44 @@
+start 2026-12-02T18:00:41+00:00 keys=1000000 memory.max=67108864 swap.max=0 bench=72f2d4da10185fa0 label=diagnostic-not-acceptance
+cgroup after=start peak_mib=7 current_mib=1 anon_mib=0 file_mib=0  max 0 oom_kill 0 
+phase=grow-worker keys=1000000 publish_every=None seconds=6.9 keys_per_s=145168 client_end_to_end[p50_us=3170.76 p99_us=36517.09 max_us=1586588.1] refused=0 max_runs=10 worker_steps=85 merges=28 folds=1 stale=0 errors=0 worker_busy_s=3.99 worker_longest_step_ms=1639 worker_cpu_ticks=310 worker_read_mib=285.2 worker_write_mib=87.9 waits=1 rejections=0 process_cpu_ticks=630 disk_write_mib=221.3 write_amp=2.9 disk_read_mib=366.9 rss_mib=8.3 peak_mib=8.3 last_error=None
+cleanup runs=0 stages=0
+cgroup after=grow-worker peak_mib=64 current_mib=57 anon_mib=0 file_mib=55  max 1868 oom_kill 0 
+open_timings [("total", 696.736749ms), ("suffix_replay", 6.075ms), ("prefix_verify", 151.890465ms), ("runs_verify", 395.371122ms), ("adoption", 0ns)]
+phase=verify engine=delta keys=1000000 open_s=0.697 rss_after_open_mib=6.2 verify_s=67.2 present=1000000 deleted=0 rss_mib=13.4 peak_mib=13.4 result=exact
+cgroup after=verify-grown peak_mib=64 current_mib=54 anon_mib=0 file_mib=52  max 2881 oom_kill 0 
+phase=read engine=delta keys=1000000 open_s=0.812 open_disk_read_mib=95.9 rss_before_open_mib=2.7 rss_after_open_mib=6.1 rss_after_reads_mib=13.6 peak_mib=13.6 after_cold_open[p50_us=506.05 p99_us=2221.78 max_us=22065.5 disk_read_kib_per_get=3.5 blocks=831 directory_kib=208 cache_hits=4995 cache_misses=11085 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768] evicted[p50_us=522.54 p99_us=2240.35 max_us=14879.5 disk_read_kib_per_get=5.9 blocks=831 directory_kib=208 cache_hits=9990 cache_misses=22170 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768] warm[p50_us=509.58 p99_us=1959.51 max_us=51382.9 disk_read_kib_per_get=3.7 blocks=831 directory_kib=208 cache_hits=15037 cache_misses=33203 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768]
+cgroup after=read peak_mib=64 current_mib=53 anon_mib=0 file_mib=52  max 4088 oom_kill 0 
+129	/lab/gd-1000000
+base-00000000000080820828-18ed81b6185e62be.emda-base
+checkpoint.selection
+commit.state
+delta-00000000000095368572-18ed81b6a1f402b5.emda-run
+delta-00000000000100217820-18ed81b6ae35819d.emda-run
+records.log
+store.lock
+done 2026-12-02T18:02:28+00:00
+start 2026-12-02T18:02:28+00:00 keys=1000000 memory.max=67108864 swap.max=0 bench=72f2d4da10185fa0 label=diagnostic-not-acceptance
+cgroup after=start peak_mib=7 current_mib=1 anon_mib=0 file_mib=0  max 0 oom_kill 0 
+phase=grow-worker keys=1000000 publish_every=Some(1000) seconds=21.1 keys_per_s=47365 client_end_to_end[p50_us=9248.47 p99_us=506708.07 max_us=1246292.9] refused=0 max_runs=10 worker_steps=1069 merges=453 folds=19 stale=0 errors=0 worker_busy_s=19.81 worker_longest_step_ms=1092 worker_cpu_ticks=1151 worker_read_mib=2479.4 worker_write_mib=379.6 waits=19 rejections=0 process_cpu_ticks=1542 disk_write_mib=522.8 write_amp=6.9 disk_read_mib=3153.3 rss_mib=13.3 peak_mib=13.3 last_error=None
+cleanup runs=18 stages=0
+cgroup after=grow-worker peak_mib=64 current_mib=53 anon_mib=0 file_mib=50  max 14157 oom_kill 0 
+open_timings [("total", 327.806434ms), ("suffix_replay", 15.83µs), ("prefix_verify", 159.435693ms), ("runs_verify", 43.928704ms), ("adoption", 0ns)]
+phase=verify engine=delta keys=1000000 open_s=0.328 rss_after_open_mib=4.6 verify_s=140.0 present=1000000 deleted=0 rss_mib=12.1 peak_mib=12.1 result=exact
+cgroup after=verify-grown peak_mib=64 current_mib=55 anon_mib=0 file_mib=53  max 15148 oom_kill 0 
+phase=read engine=delta keys=1000000 open_s=0.962 open_disk_read_mib=94.1 rss_before_open_mib=2.6 rss_after_open_mib=4.6 rss_after_reads_mib=12.2 peak_mib=12.2 after_cold_open[p50_us=425.34 p99_us=3126.37 max_us=51421.6 disk_read_kib_per_get=3.5 blocks=998 directory_kib=208 cache_hits=4926 cache_misses=14352 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768] evicted[p50_us=442.37 p99_us=4273.28 max_us=51118.4 disk_read_kib_per_get=5.9 blocks=998 directory_kib=208 cache_hits=9852 cache_misses=28704 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768] warm[p50_us=424.05 p99_us=3646.87 max_us=39905.4 disk_read_kib_per_get=3.7 blocks=998 directory_kib=208 cache_hits=14813 cache_misses=43021 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768]
+cgroup after=read peak_mib=64 current_mib=55 anon_mib=0 file_mib=53  max 16336 oom_kill 0 
+129	/lab/gd-1000000
+base-00000000000097086014-18ed81d2c1a1dec7.emda-base
+checkpoint.selection
+commit.state
+delta-00000000000097995248-18ed81d3109379d1.emda-run
+delta-00000000000098904482-18ed81d3152753f5.emda-run
+delta-00000000000099813716-18ed81d31a174959.emda-run
+delta-00000000000100722950-18ed81d31e80506b.emda-run
+delta-00000000000100823976-18ed81d31dfac292.emda-run
+delta-00000000000100925002-18ed81d31e93dbff.emda-run
+delta-00000000000101026028-18ed81d31f1e553b.emda-run
+records.log
+store.lock
+done 2026-12-02T18:05:45+00:00
+alldone
