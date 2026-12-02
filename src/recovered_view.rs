@@ -59,45 +59,161 @@ pub struct RecoveredCheckpointView {
     /// Experimental verified delta runs above the base, oldest first. The
     /// overlay, `tail_bytes` and `tail_operations` cover only the log after
     /// the newest run.
-    pub(crate) deltas: Arc<Vec<Arc<crate::checkpoint_store::delta::DeltaRun>>>,
+    pub(crate) deltas: Arc<Vec<Arc<DeltaRun>>>,
     pub(crate) overlay: Arc<BTreeMap<Arc<[u8]>, Option<ValueLocation>>>,
     pub(crate) tail_bytes: u64,
     pub(crate) tail_operations: u64,
 }
 
 type ChangeRange<'a> = std::collections::btree_map::Range<'a, Arc<[u8]>, Option<ValueLocation>>;
+type DeltaRun = crate::checkpoint_store::delta_blocks::BlockRun;
+/// One merged change: a key and its location, `None` for a tombstone.
+type Change = (Arc<[u8]>, Option<ValueLocation>);
+type RunEntries = Arc<Vec<crate::checkpoint_store::delta_blocks::RunEntry>>;
+
+/// A position in one delta run, reading and verifying one block at a time.
+#[derive(Clone)]
+struct RunCursor {
+    run: Arc<DeltaRun>,
+    block: usize,
+    entries: RunEntries,
+    position: usize,
+}
+
+impl RunCursor {
+    fn new(run: Arc<DeltaRun>, after: Option<&[u8]>) -> Self {
+        let block = run.seek_block(after);
+        Self {
+            run,
+            block,
+            entries: Arc::new(Vec::new()),
+            position: 0,
+        }
+    }
+
+    // The next entry above `after` and below `before`, loading blocks on
+    // demand; `Ok(None)` at the end of the range.
+    fn peek(
+        &mut self,
+        after: Option<&[u8]>,
+        before: Option<&[u8]>,
+    ) -> io::Result<Option<&crate::checkpoint_store::delta_blocks::RunEntry>> {
+        loop {
+            while let Some((key, _)) = self.entries.get(self.position) {
+                if after.is_some_and(|after| &key[..] <= after) {
+                    self.position += 1;
+                    continue;
+                }
+                if before.is_some_and(|before| &key[..] >= before) {
+                    return Ok(None);
+                }
+                return Ok(self.entries.get(self.position));
+            }
+            if self.block >= self.run.block_count() {
+                return Ok(None);
+            }
+            self.entries = Arc::new(self.run.read_block(self.block)?);
+            self.block += 1;
+            self.position = 0;
+        }
+    }
+}
 
 /// The overlay and delta runs merged in key order. For a key present in
 /// several sources the newest wins: the overlay, then the newest run.
-#[derive(Clone)]
+/// A run read error ends the stream and is reported by `take_error`;
+/// clones used only for read-ahead hints keep their own errors.
 pub(crate) struct MergedChanges<'a> {
+    overlay: std::iter::Peekable<ChangeRange<'a>>,
     // Newest first.
-    sources: Vec<std::iter::Peekable<ChangeRange<'a>>>,
+    runs: Vec<RunCursor>,
+    after: Option<&'a [u8]>,
+    before: Option<&'a [u8]>,
+    peeked: Option<Option<Change>>,
+    error: Option<io::Error>,
 }
 
-impl<'a> Iterator for MergedChanges<'a> {
-    type Item = (&'a Arc<[u8]>, &'a Option<ValueLocation>);
+impl Clone for MergedChanges<'_> {
+    fn clone(&self) -> Self {
+        Self {
+            overlay: self.overlay.clone(),
+            runs: self.runs.clone(),
+            after: self.after,
+            before: self.before,
+            peeked: self.peeked.clone(),
+            error: None,
+        }
+    }
+}
+
+impl MergedChanges<'_> {
+    pub(crate) fn take_error(&mut self) -> io::Result<()> {
+        self.error.take().map_or(Ok(()), Err)
+    }
+
+    pub(crate) fn failed(&self) -> bool {
+        self.error.is_some()
+    }
+
+    pub(crate) fn peek(&mut self) -> Option<&(Arc<[u8]>, Option<ValueLocation>)> {
+        if self.peeked.is_none() {
+            let next = self.advance();
+            self.peeked = Some(next);
+        }
+        self.peeked.as_ref().and_then(Option::as_ref)
+    }
+}
+
+impl Iterator for MergedChanges<'_> {
+    type Item = (Arc<[u8]>, Option<ValueLocation>);
 
     fn next(&mut self) -> Option<Self::Item> {
-        let mut chosen: Option<(usize, &'a Arc<[u8]>)> = None;
-        for (index, source) in self.sources.iter_mut().enumerate() {
-            if let Some((key, _)) = source.peek() {
-                if chosen.is_none_or(|(_, best)| key.as_ref() < best.as_ref()) {
-                    chosen = Some((index, key));
+        match self.peeked.take() {
+            Some(peeked) => peeked,
+            None => self.advance(),
+        }
+    }
+}
+
+impl MergedChanges<'_> {
+    fn advance(&mut self) -> Option<(Arc<[u8]>, Option<ValueLocation>)> {
+        if self.error.is_some() {
+            return None;
+        }
+        // The smallest next key over every source.
+        let mut smallest: Option<Arc<[u8]>> = self.overlay.peek().map(|(key, _)| Arc::clone(key));
+        for cursor in &mut self.runs {
+            match cursor.peek(self.after, self.before) {
+                Ok(Some((key, _))) => {
+                    if smallest.as_ref().is_none_or(|best| key[..] < best[..]) {
+                        smallest = Some(Arc::from(&key[..]));
+                    }
+                }
+                Ok(None) => {}
+                Err(error) => {
+                    self.error = Some(error);
+                    return None;
                 }
             }
         }
-        let (index, key) = chosen?;
-        let item = self.sources[index].next();
-        for source in &mut self.sources[index + 1..] {
-            if source
-                .peek()
-                .is_some_and(|(other, _)| other.as_ref() == key.as_ref())
-            {
-                source.next();
+        let key = smallest?;
+        // Newest first: the overlay, then runs from newest to oldest.
+        let mut chosen = None;
+        if self.overlay.peek().is_some_and(|(k, _)| k[..] == key[..]) {
+            chosen = self.overlay.next().map(|(_, location)| *location);
+        }
+        for cursor in &mut self.runs {
+            // Already peeked without error above.
+            if let Ok(Some((k, location))) = cursor.peek(self.after, self.before) {
+                if k[..] == key[..] {
+                    if chosen.is_none() {
+                        chosen = Some(*location);
+                    }
+                    cursor.position += 1;
+                }
             }
         }
-        item
+        Some((key, chosen.expect("a source held the smallest key")))
     }
 }
 
@@ -443,22 +559,36 @@ impl RecoveredCheckpointView {
     }
 
     pub(crate) fn location(&self, key: &[u8]) -> io::Result<Option<ValueLocation>> {
-        match self.suffix_location(key) {
+        match self.suffix_location(key)? {
             Some(location) => Ok(location),
             None => self.base.location(key),
         }
     }
 
     /// The newest change to `key` above the base: `None` when neither the
-    /// overlay nor a delta run has it, `Some(None)` for a tombstone.
-    pub(crate) fn suffix_location(&self, key: &[u8]) -> Option<Option<ValueLocation>> {
+    /// overlay nor a delta run has it, `Some(None)` for a tombstone. A run
+    /// read or verification error is returned, never skipped.
+    pub(crate) fn suffix_location(&self, key: &[u8]) -> io::Result<Option<Option<ValueLocation>>> {
         if let Some(location) = self.overlay.get(key) {
-            return Some(*location);
+            return Ok(Some(*location));
         }
-        self.deltas
-            .iter()
-            .rev()
-            .find_map(|run| run.changes.get(key).copied())
+        for run in self.deltas.iter().rev() {
+            if let Some(location) = run.get(key)? {
+                return Ok(Some(location));
+            }
+        }
+        Ok(None)
+    }
+
+    /// For read-ahead hints only: the overlay's change, `Ok(None)` when no
+    /// suffix source can hold the key, and `Err(())` when only a delta run
+    /// could answer, in which case the caller stops hinting.
+    pub(crate) fn overlay_hint(&self, key: &[u8]) -> Result<Option<Option<ValueLocation>>, ()> {
+        match self.overlay.get(key) {
+            Some(location) => Ok(Some(*location)),
+            None if self.deltas.is_empty() => Ok(None),
+            None => Err(()),
+        }
     }
 
     /// The log offset where the overlay starts: the newest delta boundary,
@@ -466,19 +596,33 @@ impl RecoveredCheckpointView {
     pub(crate) fn suffix_start(&self) -> u64 {
         self.deltas
             .last()
-            .map_or_else(|| self.base.log_boundary(), |run| run.boundary)
+            .map_or_else(|| self.base.log_boundary(), |run| run.header.boundary)
     }
 
+    /// Changes strictly between `after` and `before`; each run seeks to the
+    /// block holding `after` instead of reading from its start.
     pub(crate) fn merged_changes<'a>(
         &'a self,
-        bounds: (std::ops::Bound<&'a [u8]>, std::ops::Bound<&'a [u8]>),
+        after: Option<&'a [u8]>,
+        before: Option<&'a [u8]>,
     ) -> MergedChanges<'a> {
-        let mut sources = Vec::with_capacity(1 + self.deltas.len());
-        sources.push(self.overlay.range::<[u8], _>(bounds).peekable());
-        for run in self.deltas.iter().rev() {
-            sources.push(run.changes.range::<[u8], _>(bounds).peekable());
+        let bounds = (
+            after.map_or(Unbounded, Excluded),
+            before.map_or(Unbounded, Excluded),
+        );
+        MergedChanges {
+            overlay: self.overlay.range::<[u8], _>(bounds).peekable(),
+            runs: self
+                .deltas
+                .iter()
+                .rev()
+                .map(|run| RunCursor::new(Arc::clone(run), after))
+                .collect(),
+            after,
+            before,
+            peeked: None,
+            error: None,
         }
-        MergedChanges { sources }
     }
 
     // Public callers validate all key lengths and the key count before
@@ -488,7 +632,7 @@ impl RecoveredCheckpointView {
         let mut locations = Vec::with_capacity(keys.len());
         let mut lookup = self.base.lookup();
         for key in keys {
-            let location = match self.suffix_location(key) {
+            let location = match self.suffix_location(key)? {
                 Some(location) => location,
                 None => lookup.location(key)?,
             };
@@ -584,11 +728,7 @@ impl RecoveredCheckpointView {
             crate::log::LocationPeek<'_>,
         ) -> io::Result<ControlFlow<()>>,
     ) -> io::Result<()> {
-        let bounds = (
-            after.map_or(Unbounded, Excluded),
-            before.map_or(Unbounded, Excluded),
-        );
-        let mut updates = self.merged_changes(bounds).peekable();
+        let mut updates = self.merged_changes(after, before);
         let mut stopped = false;
         self.base.visit_entries_with_peek(
             after,
@@ -598,7 +738,7 @@ impl RecoveredCheckpointView {
                     .peek()
                     .is_some_and(|(key, _)| key.as_ref() < base_key)
                 {
-                    let (key, location) = updates.next().expect("peeked overlay entry");
+                    let (key, location) = updates.next().expect("peeked change");
                     if let Some(location) = location {
                         let mut peek = |push: &mut dyn FnMut(ValueLocation) -> bool| {
                             for (next_key, next_loc) in updates.clone() {
@@ -606,7 +746,7 @@ impl RecoveredCheckpointView {
                                     break;
                                 }
                                 if let Some(next_loc) = next_loc {
-                                    if !push(*next_loc) {
+                                    if !push(next_loc) {
                                         return;
                                     }
                                 }
@@ -615,34 +755,30 @@ impl RecoveredCheckpointView {
                                 base_peek(push);
                             }
                         };
-                        if visit(key, *location, &mut peek)?.is_break() {
+                        if visit(&key, location, &mut peek)?.is_break() {
                             stopped = true;
                             return Ok(ControlFlow::Break(()));
                         }
                     }
                 }
-                let (chosen, from_overlay) = if updates
+                // A run that failed to read must not let older data show.
+                if updates.failed() {
+                    return Err(updates.take_error().expect_err("failed"));
+                }
+                let (chosen, from_suffix) = if updates
                     .peek()
                     .is_some_and(|(key, _)| key.as_ref() == base_key)
                 {
-                    (
-                        updates
-                            .next()
-                            .expect("peeked overlay entry")
-                            .1
-                            .as_ref()
-                            .copied(),
-                        true,
-                    )
+                    (updates.next().expect("peeked change").1, true)
                 } else {
                     (Some(base_location), false)
                 };
                 if let Some(location) = chosen {
                     let mut peek = |push: &mut dyn FnMut(ValueLocation) -> bool| {
-                        if from_overlay {
+                        if from_suffix {
                             for (_, next_loc) in updates.clone() {
                                 if let Some(next_loc) = next_loc {
-                                    if !push(*next_loc) {
+                                    if !push(next_loc) {
                                         return;
                                     }
                                 }
@@ -665,18 +801,19 @@ impl RecoveredCheckpointView {
                     let mut peek = |push: &mut dyn FnMut(ValueLocation) -> bool| {
                         for (_, next_loc) in updates.clone() {
                             if let Some(next_loc) = next_loc {
-                                if !push(*next_loc) {
+                                if !push(next_loc) {
                                     break;
                                 }
                             }
                         }
                     };
-                    if visit(key, *location, &mut peek)?.is_break() {
+                    if visit(&key, location, &mut peek)?.is_break() {
                         break;
                     }
                 }
             }
         }
+        updates.take_error()?;
         Ok(())
     }
 }

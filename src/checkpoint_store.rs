@@ -26,9 +26,7 @@ pub(crate) mod automatic;
 pub(crate) mod disk_budget;
 pub use disk_budget::{DiskBudgetPending, DiskBudgetStatus};
 mod commit;
-pub(crate) mod delta;
-#[allow(dead_code)] // Codec and merge first; wired into the store next.
-mod delta_blocks;
+pub(crate) mod delta_blocks;
 mod delta_store;
 use commit::Mutation;
 mod compact_exchange;
@@ -799,8 +797,7 @@ impl CheckpointStore {
         let chain = selection
             .as_ref()
             .and_then(|selected| selected.deltas.clone());
-        let delta_run_bytes =
-            crate::checkpoint_store::delta::max_file_bytes(max_tail_keys, max_tail_key_bytes);
+        let delta_limits = delta_store::DeltaLimits::new(max_tail_keys, max_tail_key_bytes);
         let prepared = CheckpointView::prepare_locked(
             &path,
             &checkpoint,
@@ -829,7 +826,7 @@ impl CheckpointStore {
         let max_tail_operations = recovery.max_tail_operations;
         let suffix_start = match &chain {
             Some(chain) => {
-                delta_store::admit_chain(chain, range.start, delta_run_bytes)?;
+                delta_store::admit_chain(chain, range.start, delta_limits)?;
                 chain.runs.last().expect("non-empty delta chain").boundary
             }
             None => range.start,
@@ -900,15 +897,37 @@ impl CheckpointStore {
         let mut unverified_prefix = None;
         let mut delta_runs = Vec::new();
         let mut prefix_hash = None;
-        if chain.is_some() && (suffix.adoption_digest.is_some() || defer_prefix) {
+        if chain.is_some() && defer_prefix {
             return Err(io::Error::new(
                 io::ErrorKind::Unsupported,
-                "delta runs cannot yet be opened with tail adoption or a deferred prefix",
+                "delta runs cannot yet be opened with a deferred prefix",
             ));
         }
         let (base, log, automatic_config) = if let Some(suffix_digest) = suffix.adoption_digest {
             let log = open_writer(&path, boundary, length)?;
-            let base = prepared.verify_for_adoption(&log, &suffix_digest)?;
+            let base = match &chain {
+                None => prepared.verify_for_adoption(&log, &suffix_digest)?,
+                Some(chain) => {
+                    // The replayed suffix starts at the newest run, so bind
+                    // the prefix, every run and that suffix in one pass.
+                    log.require_same_checkpoint_log(prepared.suffix().0)?;
+                    let (base, mut hasher) = prepared.verify()?;
+                    delta_runs = delta_store::verify_chain(
+                        &base.log,
+                        chain,
+                        boundary,
+                        &mut hasher,
+                        delta_limits,
+                    )?;
+                    delta_store::bind_suffix(&log, suffix_start, length, &suffix_digest)?;
+                    prefix_hash = Some(Box::new(delta_store::PrefixHash {
+                        log_id: base.log.id(),
+                        boundary: suffix_start,
+                        hasher,
+                    }));
+                    base
+                }
+            };
             let config = stabilize_configuration()?;
             let disk_budget = build_budget(log.id())?;
             if let Some(tracker) = adoption_tracker {
@@ -937,7 +956,7 @@ impl CheckpointStore {
                         chain,
                         boundary,
                         &mut hasher,
-                        delta_run_bytes,
+                        delta_limits,
                     )?;
                     prefix_hash = Some(Box::new(delta_store::PrefixHash {
                         log_id: base.log.id(),

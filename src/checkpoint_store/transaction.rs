@@ -672,7 +672,7 @@ fn visit_checkpoint_sub_read(
             return Ok(false);
         }
     }
-    let location = match view.suffix_location(key) {
+    let location = match view.suffix_location(key)? {
         Some(location) => location,
         None => {
             // Switching `lookup` to another checkpoint block invalidates any
@@ -701,9 +701,11 @@ fn visit_checkpoint_sub_read(
             if !tx.staged.is_empty() && tx.staged.contains_key(next_key) {
                 return true;
             }
-            let next_loc = match view.suffix_location(next_key) {
-                Some(loc) => loc,
-                None => lookup.location_if_loaded(next_key),
+            let next_loc = match view.overlay_hint(next_key) {
+                // Only a delta run could answer: stop hinting.
+                Err(()) => return false,
+                Ok(Some(loc)) => loc,
+                Ok(None) => lookup.location_if_loaded(next_key),
             };
             if let Some(next_loc) = next_loc {
                 push(next_loc)
@@ -741,7 +743,7 @@ impl CheckpointPointSession<'_> {
             }
             return Ok(value.clone());
         }
-        let location = match self.view.suffix_location(key) {
+        let location = match self.view.suffix_location(key)? {
             Some(location) => location,
             None => self.lookup.location(key)?,
         };
@@ -757,9 +759,11 @@ impl CheckpointPointSession<'_> {
                 if self.tx.staged.contains_key(next_key) {
                     return true;
                 }
-                let next_loc = match self.view.suffix_location(next_key) {
-                    Some(loc) => loc,
-                    None => self.lookup.location_if_loaded(next_key),
+                let next_loc = match self.view.overlay_hint(next_key) {
+                    // Only a delta run could answer: stop hinting.
+                    Err(()) => return false,
+                    Ok(Some(loc)) => loc,
+                    Ok(None) => self.lookup.location_if_loaded(next_key),
                 };
                 if let Some(next_loc) = next_loc {
                     push(next_loc)
@@ -862,7 +866,7 @@ impl CheckpointPointSession<'_> {
         };
         let location = match cached {
             Some(loc) => Some(loc),
-            None => match view.suffix_location(key) {
+            None => match view.suffix_location(key)? {
                 Some(location) => location,
                 None => {
                     peek_entries.clear();
@@ -918,9 +922,11 @@ impl CheckpointPointSession<'_> {
                 if !tx.staged.is_empty() && tx.staged.contains_key(next_key) {
                     return true;
                 }
-                let next_loc = match view.suffix_location(next_key) {
-                    Some(loc) => loc,
-                    None => lookup.location_if_loaded(next_key),
+                let next_loc = match view.overlay_hint(next_key) {
+                    // Only a delta run could answer: stop hinting.
+                    Err(()) => return false,
+                    Ok(Some(loc)) => loc,
+                    Ok(None) => lookup.location_if_loaded(next_key),
                 };
                 if let Some(next_loc) = next_loc {
                     let start = peek_buf.len();

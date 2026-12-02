@@ -359,7 +359,7 @@ impl CheckpointSnapshotPointSession<'_> {
                 "checkpoint snapshot expired",
             ));
         }
-        let location = match self.view.suffix_location(key) {
+        let location = match self.view.suffix_location(key)? {
             Some(location) => location,
             None => self.lookup.location(key)?,
         };
@@ -369,9 +369,11 @@ impl CheckpointSnapshotPointSession<'_> {
         admit(location.length())?;
         let value = self.read_ahead.read_with_peek(location, |push| {
             peek_keys(&mut |next_key| {
-                let next_loc = match self.view.suffix_location(next_key) {
-                    Some(loc) => loc,
-                    None => self.lookup.location_if_loaded(next_key),
+                let next_loc = match self.view.overlay_hint(next_key) {
+                    // Only a delta run could answer: stop hinting.
+                    Err(()) => return false,
+                    Ok(Some(loc)) => loc,
+                    Ok(None) => self.lookup.location_if_loaded(next_key),
                 };
                 if let Some(next_loc) = next_loc {
                     push(next_loc)

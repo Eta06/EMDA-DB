@@ -1,8 +1,14 @@
-//! Experimental delta-run publication and delta-aware opening.
+//! Experimental delta-run publication, merging and delta-aware opening.
 //!
 //! Only a store opened with [`CheckpointStore::open_managed_with_deltas`]
-//! publishes or reads delta runs. Every other open path refuses a manifest
-//! that lists them.
+//! publishes, merges or reads delta runs. Every other open path refuses a
+//! manifest that lists them.
+//!
+//! Runs are disk-block files (`EMDADLT2`). Opening a store verifies every run
+//! against the log: the whole prefix is hashed once, and each run's range is
+//! replayed into a map of at most `max_tail_keys` keys and compared with the
+//! run entry by entry. Publication and merging only produce runs that fit
+//! that bound, so a published store can always be reopened this way.
 //!
 //! Verification differs from a full rollover in one documented way. A delta
 //! publication replays and hashes only its own log range, continuing a
@@ -10,23 +16,24 @@
 //! physical change to the already covered prefix after this handle verified
 //! it is therefore not detected when the delta is published; the next open
 //! hashes the whole log prefix again and refuses the store. A full rollover
-//! rereads the prefix and detects it at publication time.
-use super::delta::{self, Changes, DeltaRun};
+//! rereads the prefix and detects it at publication time. A merge reads its
+//! input runs, verifying each block, and does not reread the log.
+use super::delta_blocks::{self, BlockRun, RunEntry, RunHeader, Written};
 use super::selection::{self, DeltaChain, DeltaRef};
 use super::{CheckpointStore, State, StateWrite};
-use crate::log::Log;
+use crate::log::{Log, ValueLocation};
 use crate::record;
 use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
 use std::io;
 use std::sync::Arc;
 
-/// Most delta runs this prototype keeps before a merge is required.
+/// Most delta runs this prototype keeps; a merge makes room.
 pub(crate) const MAX_PROTOTYPE_RUNS: usize = 4;
-/// Independent chain budget for all verified runs held in memory, checked
-/// from the manifest before any run is read.
-pub(crate) const DELTA_CHAIN_MAX_KEYS: u64 = 65_536;
-/// Encoded bytes of all runs in the chain, checked before any run is read.
-pub(crate) const DELTA_CHAIN_MAX_BYTES: u64 = 8 * 1024 * 1024;
+/// Largest directory of one run held in memory.
+pub(crate) const MAX_RUN_DIRECTORY_BYTES: u64 = 1024 * 1024;
+
+type Changes = BTreeMap<Arc<[u8]>, Option<ValueLocation>>;
 
 /// A running SHA-256 of the log prefix `[0, boundary]` for one log file.
 pub(super) struct PrefixHash {
@@ -35,19 +42,54 @@ pub(super) struct PrefixHash {
     pub(super) hasher: Sha256,
 }
 
+/// Bounds for one run, derived from the overlay limits: every run, merged or
+/// not, holds at most `max_keys` keys, so opening can verify it against the
+/// log within the same memory as the overlay.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct DeltaLimits {
+    pub(super) max_keys: usize,
+    pub(super) max_file_bytes: u64,
+}
+
+impl DeltaLimits {
+    pub(super) fn new(max_keys: usize, max_key_bytes: usize) -> Self {
+        // Header, trailer, every entry, and a directory entry per entry.
+        let entry = 2 + 16 + 4 + 4 + 8 + 32;
+        let max_file_bytes = (delta_blocks::HEADER_BYTES as u64 + 40)
+            .saturating_add(max_keys as u64 * entry)
+            .saturating_add(2 * max_key_bytes as u64);
+        Self {
+            max_keys,
+            max_file_bytes,
+        }
+    }
+
+    fn open_limits(self) -> delta_blocks::OpenLimits {
+        delta_blocks::OpenLimits {
+            max_file_bytes: self.max_file_bytes,
+            max_directory_bytes: MAX_RUN_DIRECTORY_BYTES,
+            max_blocks: self.max_keys as u64,
+        }
+    }
+}
+
 fn unsupported(message: &'static str) -> io::Error {
     io::Error::new(io::ErrorKind::Unsupported, message)
 }
 
-/// Checks a manifest's chain against the independent budget and the base,
-/// before any run file is opened.
+/// Checks a manifest's chain against the run bounds and the base, before
+/// any run file is opened.
 pub(super) fn admit_chain(
     chain: &DeltaChain,
     base_boundary: u64,
-    per_run_bytes: u64,
+    limits: DeltaLimits,
 ) -> io::Result<()> {
-    let mut keys = 0_u64;
-    let mut bytes = 0_u64;
+    if chain.runs.len() > MAX_PROTOTYPE_RUNS {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidInput,
+            "delta chain has too many runs",
+        ));
+    }
     for (index, run) in chain.runs.iter().enumerate() {
         let parent = if index == 0 {
             base_boundary
@@ -59,43 +101,35 @@ pub(super) fn admit_chain(
                 "delta runs do not continue from the verified base",
             ));
         }
-        if run.file_bytes > per_run_bytes {
-            return Err(record::invalid_data("delta run exceeds its size limit"));
+        if run.file_bytes > limits.max_file_bytes || run.entries > limits.max_keys as u64 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "delta run exceeds the bound its verification needs",
+            ));
         }
-        keys = keys.saturating_add(run.entries);
-        bytes = bytes.saturating_add(run.file_bytes);
-    }
-    if chain.runs.len() > MAX_PROTOTYPE_RUNS
-        || keys > DELTA_CHAIN_MAX_KEYS
-        || bytes > DELTA_CHAIN_MAX_BYTES
-    {
-        return Err(io::Error::new(
-            io::ErrorKind::InvalidInput,
-            "delta chain exceeds its memory budget",
-        ));
     }
     Ok(())
 }
 
 /// Replays `(start, end]`, hashing it into `hasher`, and returns the final
-/// change for every key. At most `max_keys` distinct keys are accepted.
+/// change for every key. More than `max_keys` distinct keys is an error.
 fn replay_changes(
     log: &Log,
     start: u64,
     end: u64,
-    witnessed: u64,
     hasher: &mut Sha256,
     max_keys: usize,
 ) -> io::Result<Changes> {
     let mut changes = Changes::new();
-    log.visit_records_with_digest(start, end, witnessed, hasher, |key, location| {
+    // `end` must be a record end within the range: a commit boundary.
+    log.visit_records_with_digest(start, end, end, hasher, |key, location| {
         if let Some(existing) = changes.get_mut(key.as_ref()) {
             *existing = location;
             return Ok(());
         }
         if changes.len() >= max_keys {
             return Err(record::invalid_data(
-                "delta range has more keys than its run",
+                "delta range has more keys than a run may hold",
             ));
         }
         changes.insert(Arc::from(key.as_ref()), location);
@@ -104,17 +138,45 @@ fn replay_changes(
     Ok(changes)
 }
 
-/// Loads every run of a verified base's chain, requires each to match its
-/// manifest, the log identity and the exact replay of its range, and checks
-/// each recorded prefix digest. `hasher` covers `[0, base boundary]` on entry
-/// and the newest run's boundary on return.
+/// Requires `entries` to equal `expected` exactly, in order.
+fn require_equal(
+    entries: impl Iterator<Item = io::Result<RunEntry>>,
+    expected: &Changes,
+    message: &'static str,
+) -> io::Result<()> {
+    let mut expected = expected.iter();
+    for entry in entries {
+        let (key, location) = entry?;
+        match expected.next() {
+            Some((want_key, want)) if want_key[..] == key[..] && *want == location => {}
+            _ => return Err(record::invalid_data(message)),
+        }
+    }
+    if expected.next().is_some() {
+        return Err(record::invalid_data(message));
+    }
+    Ok(())
+}
+
+fn written(reference: &DeltaRef) -> Written {
+    Written {
+        digest: reference.digest,
+        file_bytes: reference.file_bytes,
+        entries: reference.entries,
+    }
+}
+
+/// Opens every run of a verified base's chain, requires each to match its
+/// manifest, the log identity, its prefix digest and the exact replay of its
+/// range. `hasher` covers `[0, base boundary]` on entry and the newest run's
+/// boundary on return.
 pub(super) fn verify_chain(
     log: &Log,
     chain: &DeltaChain,
     witnessed: u64,
     hasher: &mut Sha256,
-    per_run_bytes: u64,
-) -> io::Result<Vec<Arc<DeltaRun>>> {
+    limits: DeltaLimits,
+) -> io::Result<Vec<Arc<BlockRun>>> {
     let log_id = log
         .id()
         .ok_or_else(|| unsupported("delta runs require a log with an identity"))?;
@@ -128,43 +190,82 @@ pub(super) fn verify_chain(
                 "delta run extends past the witnessed log",
             ));
         }
-        let run = delta::load(
-            &reference.path,
-            &reference.digest,
-            reference.file_bytes,
-            reference.entries,
-            per_run_bytes,
-        )?;
-        if run.log_id != log_id
-            || run.parent != reference.parent
-            || run.boundary != reference.boundary
+        let run = BlockRun::open(&reference.path, written(reference), limits.open_limits())?;
+        if run.header.log_id != log_id
+            || run.header.parent != reference.parent
+            || run.header.boundary != reference.boundary
         {
             return Err(record::invalid_data(
                 "delta run does not match its manifest",
             ));
         }
-        // The run's own boundary must be a record end in its range.
         let replayed = replay_changes(
             log,
-            run.parent,
-            run.boundary,
-            run.boundary,
+            reference.parent,
+            reference.boundary,
             hasher,
-            run.changes.len(),
+            limits.max_keys,
         )?;
-        if <[u8; 32]>::from(hasher.clone().finalize()) != run.prefix_digest {
+        if <[u8; 32]>::from(hasher.clone().finalize()) != run.header.prefix_digest {
             return Err(record::invalid_data(
                 "delta run prefix digest does not match the log",
             ));
         }
-        if replayed != *run.changes {
-            return Err(record::invalid_data(
-                "delta run does not match the replay of its log range",
-            ));
-        }
+        require_equal(
+            run.stream(),
+            &replayed,
+            "delta run does not match the replay of its log range",
+        )?;
         runs.push(Arc::new(run));
     }
     Ok(runs)
+}
+
+/// Requires the writer's bytes in `[start, end)` to be the ones replayed
+/// when opening, before an unwitnessed complete tail is adopted.
+pub(super) fn bind_suffix(log: &Log, start: u64, end: u64, digest: &[u8; 32]) -> io::Result<()> {
+    if log.len()? != end || start > end {
+        return Err(record::invalid_data(
+            "checkpoint log length changed during replay",
+        ));
+    }
+    let mut suffix = Sha256::new();
+    let mut bytes = vec![0_u8; 64 * 1024];
+    let mut offset = start;
+    while offset < end {
+        let count = (end - offset).min(bytes.len() as u64) as usize;
+        log.read_bytes(&mut bytes[..count], offset)?;
+        suffix.update(&bytes[..count]);
+        offset += count as u64;
+    }
+    if suffix.finalize().as_slice() != digest {
+        return Err(record::invalid_data(
+            "checkpoint log suffix changed during replay",
+        ));
+    }
+    Ok(())
+}
+
+/// Injection points for publication tests.
+pub(super) struct Hooks<B, C> {
+    pub(super) before_manifest: B,
+    pub(super) before_cleanup: C,
+}
+
+fn no_hooks() -> Hooks<impl FnOnce() -> io::Result<()>, impl FnOnce() -> io::Result<()>> {
+    Hooks {
+        before_manifest: || Ok(()),
+        before_cleanup: || Ok(()),
+    }
+}
+
+fn run_path(store: &std::path::Path, boundary: u64) -> std::path::PathBuf {
+    // A unique name: a run left by an uncertain earlier attempt is never
+    // reused or removed.
+    let nonce = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_nanos());
+    store.join(format!("delta-{boundary:020}-{nonce:x}.emda-run"))
 }
 
 impl CheckpointStore {
@@ -186,27 +287,41 @@ impl CheckpointStore {
         )
     }
 
+    pub(super) fn delta_limits(&self) -> DeltaLimits {
+        DeltaLimits::new(self.max_tail_keys, self.max_tail_key_bytes)
+    }
+
     /// Experimental: publishes the overlay as a delta run. The caller holds
     /// the writer gate. See the module notes for the verification model.
     pub(super) fn publish_delta_locked(&self, state: &mut StateWrite<'_>) -> io::Result<()> {
+        self.fence_uncertain(state, |store, state| {
+            store.publish_delta_inner(state, no_hooks())
+        })
+    }
+
+    // A failed or uncertain manifest replacement poisons the handle;
+    // reopening resolves the visible manifest.
+    fn fence_uncertain(
+        &self,
+        state: &mut State,
+        action: impl FnOnce(&Self, &mut State) -> io::Result<()>,
+    ) -> io::Result<()> {
         if !self.delta_mode {
             return Err(unsupported("delta runs need open_managed_with_deltas"));
         }
-        let result = self.publish_delta_inner(state, || Ok(()));
+        let result = action(self, state);
         if let Err(error) = &result {
             if error.kind() == io::ErrorKind::Other {
-                // A failed or uncertain manifest replacement poisons the
-                // handle; reopening resolves the visible manifest.
                 state.failed = true;
             }
         }
         result
     }
 
-    fn publish_delta_inner(
+    pub(super) fn publish_delta_inner(
         &self,
         state: &mut State,
-        before_manifest: impl FnOnce() -> io::Result<()>,
+        hooks: Hooks<impl FnOnce() -> io::Result<()>, impl FnOnce() -> io::Result<()>>,
     ) -> io::Result<()> {
         let selected = state
             .selection
@@ -218,9 +333,7 @@ impl CheckpointStore {
             .map(|chain| chain.runs.clone())
             .unwrap_or_default();
         if references.len() >= MAX_PROTOTYPE_RUNS {
-            return Err(unsupported(
-                "delta chain is full; merging is not implemented yet",
-            ));
+            return Err(unsupported("delta chain is full; merge the runs first"));
         }
         if state.view.overlay.is_empty() {
             return Err(io::Error::new(
@@ -244,98 +357,49 @@ impl CheckpointStore {
             }
             _ => crate::checkpoint::hash_log_prefix(&self.log, start)?,
         };
-        let replayed = replay_changes(
-            &self.log,
-            start,
-            boundary,
-            boundary,
-            &mut hasher,
-            state.view.overlay.len(),
-        )?;
+        let limits = self.delta_limits();
+        let replayed = replay_changes(&self.log, start, boundary, &mut hasher, limits.max_keys)?;
         if replayed != *state.view.overlay {
             return Err(record::invalid_data(
                 "checkpoint overlay does not match verified suffix",
             ));
         }
-        let run = DeltaRun {
+        let header = RunHeader {
+            level: 0,
             log_id,
             parent: start,
             boundary,
             prefix_digest: hasher.clone().finalize().into(),
-            changes: Arc::clone(&state.view.overlay),
         };
-        let bytes = delta::encode(&run)?;
-        let digest = delta::file_digest(&bytes);
-        // A unique name: a run left by an uncertain earlier attempt at the
-        // same boundary is never reused or removed.
-        let nonce = std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)
-            .map_or(0, |elapsed| elapsed.as_nanos());
-        let path = self
-            .path
-            .join(format!("delta-{boundary:020}-{nonce:x}.emda-run"));
-        let reference = DeltaRef {
+        let path = run_path(&self.path, boundary);
+        let overlay = Arc::clone(&state.view.overlay);
+        let run = self.stage_run(
+            &path,
+            header,
+            limits,
+            overlay.iter().map(|(k, v)| Ok((Box::from(&k[..]), *v))),
+            |run| {
+                require_equal(
+                    run.stream(),
+                    &overlay,
+                    "staged delta run does not read back",
+                )
+            },
+        )?;
+        references.push(DeltaRef {
             path: path.clone(),
-            digest,
+            digest: run.1.digest,
             parent: start,
             boundary,
-            entries: run.changes.len() as u64,
-            file_bytes: bytes.len() as u64,
-        };
-        references.push(reference);
+            entries: run.1.entries,
+            file_bytes: run.1.file_bytes,
+        });
         let chain = DeltaChain {
             log_id,
             runs: references,
         };
-        admit_chain(
-            &chain,
-            state.view.base.log_boundary(),
-            self.delta_run_bytes(),
-        )
-        .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
-        let next = selected
-            .with_deltas(Some(chain))
-            .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
-        // Before the manifest changes, a failure leaves nothing referenced.
-        let mut created = false;
-        let staged = (|| {
-            delta::write_new(&path, &bytes)?;
-            created = true;
-            crate::directory::sync_existing(&self.path)?;
-            let loaded = delta::load(
-                &path,
-                &digest,
-                bytes.len() as u64,
-                run.changes.len() as u64,
-                self.delta_run_bytes(),
-            )?;
-            if loaded.changes != run.changes || loaded.prefix_digest != run.prefix_digest {
-                return Err(record::invalid_data("staged delta run does not read back"));
-            }
-            Ok(loaded)
-        })();
-        let loaded = match staged {
-            Ok(loaded) => loaded,
-            Err(error) => {
-                // Remove only a file this attempt created; never another one.
-                if created {
-                    let _ = std::fs::remove_file(&path);
-                }
-                return Err(io::Error::new(io::ErrorKind::InvalidData, error));
-            }
-        };
-        // From the replacement on, an error is uncertain: keep every file.
-        selection::publish(
-            &self.path,
-            &next,
-            before_manifest,
-            selection::sync_ancestors,
-        )
-        .map_err(|error| {
-            io::Error::other(format!("delta manifest publication is uncertain: {error}"))
-        })?;
-        state.selection = Some(next);
-        Arc::make_mut(&mut state.view.deltas).push(Arc::new(loaded));
+        self.publish_manifest(state, &selected, chain, &path, hooks.before_manifest)?;
+        Arc::make_mut(&mut state.view.deltas).push(Arc::new(run.0));
         state.view.overlay = Arc::new(Default::default());
         state.view.tail_bytes = 0;
         state.view.tail_operations = 0;
@@ -345,7 +409,86 @@ impl CheckpointStore {
             boundary,
             hasher,
         }));
+        let _ = hooks.before_cleanup;
         Ok(())
+    }
+
+    // Writes a new run, synchronizes it and its directory, reopens it against
+    // what was written and runs `check`. Before the manifest changes, a
+    // failure leaves nothing referenced and removes only this file.
+    fn stage_run(
+        &self,
+        path: &std::path::Path,
+        header: RunHeader,
+        limits: DeltaLimits,
+        entries: impl IntoIterator<Item = io::Result<RunEntry>>,
+        check: impl FnOnce(&BlockRun) -> io::Result<()>,
+    ) -> io::Result<(BlockRun, Written)> {
+        let max_keys = limits.max_keys as u64;
+        let mut count = 0_u64;
+        let bounded = entries.into_iter().map(|entry| {
+            count += 1;
+            if count > max_keys {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidInput,
+                    "delta run would exceed the bound its verification needs",
+                ));
+            }
+            entry
+        });
+        let written = delta_blocks::write_new(path, header, MAX_RUN_DIRECTORY_BYTES, bounded)?;
+        let staged: io::Result<BlockRun> = (|| {
+            crate::directory::sync_existing(&self.path)?;
+            let run = BlockRun::open(path, written, limits.open_limits())?;
+            check(&run)?;
+            Ok(run)
+        })();
+        match staged {
+            Ok(run) => Ok((run, written)),
+            Err(error) => {
+                let _ = std::fs::remove_file(path);
+                Err(io::Error::new(
+                    if error.kind() == io::ErrorKind::Other {
+                        io::ErrorKind::InvalidData
+                    } else {
+                        error.kind()
+                    },
+                    error,
+                ))
+            }
+        }
+    }
+
+    // Replaces the manifest. From the replacement on an error is uncertain:
+    // every file is kept and the error kind is `Other`, which fences.
+    fn publish_manifest(
+        &self,
+        state: &mut State,
+        selected: &selection::Selection,
+        chain: DeltaChain,
+        new_run: &std::path::Path,
+        before_manifest: impl FnOnce() -> io::Result<()>,
+    ) -> io::Result<()> {
+        admit_chain(&chain, state.view.base.log_boundary(), self.delta_limits())
+            .and_then(|()| selected.with_deltas(Some(chain.clone())))
+            .and_then(|next| {
+                selection::publish(
+                    &self.path,
+                    &next,
+                    before_manifest,
+                    selection::sync_ancestors,
+                )
+                .map_err(|error| {
+                    io::Error::other(format!("delta manifest publication is uncertain: {error}"))
+                })?;
+                state.selection = Some(next);
+                Ok(())
+            })
+            .inspect_err(|error| {
+                if error.kind() != io::ErrorKind::Other {
+                    let _ = std::fs::remove_file(new_run);
+                }
+            })
     }
 
     /// Experimental: publishes the current overlay as a delta run now.
@@ -355,171 +498,94 @@ impl CheckpointStore {
         self.publish_delta_locked(&mut state)
     }
 
+    /// Experimental: merges every delta run into one, under the writer gate.
+    /// The merged run must stay within the bound a reopen can verify against
+    /// the log; otherwise nothing is published. Replaced run files are
+    /// removed only after the new manifest is durable and no snapshot or
+    /// reader still holds them; files that are still held stay on disk.
+    #[doc(hidden)]
+    pub fn merge_deltas(&self) -> io::Result<()> {
+        let mut state = self.write()?;
+        self.fence_uncertain(&mut state, |store, state| {
+            store.merge_deltas_inner(state, no_hooks())
+        })
+    }
+
+    pub(super) fn merge_deltas_inner(
+        &self,
+        state: &mut State,
+        hooks: Hooks<impl FnOnce() -> io::Result<()>, impl FnOnce() -> io::Result<()>>,
+    ) -> io::Result<()> {
+        let selected = state
+            .selection
+            .clone()
+            .ok_or_else(|| unsupported("delta runs need a managed selection"))?;
+        let chain = selected
+            .deltas
+            .clone()
+            .filter(|chain| chain.runs.len() >= 2)
+            .ok_or_else(|| {
+                io::Error::new(io::ErrorKind::InvalidInput, "fewer than two runs to merge")
+            })?;
+        let inputs: Vec<Arc<BlockRun>> = state.view.deltas.as_ref().clone();
+        let refs: Vec<&BlockRun> = inputs.iter().map(Arc::as_ref).collect();
+        let first = &chain.runs[0];
+        let last = chain.runs.last().expect("two runs");
+        let header = RunHeader {
+            level: refs.iter().map(|run| run.header.level).max().unwrap_or(0) + 1,
+            log_id: chain.log_id,
+            parent: first.parent,
+            boundary: last.boundary,
+            prefix_digest: refs.last().expect("two runs").header.prefix_digest,
+        };
+        let limits = self.delta_limits();
+        let path = run_path(&self.path, last.boundary);
+        let merged = self.stage_run(&path, header, limits, delta_blocks::merge(&refs)?, |run| {
+            // Compare with a second, independent merge of the inputs.
+            let mut again = delta_blocks::merge(&refs)?;
+            for entry in run.stream() {
+                if Some(entry?) != again.next().transpose()? {
+                    return Err(record::invalid_data("merged delta run does not read back"));
+                }
+            }
+            if again.next().is_some() {
+                return Err(record::invalid_data("merged delta run does not read back"));
+            }
+            Ok(())
+        })?;
+        let next_chain = DeltaChain {
+            log_id: chain.log_id,
+            runs: vec![DeltaRef {
+                path: path.clone(),
+                digest: merged.1.digest,
+                parent: first.parent,
+                boundary: last.boundary,
+                entries: merged.1.entries,
+                file_bytes: merged.1.file_bytes,
+            }],
+        };
+        self.publish_manifest(state, &selected, next_chain, &path, hooks.before_manifest)?;
+        state.view.deltas = Arc::new(vec![Arc::new(merged.0)]);
+        drop(refs);
+        // The manifest is durable. Remove a replaced file only when this
+        // handle held the last reference to it.
+        (hooks.before_cleanup)()
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+        for (run, reference) in inputs.into_iter().zip(&chain.runs) {
+            if Arc::strong_count(&run) == 1 {
+                drop(run);
+                std::fs::remove_file(&reference.path)?;
+            }
+        }
+        Ok(())
+    }
+
     /// Experimental: the number of published delta runs on this handle.
     #[doc(hidden)]
     pub fn delta_runs(&self) -> io::Result<usize> {
         Ok(self.read()?.view.deltas.len())
     }
-
-    pub(super) fn delta_run_bytes(&self) -> u64 {
-        delta::max_file_bytes(self.max_tail_keys, self.max_tail_key_bytes)
-    }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::{BatchOperation, Store};
-    use std::path::{Path, PathBuf};
-
-    fn managed(root: &Path, count: u64) -> PathBuf {
-        let path = root.join("store");
-        let store = Store::open(&path).unwrap();
-        for n in 0..count {
-            store.put(format!("k{n:05}").as_bytes(), b"base").unwrap();
-        }
-        let digest = store.checkpoint_to(root.join("initial")).unwrap();
-        drop(store);
-        let checkpoint = CheckpointStore::open(&path, root.join("initial"), &digest).unwrap();
-        checkpoint.rollover_managed(root.join("managed")).unwrap();
-        std::fs::canonicalize(path).unwrap()
-    }
-
-    fn reference(path: &str, parent: u64, boundary: u64, entries: u64, bytes: u64) -> DeltaRef {
-        DeltaRef {
-            path: PathBuf::from(path),
-            digest: [0; 32],
-            parent,
-            boundary,
-            entries,
-            file_bytes: bytes,
-        }
-    }
-
-    #[test]
-    fn chain_budget_is_checked_from_the_manifest_before_any_run_is_read() {
-        let per_run = delta::max_file_bytes(16_384, 4 * 1024 * 1024);
-        let half = DELTA_CHAIN_MAX_KEYS / 2;
-        // Two runs, each valid alone, whose keys together exceed the budget.
-        let chain = DeltaChain {
-            log_id: [1; 16],
-            runs: vec![
-                reference("/missing/a", 100, 200, half, 1_000),
-                reference("/missing/b", 200, 300, half + 1, 1_000),
-            ],
-        };
-        // The files do not exist: refusal happens before opening them.
-        assert_eq!(
-            admit_chain(&chain, 100, per_run).unwrap_err().kind(),
-            io::ErrorKind::InvalidInput
-        );
-        let bytes = DeltaChain {
-            log_id: [1; 16],
-            runs: vec![
-                reference("/missing/a", 100, 200, 1, DELTA_CHAIN_MAX_BYTES / 2),
-                reference("/missing/b", 200, 300, 1, DELTA_CHAIN_MAX_BYTES / 2 + 1),
-            ],
-        };
-        assert!(admit_chain(&bytes, 100, per_run).is_err());
-        let fits = DeltaChain {
-            log_id: [1; 16],
-            runs: vec![
-                reference("/missing/a", 100, 200, half, 1_000),
-                reference("/missing/b", 200, 300, half, 1_000),
-            ],
-        };
-        admit_chain(&fits, 100, per_run).unwrap();
-        // The first run must continue from the verified base boundary.
-        assert_eq!(
-            admit_chain(&fits, 99, per_run).unwrap_err().kind(),
-            io::ErrorKind::InvalidData
-        );
-    }
-
-    #[test]
-    fn a_consistent_forged_run_is_refused_by_the_replay_check() {
-        let root = tempfile::tempdir().unwrap();
-        let path = managed(root.path(), 50);
-        {
-            let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
-            store.put(b"k00001", b"new").unwrap();
-            store.put(b"z-added", b"value").unwrap();
-            store.publish_delta().unwrap();
-        }
-        let selected = selection::load_with_deltas(&path).unwrap().unwrap();
-        let chain = selected.deltas.clone().unwrap();
-        let original = &chain.runs[0];
-        let bytes = std::fs::read(&original.path).unwrap();
-        let mut run = delta::decode(&bytes, &original.digest).unwrap();
-        // Turn a real write into a tombstone with every digest made consistent.
-        Arc::make_mut(&mut run.changes).insert(Arc::from(&b"z-added"[..]), None);
-        let forged = delta::encode(&run).unwrap();
-        let forged_path = path.join("forged.emda-run");
-        std::fs::write(&forged_path, &forged).unwrap();
-        let mut runs = chain.runs.clone();
-        runs[0] = DeltaRef {
-            path: forged_path,
-            digest: delta::file_digest(&forged),
-            file_bytes: forged.len() as u64,
-            ..runs[0].clone()
-        };
-        let next = selected
-            .with_deltas(Some(DeltaChain { runs, ..chain }))
-            .unwrap();
-        selection::publish(&path, &next, || Ok(()), |_| Ok(())).unwrap();
-        let error = CheckpointStore::open_managed_with_deltas(&path)
-            .err()
-            .unwrap();
-        assert!(
-            error.to_string().contains("replay of its log range"),
-            "{error}"
-        );
-    }
-
-    #[test]
-    fn a_failed_manifest_replacement_fences_the_handle_and_keeps_files() {
-        let root = tempfile::tempdir().unwrap();
-        let path = managed(root.path(), 50);
-        let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
-        store
-            .write_batch(&[BatchOperation::Put {
-                key: b"k00002",
-                value: b"changed",
-            }])
-            .unwrap();
-        let mut state = store.write().unwrap();
-        let error = store
-            .publish_delta_inner(&mut state, || {
-                Err(io::Error::other("injected before rename"))
-            })
-            .unwrap_err();
-        assert_eq!(error.kind(), io::ErrorKind::Other);
-        // The run was written and is kept: the outcome is treated as uncertain.
-        let runs: Vec<_> = std::fs::read_dir(&path)
-            .unwrap()
-            .filter_map(|entry| {
-                let path = entry.unwrap().path();
-                path.extension()
-                    .is_some_and(|e| e == "emda-run")
-                    .then_some(path)
-            })
-            .collect();
-        assert_eq!(runs.len(), 1);
-        state.failed = true;
-        drop(state);
-        assert!(store.get(b"k00002").is_err(), "the handle is fenced");
-        drop(store);
-        // The previous manifest is still selected; the acknowledged write is
-        // recovered from the log.
-        assert!(selection::load(&path).unwrap().is_some());
-        let reopened = CheckpointStore::open_managed_with_deltas(&path).unwrap();
-        assert_eq!(reopened.delta_runs().unwrap(), 0);
-        assert_eq!(reopened.get(b"k00002").unwrap().unwrap(), b"changed");
-        // A later publication at the same boundary uses a new file.
-        reopened.publish_delta().unwrap();
-        assert_eq!(reopened.delta_runs().unwrap(), 1);
-        drop(reopened);
-        let again = CheckpointStore::open_managed_with_deltas(&path).unwrap();
-        assert_eq!(again.get(b"k00002").unwrap().unwrap(), b"changed");
-    }
-}
+mod tests;

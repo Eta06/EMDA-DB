@@ -464,6 +464,11 @@ impl BlockRun {
         Ok(entries)
     }
 
+    /// The block to start a scan above `after`: the one that could hold it.
+    pub(crate) fn seek_block(&self, after: Option<&[u8]>) -> usize {
+        after.and_then(|key| self.block_for(key)).unwrap_or(0)
+    }
+
     fn block_for(&self, key: &[u8]) -> Option<usize> {
         // The last block whose first key is <= key.
         let position = self
