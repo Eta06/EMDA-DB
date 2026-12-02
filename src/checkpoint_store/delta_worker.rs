@@ -54,6 +54,10 @@ struct CapacityState {
 pub(crate) struct Capacity {
     state: Mutex<CapacityState>,
     changed: Condvar,
+    /// Runs and bases staged by in-flight maintenance, outside the gate.
+    pub(crate) staging: Mutex<Vec<std::path::PathBuf>>,
+    /// How long a writer waits for a full chain; `None` is 30 seconds.
+    pub(crate) write_wait: Mutex<Option<Duration>>,
 }
 
 impl Capacity {
@@ -352,9 +356,10 @@ impl CheckpointStore {
     #[doc(hidden)]
     pub fn set_delta_write_wait(&self, wait: Duration) {
         *self
-            .delta_write_wait
+            .delta_capacity
+            .write_wait
             .lock()
-            .unwrap_or_else(|poison| poison.into_inner()) = wait;
+            .unwrap_or_else(|poison| poison.into_inner()) = Some(wait);
     }
 
     // Runs `operation`, retrying after maintenance progress while a full
@@ -368,10 +373,12 @@ impl CheckpointStore {
         if !self.delta_mode {
             return operation();
         }
-        let wait = *self
-            .delta_write_wait
+        let wait = self
+            .delta_capacity
+            .write_wait
             .lock()
-            .unwrap_or_else(|poison| poison.into_inner());
+            .unwrap_or_else(|poison| poison.into_inner())
+            .unwrap_or(Duration::from_secs(30));
         let deadline = Instant::now() + wait;
         loop {
             let seen = self.delta_capacity.generation();

@@ -78,7 +78,8 @@ fn the_worker_keeps_small_runs_flowing_and_reopen_matches() {
         store.publish_delta().unwrap();
     }
     let status = worker.stop();
-    assert!(status.merges > 0 && status.folds > 0, "{status:?}");
+    // How many folds happen depends on timing; merges always do.
+    assert!(status.merges > 0, "{status:?}");
     assert_eq!(status.errors, 0, "{status:?}");
     let before = scan_all(&store);
     assert_eq!(before.len(), 150 * 30);

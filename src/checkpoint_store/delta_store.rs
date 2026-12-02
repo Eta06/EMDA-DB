@@ -471,7 +471,7 @@ impl Drop for StagingClaim<'_> {
         if !self.published {
             let _ = std::fs::remove_file(&self.path);
         }
-        if let Ok(mut staging) = self.store.delta_staging.lock() {
+        if let Ok(mut staging) = self.store.delta_capacity.staging.lock() {
             staging.retain(|path| path != &self.path);
         }
     }
@@ -1045,7 +1045,8 @@ impl CheckpointStore {
                 prefix_digest: inputs.last().expect("selected runs").header.prefix_digest,
             };
             let path = run_path(&self.path, last.boundary);
-            self.delta_staging
+            self.delta_capacity
+                .staging
                 .lock()
                 .map_err(|_| io::Error::other("delta staging registry poisoned"))?
                 .push(path.clone());
@@ -1212,7 +1213,8 @@ impl CheckpointStore {
             let path = self
                 .path
                 .join(format!("base-{boundary:020}-{:x}.emda-base", nonce()));
-            self.delta_staging
+            self.delta_capacity
+                .staging
                 .lock()
                 .map_err(|_| io::Error::other("delta staging registry poisoned"))?
                 .push(path.clone());
@@ -1419,7 +1421,8 @@ impl CheckpointStore {
             .unwrap_or_default();
         keep.extend(state.retired_runs.iter().map(|(path, _)| path.clone()));
         keep.extend(
-            self.delta_staging
+            self.delta_capacity
+                .staging
                 .lock()
                 .map_err(|_| io::Error::other("delta staging registry poisoned"))?
                 .iter()
