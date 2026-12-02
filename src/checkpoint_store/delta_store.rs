@@ -516,6 +516,20 @@ fn is_boundary_nonce(stem: &str) -> bool {
             .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
+/// Runs from which maintenance folds when no merge is eligible. The
+/// experimental `EMDA_PROBE_FOLD_AT` (2 to `FALLBACK_RUNS`) folds earlier,
+/// leaving room in the chain while the fold runs.
+fn fold_threshold() -> usize {
+    static AT: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *AT.get_or_init(|| {
+        std::env::var("EMDA_PROBE_FOLD_AT")
+            .ok()
+            .and_then(|value| value.parse().ok())
+            .filter(|at| (2..=FALLBACK_RUNS).contains(at))
+            .unwrap_or(FALLBACK_RUNS)
+    })
+}
+
 fn cached_prefix_enabled() -> bool {
     static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ENABLED.get_or_init(|| std::env::var_os("EMDA_PROBE_FOLD_CACHED_PREFIX").is_some())
@@ -1023,7 +1037,7 @@ impl CheckpointStore {
                 drop(state);
                 // No merge is eligible: near the chain limit, fold the runs
                 // into the base so the chain can keep growing.
-                if levels.len() >= FALLBACK_RUNS {
+                if levels.len() >= fold_threshold() {
                     return self.fold_into_base_with(barriers, hooks);
                 }
                 return Ok(MaintenanceOutcome::Idle);

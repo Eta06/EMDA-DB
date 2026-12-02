@@ -484,6 +484,159 @@ fn proc_cpu_ticks() -> u64 {
 /// Diagnostic: grows a delta-mode store from empty with the background
 /// maintenance worker. Client latency is end to end per 1,000-key batch,
 /// including any wait for capacity; the worker's steps are reported apart.
+#[allow(clippy::too_many_arguments)]
+fn report_worker(
+    phase: &str,
+    ops: usize,
+    every: Option<usize>,
+    seconds: f64,
+    client: Vec<f64>,
+    max_runs: usize,
+    status: &database_engine::DeltaWorkerStatus,
+    (r0, w0): (u64, u64),
+    cpu0: u64,
+) {
+    let (r1, w1) = io();
+    let cpu = proc_cpu_ticks() - cpu0;
+    let app = ops as f64 * (16 + VALUE_BYTES) as f64;
+    println!(
+        "phase={phase} ops={ops} publish_every={every:?} fold_at={:?} cached_prefix={} seconds={seconds:.1} ops_per_s={:.0} client_end_to_end[{}] refused=0 max_runs={max_runs} worker_steps={} merges={} folds={} stale={} errors={} worker_busy_s={:.2} worker_longest_step_ms={:.0} worker_cpu_ticks={} worker_read_mib={:.1} worker_write_mib={:.1} fold_busy_s={:.2} longest_fold_ms={:.0} fold_read_mib={:.1} fold_write_mib={:.1} waits={} rejections={} process_cpu_ticks={cpu} disk_write_mib={:.1} write_amp={:.1} disk_read_mib={:.1} rss_mib={:.1} peak_mib={:.1} last_error={:?}",
+        std::env::var("EMDA_PROBE_FOLD_AT").ok(),
+        std::env::var_os("EMDA_PROBE_FOLD_CACHED_PREFIX").is_some(),
+        ops as f64 / seconds,
+        summary(client),
+        status.steps,
+        status.merges,
+        status.folds,
+        status.stale,
+        status.errors,
+        status.busy.as_secs_f64(),
+        status.longest_step.as_secs_f64() * 1000.0,
+        status.cpu_ticks,
+        status.read_bytes as f64 / 1048576.0,
+        status.write_bytes as f64 / 1048576.0,
+        status.fold_busy.as_secs_f64(),
+        status.longest_fold.as_secs_f64() * 1000.0,
+        status.fold_read_bytes as f64 / 1048576.0,
+        status.fold_write_bytes as f64 / 1048576.0,
+        status.waits,
+        status.rejections,
+        (w1 - w0) as f64 / 1048576.0,
+        (w1 - w0) as f64 / app,
+        (r1 - r0) as f64 / 1048576.0,
+        rss_mib(),
+        peak_mib(),
+        status.last_error,
+    );
+}
+
+/// The final state of key `n` after churn round `round`: deleted for about
+/// one key in five, otherwise a value naming the round.
+fn churn_state(n: usize, round: usize) -> Option<Vec<u8>> {
+    let mixed =
+        (n as u64 ^ (round as u64).wrapping_mul(0x9E37_79B9)).wrapping_mul(0x2545_F491_4F6C_DD1D);
+    (mixed % 5 != 0).then(|| {
+        let mut value = vec![0x3c; VALUE_BYTES];
+        value[..8].copy_from_slice(&(round as u64 + 1).to_be_bytes());
+        value[8..16].copy_from_slice(&(n as u64).to_be_bytes());
+        value
+    })
+}
+
+fn churn_rounds() -> usize {
+    std::env::var("EMDA_BENCH_CHURN_ROUNDS")
+        .ok()
+        .and_then(|value| value.parse().ok())
+        .unwrap_or(2)
+}
+
+/// Diagnostic: updates and deletes over the fixed key set of a store grown
+/// with `grow-worker`, with the background worker; each round touches every
+/// key once in hashed order, in 1,000-operation atomic batches.
+fn churn_worker(dir: &Path, keys: usize) -> R<()> {
+    let store_dir = dir.join("store");
+    let cs = std::sync::Arc::new(CheckpointStore::open_managed_with_deltas(&store_dir)?);
+    let worker = CheckpointStore::start_delta_maintenance_worker(&cs)?;
+    let rounds = churn_rounds();
+    let (r0, w0) = io();
+    let cpu0 = proc_cpu_ticks();
+    let start = Instant::now();
+    let mut client = Vec::new();
+    let mut max_runs = 0;
+    for round in 0..rounds {
+        for s in (0..keys).step_by(1000) {
+            let ks: Vec<_> = (s..(s + 1000).min(keys)).map(key).collect();
+            let vs: Vec<_> = (s..(s + 1000).min(keys))
+                .map(|n| churn_state(n, round))
+                .collect();
+            let ops: Vec<_> = ks
+                .iter()
+                .zip(&vs)
+                .map(|(k, v)| match v {
+                    Some(value) => BatchOperation::Put { key: k, value },
+                    None => BatchOperation::Delete { key: k },
+                })
+                .collect();
+            let t = Instant::now();
+            let result = cs.write_batch(&ops);
+            client.push(t.elapsed().as_nanos() as f64 / 1000.0);
+            if let Err(error) = result {
+                return Err(format!("write refused in round {round} at {s}: {error}").into());
+            }
+            max_runs = max_runs.max(cs.delta_runs()?);
+        }
+    }
+    let seconds = start.elapsed().as_secs_f64();
+    let status = worker.stop();
+    report_worker(
+        "churn-worker",
+        keys * rounds,
+        None,
+        seconds,
+        client,
+        max_runs,
+        &status,
+        (r0, w0),
+        cpu0,
+    );
+    let removed = cs.cleanup_delta_orphans()?;
+    println!(
+        "cleanup runs={} stages={}",
+        removed.runs.len(),
+        removed.stages.len()
+    );
+    Ok(())
+}
+
+/// Compares every key with its state after the last churn round.
+fn verify_churn(dir: &Path, keys: usize) -> R<()> {
+    let start = Instant::now();
+    let cs = CheckpointStore::open_managed_with_deltas(dir.join("store"))?;
+    let open_s = start.elapsed().as_secs_f64();
+    if let Some(timings) = cs.delta_open_timings() {
+        println!("open_timings {timings:?}");
+    }
+    let last = churn_rounds() - 1;
+    let (mut present, mut deleted) = (0usize, 0usize);
+    for n in 0..keys {
+        let want = churn_state(n, last);
+        if cs.get(&key(n))? != want {
+            return Err(format!("mismatch at key {n}").into());
+        }
+        if want.is_some() {
+            present += 1;
+        } else {
+            deleted += 1;
+        }
+    }
+    println!(
+        "phase=verify-churn keys={keys} open_s={open_s:.3} verify_s={:.1} present={present} deleted={deleted} peak_mib={:.1} result=exact",
+        start.elapsed().as_secs_f64(),
+        peak_mib()
+    );
+    Ok(())
+}
+
 fn grow_worker(dir: &Path, keys: usize) -> R<()> {
     let every: Option<usize> = std::env::var("EMDA_BENCH_PUBLISH_EVERY")
         .ok()
@@ -525,35 +678,16 @@ fn grow_worker(dir: &Path, keys: usize) -> R<()> {
     }
     let seconds = start.elapsed().as_secs_f64();
     let status = worker.stop();
-    let (r1, w1) = io();
-    let cpu = proc_cpu_ticks() - cpu0;
-    let app = keys as f64 * (16 + VALUE_BYTES) as f64;
-    println!(
-        "phase=grow-worker keys={keys} publish_every={every:?} seconds={seconds:.1} keys_per_s={:.0} client_end_to_end[{}] refused=0 max_runs={max_runs} worker_steps={} merges={} folds={} stale={} errors={} worker_busy_s={:.2} worker_longest_step_ms={:.0} worker_cpu_ticks={} worker_read_mib={:.1} worker_write_mib={:.1} fold_busy_s={:.2} longest_fold_ms={:.0} fold_read_mib={:.1} fold_write_mib={:.1} waits={} rejections={} process_cpu_ticks={cpu} disk_write_mib={:.1} write_amp={:.1} disk_read_mib={:.1} rss_mib={:.1} peak_mib={:.1} last_error={:?}",
-        keys as f64 / seconds,
-        summary(client),
-        status.steps,
-        status.merges,
-        status.folds,
-        status.stale,
-        status.errors,
-        status.busy.as_secs_f64(),
-        status.longest_step.as_secs_f64() * 1000.0,
-        status.cpu_ticks,
-        status.read_bytes as f64 / 1048576.0,
-        status.write_bytes as f64 / 1048576.0,
-        status.fold_busy.as_secs_f64(),
-        status.longest_fold.as_secs_f64() * 1000.0,
-        status.fold_read_bytes as f64 / 1048576.0,
-        status.fold_write_bytes as f64 / 1048576.0,
-        status.waits,
-        status.rejections,
-        (w1 - w0) as f64 / 1048576.0,
-        (w1 - w0) as f64 / app,
-        (r1 - r0) as f64 / 1048576.0,
-        rss_mib(),
-        peak_mib(),
-        status.last_error,
+    report_worker(
+        "grow-worker",
+        keys,
+        every,
+        seconds,
+        client,
+        max_runs,
+        &status,
+        (r0, w0),
+        cpu0,
     );
     let removed = cs.cleanup_delta_orphans()?;
     println!(
@@ -758,6 +892,8 @@ fn main() -> R<()> {
         "grow" if kind == "checkpoint" => grow(dir, keys),
         "grow-delta" => grow_delta(dir, keys),
         "grow-worker" => grow_worker(dir, keys),
+        "churn-worker" => churn_worker(dir, keys),
+        "verify-churn" => verify_churn(dir, keys),
         "read" => read(kind, dir, keys),
         name @ ("write-same" | "write-distinct" | "maint") => write(kind, dir, keys, name),
         "verify-maint" => verify_with(kind, dir, keys, &["maint"]),
