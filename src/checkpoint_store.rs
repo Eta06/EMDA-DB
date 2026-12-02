@@ -28,9 +28,12 @@ pub use disk_budget::{DiskBudgetPending, DiskBudgetStatus};
 mod commit;
 pub(crate) mod delta_blocks;
 mod delta_store;
+mod delta_worker;
 use commit::Mutation;
 #[doc(hidden)]
 pub use delta_store::{DeltaOrphans, MaintenanceOutcome};
+#[doc(hidden)]
+pub use delta_worker::{DeltaMaintenanceWorker, DeltaWorkerStatus};
 mod compact_exchange;
 mod online;
 pub use online::{
@@ -272,6 +275,10 @@ pub struct CheckpointStore {
     delta_mode: bool,
     /// Experimental: runs staged by in-flight maintenance, outside the gate.
     delta_staging: Mutex<Vec<PathBuf>>,
+    /// Experimental: capacity signals between writers and the worker.
+    delta_capacity: Arc<delta_worker::Capacity>,
+    /// Experimental: how long a writer waits for a full delta chain.
+    delta_write_wait: Mutex<std::time::Duration>,
     /// Experimental: phase timings of a delta-mode open.
     delta_open_timings: Option<Box<delta_store::OpenTimings>>,
     // Must remain the last field: its release marks every descriptor closed.
@@ -1062,6 +1069,8 @@ impl CheckpointStore {
             generation_token: disk_budget::generation_token(),
             delta_mode,
             delta_staging: Mutex::new(Vec::new()),
+            delta_capacity: Arc::new(delta_worker::Capacity::default()),
+            delta_write_wait: Mutex::new(std::time::Duration::from_secs(30)),
             delta_open_timings: delta_mode.then(|| {
                 timings.total = opened_at.elapsed();
                 Box::new(timings)
@@ -2044,7 +2053,7 @@ impl CheckpointStore {
 
     /// Replaces a key and synchronizes the mutation before returning.
     pub fn put(&self, key: &[u8], value: &[u8]) -> io::Result<()> {
-        self.mutate_tracked(Operation::Put, key, value, None)
+        self.with_delta_capacity(|| self.mutate_tracked(Operation::Put, key, value, None))
     }
 
     /// Replaces a key with structured rejection or uncertain-outcome errors.
@@ -2056,7 +2065,7 @@ impl CheckpointStore {
 
     /// Deletes a key, including an absent key, as a synchronized mutation.
     pub fn delete(&self, key: &[u8]) -> io::Result<()> {
-        self.mutate_tracked(Operation::Delete, key, &[], None)
+        self.with_delta_capacity(|| self.mutate_tracked(Operation::Delete, key, &[], None))
     }
 
     /// Deletes a key with structured rejection or uncertain-outcome errors.
@@ -2177,7 +2186,7 @@ impl CheckpointStore {
     /// Applies a blind ordered batch atomically as one synchronized record.
     /// This is not a read-modify-write transaction.
     pub fn write_batch(&self, operations: &[BatchOperation<'_>]) -> io::Result<()> {
-        self.write_batch_tracked(operations, None)
+        self.with_delta_capacity(|| self.write_batch_tracked(operations, None))
     }
 
     /// Applies a blind atomic batch with structured mutation failures.

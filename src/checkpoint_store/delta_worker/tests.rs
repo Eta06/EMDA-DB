@@ -1,0 +1,220 @@
+use super::*;
+use crate::{BatchOperation, Store};
+use std::path::{Path, PathBuf};
+
+fn managed(root: &Path) -> PathBuf {
+    let path = root.join("store");
+    let store = Store::open(&path).unwrap();
+    for n in 0..100 {
+        store.put(format!("k{n:05}").as_bytes(), b"base").unwrap();
+    }
+    let digest = store.checkpoint_to(root.join("initial")).unwrap();
+    drop(store);
+    CheckpointStore::open(&path, root.join("initial"), &digest)
+        .unwrap()
+        .rollover_managed(root.join("managed"))
+        .unwrap();
+    std::fs::canonicalize(path).unwrap()
+}
+
+fn write_keys(store: &CheckpointStore, prefix: &str, count: u32) -> io::Result<()> {
+    for start in (0..count).step_by(1_000) {
+        let keys: Vec<_> = (start..(start + 1_000).min(count))
+            .map(|n| format!("{prefix}{n:06}").into_bytes())
+            .collect();
+        let ops: Vec<_> = keys
+            .iter()
+            .map(|key| BatchOperation::Put { key, value: key })
+            .collect();
+        store.write_batch(&ops)?;
+    }
+    Ok(())
+}
+
+fn scan_all(store: &CheckpointStore) -> Vec<(Vec<u8>, Vec<u8>)> {
+    let mut after: Option<Vec<u8>> = None;
+    let mut all = Vec::new();
+    loop {
+        let page = store.scan(after.as_deref(), None, 1024).unwrap();
+        if page.is_empty() {
+            return all;
+        }
+        after = Some(page.last().unwrap().0.clone());
+        all.extend(page);
+    }
+}
+
+// Polls a condition the test itself makes true; it never decides ordering.
+fn until(mut condition: impl FnMut() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while !condition() {
+        assert!(Instant::now() < deadline, "condition not reached");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+}
+
+fn fill_chain(store: &CheckpointStore) {
+    let mut round = 0;
+    while store.delta_runs().unwrap() < super::super::delta_store::MAX_CHAIN_RUNS {
+        store
+            .put(format!("fill{round:04}").as_bytes(), b"x")
+            .unwrap();
+        store.publish_delta().unwrap();
+        round += 1;
+    }
+}
+
+#[test]
+fn the_worker_keeps_small_runs_flowing_and_reopen_matches() {
+    let root = tempfile::tempdir().unwrap();
+    let path = managed(root.path());
+    let store = Arc::new(CheckpointStore::open_managed_with_deltas(&path).unwrap());
+    let worker = CheckpointStore::start_delta_maintenance_worker(&store).unwrap();
+    for round in 0..150u32 {
+        write_keys(&store, &format!("r{round:03}-"), 30).unwrap();
+        store
+            .delete(format!("k{:05}", round % 100).as_bytes())
+            .unwrap();
+        store.publish_delta().unwrap();
+    }
+    let status = worker.stop();
+    assert!(status.merges > 0 && status.folds > 0, "{status:?}");
+    assert_eq!(status.errors, 0, "{status:?}");
+    let before = scan_all(&store);
+    assert_eq!(before.len(), 150 * 30);
+    drop(store);
+    let reopened = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+    assert_eq!(scan_all(&reopened), before);
+}
+
+#[test]
+fn a_full_chain_makes_writers_wait_without_the_gate_then_proceed() {
+    let root = tempfile::tempdir().unwrap();
+    let path = managed(root.path());
+    let store = Arc::new(CheckpointStore::open_managed_with_deltas(&path).unwrap());
+    let worker = CheckpointStore::start_delta_maintenance_worker(&store).unwrap();
+    worker.pause();
+    fill_chain(&store);
+    let snapshot_value = {
+        let snapshot = store.snapshot().unwrap();
+        snapshot.get(b"fill0000").unwrap()
+    };
+    store.put(b"waiting-key", b"v").unwrap();
+    let writer = {
+        let store = Arc::clone(&store);
+        std::thread::spawn(move || store.publish_delta())
+    };
+    until(|| worker.status().waiting == 1);
+    // The waiting writer holds no lock: reads and fitting writes go on.
+    assert_eq!(store.get(b"fill0000").unwrap(), snapshot_value);
+    store.put(b"during-wait", b"w").unwrap();
+    worker.resume();
+    writer.join().unwrap().unwrap();
+    assert!(store.delta_runs().unwrap() < super::super::delta_store::MAX_CHAIN_RUNS);
+    let status = worker.stop();
+    assert!(status.waits >= 1, "{status:?}");
+    assert_eq!(store.get(b"during-wait").unwrap().unwrap(), b"w");
+    let before = scan_all(&store);
+    drop(store);
+    assert_eq!(
+        scan_all(&CheckpointStore::open_managed_with_deltas(&path).unwrap()),
+        before
+    );
+}
+
+#[test]
+fn a_wait_that_times_out_refuses_the_write_with_the_log_unchanged() {
+    let root = tempfile::tempdir().unwrap();
+    let path = managed(root.path());
+    let store = Arc::new(CheckpointStore::open_managed_with_deltas(&path).unwrap());
+    let worker = CheckpointStore::start_delta_maintenance_worker(&store).unwrap();
+    worker.pause();
+    fill_chain(&store);
+    store.set_delta_write_wait(Duration::from_millis(50));
+    // Fill the overlay so the next batch needs a new run.
+    let mut n = 0u32;
+    loop {
+        let keys: Vec<_> = (n..n + 1_000)
+            .map(|i| format!("o{i:06}").into_bytes())
+            .collect();
+        let ops: Vec<_> = keys
+            .iter()
+            .map(|key| BatchOperation::Put { key, value: key })
+            .collect();
+        let log_before = std::fs::metadata(path.join("records.log")).unwrap().len();
+        let started = Instant::now();
+        match store.write_batch(&ops) {
+            Ok(()) => n += 1_000,
+            Err(error) => {
+                assert_eq!(error.kind(), io::ErrorKind::StorageFull, "{error}");
+                assert!(started.elapsed() >= Duration::from_millis(50));
+                let log_after = std::fs::metadata(path.join("records.log")).unwrap().len();
+                assert_eq!(log_before, log_after, "nothing appended");
+                break;
+            }
+        }
+    }
+    assert!(store.get(format!("o{n:06}").as_bytes()).unwrap().is_none());
+    let status = worker.stop();
+    assert!(status.rejections >= 1, "{status:?}");
+    // The store still serves every acknowledged write.
+    assert_eq!(
+        store
+            .get(format!("o{:06}", n - 1).as_bytes())
+            .unwrap()
+            .unwrap(),
+        format!("o{:06}", n - 1).into_bytes()
+    );
+}
+
+#[test]
+fn stopping_the_worker_wakes_waiting_writers() {
+    let root = tempfile::tempdir().unwrap();
+    let path = managed(root.path());
+    let store = Arc::new(CheckpointStore::open_managed_with_deltas(&path).unwrap());
+    let worker = CheckpointStore::start_delta_maintenance_worker(&store).unwrap();
+    worker.pause();
+    fill_chain(&store);
+    store.put(b"x", b"y").unwrap();
+    let writer = {
+        let store = Arc::clone(&store);
+        std::thread::spawn(move || {
+            let started = Instant::now();
+            (store.publish_delta(), started.elapsed())
+        })
+    };
+    until(|| worker.status().waiting == 1);
+    let status = worker.stop();
+    let (result, waited) = writer.join().unwrap();
+    assert_eq!(result.unwrap_err().kind(), io::ErrorKind::StorageFull);
+    assert!(waited < Duration::from_secs(10), "{waited:?}");
+    assert!(status.stopped);
+    // Without a worker a full chain refuses at once.
+    let started = Instant::now();
+    assert!(store.publish_delta().is_err());
+    assert!(started.elapsed() < Duration::from_secs(1));
+}
+
+#[test]
+fn snapshots_keep_their_view_while_the_worker_merges_and_folds() {
+    let root = tempfile::tempdir().unwrap();
+    let path = managed(root.path());
+    let store = Arc::new(CheckpointStore::open_managed_with_deltas(&path).unwrap());
+    for round in 0..9u32 {
+        write_keys(&store, &format!("s{round}-"), 10).unwrap();
+        store.publish_delta().unwrap();
+    }
+    store.delete(b"k00001").unwrap();
+    let snapshot = store.snapshot().unwrap();
+    let worker = CheckpointStore::start_delta_maintenance_worker(&store).unwrap();
+    until(|| {
+        let status = worker.status();
+        status.merges + status.folds > 0 && status.waiting == 0
+    });
+    store.put(b"k00001", b"after").unwrap();
+    assert!(snapshot.get(b"k00001").unwrap().is_none());
+    assert_eq!(snapshot.get(b"s8-000009").unwrap().unwrap(), b"s8-000009");
+    assert_eq!(store.get(b"k00001").unwrap().unwrap(), b"after");
+    drop(snapshot);
+    worker.stop();
+}

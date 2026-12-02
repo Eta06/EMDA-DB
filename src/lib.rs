@@ -65,7 +65,9 @@ pub use checkpoint_store::{
     OnlineCheckpointCompactionOptions, OnlineCheckpointSnapshot, OnlineCheckpointStore,
 };
 #[doc(hidden)]
-pub use checkpoint_store::{DeltaOrphans, MaintenanceOutcome};
+pub use checkpoint_store::{
+    DeltaMaintenanceWorker, DeltaOrphans, DeltaWorkerStatus, MaintenanceOutcome,
+};
 pub use checkpoint_view::{
     CheckpointBlockCacheStatus, CheckpointView, CheckpointViewLimits,
     MAX_CHECKPOINT_VIEW_BLOCK_BYTES, MAX_CHECKPOINT_VIEW_BLOCKS, MAX_CHECKPOINT_VIEW_FILE_BYTES,

@@ -614,9 +614,14 @@ impl CheckpointStore {
     /// Experimental: publishes the overlay as a delta run. The caller holds
     /// the writer gate. See the module notes for the verification model.
     pub(super) fn publish_delta_locked(&self, state: &mut StateWrite<'_>) -> io::Result<()> {
-        self.fence_uncertain(state, |store, state| {
+        let result = self.fence_uncertain(state, |store, state| {
             store.publish_delta_inner(state, no_hooks())
-        })
+        });
+        if result.is_ok() {
+            // A new run may make a merge or fold eligible.
+            self.delta_capacity.request();
+        }
+        result
     }
 
     // A failed or uncertain manifest replacement poisons the handle;
@@ -657,10 +662,8 @@ impl CheckpointStore {
             .map(|chain| chain.runs.clone())
             .unwrap_or_default();
         if references.len() >= MAX_CHAIN_RUNS {
-            return Err(io::Error::new(
-                io::ErrorKind::StorageFull,
-                "delta chain is full and no merge has made room",
-            ));
+            self.delta_capacity.request();
+            return Err(super::delta_worker::chain_full());
         }
         if state.view.overlay.is_empty() {
             return Err(io::Error::new(
@@ -859,8 +862,10 @@ impl CheckpointStore {
     /// Experimental: publishes the current overlay as a delta run now.
     #[doc(hidden)]
     pub fn publish_delta(&self) -> io::Result<()> {
-        let mut state = self.write()?;
-        self.publish_delta_locked(&mut state)
+        self.with_delta_capacity(|| {
+            let mut state = self.write()?;
+            self.publish_delta_locked(&mut state)
+        })
     }
 
     /// Experimental: merges every delta run into one, under the writer gate.
@@ -1023,6 +1028,12 @@ impl CheckpointStore {
             if entries > limits.max_entries() {
                 return Ok(MaintenanceOutcome::Idle);
             }
+            // The merged run is at most as large as its inputs.
+            let output: u64 = chain.runs[range.clone()]
+                .iter()
+                .map(|run| run.file_bytes)
+                .sum();
+            self.admit_maintenance(inputs.len(), output)?;
             let captured: Vec<DeltaRef> = chain.runs[range].to_vec();
             let first = captured.first().expect("selected runs");
             let last = captured.last().expect("selected runs");
@@ -1194,6 +1205,10 @@ impl CheckpointStore {
                 return Ok(MaintenanceOutcome::Idle);
             };
             let boundary = chain.runs.last().expect("non-empty chain").boundary;
+            // The new base is at most the old base plus every folded run.
+            let base_bytes = std::fs::metadata(&selected.checkpoint)?.len();
+            let runs_bytes: u64 = chain.runs.iter().map(|run| run.file_bytes).sum();
+            self.admit_maintenance(chain.runs.len() + 1, base_bytes.saturating_add(runs_bytes))?;
             let path = self
                 .path
                 .join(format!("base-{boundary:020}-{:x}.emda-base", nonce()));

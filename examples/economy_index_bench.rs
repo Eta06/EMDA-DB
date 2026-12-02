@@ -466,6 +466,100 @@ fn grow_delta(dir: &Path, keys: usize) -> R<()> {
     Ok(())
 }
 
+fn proc_cpu_ticks() -> u64 {
+    std::fs::read_to_string("/proc/self/stat")
+        .ok()
+        .and_then(|stat| {
+            let fields: Vec<String> = stat
+                .rsplit_once(')')?
+                .1
+                .split_whitespace()
+                .map(str::to_owned)
+                .collect();
+            Some(fields.get(11)?.parse::<u64>().ok()? + fields.get(12)?.parse::<u64>().ok()?)
+        })
+        .unwrap_or(0)
+}
+
+/// Diagnostic: grows a delta-mode store from empty with the background
+/// maintenance worker. Client latency is end to end per 1,000-key batch,
+/// including any wait for capacity; the worker's steps are reported apart.
+fn grow_worker(dir: &Path, keys: usize) -> R<()> {
+    let every: Option<usize> = std::env::var("EMDA_BENCH_PUBLISH_EVERY")
+        .ok()
+        .and_then(|value| value.parse().ok());
+    {
+        let store = Store::open(dir.join("store"))?;
+        let digest = store.checkpoint_to(dir.join("initial.checkpoint"))?;
+        drop(store);
+        let cs = CheckpointStore::open(dir.join("store"), dir.join("initial.checkpoint"), &digest)?;
+        cs.rollover_managed(dir.join("managed.checkpoint"))?;
+    }
+    let store_dir = dir.join("store");
+    let cs = std::sync::Arc::new(CheckpointStore::open_managed_with_deltas(&store_dir)?);
+    let worker = CheckpointStore::start_delta_maintenance_worker(&cs)?;
+    let (r0, w0) = io();
+    let cpu0 = proc_cpu_ticks();
+    let start = Instant::now();
+    let mut client = Vec::new();
+    let mut max_runs = 0;
+    for s in (0..keys).step_by(1000) {
+        let ks: Vec<_> = (s..(s + 1000).min(keys)).map(key).collect();
+        let vs: Vec<_> = (s..(s + 1000).min(keys)).map(base_value).collect();
+        let ops: Vec<_> = ks
+            .iter()
+            .zip(&vs)
+            .map(|(k, v)| BatchOperation::Put { key: k, value: v })
+            .collect();
+        let t = Instant::now();
+        let mut result = cs.write_batch(&ops);
+        if result.is_ok() && every.is_some_and(|every| (s + 1000) % every == 0) {
+            result = cs.publish_delta();
+        }
+        client.push(t.elapsed().as_nanos() as f64 / 1000.0);
+        // A refused write ends the run: completing means none was refused.
+        if let Err(error) = result {
+            return Err(format!("write refused at {s}: {error}").into());
+        }
+        max_runs = max_runs.max(cs.delta_runs()?);
+    }
+    let seconds = start.elapsed().as_secs_f64();
+    let status = worker.stop();
+    let (r1, w1) = io();
+    let cpu = proc_cpu_ticks() - cpu0;
+    let app = keys as f64 * (16 + VALUE_BYTES) as f64;
+    println!(
+        "phase=grow-worker keys={keys} publish_every={every:?} seconds={seconds:.1} keys_per_s={:.0} client_end_to_end[{}] refused=0 max_runs={max_runs} worker_steps={} merges={} folds={} stale={} errors={} worker_busy_s={:.2} worker_longest_step_ms={:.0} worker_cpu_ticks={} worker_read_mib={:.1} worker_write_mib={:.1} waits={} rejections={} process_cpu_ticks={cpu} disk_write_mib={:.1} write_amp={:.1} disk_read_mib={:.1} rss_mib={:.1} peak_mib={:.1} last_error={:?}",
+        keys as f64 / seconds,
+        summary(client),
+        status.steps,
+        status.merges,
+        status.folds,
+        status.stale,
+        status.errors,
+        status.busy.as_secs_f64(),
+        status.longest_step.as_secs_f64() * 1000.0,
+        status.cpu_ticks,
+        status.read_bytes as f64 / 1048576.0,
+        status.write_bytes as f64 / 1048576.0,
+        status.waits,
+        status.rejections,
+        (w1 - w0) as f64 / 1048576.0,
+        (w1 - w0) as f64 / app,
+        (r1 - r0) as f64 / 1048576.0,
+        rss_mib(),
+        peak_mib(),
+        status.last_error,
+    );
+    let removed = cs.cleanup_delta_orphans()?;
+    println!(
+        "cleanup runs={} stages={}",
+        removed.runs.len(),
+        removed.stages.len()
+    );
+    Ok(())
+}
+
 fn read(kind: &str, dir: &Path, keys: usize) -> R<()> {
     let base_rss = rss_mib();
     let (r0, _) = io();
@@ -659,6 +753,7 @@ fn main() -> R<()> {
         "prepare" => prepare(kind, dir, keys),
         "grow" if kind == "checkpoint" => grow(dir, keys),
         "grow-delta" => grow_delta(dir, keys),
+        "grow-worker" => grow_worker(dir, keys),
         "read" => read(kind, dir, keys),
         name @ ("write-same" | "write-distinct" | "maint") => write(kind, dir, keys, name),
         "verify-maint" => verify_with(kind, dir, keys, &["maint"]),
