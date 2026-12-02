@@ -1277,7 +1277,7 @@ impl CheckpointStore {
             return Ok(MaintenanceOutcome::Stale);
         };
         let rest: Vec<DeltaRef> = chain.runs[captured.len()..].to_vec();
-        let next_chain = (!rest.is_empty()).then(|| DeltaChain {
+        let next_chain = (!rest.is_empty()).then_some(DeltaChain {
             log_id: chain.log_id,
             runs: rest,
         });
