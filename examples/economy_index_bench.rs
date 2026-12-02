@@ -362,6 +362,77 @@ fn grow(dir: &Path, keys: usize) -> R<()> {
     Ok(())
 }
 
+/// Diagnostic: grows a delta-mode store from empty. Overlay-full commits
+/// publish runs; a manual scheduler merges once three runs exist. Reports
+/// every maintenance pause separately.
+fn grow_delta(dir: &Path, keys: usize) -> R<()> {
+    {
+        let store = Store::open(dir.join("store"))?;
+        let digest = store.checkpoint_to(dir.join("initial.checkpoint"))?;
+        drop(store);
+        let cs = CheckpointStore::open(dir.join("store"), dir.join("initial.checkpoint"), &digest)?;
+        cs.rollover_managed(dir.join("managed.checkpoint"))?;
+    }
+    let cs = CheckpointStore::open_managed_with_deltas(dir.join("store"))?;
+    let (r0, w0) = io();
+    let start = Instant::now();
+    let mut batches = Vec::new();
+    let mut publishes = Vec::new();
+    let mut merges = Vec::new();
+    let mut runs = cs.delta_runs()?;
+    for s in (0..keys).step_by(1000) {
+        let ks: Vec<_> = (s..(s + 1000).min(keys)).map(key).collect();
+        let vs: Vec<_> = (s..(s + 1000).min(keys)).map(base_value).collect();
+        let ops: Vec<_> = ks
+            .iter()
+            .zip(&vs)
+            .map(|(k, v)| BatchOperation::Put { key: k, value: v })
+            .collect();
+        let t = Instant::now();
+        cs.write_batch(&ops)?;
+        let elapsed = t.elapsed().as_nanos() as f64 / 1000.0;
+        let now = cs.delta_runs()?;
+        if now > runs {
+            publishes.push(elapsed);
+        } else {
+            batches.push(elapsed);
+        }
+        runs = now;
+        if runs >= 3 {
+            let t = Instant::now();
+            cs.merge_deltas()?;
+            merges.push(t.elapsed().as_nanos() as f64 / 1000.0);
+            runs = cs.delta_runs()?;
+        }
+    }
+    let seconds = start.elapsed().as_secs_f64();
+    let (r1, w1) = io();
+    let app = keys as f64 * (16 + VALUE_BYTES) as f64;
+    let max = |v: &[f64]| v.iter().copied().fold(0.0, f64::max);
+    println!(
+        "phase=grow-delta keys={keys} seconds={seconds:.1} keys_per_s={:.0} batch[{}] publishes={} publish_max_us={:.0} merges={} merge_max_us={:.0} merge_total_s={:.2} disk_write_mib={:.1} write_amp={:.1} disk_read_mib={:.1} rss_mib={:.1} peak_mib={:.1} runs={runs}",
+        keys as f64 / seconds,
+        summary(batches),
+        publishes.len(),
+        max(&publishes),
+        merges.len(),
+        max(&merges),
+        merges.iter().sum::<f64>() / 1e6,
+        (w1 - w0) as f64 / 1048576.0,
+        (w1 - w0) as f64 / app,
+        (r1 - r0) as f64 / 1048576.0,
+        rss_mib(),
+        peak_mib(),
+    );
+    let removed = cs.cleanup_delta_orphans()?;
+    println!(
+        "cleanup runs={} stages={}",
+        removed.runs.len(),
+        removed.stages.len()
+    );
+    Ok(())
+}
+
 fn read(kind: &str, dir: &Path, keys: usize) -> R<()> {
     let base_rss = rss_mib();
     let (r0, _) = io();
@@ -502,6 +573,11 @@ fn verify_with(kind: &str, dir: &Path, keys: usize, workloads: &[&str]) -> R<()>
     let engine = Engine::open(kind, dir)?;
     let open_s = start.elapsed().as_secs_f64();
     let open_rss = rss_mib();
+    if let Engine::Checkpoint(cs) = &engine {
+        if let Some(timings) = cs.delta_open_timings() {
+            println!("open_timings {timings:?}");
+        }
+    }
     let (mut present, mut absent) = (0usize, 0usize);
     let extent = keys
         + if workloads.contains(&"maint") {
@@ -549,6 +625,7 @@ fn main() -> R<()> {
     match a[4].as_str() {
         "prepare" => prepare(kind, dir, keys),
         "grow" if kind == "checkpoint" => grow(dir, keys),
+        "grow-delta" => grow_delta(dir, keys),
         "read" => read(kind, dir, keys),
         name @ ("write-same" | "write-distinct" | "maint") => write(kind, dir, keys, name),
         "verify-maint" => verify_with(kind, dir, keys, &["maint"]),

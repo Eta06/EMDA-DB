@@ -1,0 +1,18 @@
+start 2026-12-02T16:09:15+00:00 keys=1000000 memory.max=67108864 swap.max=0 bench=db9cd9020b484bd9 label=diagnostic-not-acceptance
+cgroup after=start peak_mib=9 current_mib=1 anon_mib=0 file_mib=0  max 0 oom_kill 0 
+phase=grow-delta keys=1000000 seconds=17.1 keys_per_s=58621 batch[p50_us=2247.34 p99_us=4799.66 max_us=208149.9] publishes=62 publish_max_us=37137 merges=30 merge_max_us=1155986 merge_total_s=11.81 disk_write_mib=639.8 write_amp=8.4 disk_read_mib=85.8 rss_mib=9.1 peak_mib=9.1 runs=2
+cleanup runs=0 stages=0
+cgroup after=grow-delta peak_mib=64 current_mib=32 anon_mib=0 file_mib=30  max 775 oom_kill 0 
+open_timings [("total", 3.045610595s), ("suffix_replay", 6.96823ms), ("prefix_verify", 45.948µs), ("runs_verify", 3.035506142s), ("adoption", 0ns)]
+phase=verify engine=delta keys=1000000 open_s=3.046 rss_after_open_mib=6.7 verify_s=35.0 present=1000000 deleted=0 rss_mib=6.7 peak_mib=6.7 result=exact
+cgroup after=verify-grown peak_mib=64 current_mib=60 anon_mib=0 file_mib=59  max 1942 oom_kill 0 
+phase=read engine=delta keys=1000000 open_s=3.198 open_disk_read_mib=227.8 rss_before_open_mib=2.6 rss_after_open_mib=6.7 rss_after_reads_mib=6.8 peak_mib=6.8 after_cold_open[p50_us=314.69 p99_us=1259.76 max_us=51302.1 disk_read_kib_per_get=5.8 blocks=0 directory_kib=0 cache_hits=0 cache_misses=0 cached_mib=0.0 requested_block_bytes=32768 effective_block_bytes=32768] evicted[p50_us=520.23 p99_us=1959.32 max_us=18555.4 disk_read_kib_per_get=6.8 blocks=0 directory_kib=0 cache_hits=0 cache_misses=0 cached_mib=0.0 requested_block_bytes=32768 effective_block_bytes=32768] warm[p50_us=458.87 p99_us=1969.79 max_us=22095.1 disk_read_kib_per_get=5.6 blocks=0 directory_kib=0 cache_hits=0 cache_misses=0 cached_mib=0.0 requested_block_bytes=32768 effective_block_bytes=32768]
+cgroup after=read peak_mib=64 current_mib=60 anon_mib=0 file_mib=59  max 4065 oom_kill 0 
+130	/lab/gd-1000000
+checkpoint.selection
+commit.state
+delta-00000000000098601404-18ed7ba4551d7202.emda-run
+delta-00000000000100217820-18ed7ba486a385d1.emda-run
+records.log
+store.lock
+done 2026-12-02T16:10:39+00:00
