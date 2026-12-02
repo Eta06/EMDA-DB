@@ -1,0 +1,53 @@
+=== rep=1 fold_at=8
+start 2026-12-02T19:06:10+00:00 keys=1000000 fold_at=8 memory.max=67108864 bench=2e54f1bd1688a6e3 label=diagnostic-not-acceptance
+phase=grow-worker ops=1000000 publish_every=None fold_at=Some("8") cached_prefix=false seconds=6.8 ops_per_s=146498 client_end_to_end[p50_us=3015.16 p99_us=38398.55 max_us=1685636.5] refused=0 max_runs=10 worker_steps=81 merges=28 folds=1 stale=0 errors=0 worker_busy_s=4.22 worker_longest_step_ms=1724 worker_cpu_ticks=321 worker_read_mib=285.2 worker_write_mib=87.9 fold_busy_s=1.72 longest_fold_ms=1724 fold_read_mib=284.2 fold_write_mib=26.0 waits=1 rejections=0 process_cpu_ticks=640 disk_write_mib=221.3 write_amp=2.9 disk_read_mib=366.9 rss_mib=8.2 peak_mib=8.2 last_error=None
+cleanup runs=0 stages=0
+cgroup after=grow peak_mib=64 anon_mib=0 file_mib=55  max 1867 oom_kill 0 
+open_timings [("total", 749.01041ms), ("suffix_replay", 5.747309ms), ("prefix_verify", 167.873252ms), ("runs_verify", 446.807391ms), ("adoption", 0ns)]
+phase=verify engine=delta keys=1000000 open_s=0.749 rss_after_open_mib=6.0 verify_s=70.1 present=1000000 deleted=0 rss_mib=13.2 peak_mib=13.2 result=exact
+phase=churn-worker ops=2000000 publish_every=None fold_at=Some("8") cached_prefix=false seconds=20.6 ops_per_s=96872 client_end_to_end[p50_us=3296.26 p99_us=37488.28 max_us=6226645.6] refused=0 max_runs=10 worker_steps=168 merges=57 folds=2 stale=0 errors=0 worker_busy_s=15.24 worker_longest_step_ms=5808 worker_cpu_ticks=847 worker_read_mib=1336.9 worker_write_mib=183.4 fold_busy_s=9.13 longest_fold_ms=5808 fold_read_mib=1334.8 fold_write_mib=54.9 waits=2 rejections=0 process_cpu_ticks=1540 disk_write_mib=426.4 write_amp=2.8 disk_read_mib=1706.4 rss_mib=16.7 peak_mib=16.7 last_error=None
+cleanup runs=2 stages=0
+cgroup after=churn peak_mib=64 anon_mib=0 file_mib=17  max 11333 oom_kill 0 
+open_timings [("total", 2.069052994s), ("suffix_replay", 6.188237ms), ("prefix_verify", 628.99354ms), ("runs_verify", 1.313371708s), ("adoption", 0ns)]
+phase=verify-churn keys=1000000 open_s=2.069 verify_s=89.8 present=800008 deleted=199992 peak_mib=13.9 result=exact
+done 2026-12-02T19:09:19+00:00
+=== rep=1 fold_at=5
+start 2026-12-02T19:09:19+00:00 keys=1000000 fold_at=5 memory.max=67108864 bench=2e54f1bd1688a6e3 label=diagnostic-not-acceptance
+phase=grow-worker ops=1000000 publish_every=None fold_at=Some("5") cached_prefix=false seconds=5.7 ops_per_s=175823 client_end_to_end[p50_us=2627.27 p99_us=35694.58 max_us=684869.1] refused=0 max_runs=10 worker_steps=60 merges=22 folds=3 stale=0 errors=1 worker_busy_s=5.22 worker_longest_step_ms=1263 worker_cpu_ticks=424 worker_read_mib=592.7 worker_write_mib=123.4 fold_busy_s=2.88 longest_fold_ms=1263 fold_read_mib=584.8 fold_write_mib=67.0 waits=4 rejections=0 process_cpu_ticks=729 disk_write_mib=256.9 write_amp=3.4 disk_read_mib=646.0 rss_mib=16.0 peak_mib=16.0 last_error=Some("log length changed while opening checkpoint view")
+cleanup runs=2 stages=0
+cgroup after=grow peak_mib=64 anon_mib=0 file_mib=49  max 3169 oom_kill 0 
+open_timings [("total", 371.133133ms), ("suffix_replay", 6.984572ms), ("prefix_verify", 167.209033ms), ("runs_verify", 35.298884ms), ("adoption", 0ns)]
+phase=verify engine=delta keys=1000000 open_s=0.371 rss_after_open_mib=6.0 verify_s=78.3 present=1000000 deleted=0 rss_mib=13.0 peak_mib=13.0 result=exact
+phase=churn-worker ops=2000000 publish_every=None fold_at=Some("5") cached_prefix=false seconds=34.2 ops_per_s=58563 client_end_to_end[p50_us=3295.06 p99_us=38073.49 max_us=5282377.3] refused=0 max_runs=10 worker_steps=122 merges=44 folds=7 stale=0 errors=0 worker_busy_s=30.80 worker_longest_step_ms=4995 worker_cpu_ticks=1420 worker_read_mib=4404.8 worker_write_mib=284.0 fold_busy_s=22.72 longest_fold_ms=4995 fold_read_mib=4376.9 fold_write_mib=191.9 waits=7 rejections=0 process_cpu_ticks=2263 disk_write_mib=527.0 write_amp=3.5 disk_read_mib=5753.6 rss_mib=16.3 peak_mib=16.3 last_error=None
+cleanup runs=7 stages=0
+cgroup after=churn peak_mib=64 anon_mib=0 file_mib=48  max 29417 oom_kill 0 
+open_timings [("total", 1.161102615s), ("suffix_replay", 5.200629ms), ("prefix_verify", 830.275976ms), ("runs_verify", 218.718586ms), ("adoption", 0ns)]
+phase=verify-churn keys=1000000 open_s=1.161 verify_s=97.3 present=800008 deleted=199992 peak_mib=13.2 result=exact
+done 2026-12-02T19:12:57+00:00
+=== rep=2 fold_at=5
+start 2026-12-02T19:12:57+00:00 keys=1000000 fold_at=5 memory.max=67108864 bench=2e54f1bd1688a6e3 label=diagnostic-not-acceptance
+phase=grow-worker ops=1000000 publish_every=None fold_at=Some("5") cached_prefix=false seconds=6.0 ops_per_s=165422 client_end_to_end[p50_us=2455.05 p99_us=36387.46 max_us=926255.1] refused=0 max_runs=10 worker_steps=62 merges=22 folds=3 stale=0 errors=0 worker_busy_s=4.48 worker_longest_step_ms=1293 worker_cpu_ticks=341 worker_read_mib=418.5 worker_write_mib=100.6 fold_busy_s=2.50 longest_fold_ms=1293 fold_read_mib=410.1 fold_write_mib=53.0 waits=3 rejections=0 process_cpu_ticks=655 disk_write_mib=234.0 write_amp=3.1 disk_read_mib=541.8 rss_mib=16.1 peak_mib=16.1 last_error=None
+cleanup runs=2 stages=0
+cgroup after=grow peak_mib=64 anon_mib=0 file_mib=45  max 2724 oom_kill 0 
+open_timings [("total", 648.091669ms), ("suffix_replay", 6.376996ms), ("prefix_verify", 152.019663ms), ("runs_verify", 355.986889ms), ("adoption", 0ns)]
+phase=verify engine=delta keys=1000000 open_s=0.648 rss_after_open_mib=6.0 verify_s=78.5 present=1000000 deleted=0 rss_mib=13.1 peak_mib=13.1 result=exact
+phase=churn-worker ops=2000000 publish_every=None fold_at=Some("5") cached_prefix=false seconds=33.8 ops_per_s=59100 client_end_to_end[p50_us=2792.12 p99_us=33539.06 max_us=5884877.4] refused=0 max_runs=10 worker_steps=124 merges=44 folds=8 stale=0 errors=0 worker_busy_s=35.12 worker_longest_step_ms=5180 worker_cpu_ticks=1448 worker_read_mib=4950.4 worker_write_mib=313.3 fold_busy_s=27.08 longest_fold_ms=5180 fold_read_mib=4922.4 fold_write_mib=221.2 waits=7 rejections=0 process_cpu_ticks=2179 disk_write_mib=556.3 write_amp=3.6 disk_read_mib=6214.3 rss_mib=16.2 peak_mib=16.2 last_error=None
+cleanup runs=8 stages=0
+cgroup after=churn peak_mib=64 anon_mib=0 file_mib=47  max 30800 oom_kill 0 
+open_timings [("total", 1.506915691s), ("suffix_replay", 12.648313ms), ("prefix_verify", 1.358652742s), ("runs_verify", 0ns), ("adoption", 0ns)]
+phase=verify-churn keys=1000000 open_s=1.507 verify_s=45.1 present=800008 deleted=199992 peak_mib=12.6 result=exact
+done 2026-12-02T19:15:45+00:00
+=== rep=2 fold_at=8
+start 2026-12-02T19:15:46+00:00 keys=1000000 fold_at=8 memory.max=67108864 bench=2e54f1bd1688a6e3 label=diagnostic-not-acceptance
+phase=grow-worker ops=1000000 publish_every=None fold_at=Some("8") cached_prefix=false seconds=8.2 ops_per_s=122332 client_end_to_end[p50_us=2714.57 p99_us=31719.94 max_us=3606948.1] refused=0 max_runs=10 worker_steps=85 merges=28 folds=1 stale=0 errors=0 worker_busy_s=5.80 worker_longest_step_ms=3619 worker_cpu_ticks=292 worker_read_mib=285.2 worker_write_mib=88.2 fold_busy_s=3.62 longest_fold_ms=3619 fold_read_mib=284.2 fold_write_mib=26.3 waits=1 rejections=0 process_cpu_ticks=576 disk_write_mib=221.6 write_amp=2.9 disk_read_mib=366.9 rss_mib=8.1 peak_mib=8.1 last_error=None
+cleanup runs=0 stages=0
+cgroup after=grow peak_mib=64 anon_mib=0 file_mib=55  max 1868 oom_kill 0 
+open_timings [("total", 627.86406ms), ("suffix_replay", 6.054944ms), ("prefix_verify", 141.461045ms), ("runs_verify", 365.429929ms), ("adoption", 0ns)]
+phase=verify engine=delta keys=1000000 open_s=0.628 rss_after_open_mib=6.1 verify_s=66.6 present=1000000 deleted=0 rss_mib=13.3 peak_mib=13.3 result=exact
+phase=churn-worker ops=2000000 publish_every=None fold_at=Some("8") cached_prefix=false seconds=16.7 ops_per_s=120035 client_end_to_end[p50_us=2905.04 p99_us=34828.19 max_us=4071187.9] refused=0 max_runs=10 worker_steps=166 merges=57 folds=2 stale=0 errors=0 worker_busy_s=11.15 worker_longest_step_ms=3606 worker_cpu_ticks=761 worker_read_mib=1330.8 worker_write_mib=183.1 fold_busy_s=6.15 longest_fold_ms=3606 fold_read_mib=1328.7 fold_write_mib=54.5 waits=2 rejections=0 process_cpu_ticks=1394 disk_write_mib=426.1 write_amp=2.8 disk_read_mib=1700.3 rss_mib=16.6 peak_mib=16.6 last_error=None
+cleanup runs=2 stages=0
+cgroup after=churn peak_mib=64 anon_mib=0 file_mib=42  max 11335 oom_kill 0 
+open_timings [("total", 1.86460804s), ("suffix_replay", 5.257718ms), ("prefix_verify", 601.335516ms), ("runs_verify", 1.147373977s), ("adoption", 0ns)]
+phase=verify-churn keys=1000000 open_s=1.865 verify_s=83.3 present=800008 deleted=199992 peak_mib=13.7 result=exact
+done 2026-12-02T19:18:41+00:00
+alldone

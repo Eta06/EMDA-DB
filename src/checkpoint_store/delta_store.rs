@@ -1297,13 +1297,18 @@ impl CheckpointStore {
             },
         )?;
         // Open it as a reopen would, under the same limits.
-        let new_base = crate::checkpoint_view::CheckpointView::open_locked_with_limits(
+        // Writers keep appending, so the log only has to still hold the
+        // fully hashed prefix.
+        let new_base = crate::checkpoint_view::CheckpointView::prepare_locked(
             &self.path,
             &claim.path,
             &digest,
             lock,
             self.checkpoint_view_limits,
-        )?;
+            (None, None),
+            crate::checkpoint_view::TailAdmission::Historical(None),
+        )?
+        .verify_prefix_of_growing_log()?;
         if new_base.len() != stats.count || new_base.log_boundary() != boundary {
             return Err(record::invalid_data("folded base does not read back"));
         }
