@@ -278,7 +278,24 @@ pub(super) fn open_regular(path: &Path) -> io::Result<File> {
     Ok(file)
 }
 
+/// Loads a selection for a caller that only understands a base checkpoint.
+/// A manifest with delta runs is refused rather than opened from its base.
 pub(super) fn load(store: &Path) -> io::Result<Option<Selection>> {
+    let selection = load_with_deltas(store)?;
+    if selection
+        .as_ref()
+        .is_some_and(|selected| selected.deltas.is_some())
+    {
+        return Err(io::Error::new(
+            io::ErrorKind::Unsupported,
+            "managed selection lists delta runs; this open path does not support them",
+        ));
+    }
+    Ok(selection)
+}
+
+/// Loads a selection, including any delta runs, for a delta-aware caller.
+pub(super) fn load_with_deltas(store: &Path) -> io::Result<Option<Selection>> {
     let file = match open_regular(&path(store)) {
         Ok(file) => file,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
@@ -440,6 +457,21 @@ mod tests {
         let mut unknown = encoded.clone();
         unknown[7] = b'3';
         assert!(Selection::decode(&unknown).is_err());
+    }
+
+    #[test]
+    fn base_only_load_refuses_a_manifest_with_deltas() {
+        let root = tempfile::tempdir().unwrap();
+        let store = std::fs::canonicalize(root.path()).unwrap();
+        let base = Selection::new(store.join("base"), [7; 32]).unwrap();
+        publish(&store, &base, || Ok(()), |_| Ok(())).unwrap();
+        assert_eq!(load(&store).unwrap(), Some(base.clone()));
+        let mut runs = chain(&[(10, 20)]);
+        runs.runs[0].path = store.join("delta-0");
+        let selected = base.with_deltas(Some(runs)).unwrap();
+        publish(&store, &selected, || Ok(()), |_| Ok(())).unwrap();
+        assert_eq!(load(&store).unwrap_err().kind(), io::ErrorKind::Unsupported);
+        assert_eq!(load_with_deltas(&store).unwrap(), Some(selected));
     }
 
     #[test]

@@ -56,9 +56,49 @@ impl Default for RecoveredViewLimits {
 /// of `CheckpointView` still apply. This is not a writable disk-backed index.
 pub struct RecoveredCheckpointView {
     pub(crate) base: CheckpointView,
+    /// Experimental verified delta runs above the base, oldest first. The
+    /// overlay, `tail_bytes` and `tail_operations` cover only the log after
+    /// the newest run.
+    pub(crate) deltas: Arc<Vec<Arc<crate::checkpoint_store::delta::DeltaRun>>>,
     pub(crate) overlay: Arc<BTreeMap<Arc<[u8]>, Option<ValueLocation>>>,
     pub(crate) tail_bytes: u64,
     pub(crate) tail_operations: u64,
+}
+
+type ChangeRange<'a> = std::collections::btree_map::Range<'a, Arc<[u8]>, Option<ValueLocation>>;
+
+/// The overlay and delta runs merged in key order. For a key present in
+/// several sources the newest wins: the overlay, then the newest run.
+#[derive(Clone)]
+pub(crate) struct MergedChanges<'a> {
+    // Newest first.
+    sources: Vec<std::iter::Peekable<ChangeRange<'a>>>,
+}
+
+impl<'a> Iterator for MergedChanges<'a> {
+    type Item = (&'a Arc<[u8]>, &'a Option<ValueLocation>);
+
+    fn next(&mut self) -> Option<Self::Item> {
+        let mut chosen: Option<(usize, &'a Arc<[u8]>)> = None;
+        for (index, source) in self.sources.iter_mut().enumerate() {
+            if let Some((key, _)) = source.peek() {
+                if chosen.is_none_or(|(_, best)| key.as_ref() < best.as_ref()) {
+                    chosen = Some((index, key));
+                }
+            }
+        }
+        let (index, key) = chosen?;
+        let item = self.sources[index].next();
+        for source in &mut self.sources[index + 1..] {
+            if source
+                .peek()
+                .is_some_and(|(other, _)| other.as_ref() == key.as_ref())
+            {
+                source.next();
+            }
+        }
+        item
+    }
 }
 
 pub(crate) struct ReplayedSuffix {
@@ -72,6 +112,7 @@ impl ReplayedSuffix {
     pub(crate) fn attach(self, base: CheckpointView) -> RecoveredCheckpointView {
         RecoveredCheckpointView {
             base,
+            deltas: Arc::new(Vec::new()),
             overlay: Arc::new(self.overlay),
             tail_bytes: self.bytes,
             tail_operations: self.operations,
@@ -375,10 +416,42 @@ impl RecoveredCheckpointView {
     }
 
     pub(crate) fn location(&self, key: &[u8]) -> io::Result<Option<ValueLocation>> {
-        match self.overlay.get(key) {
-            Some(location) => Ok(*location),
+        match self.suffix_location(key) {
+            Some(location) => Ok(location),
             None => self.base.location(key),
         }
+    }
+
+    /// The newest change to `key` above the base: `None` when neither the
+    /// overlay nor a delta run has it, `Some(None)` for a tombstone.
+    pub(crate) fn suffix_location(&self, key: &[u8]) -> Option<Option<ValueLocation>> {
+        if let Some(location) = self.overlay.get(key) {
+            return Some(*location);
+        }
+        self.deltas
+            .iter()
+            .rev()
+            .find_map(|run| run.changes.get(key).copied())
+    }
+
+    /// The log offset where the overlay starts: the newest delta boundary,
+    /// or the base checkpoint's boundary.
+    pub(crate) fn suffix_start(&self) -> u64 {
+        self.deltas
+            .last()
+            .map_or_else(|| self.base.log_boundary(), |run| run.boundary)
+    }
+
+    pub(crate) fn merged_changes<'a>(
+        &'a self,
+        bounds: (std::ops::Bound<&'a [u8]>, std::ops::Bound<&'a [u8]>),
+    ) -> MergedChanges<'a> {
+        let mut sources = Vec::with_capacity(1 + self.deltas.len());
+        sources.push(self.overlay.range::<[u8], _>(bounds).peekable());
+        for run in self.deltas.iter().rev() {
+            sources.push(run.changes.range::<[u8], _>(bounds).peekable());
+        }
+        MergedChanges { sources }
     }
 
     // Public callers validate all key lengths and the key count before
@@ -388,8 +461,8 @@ impl RecoveredCheckpointView {
         let mut locations = Vec::with_capacity(keys.len());
         let mut lookup = self.base.lookup();
         for key in keys {
-            let location = match self.overlay.get(*key) {
-                Some(location) => *location,
+            let location = match self.suffix_location(key) {
+                Some(location) => location,
                 None => lookup.location(key)?,
             };
             size = size
@@ -488,7 +561,7 @@ impl RecoveredCheckpointView {
             after.map_or(Unbounded, Excluded),
             before.map_or(Unbounded, Excluded),
         );
-        let mut updates = self.overlay.range::<[u8], _>(bounds).peekable();
+        let mut updates = self.merged_changes(bounds).peekable();
         let mut stopped = false;
         self.base.visit_entries_with_peek(
             after,

@@ -359,8 +359,8 @@ impl CheckpointSnapshotPointSession<'_> {
                 "checkpoint snapshot expired",
             ));
         }
-        let location = match self.view.overlay.get(key) {
-            Some(location) => *location,
+        let location = match self.view.suffix_location(key) {
+            Some(location) => location,
             None => self.lookup.location(key)?,
         };
         let Some(location) = location else {
@@ -369,8 +369,8 @@ impl CheckpointSnapshotPointSession<'_> {
         admit(location.length())?;
         let value = self.read_ahead.read_with_peek(location, |push| {
             peek_keys(&mut |next_key| {
-                let next_loc = match self.view.overlay.get(next_key) {
-                    Some(loc) => *loc,
+                let next_loc = match self.view.suffix_location(next_key) {
+                    Some(loc) => loc,
                     None => self.lookup.location_if_loaded(next_key),
                 };
                 if let Some(next_loc) = next_loc {
@@ -548,6 +548,7 @@ impl CheckpointStore {
         };
         let view = RecoveredCheckpointView {
             base: capture_base(&state.view.base)?,
+            deltas: Arc::clone(&state.view.deltas),
             overlay: Arc::clone(&state.view.overlay),
             tail_bytes: state.view.tail_bytes,
             tail_operations: state.view.tail_operations,

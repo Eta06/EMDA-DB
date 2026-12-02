@@ -15,6 +15,7 @@
 //!
 //! This prototype loads a verified run into memory, like the overlay it
 //! replaces; a product version would read verified blocks on demand.
+#![allow(dead_code)] // Wired into rollover and open in the next prototype step.
 use crate::log::ValueLocation;
 use crate::record;
 use sha2::{Digest, Sha256};
@@ -174,19 +175,45 @@ pub(crate) fn decode(bytes: &[u8], expected_digest: &[u8; 32]) -> io::Result<Del
     })
 }
 
-/// Reads and decodes a run of at most `max_bytes`.
+/// Reads and decodes a run whose manifest records `expected_bytes` and
+/// `expected_entries`. The length is checked against both the manifest and
+/// `max_bytes` before and after reading, and the entry count before decoding.
 pub(crate) fn load(
     path: &Path,
     expected_digest: &[u8; 32],
+    expected_bytes: u64,
+    expected_entries: u64,
     max_bytes: u64,
 ) -> io::Result<DeltaRun> {
-    let file = super::selection::open_regular(path)?;
-    if file.metadata()?.len() > max_bytes {
+    if expected_bytes > max_bytes {
         return Err(record::invalid_data("delta run exceeds its size limit"));
     }
+    let file = super::selection::open_regular(path)?;
+    if file.metadata()?.len() != expected_bytes {
+        return Err(record::invalid_data(
+            "delta run length does not match its manifest",
+        ));
+    }
+    let capacity = usize::try_from(expected_bytes)
+        .map_err(|_| record::invalid_data("delta run exceeds its size limit"))?;
     let mut bytes = Vec::new();
-    file.take(max_bytes + 1).read_to_end(&mut bytes)?;
-    decode(&bytes, expected_digest)
+    bytes
+        .try_reserve_exact(capacity)
+        .map_err(io::Error::other)?;
+    file.take(expected_bytes.saturating_add(1))
+        .read_to_end(&mut bytes)?;
+    if bytes.len() as u64 != expected_bytes {
+        return Err(record::invalid_data(
+            "delta run length changed while reading",
+        ));
+    }
+    let run = decode(&bytes, expected_digest)?;
+    if run.changes.len() as u64 != expected_entries {
+        return Err(record::invalid_data(
+            "delta run entry count does not match its manifest",
+        ));
+    }
+    Ok(run)
 }
 
 /// Writes an encoded run to a new file and synchronizes it, without

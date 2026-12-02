@@ -672,8 +672,8 @@ fn visit_checkpoint_sub_read(
             return Ok(false);
         }
     }
-    let location = match view.overlay.get(key) {
-        Some(location) => *location,
+    let location = match view.suffix_location(key) {
+        Some(location) => location,
         None => {
             // Switching `lookup` to another checkpoint block invalidates any
             // cached `location_if_loaded` document entries so block read-budget
@@ -701,8 +701,8 @@ fn visit_checkpoint_sub_read(
             if !tx.staged.is_empty() && tx.staged.contains_key(next_key) {
                 return true;
             }
-            let next_loc = match view.overlay.get(next_key) {
-                Some(loc) => *loc,
+            let next_loc = match view.suffix_location(next_key) {
+                Some(loc) => loc,
                 None => lookup.location_if_loaded(next_key),
             };
             if let Some(next_loc) = next_loc {
@@ -741,8 +741,8 @@ impl CheckpointPointSession<'_> {
             }
             return Ok(value.clone());
         }
-        let location = match self.view.overlay.get(key) {
-            Some(location) => *location,
+        let location = match self.view.suffix_location(key) {
+            Some(location) => location,
             None => self.lookup.location(key)?,
         };
         if let Some(read_set) = &mut self.read_set {
@@ -757,8 +757,8 @@ impl CheckpointPointSession<'_> {
                 if self.tx.staged.contains_key(next_key) {
                     return true;
                 }
-                let next_loc = match self.view.overlay.get(next_key) {
-                    Some(loc) => *loc,
+                let next_loc = match self.view.suffix_location(next_key) {
+                    Some(loc) => loc,
                     None => self.lookup.location_if_loaded(next_key),
                 };
                 if let Some(next_loc) = next_loc {
@@ -862,8 +862,8 @@ impl CheckpointPointSession<'_> {
         };
         let location = match cached {
             Some(loc) => Some(loc),
-            None => match view.overlay.get(key) {
-                Some(location) => *location,
+            None => match view.suffix_location(key) {
+                Some(location) => location,
                 None => {
                     peek_entries.clear();
                     peek_buf.clear();
@@ -918,8 +918,8 @@ impl CheckpointPointSession<'_> {
                 if !tx.staged.is_empty() && tx.staged.contains_key(next_key) {
                     return true;
                 }
-                let next_loc = match view.overlay.get(next_key) {
-                    Some(loc) => *loc,
+                let next_loc = match view.suffix_location(next_key) {
+                    Some(loc) => loc,
                     None => lookup.location_if_loaded(next_key),
                 };
                 if let Some(next_loc) = next_loc {
