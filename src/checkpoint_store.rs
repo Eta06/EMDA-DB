@@ -27,9 +27,12 @@ pub(crate) mod disk_budget;
 pub use disk_budget::{DiskBudgetPending, DiskBudgetStatus};
 mod commit;
 pub(crate) mod delta_blocks;
+mod delta_quota;
 mod delta_store;
 mod delta_worker;
 use commit::Mutation;
+#[doc(hidden)]
+pub use delta_quota::DeltaQuotaStatus;
 #[doc(hidden)]
 pub use delta_store::{DeltaOrphans, MaintenanceOutcome};
 #[doc(hidden)]
@@ -2047,6 +2050,42 @@ impl CheckpointStore {
     }
 
     /// Replaces a key and synchronizes the mutation before returning.
+    /// Experimental for delta mode: writes one point with a structured
+    /// outcome, never waiting for capacity past `deadline`, which is checked
+    /// again under the writer gate just before the append. Only a refusal
+    /// before submission is retried.
+    #[doc(hidden)]
+    pub fn write_point_detailed_until(
+        &self,
+        operation: BatchOperation<'_>,
+        deadline: std::time::Instant,
+    ) -> Result<(), crate::MutationFailure> {
+        self.with_delta_capacity_detailed_until(Some(deadline), || {
+            crate::transaction_outcome::mutation(|tracker| {
+                let (operation, key, value) = operation.fields();
+                record::validate(operation, key, value)?;
+                let _admission = self.direct_writes.acquire()?;
+                let state = self.write()?;
+                match self.commit_until(
+                    state,
+                    Mutation::Single(operation, key, value),
+                    crate::cancellation::CommitControl {
+                        deadline: Some(deadline),
+                        cancellation: None,
+                        tracker: Some(tracker),
+                    },
+                ) {
+                    Ok(()) => Ok(()),
+                    Err(crate::TimedTransactionError::Operation(error)) => Err(error),
+                    Err(crate::TimedTransactionError::DeadlineExceeded) => Err(io::Error::new(
+                        io::ErrorKind::TimedOut,
+                        "point write deadline expired before submission",
+                    )),
+                }
+            })
+        })
+    }
+
     pub fn put(&self, key: &[u8], value: &[u8]) -> io::Result<()> {
         self.with_delta_capacity(|| self.mutate_tracked(Operation::Put, key, value, None))
     }

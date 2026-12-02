@@ -58,6 +58,8 @@ pub(crate) struct Capacity {
     pub(crate) staging: Mutex<Vec<std::path::PathBuf>>,
     /// How long a writer waits for a full chain; `None` is 30 seconds.
     pub(crate) write_wait: Mutex<Option<Duration>>,
+    /// The optional byte quota over the log and every store file.
+    pub(crate) quota: Mutex<super::delta_quota::QuotaState>,
 }
 
 impl Capacity {
@@ -454,12 +456,23 @@ impl CheckpointStore {
     /// chain, is waited on and retried, each attempt with its own tracker.
     pub(super) fn with_delta_capacity_detailed<T>(
         &self,
+        operation: impl FnMut() -> Result<T, crate::MutationFailure>,
+    ) -> Result<T, crate::MutationFailure> {
+        self.with_delta_capacity_detailed_until(None, operation)
+    }
+
+    /// As [`Self::with_delta_capacity_detailed`], never waiting past
+    /// `deadline`.
+    pub(super) fn with_delta_capacity_detailed_until<T>(
+        &self,
+        deadline: Option<Instant>,
         mut operation: impl FnMut() -> Result<T, crate::MutationFailure>,
     ) -> Result<T, crate::MutationFailure> {
         if !self.delta_mode {
             return operation();
         }
-        let deadline = Instant::now() + self.delta_write_wait();
+        let wait_until = Instant::now() + self.delta_write_wait();
+        let deadline = deadline.map_or(wait_until, |deadline| deadline.min(wait_until));
         loop {
             let seen = self.delta_capacity.generation();
             match operation() {

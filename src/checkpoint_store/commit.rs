@@ -252,6 +252,8 @@ impl CheckpointStore {
             return Err(crate::TimedTransactionError::DeadlineExceeded);
         }
         crate::cancellation::check(cancellation)?;
+        // Delta mode: the byte quota over the log and every store file.
+        self.admit_delta_append(next_log)?;
         if let Some(budget) = self.disk_budget()? {
             match reservation.take() {
                 Some(reserved) => budget.admit_log_reserved(next_log, reserved)?,

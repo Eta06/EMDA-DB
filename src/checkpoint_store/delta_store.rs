@@ -722,6 +722,12 @@ impl CheckpointStore {
         };
         let path = run_path(&self.path, boundary);
         let overlay = Arc::clone(&state.view.overlay);
+        // The run's largest size: every entry, and a directory entry per
+        // block of at least `TARGET_BLOCK` bytes (one more for the last).
+        let data: u64 = overlay.keys().map(|key| 2 + key.len() as u64 + 16).sum();
+        let blocks = data / delta_blocks::TARGET_BLOCK as u64 + 1;
+        let bound = delta_blocks::HEADER_BYTES as u64 + 40 + data + blocks * (2 + 1024 + 48);
+        let _quota = self.reserve_delta_quota(bound)?;
         let run = self.stage_run(
             &path,
             header,
@@ -1014,7 +1020,7 @@ impl CheckpointStore {
     ) -> io::Result<MaintenanceOutcome> {
         let limits = self.delta_limits();
         // Capture under the writer gate.
-        let (captured, inputs, base, log_generation, claim, header) = {
+        let (captured, inputs, base, log_generation, claim, header, _quota) = {
             let state = self.write()?;
             if !self.delta_mode {
                 return Err(unsupported("delta runs need open_managed_with_deltas"));
@@ -1053,6 +1059,7 @@ impl CheckpointStore {
                 .map(|run| run.file_bytes)
                 .sum();
             self.admit_maintenance(inputs.len(), output)?;
+            let quota = self.reserve_delta_quota(output)?;
             let captured: Vec<DeltaRef> = chain.runs[range].to_vec();
             let first = captured.first().expect("selected runs");
             let last = captured.last().expect("selected runs");
@@ -1081,6 +1088,7 @@ impl CheckpointStore {
                 state.log_generation,
                 claim,
                 header,
+                quota,
             )
         };
         (barriers.after_capture)()?;
@@ -1212,7 +1220,7 @@ impl CheckpointStore {
         >,
     ) -> io::Result<MaintenanceOutcome> {
         // Capture under the writer gate.
-        let (captured, inputs, base_view, base, log_generation, lock, claim, cached_prefix) = {
+        let (captured, inputs, base_view, base, log_generation, lock, claim, cached_prefix, _quota) = {
             let state = self.write()?;
             if !self.delta_mode {
                 return Err(unsupported("delta runs need open_managed_with_deltas"));
@@ -1229,6 +1237,7 @@ impl CheckpointStore {
             let base_bytes = std::fs::metadata(&selected.checkpoint)?.len();
             let runs_bytes: u64 = chain.runs.iter().map(|run| run.file_bytes).sum();
             self.admit_maintenance(chain.runs.len() + 1, base_bytes.saturating_add(runs_bytes))?;
+            let quota = self.reserve_delta_quota(base_bytes.saturating_add(runs_bytes))?;
             let path = self
                 .path
                 .join(format!("base-{boundary:020}-{:x}.emda-base", nonce()));
@@ -1260,6 +1269,7 @@ impl CheckpointStore {
                 state.view.base.share_store_lock()?,
                 claim,
                 cached_prefix,
+                quota,
             )
         };
         (barriers.after_capture)()?;
@@ -1440,6 +1450,7 @@ impl CheckpointStore {
             crate::cleanup_abandoned_staging(&self.path)?;
         }
         crate::directory::sync_existing(&self.path)?;
+        self.remeasure_delta_quota()?;
         Ok(found)
     }
 
