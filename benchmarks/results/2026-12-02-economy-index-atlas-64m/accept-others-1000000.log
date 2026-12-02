@@ -1,0 +1,45 @@
+start 2026-12-02T13:22:51+00:00 engine=sqlite keys=1000000 memory.max=67108864 bench=ae8fce40f47575e5
+cgroup after=start peak_mib=7 current_mib=1 anon_mib=0 file_mib=0  low 0 high 0 max 0 oom 0 oom_kill 0 oom_group_kill 0 
+phase=prepare engine=sqlite keys=1000000 seconds=86.73 rss_mib=4.4 peak_mib=6.2
+exit=0
+cgroup after=prepare peak_mib=64 current_mib=55 anon_mib=0 file_mib=53  low 0 high 0 max 5172 oom 0 oom_kill 0 oom_group_kill 0 
+phase=read engine=sqlite keys=1000000 open_s=0.000 open_disk_read_mib=0.0 rss_before_open_mib=2.8 rss_after_open_mib=4.3 rss_after_reads_mib=6.4 peak_mib=6.5 after_cold_open[p50_us=12.38 p99_us=361.24 max_us=40379.3 disk_read_kib_per_get=3.2 ] evicted[p50_us=181.34 p99_us=2522.72 max_us=78096.1 disk_read_kib_per_get=3.5 ] warm[p50_us=125.15 p99_us=3930.56 max_us=49442.0 disk_read_kib_per_get=4.3 ]
+exit=0
+cgroup after=read peak_mib=64 current_mib=61 anon_mib=0 file_mib=60  low 0 high 0 max 5763 oom 0 oom_kill 0 oom_group_kill 0 
+phase=write-same engine=sqlite keys=1000000 ops=20000 seconds=10.23 ops_per_s=1955 p50_us=355.06 p99_us=1680.43 max_us=94958.7 rollovers=0 app_mib=1.53 disk_write_mib=205.7 write_amp=134.8 disk_read_mib=3.4 rss_mib=6.7 peak_mib=6.9 
+exit=0
+cgroup after=write-same peak_mib=64 current_mib=57 anon_mib=0 file_mib=55  low 0 high 0 max 5796 oom 0 oom_kill 0 oom_group_kill 0 
+phase=write-distinct engine=sqlite keys=1000000 ops=100000 seconds=59.68 ops_per_s=1675 p50_us=436.20 p99_us=2174.55 max_us=159770.1 rollovers=0 app_mib=6.41 disk_write_mib=1165.9 write_amp=181.8 disk_read_mib=322.9 rss_mib=8.6 peak_mib=9.9 
+exit=0
+cgroup after=write-distinct peak_mib=64 current_mib=54 anon_mib=0 file_mib=51  low 0 high 0 max 7133 oom 0 oom_kill 0 oom_group_kill 0 
+phase=verify engine=sqlite keys=1000000 open_s=0.001 rss_after_open_mib=8.1 verify_s=332.5 present=981060 deleted=18940 rss_mib=9.4 peak_mib=10.2 result=exact
+exit=0
+cgroup after=verify peak_mib=64 current_mib=58 anon_mib=0 file_mib=57  low 0 high 0 max 26047 oom 0 oom_kill 0 oom_group_kill 0 
+phase=read engine=sqlite keys=1000000 open_s=0.001 open_disk_read_mib=0.0 rss_before_open_mib=2.6 rss_after_open_mib=4.2 rss_after_reads_mib=6.3 peak_mib=6.5 after_cold_open[p50_us=17.60 p99_us=1662.68 max_us=23252.6 disk_read_kib_per_get=3.2 ] evicted[p50_us=305.46 p99_us=3322.48 max_us=28755.8 disk_read_kib_per_get=3.5 ] warm[p50_us=147.84 p99_us=2856.33 max_us=47195.2 disk_read_kib_per_get=4.4 ]
+exit=0
+cgroup after=read peak_mib=64 current_mib=61 anon_mib=0 file_mib=60  low 0 high 0 max 26655 oom 0 oom_kill 0 oom_group_kill 0 
+95	/lab/fx-sqlite-1000000
+done 2026-12-02T13:31:34+00:00
+start 2026-12-02T13:31:35+00:00 engine=store keys=1000000 memory.max=67108864 bench=ae8fce40f47575e5
+cgroup after=start peak_mib=7 current_mib=1 anon_mib=0 file_mib=0  low 0 high 0 max 0 oom 0 oom_kill 0 oom_group_kill 0 
+exit=137
+Killed
+cgroup after=prepare peak_mib=64 current_mib=1 anon_mib=0 file_mib=0  low 0 high 0 max 287 oom 1 oom_kill 1 oom_group_kill 0 
+Error: Custom { kind: InvalidData, error: "incomplete log record at byte 69707968; store was not modified" }
+exit=1
+cgroup after=read peak_mib=64 current_mib=1 anon_mib=0 file_mib=0  low 0 high 0 max 552 oom 1 oom_kill 1 oom_group_kill 0 
+Killed
+exit=137
+cgroup after=write-same peak_mib=64 current_mib=1 anon_mib=0 file_mib=0  low 0 high 0 max 860 oom 2 oom_kill 2 oom_group_kill 0 
+Killed
+exit=137
+cgroup after=write-distinct peak_mib=64 current_mib=1 anon_mib=0 file_mib=0  low 0 high 0 max 1159 oom 3 oom_kill 3 oom_group_kill 0 
+exit=137
+Killed
+cgroup after=verify peak_mib=64 current_mib=1 anon_mib=0 file_mib=0  low 0 high 0 max 1459 oom 4 oom_kill 4 oom_group_kill 0 
+Error: Custom { kind: InvalidData, error: "incomplete log record at byte 69707968; store was not modified" }
+exit=1
+cgroup after=read peak_mib=64 current_mib=0 anon_mib=0 file_mib=0  low 0 high 0 max 1728 oom 4 oom_kill 4 oom_group_kill 0 
+67	/lab/fx-store-1000000
+done 2026-12-02T13:31:45+00:00
+alldone

@@ -166,6 +166,13 @@ pub struct CheckpointMemoryStatus {
     pub overlay_key_bytes: usize,
     /// The verified-block cache.
     pub block_cache: crate::checkpoint_view::CheckpointBlockCacheStatus,
+    /// Blocks in the retained directory.
+    pub blocks: usize,
+    /// Experimental: the block size requested through the probe setting.
+    pub requested_block_bytes: usize,
+    /// The block size the directory was actually built with. It is larger
+    /// than the request when the request would not fit `max_blocks`.
+    pub effective_block_bytes: usize,
 }
 
 // Recovery options for one open. Existing callers pass a limits tuple.
@@ -1657,6 +1664,9 @@ impl CheckpointStore {
             overlay_keys: state.view.overlay.len(),
             overlay_key_bytes: state.overlay_key_bytes,
             block_cache: state.view.base.block_cache_status()?,
+            blocks: state.view.base.block_count(),
+            requested_block_bytes: crate::checkpoint_view::requested_block_bytes(),
+            effective_block_bytes: state.view.base.block_target(),
         })
     }
 

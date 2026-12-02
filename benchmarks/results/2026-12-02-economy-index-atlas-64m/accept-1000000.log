@@ -1,0 +1,26 @@
+Unable to find image 'debian:bookworm-slim' locally
+bookworm-slim: Pulling from library/debian
+b1dd3d113aab: Pulling fs layer
+b1dd3d113aab: Download complete
+fce09a93182b: Download complete
+b1dd3d113aab: Pull complete
+Digest: sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e
+Status: Downloaded newer image for debian:bookworm-slim
+start 2026-12-02T13:17:20+00:00 keys=1000000 memory.max=67108864 swap.max=0 bench=ae8fce40f47575e5 block=32768
+cgroup after=start peak_mib=7 current_mib=1 anon_mib=0 file_mib=0  low 0 high 0 max 0 oom 0 oom_kill 0 oom_group_kill 0 
+phase=grow engine=checkpoint keys=1000000 seconds=44.6 keys_per_s=22445 batch[p50_us=2860.88 p99_us=952137.88 max_us=3459568.1] rollovers=62 disk_write_mib=1115.5 write_amp=14.6 disk_read_mib=9866.1 rss_mib=13.7 peak_mib=13.7 blocks=1031 directory_kib=288 cache_hits=0 cache_misses=0 cached_mib=0.0 requested_block_bytes=32768 effective_block_bytes=32768
+cgroup after=grow peak_mib=64 current_mib=53 anon_mib=0 file_mib=52  low 0 high 0 max 43466 oom 0 oom_kill 0 oom_group_kill 0 
+phase=verify engine=checkpoint keys=1000000 open_s=0.409 rss_after_open_mib=4.3 verify_s=44.3 present=1000000 deleted=0 rss_mib=12.3 peak_mib=12.3 result=exact
+cgroup after=verify-grown peak_mib=64 current_mib=54 anon_mib=0 file_mib=53  low 0 high 0 max 44486 oom 0 oom_kill 0 oom_group_kill 0 
+phase=read engine=checkpoint keys=1000000 open_s=0.647 open_disk_read_mib=95.8 rss_before_open_mib=2.6 rss_after_open_mib=4.3 rss_after_reads_mib=12.6 peak_mib=12.6 after_cold_open[p50_us=383.79 p99_us=2954.24 max_us=26620.0 disk_read_kib_per_get=3.5 blocks=1031 directory_kib=288 cache_hits=4951 cache_misses=14878 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768] evicted[p50_us=429.03 p99_us=3924.96 max_us=37947.7 disk_read_kib_per_get=5.8 blocks=1031 directory_kib=288 cache_hits=9902 cache_misses=29756 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768] warm[p50_us=407.29 p99_us=3013.36 max_us=28832.1 disk_read_kib_per_get=3.7 blocks=1031 directory_kib=288 cache_hits=14886 cache_misses=44601 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768]
+cgroup after=read peak_mib=64 current_mib=54 anon_mib=0 file_mib=53  low 0 high 0 max 45679 oom 0 oom_kill 0 oom_group_kill 0 
+phase=write-same engine=checkpoint keys=1000000 ops=20000 seconds=17.24 ops_per_s=1160 p50_us=814.04 p99_us=1622.78 max_us=11366.3 rollovers=0 app_mib=1.53 disk_write_mib=80.0 write_amp=52.4 disk_read_mib=0.0 rss_mib=4.9 peak_mib=4.9 blocks=1031 directory_kib=288 cache_hits=0 cache_misses=0 cached_mib=0.0 requested_block_bytes=32768 effective_block_bytes=32768
+cgroup after=write-same peak_mib=64 current_mib=62 anon_mib=0 file_mib=60  low 0 high 0 max 46024 oom 0 oom_kill 0 oom_group_kill 0 
+phase=write-distinct engine=checkpoint keys=1000000 ops=100000 seconds=97.66 ops_per_s=1024 p50_us=812.19 p99_us=1478.89 max_us=2372604.2 rollovers=6 app_mib=6.41 disk_write_mib=591.8 write_amp=92.3 disk_read_mib=2375.2 rss_mib=16.1 peak_mib=16.3 blocks=1021 directory_kib=208 cache_hits=0 cache_misses=0 cached_mib=0.0 requested_block_bytes=32768 effective_block_bytes=32768
+cgroup after=write-distinct peak_mib=64 current_mib=50 anon_mib=0 file_mib=48  low 0 high 0 max 57018 oom 0 oom_kill 0 oom_group_kill 0 
+phase=verify engine=checkpoint keys=1000000 open_s=0.630 rss_after_open_mib=7.4 verify_s=47.1 present=981060 deleted=18940 rss_mib=15.6 peak_mib=15.6 result=exact
+cgroup after=verify peak_mib=64 current_mib=51 anon_mib=0 file_mib=50  low 0 high 0 max 58145 oom 0 oom_kill 0 oom_group_kill 0 
+phase=read engine=checkpoint keys=1000000 open_s=0.930 open_disk_read_mib=90.1 rss_before_open_mib=2.8 rss_after_open_mib=4.5 rss_after_reads_mib=13.0 peak_mib=13.0 after_cold_open[p50_us=325.07 p99_us=2403.25 max_us=39648.0 disk_read_kib_per_get=3.4 blocks=1021 directory_kib=208 cache_hits=5028 cache_misses=14790 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768] evicted[p50_us=332.96 p99_us=4014.76 max_us=57886.9 disk_read_kib_per_get=5.7 blocks=1021 directory_kib=208 cache_hits=10056 cache_misses=29580 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768] warm[p50_us=350.84 p99_us=4243.58 max_us=26175.3 disk_read_kib_per_get=3.6 blocks=1021 directory_kib=208 cache_hits=15119 cache_misses=44335 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768]
+cgroup after=read peak_mib=64 current_mib=54 anon_mib=0 file_mib=53  low 0 high 0 max 59279 oom 0 oom_kill 0 oom_group_kill 0 
+171	/lab/fx-1000000
+done 2026-12-02T13:22:32+00:00

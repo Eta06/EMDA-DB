@@ -1,0 +1,21 @@
+start 2026-12-02T16:12:18+03:00 keys=1000000 bench=1ca5ab6fe6990768 block=32768
+phase=grow engine=checkpoint keys=1000000 seconds=30.0 keys_per_s=33366 batch[p50_us=2205.30 p99_us=729644.57 max_us=881585.2] rollovers=62 disk_write_mib=1130.5 write_amp=14.8 disk_read_mib=0.0 rss_mib=13.1 peak_mib=13.1 blocks=1031 directory_kib=288 cache_hits=0 cache_misses=0 cached_mib=0.0 requested_block_bytes=32768 effective_block_bytes=32768
+phase=verify engine=checkpoint keys=1000000 open_s=0.359 rss_after_open_mib=3.8 verify_s=37.3 present=1000000 deleted=0 rss_mib=11.8 peak_mib=11.8 result=exact
+phase=read engine=checkpoint keys=1000000 open_s=0.372 open_disk_read_mib=128.9 rss_before_open_mib=2.1 rss_after_open_mib=3.8 rss_after_reads_mib=12.1 peak_mib=12.1 after_cold_open[p50_us=37.44 p99_us=43.07 max_us=158.7 disk_read_kib_per_get=0.0 blocks=1031 directory_kib=288 cache_hits=4951 cache_misses=14878 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768] evicted[p50_us=38.06 p99_us=322.04 max_us=842.9 disk_read_kib_per_get=6.6 blocks=1031 directory_kib=288 cache_hits=9902 cache_misses=29756 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768] warm[p50_us=36.69 p99_us=40.11 max_us=142.0 disk_read_kib_per_get=0.0 blocks=1031 directory_kib=288 cache_hits=14886 cache_misses=44601 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768]
+161	g
+g:
+drwxr-xr-x 3 emir emir 4096 Dec  2 16:12 .
+drwx------ 5 emir emir 4096 Dec  2 16:12 ..
+-rw------- 1 emir emir  100 Dec  2 16:12 initial.checkpoint
+-rw------- 1 emir emir  100 Dec  2 16:12 managed.checkpoint
+drwxr-xr-x 3 emir emir 4096 Dec  2 16:12 store
+
+g/store:
+drwxr-xr-x 3 emir emir      4096 Dec  2 16:12 .
+drwxr-xr-x 3 emir emir      4096 Dec  2 16:12 ..
+-rw------- 1 emir emir       164 Dec  2 16:12 checkpoint.selection
+-rw-r--r-- 1 emir emir        36 Dec  2 16:12 commit.state
+drwx------ 4 emir emir      4096 Dec  2 16:12 .emda-auto-checkpoints-v1
+-rw-r--r-- 1 emir emir 101026028 Dec  2 16:12 records.log
+-rw-r--r-- 1 emir emir         0 Dec  2 16:12 store.lock
+done 2026-12-02T16:13:29+03:00

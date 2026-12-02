@@ -28,6 +28,39 @@ const LANDMARK_INTERVAL: usize = 16;
 const MIN_ENTRY_BYTES: usize = checkpoint::ENTRY_FIXED_BYTES as usize + 1;
 const MAX_BLOCK_LANDMARKS: usize =
     (MAX_CHECKPOINT_VIEW_BLOCK_BYTES / MIN_ENTRY_BYTES - 1) / LANDMARK_INTERVAL;
+// Experimental reader-side block target, selected only through
+// `EMDA_PROBE_CHECKPOINT_BLOCK_BYTES` (4096, 8192 or 16384). Blocks are a
+// directory over the unchanged checkpoint file, so this never changes the
+// on-disk format. Without the probe the 32 KiB behavior is unchanged.
+pub(crate) fn requested_block_bytes() -> usize {
+    static REQUESTED: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *REQUESTED.get_or_init(|| {
+        match std::env::var("EMDA_PROBE_CHECKPOINT_BLOCK_BYTES")
+            .ok()
+            .and_then(|value| value.parse().ok())
+        {
+            Some(bytes @ (4096 | 8192 | 16384)) => bytes,
+            _ => MAX_CHECKPOINT_VIEW_BLOCK_BYTES,
+        }
+    })
+}
+
+// A smaller target is used only when even the worst packing fits the
+// configured directory: a block closes with less than one maximum entry
+// unused, so it holds more than `target - max_entry` bytes.
+fn block_target(requested: usize, limits: CheckpointViewLimits, file_bytes: u64) -> usize {
+    if requested >= MAX_CHECKPOINT_VIEW_BLOCK_BYTES {
+        return MAX_CHECKPOINT_VIEW_BLOCK_BYTES;
+    }
+    let max_entry = checkpoint::ENTRY_FIXED_BYTES as usize + record::MAX_KEY;
+    let min_fill = (requested - max_entry) as u64;
+    if file_bytes.div_ceil(min_fill) <= limits.max_blocks as u64 {
+        requested
+    } else {
+        MAX_CHECKPOINT_VIEW_BLOCK_BYTES
+    }
+}
+
 /// Largest checkpoint file accepted by the bounded view.
 pub const MAX_CHECKPOINT_VIEW_FILE_BYTES: u64 =
     MAX_CHECKPOINT_VIEW_BLOCKS as u64 * MAX_CHECKPOINT_VIEW_BLOCK_BYTES as u64 + 100;
@@ -199,6 +232,7 @@ struct CheckpointIndex {
     landmarks: Vec<u16>,
     read_budget: Option<checkpoint::CheckpointReadBudget>,
     cache: BlockCache,
+    block_target: usize,
 }
 
 /// Usage of a checkpoint's verified-block cache.
@@ -635,6 +669,11 @@ impl CheckpointView {
             }
         };
         let checkpoint = checkpoint::open_index_file(checkpoint)?;
+        let target = block_target(
+            requested_block_bytes(),
+            limits,
+            checkpoint.metadata()?.len(),
+        );
         let read_budget = max_checkpoint_read_bytes.map(checkpoint::CheckpointReadBudget::new);
         let mut blocks = Vec::new();
         let mut first_keys = Vec::new();
@@ -660,7 +699,7 @@ impl CheckpointView {
                 let size = key_len.len() + key.len() + tail.len();
                 if current
                     .as_ref()
-                    .is_some_and(|block| block.length + size > MAX_CHECKPOINT_VIEW_BLOCK_BYTES)
+                    .is_some_and(|block| block.length + size > target)
                 {
                     blocks.push(
                         current
@@ -742,6 +781,7 @@ impl CheckpointView {
                 landmarks,
                 read_budget,
                 cache: BlockCache::default(),
+                block_target: target,
             }),
             prefix: verified.prefix,
             log_digest: verified.log_digest,
@@ -913,6 +953,10 @@ impl CheckpointView {
 
     /// Sets the verified-block cache limit for this checkpoint, shared by
     /// every view of it. Lowering it evicts least recently used blocks.
+    pub(crate) fn block_target(&self) -> usize {
+        self.index.block_target
+    }
+
     pub(crate) fn set_block_cache_limit(&self, limit: usize) -> io::Result<()> {
         self.index.cache.set_limit(limit)
     }

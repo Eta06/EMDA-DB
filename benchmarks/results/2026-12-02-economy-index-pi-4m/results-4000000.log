@@ -1,0 +1,63 @@
+start 2026-12-02T15:23:26+03:00 keys=4000000 host=6.12.47+rpt-rpi-2712 cpu=Raspberry Pi 5 Model B Rev 1.1 fs=/dev/nvme0n1p2 ext4
+370ea944ac791871a3a37c6adf26be3ca0862b1703316d30203e46900c28a49f  /home/emir/emda-economy.S6JWOF/target/release/examples/economy_index_bench
+version = "0.33.0"
+version = "0.9.103"
+version = "0.71"
+version = "1.1.6"
+version = "0.3.19"
+version = "0.2.20"
+version = "1.0.36"
+version = "2.0.72"
+version = "0.2.15"
+phase=prepare engine=store keys=4000000 seconds=17.42 rss_mib=372.9 peak_mib=373.1
+phase=read engine=store keys=4000000 open_s=7.640 rss_before_open_mib=2.2 rss_after_open_mib=373.7 rss_after_reads_mib=373.8 peak_mib=373.8 disk_read_mib=385.6 cold[p50_us=3.76 p99_us=23.30 max_us=5734.7] warm[p50_us=2.76 p99_us=4.09 max_us=151.7]
+phase=write-same engine=store keys=4000000 ops=20000 seconds=22.15 ops_per_s=903 p50_us=1070.01 p99_us=2135.63 max_us=17117.7 rollovers=0 app_mib=1.53 disk_write_mib=314.4 write_amp=206.0 disk_read_mib=0.0 rss_mib=374.2 peak_mib=374.2
+phase=write-distinct engine=store keys=4000000 ops=100000 seconds=109.58 ops_per_s=913 p50_us=1074.19 p99_us=1503.18 max_us=18526.4 rollovers=0 app_mib=6.41 disk_write_mib=1570.8 write_amp=245.0 disk_read_mib=0.0 rss_mib=376.0 peak_mib=377.1
+phase=verify engine=store keys=4000000 open_s=7.574 rss_after_open_mib=376.8 verify_s=16.2 present=3980315 deleted=19685 rss_mib=376.8 peak_mib=376.8 result=exact
+phase=read engine=store keys=4000000 open_s=7.873 rss_before_open_mib=2.2 rss_after_open_mib=373.7 rss_after_reads_mib=373.8 peak_mib=373.8 disk_read_mib=395.9 cold[p50_us=2.57 p99_us=3.48 max_us=78.4] warm[p50_us=2.54 p99_us=3.39 max_us=37.8]
+disk engine=store 396MiB
+/home/emir/emda-economy.S6JWOF/fx-store-4000000:
+drwxr-xr-x 3 emir emir 4096 Dec  2 15:23 .
+drwx------ 5 emir emir 4096 Dec  2 15:23 ..
+drwxr-xr-x 2 emir emir 4096 Dec  2 15:23 store
+
+/home/emir/emda-economy.S6JWOF/fx-store-4000000/store:
+drwxr-xr-x 2 emir emir      4096 Dec  2 15:23 .
+drwxr-xr-x 3 emir emir      4096 Dec  2 15:23 ..
+-rw-r--r-- 1 emir emir        36 Dec  2 15:23 commit.state
+-rw-r--r-- 1 emir emir 414947548 Dec  2 15:26 records.log
+-rw-r--r-- 1 emir emir         0 Dec  2 15:23 store.lock
+phase=prepare engine=checkpoint keys=4000000 seconds=33.53 rss_mib=697.2 peak_mib=744.6
+phase=read engine=checkpoint keys=4000000 open_s=1.415 rss_before_open_mib=2.2 rss_after_open_mib=3.5 rss_after_reads_mib=11.8 peak_mib=11.8 disk_read_mib=515.4 cold[p50_us=36.39 p99_us=44.04 max_us=341.4] warm[p50_us=39.24 p99_us=52.08 max_us=4087.1]
+phase=write-same engine=checkpoint keys=4000000 ops=20000 seconds=21.49 ops_per_s=931 p50_us=1027.67 p99_us=1450.99 max_us=15698.1 rollovers=0 app_mib=1.53 disk_write_mib=314.4 write_amp=206.0 disk_read_mib=0.0 rss_mib=4.0 peak_mib=4.0
+phase=write-distinct engine=checkpoint keys=4000000 ops=100000 seconds=128.63 ops_per_s=777 p50_us=1062.86 p99_us=1538.90 max_us=3350199.8 rollovers=6 app_mib=6.41 disk_write_mib=2347.4 write_amp=366.1 disk_read_mib=0.0 rss_mib=15.9 peak_mib=17.6
+phase=verify engine=checkpoint keys=4000000 open_s=1.438 rss_after_open_mib=7.2 verify_s=153.3 present=3980315 deleted=19685 rss_mib=15.0 peak_mib=15.0 result=exact
+phase=read engine=checkpoint keys=4000000 open_s=1.459 rss_before_open_mib=2.2 rss_after_open_mib=3.8 rss_after_reads_mib=12.0 peak_mib=12.0 disk_read_mib=525.1 cold[p50_us=37.06 p99_us=44.57 max_us=192.7] warm[p50_us=36.96 p99_us=44.24 max_us=307.9]
+disk engine=checkpoint 914MiB
+/home/emir/emda-economy.S6JWOF/fx-checkpoint-4000000:
+drwxr-xr-x 3 emir emir      4096 Dec  2 15:27 .
+drwx------ 6 emir emir      4096 Dec  2 15:26 ..
+-rw------- 1 emir emir 136000100 Dec  2 15:27 initial.checkpoint
+-rw------- 1 emir emir 136000100 Dec  2 15:27 managed.checkpoint
+drwxr-xr-x 3 emir emir      4096 Dec  2 15:29 store
+
+/home/emir/emda-economy.S6JWOF/fx-checkpoint-4000000/store:
+drwxr-xr-x 3 emir emir      4096 Dec  2 15:29 .
+drwxr-xr-x 3 emir emir      4096 Dec  2 15:27 ..
+-rw------- 1 emir emir       184 Dec  2 15:29 checkpoint.selection
+-rw-r--r-- 1 emir emir        36 Dec  2 15:26 commit.state
+drwx------ 4 emir emir      4096 Dec  2 15:29 .emda-auto-checkpoints-v1
+-rw-r--r-- 1 emir emir 414947548 Dec  2 15:29 records.log
+-rw-r--r-- 1 emir emir         0 Dec  2 15:26 store.lock
+phase=prepare engine=sqlite keys=4000000 seconds=279.23 rss_mib=3.8 peak_mib=5.2
+phase=read engine=sqlite keys=4000000 open_s=0.004 rss_before_open_mib=2.2 rss_after_open_mib=3.6 rss_after_reads_mib=5.8 peak_mib=5.8 disk_read_mib=280.4 cold[p50_us=128.24 p99_us=327.22 max_us=845.3] warm[p50_us=8.37 p99_us=19.22 max_us=176.6]
+phase=write-same engine=sqlite keys=4000000 ops=20000 seconds=17.72 ops_per_s=1129 p50_us=468.93 p99_us=4022.14 max_us=21091.8 rollovers=0 app_mib=1.53 disk_write_mib=586.7 write_amp=384.5 disk_read_mib=8.8 rss_mib=6.2 peak_mib=6.2
+phase=write-distinct engine=sqlite keys=4000000 ops=100000 seconds=219.22 ops_per_s=456 p50_us=1683.39 p99_us=19999.53 max_us=540009.6 rollovers=0 app_mib=6.41 disk_write_mib=3488.1 write_amp=544.0 disk_read_mib=91.1 rss_mib=8.0 peak_mib=8.6
+phase=verify engine=sqlite keys=4000000 open_s=0.005 rss_after_open_mib=7.5 verify_s=33.8 present=3980315 deleted=19685 rss_mib=8.8 peak_mib=9.5 result=exact
+phase=read engine=sqlite keys=4000000 open_s=0.005 rss_before_open_mib=2.2 rss_after_open_mib=3.6 rss_after_reads_mib=5.8 peak_mib=5.8 disk_read_mib=280.3 cold[p50_us=131.24 p99_us=384.96 max_us=1073.5] warm[p50_us=7.26 p99_us=9.22 max_us=36.7]
+disk engine=sqlite 380MiB
+/home/emir/emda-economy.S6JWOF/fx-sqlite-4000000:
+drwxr-xr-x 2 emir emir      4096 Dec  2 15:41 .
+drwx------ 7 emir emir      4096 Dec  2 15:32 ..
+-rw-r--r-- 1 emir emir 397475840 Dec  2 15:41 kv.sqlite
+done 2026-12-02T15:41:50+03:00

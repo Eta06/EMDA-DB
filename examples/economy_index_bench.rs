@@ -1,0 +1,532 @@
+//! Linux-only economy-profile measurement: one fixture per engine, then
+//! separate processes for cold/warm reads, durable single-key writes with
+//! automatic rollover, and exact verification after reopen.
+//!
+//! usage: economy_index_bench <store|checkpoint|sqlite> <dir> <keys>
+//!          <prepare|read|write-same|write-distinct|verify>
+//!
+//! Keys are 16 bytes, values 64 bytes. Writes are single durable operations
+//! from one client. `write-same` updates a hot set of 1,000 keys and
+//! `write-distinct` updates (80%) or deletes (20%) uniformly random keys.
+//! `verify` replays both write workloads in a model and compares every key.
+use database_engine::{BatchOperation, CheckpointStore, Store};
+use std::collections::HashMap;
+use std::error::Error;
+use std::path::Path;
+use std::time::Instant;
+
+type R<T> = Result<T, Box<dyn Error + Send + Sync>>;
+const VALUE_BYTES: usize = 64;
+const READS: usize = 20_000;
+const HOT_KEYS: usize = 1_000;
+const SAME_WRITES: usize = 20_000;
+const DISTINCT_WRITES: usize = 100_000;
+
+fn key(n: usize) -> [u8; 16] {
+    let mut k = [0; 16];
+    k[..8].copy_from_slice(&(n as u64).wrapping_mul(0x9E37_79B9_7F4A_7C15).to_be_bytes());
+    k[8..].copy_from_slice(&(n as u64).to_be_bytes());
+    k
+}
+
+fn base_value(n: usize) -> Vec<u8> {
+    vec![(n % 251) as u8; VALUE_BYTES]
+}
+
+fn versioned_value(version: u64) -> Vec<u8> {
+    let mut v = vec![0xa5; VALUE_BYTES];
+    v[..8].copy_from_slice(&version.to_be_bytes());
+    v
+}
+
+struct Rng(u64);
+impl Rng {
+    fn next(&mut self, n: usize) -> usize {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        (self.0 % n as u64) as usize
+    }
+}
+
+#[derive(Clone, Copy)]
+enum Op {
+    Put(usize, u64),
+    Delete(usize),
+}
+
+/// The deterministic write workloads. Versions are unique across both.
+fn workload(name: &str, keys: usize) -> Vec<Op> {
+    match name {
+        "write-same" => {
+            let mut rng = Rng(0x5eed_0001);
+            (0..SAME_WRITES)
+                .map(|i| Op::Put(rng.next(HOT_KEYS) * (keys / HOT_KEYS), i as u64 + 1))
+                .collect()
+        }
+        "write-distinct" => {
+            let mut rng = Rng(0x5eed_0002);
+            (0..DISTINCT_WRITES)
+                .map(|i| {
+                    let n = rng.next(keys);
+                    if rng.next(5) == 0 {
+                        Op::Delete(n)
+                    } else {
+                        Op::Put(n, (SAME_WRITES + i) as u64 + 1)
+                    }
+                })
+                .collect()
+        }
+        _ => unreachable!(),
+    }
+}
+
+fn proc_field(file: &str, field: &str) -> u64 {
+    std::fs::read_to_string(file)
+        .ok()
+        .and_then(|s| {
+            s.lines()
+                .find(|l| l.starts_with(field))
+                .and_then(|l| l.split_whitespace().nth(1)?.parse().ok())
+        })
+        .unwrap_or(0)
+}
+fn rss_mib() -> f64 {
+    proc_field("/proc/self/status", "VmRSS:") as f64 / 1024.0
+}
+fn peak_mib() -> f64 {
+    proc_field("/proc/self/status", "VmHWM:") as f64 / 1024.0
+}
+fn io() -> (u64, u64) {
+    (
+        proc_field("/proc/self/io", "read_bytes:"),
+        proc_field("/proc/self/io", "write_bytes:"),
+    )
+}
+
+fn summary(mut d: Vec<f64>) -> String {
+    d.sort_by(f64::total_cmp);
+    let at = |q: f64| d[((d.len() - 1) as f64 * q).round() as usize];
+    format!(
+        "p50_us={:.2} p99_us={:.2} max_us={:.1}",
+        at(0.5),
+        at(0.99),
+        d[d.len() - 1]
+    )
+}
+
+enum Engine {
+    Store(Store),
+    Checkpoint(CheckpointStore),
+    Sqlite(rusqlite::Connection),
+}
+
+impl Engine {
+    fn open(kind: &str, dir: &Path) -> R<Self> {
+        Ok(match kind {
+            "store" => Engine::Store(Store::open(dir.join("store"))?),
+            "checkpoint" => Engine::Checkpoint(CheckpointStore::open_managed(dir.join("store"))?),
+            "sqlite" => {
+                let c = rusqlite::Connection::open(dir.join("kv.sqlite"))?;
+                c.pragma_update(None, "journal_mode", "WAL")?;
+                c.pragma_update(None, "synchronous", "FULL")?;
+                Engine::Sqlite(c)
+            }
+            _ => return Err("unknown engine".into()),
+        })
+    }
+    fn get(&self, k: &[u8]) -> R<Option<Vec<u8>>> {
+        Ok(match self {
+            Engine::Store(s) => s.get(k)?,
+            Engine::Checkpoint(s) => s.get(k)?,
+            Engine::Sqlite(c) => {
+                let mut st = c.prepare_cached("SELECT v FROM kv WHERE k = ?1")?;
+                let mut rows = st.query([k])?;
+                match rows.next()? {
+                    Some(row) => Some(row.get(0)?),
+                    None => None,
+                }
+            }
+        })
+    }
+    fn put(&self, k: &[u8], v: &[u8]) -> R<()> {
+        match self {
+            Engine::Store(s) => s.put(k, v)?,
+            Engine::Checkpoint(s) => s.put(k, v)?,
+            Engine::Sqlite(c) => {
+                c.prepare_cached("INSERT OR REPLACE INTO kv (k, v) VALUES (?1, ?2)")?
+                    .execute(rusqlite::params![k, v])?;
+            }
+        }
+        Ok(())
+    }
+    fn delete(&self, k: &[u8]) -> R<()> {
+        match self {
+            Engine::Store(s) => s.delete(k)?,
+            Engine::Checkpoint(s) => s.delete(k)?,
+            Engine::Sqlite(c) => {
+                c.prepare_cached("DELETE FROM kv WHERE k = ?1")?
+                    .execute([k])?;
+            }
+        }
+        Ok(())
+    }
+    fn cache(&self) -> String {
+        match self {
+            Engine::Checkpoint(s) => match s.checkpoint_memory_status() {
+                Ok(m) => format!(
+                    "blocks={} directory_kib={:.0} cache_hits={} cache_misses={} cached_mib={:.1} requested_block_bytes={} effective_block_bytes={}",
+                    m.blocks,
+                    m.directory_bytes as f64 / 1024.0,
+                    m.block_cache.hits,
+                    m.block_cache.misses,
+                    m.block_cache.cached_bytes as f64 / 1048576.0,
+                    m.requested_block_bytes,
+                    m.effective_block_bytes
+                ),
+                Err(e) => format!("status_error={e}"),
+            },
+            _ => String::new(),
+        }
+    }
+    fn scan_all(&self) -> R<usize> {
+        let mut after: Option<Vec<u8>> = None;
+        let mut total = 0;
+        loop {
+            let page: Vec<Vec<u8>> = match self {
+                Engine::Store(s) => s
+                    .scan(after.as_deref(), None, 1024)?
+                    .into_iter()
+                    .map(|e| e.0)
+                    .collect(),
+                Engine::Checkpoint(s) => s
+                    .scan(after.as_deref(), None, 1024)?
+                    .into_iter()
+                    .map(|e| e.0)
+                    .collect(),
+                Engine::Sqlite(c) => {
+                    let mut st =
+                        c.prepare_cached("SELECT k FROM kv WHERE k > ?1 ORDER BY k LIMIT 1024")?;
+                    let start: Vec<u8> = after.clone().unwrap_or_default();
+                    let rows = st.query_map([start], |r| r.get::<_, Vec<u8>>(0))?;
+                    rows.collect::<Result<_, _>>()?
+                }
+            };
+            if page.is_empty() {
+                return Ok(total);
+            }
+            total += page.len();
+            after = page.last().cloned();
+        }
+    }
+    fn overlay_keys(&self) -> Option<usize> {
+        match self {
+            Engine::Checkpoint(s) => s.overlay_keys().ok(),
+            _ => None,
+        }
+    }
+}
+
+fn prepare(kind: &str, dir: &Path, keys: usize) -> R<()> {
+    let start = Instant::now();
+    if kind == "sqlite" {
+        let mut c = rusqlite::Connection::open(dir.join("kv.sqlite"))?;
+        c.pragma_update(None, "journal_mode", "WAL")?;
+        c.pragma_update(None, "synchronous", "FULL")?;
+        c.execute_batch("CREATE TABLE kv (k BLOB PRIMARY KEY, v BLOB NOT NULL) WITHOUT ROWID")?;
+        for s in (0..keys).step_by(1000) {
+            let tx = c.transaction()?;
+            {
+                let mut st = tx.prepare_cached("INSERT INTO kv (k, v) VALUES (?1, ?2)")?;
+                for n in s..(s + 1000).min(keys) {
+                    st.execute(rusqlite::params![&key(n)[..], base_value(n)])?;
+                }
+            }
+            tx.commit()?;
+        }
+        c.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)")?;
+    } else {
+        let store = Store::open(dir.join("store"))?;
+        for s in (0..keys).step_by(1000) {
+            let ks: Vec<_> = (s..(s + 1000).min(keys)).map(key).collect();
+            let vs: Vec<_> = (s..(s + 1000).min(keys)).map(base_value).collect();
+            let ops: Vec<_> = ks
+                .iter()
+                .zip(&vs)
+                .map(|(k, v)| BatchOperation::Put { key: k, value: v })
+                .collect();
+            store.write_batch(&ops)?;
+        }
+        if kind == "checkpoint" {
+            let digest = store.checkpoint_to(dir.join("initial.checkpoint"))?;
+            drop(store);
+            let cs =
+                CheckpointStore::open(dir.join("store"), dir.join("initial.checkpoint"), &digest)?;
+            cs.rollover_managed(dir.join("managed.checkpoint"))?;
+            cs.enable_automatic_checkpoints()?;
+        }
+    }
+    println!(
+        "phase=prepare engine={kind} keys={keys} seconds={:.2} rss_mib={:.1} peak_mib={:.1}",
+        start.elapsed().as_secs_f64(),
+        rss_mib(),
+        peak_mib()
+    );
+    Ok(())
+}
+
+/// Drops the page cache of every fixture file (Linux), so the next reads
+/// are physically cold even though the engine is already open.
+fn evict(dir: &Path) -> R<()> {
+    #[cfg(target_os = "linux")]
+    for entry in std::fs::read_dir(dir)? {
+        let path = entry?.path();
+        if path.is_dir() {
+            evict(&path)?;
+        } else if path.is_file() {
+            let file = std::fs::File::open(&path)?;
+            rustix::fs::fadvise(&file, 0, None, rustix::fs::Advice::DontNeed)?;
+        }
+    }
+    let _ = dir;
+    Ok(())
+}
+
+/// Passes: first read after a cold open, then the same keys after evicting
+/// the fixture's page cache in process (physically cold), then warm.
+/// Grows an economy store from empty: a Store only creates the empty log and
+/// first checkpoint, then CheckpointStore with a managed selection and
+/// automatic rollover receives every key in 1,000-key atomic batches.
+fn grow(dir: &Path, keys: usize) -> R<()> {
+    {
+        let store = Store::open(dir.join("store"))?;
+        let digest = store.checkpoint_to(dir.join("initial.checkpoint"))?;
+        drop(store);
+        let cs = CheckpointStore::open(dir.join("store"), dir.join("initial.checkpoint"), &digest)?;
+        cs.rollover_managed(dir.join("managed.checkpoint"))?;
+        cs.enable_automatic_checkpoints()?;
+    }
+    let cs = CheckpointStore::open_managed(dir.join("store"))?;
+    let (r0, w0) = io();
+    let start = Instant::now();
+    let mut pauses = Vec::new();
+    let mut rollovers = 0;
+    let mut last = cs.overlay_keys()?;
+    for s in (0..keys).step_by(1000) {
+        let ks: Vec<_> = (s..(s + 1000).min(keys)).map(key).collect();
+        let vs: Vec<_> = (s..(s + 1000).min(keys)).map(base_value).collect();
+        let ops: Vec<_> = ks
+            .iter()
+            .zip(&vs)
+            .map(|(k, v)| BatchOperation::Put { key: k, value: v })
+            .collect();
+        let t = Instant::now();
+        cs.write_batch(&ops)?;
+        pauses.push(t.elapsed().as_nanos() as f64 / 1000.0);
+        let now = cs.overlay_keys()?;
+        if now < last {
+            rollovers += 1;
+        }
+        last = now;
+    }
+    let seconds = start.elapsed().as_secs_f64();
+    let (r1, w1) = io();
+    let app = keys as f64 * (16 + VALUE_BYTES) as f64;
+    println!(
+        "phase=grow engine=checkpoint keys={keys} seconds={seconds:.1} keys_per_s={:.0} batch[{}] rollovers={rollovers} disk_write_mib={:.1} write_amp={:.1} disk_read_mib={:.1} rss_mib={:.1} peak_mib={:.1} {}",
+        keys as f64 / seconds,
+        summary(pauses),
+        (w1 - w0) as f64 / 1048576.0,
+        (w1 - w0) as f64 / app,
+        (r1 - r0) as f64 / 1048576.0,
+        rss_mib(),
+        peak_mib(),
+        Engine::Checkpoint(cs).cache()
+    );
+    Ok(())
+}
+
+fn read(kind: &str, dir: &Path, keys: usize) -> R<()> {
+    let base_rss = rss_mib();
+    let (r0, _) = io();
+    let start = Instant::now();
+    let engine = Engine::open(kind, dir)?;
+    let open_s = start.elapsed().as_secs_f64();
+    let open_rss = rss_mib();
+    let (r_open, _) = io();
+    let mut passes = Vec::new();
+    for pass in ["after_cold_open", "evicted", "warm"] {
+        if pass == "evicted" {
+            evict(dir)?;
+            // Also empty the engine's verified-block cache.
+            if let Engine::Checkpoint(s) = &engine {
+                let limit = s.checkpoint_memory_status()?.block_cache.limit_bytes;
+                s.set_checkpoint_block_cache_limit(0)?;
+                s.set_checkpoint_block_cache_limit(limit)?;
+            }
+        }
+        let (before, _) = io();
+        let mut rng = Rng(0x5eed_0003);
+        let mut d = Vec::with_capacity(READS);
+        for _ in 0..READS {
+            let n = rng.next(keys);
+            let t = Instant::now();
+            let v = engine.get(&key(n))?;
+            d.push(t.elapsed().as_nanos() as f64 / 1000.0);
+            // A key may have been rewritten or deleted by a write phase.
+            if let Some(v) = v {
+                if v.len() != VALUE_BYTES {
+                    return Err("bad value length".into());
+                }
+            }
+        }
+        let (after, _) = io();
+        passes.push(format!(
+            "{pass}[{} disk_read_kib_per_get={:.1} {}]",
+            summary(d),
+            (after - before) as f64 / 1024.0 / READS as f64,
+            engine.cache()
+        ));
+    }
+    println!(
+        "phase=read engine={kind} keys={keys} open_s={open_s:.3} open_disk_read_mib={:.1} rss_before_open_mib={base_rss:.1} rss_after_open_mib={open_rss:.1} rss_after_reads_mib={:.1} peak_mib={:.1} {}",
+        (r_open - r0) as f64 / 1048576.0,
+        rss_mib(),
+        peak_mib(),
+        passes.join(" ")
+    );
+    Ok(())
+}
+
+fn write(kind: &str, dir: &Path, keys: usize, name: &str) -> R<()> {
+    let ops = workload(name, keys);
+    let engine = Engine::open(kind, dir)?;
+    let (r0, w0) = io();
+    let start = Instant::now();
+    let mut d = Vec::with_capacity(ops.len());
+    let mut rollovers = 0;
+    let mut last_overlay = engine.overlay_keys();
+    let mut app_bytes = 0u64;
+    for op in &ops {
+        let t = Instant::now();
+        match *op {
+            Op::Put(n, version) => {
+                engine.put(&key(n), &versioned_value(version))?;
+                app_bytes += (16 + VALUE_BYTES) as u64;
+            }
+            Op::Delete(n) => {
+                engine.delete(&key(n))?;
+                app_bytes += 16;
+            }
+        }
+        d.push(t.elapsed().as_nanos() as f64 / 1000.0);
+        if let (Some(before), Some(now)) = (last_overlay, engine.overlay_keys()) {
+            if now < before {
+                rollovers += 1;
+            }
+            last_overlay = Some(now);
+        }
+    }
+    let seconds = start.elapsed().as_secs_f64();
+    let (r1, w1) = io();
+    println!(
+        "phase={name} engine={kind} keys={keys} ops={} seconds={seconds:.2} ops_per_s={:.0} {} rollovers={rollovers} app_mib={:.2} disk_write_mib={:.1} write_amp={:.1} disk_read_mib={:.1} rss_mib={:.1} peak_mib={:.1} {}",
+        ops.len(),
+        ops.len() as f64 / seconds,
+        summary(d),
+        app_bytes as f64 / 1048576.0,
+        (w1 - w0) as f64 / 1048576.0,
+        (w1 - w0) as f64 / app_bytes as f64,
+        (r1 - r0) as f64 / 1048576.0,
+        rss_mib(),
+        peak_mib(),
+        engine.cache()
+    );
+    Ok(())
+}
+
+fn scan(kind: &str, dir: &Path, keys: usize) -> R<()> {
+    let engine = Engine::open(kind, dir)?;
+    let (r0, _) = io();
+    let start = Instant::now();
+    let total = engine.scan_all()?;
+    let seconds = start.elapsed().as_secs_f64();
+    let (r1, _) = io();
+    println!(
+        "phase=scan engine={kind} keys={keys} scanned={total} seconds={seconds:.2} keys_per_s={:.0} disk_read_mib={:.1} rss_mib={:.1} peak_mib={:.1} {}",
+        total as f64 / seconds,
+        (r1 - r0) as f64 / 1048576.0,
+        rss_mib(),
+        peak_mib(),
+        engine.cache()
+    );
+    Ok(())
+}
+
+fn verify(kind: &str, dir: &Path, keys: usize, after_writes: bool) -> R<()> {
+    let mut model: HashMap<usize, Option<u64>> = HashMap::new();
+    let workloads: &[&str] = if after_writes {
+        &["write-same", "write-distinct"]
+    } else {
+        &[]
+    };
+    for &name in workloads {
+        for op in workload(name, keys) {
+            match op {
+                Op::Put(n, v) => model.insert(n, Some(v)),
+                Op::Delete(n) => model.insert(n, None),
+            };
+        }
+    }
+    let start = Instant::now();
+    let engine = Engine::open(kind, dir)?;
+    let open_s = start.elapsed().as_secs_f64();
+    let open_rss = rss_mib();
+    let (mut present, mut absent) = (0usize, 0usize);
+    for n in 0..keys {
+        let got = engine.get(&key(n))?;
+        let want = match model.get(&n) {
+            Some(Some(v)) => Some(versioned_value(*v)),
+            Some(None) => None,
+            None => Some(base_value(n)),
+        };
+        if got != want {
+            return Err(format!("mismatch at key {n}").into());
+        }
+        if want.is_some() {
+            present += 1;
+        } else {
+            absent += 1;
+        }
+    }
+    println!(
+        "phase=verify engine={kind} keys={keys} open_s={open_s:.3} rss_after_open_mib={open_rss:.1} verify_s={:.1} present={present} deleted={absent} rss_mib={:.1} peak_mib={:.1} result=exact",
+        start.elapsed().as_secs_f64(),
+        rss_mib(),
+        peak_mib()
+    );
+    Ok(())
+}
+
+fn main() -> R<()> {
+    let a: Vec<String> = std::env::args().collect();
+    if a.len() != 5 {
+        return Err(
+            "usage: economy_index_bench <store|checkpoint|sqlite> <dir> <keys> <phase>".into(),
+        );
+    }
+    let (kind, dir, keys) = (a[1].as_str(), Path::new(&a[2]), a[3].parse::<usize>()?);
+    if keys < HOT_KEYS * 10 {
+        return Err("too few keys".into());
+    }
+    match a[4].as_str() {
+        "prepare" => prepare(kind, dir, keys),
+        "grow" if kind == "checkpoint" => grow(dir, keys),
+        "read" => read(kind, dir, keys),
+        name @ ("write-same" | "write-distinct") => write(kind, dir, keys, name),
+        "verify" => verify(kind, dir, keys, true),
+        "verify-grown" => verify(kind, dir, keys, false),
+        "scan" => scan(kind, dir, keys),
+        _ => Err("unknown phase".into()),
+    }
+}
