@@ -1151,3 +1151,55 @@ fn cleanup_keeps_old_bases_while_a_snapshot_is_active() {
     assert_eq!(base_files(&path).len(), 1);
     assert_eq!(store.get(b"c000001").unwrap().unwrap(), b"c000001");
 }
+
+/// Appends continue while the new base is written and verified outside the
+/// writer gate; the log and witness advance meanwhile, and the witness is
+/// checked only when publishing under the gate.
+#[test]
+fn a_fold_tolerates_appends_while_it_builds_the_new_base() {
+    let root = tempfile::tempdir().unwrap();
+    let path = managed(root.path(), 100);
+    let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+    three_runs(&store);
+    let stop = std::sync::atomic::AtomicBool::new(false);
+    let (outcome, written) = std::thread::scope(|scope| {
+        let mut writer = None;
+        let outcome = store.fold_into_base_with(
+            MaintenanceBarriers {
+                after_capture: &mut || {
+                    writer = Some(scope.spawn(|| {
+                        let mut n = 0u32;
+                        while !stop.load(std::sync::atomic::Ordering::Acquire) || n < 50 {
+                            store.put(format!("w{n:06}").as_bytes(), b"v").unwrap();
+                            n += 1;
+                        }
+                        n
+                    }));
+                    Ok(())
+                },
+                before_publish: &mut || {
+                    stop.store(true, std::sync::atomic::Ordering::Release);
+                    Ok(())
+                },
+            },
+            no_hooks(),
+        );
+        (outcome, writer.unwrap().join().unwrap())
+    });
+    assert!(matches!(
+        outcome.unwrap(),
+        MaintenanceOutcome::Folded { runs: 3, .. }
+    ));
+    for n in 0..written {
+        assert_eq!(
+            store.get(format!("w{n:06}").as_bytes()).unwrap().unwrap(),
+            b"v"
+        );
+    }
+    let before = model_of(&store);
+    drop(store);
+    assert_eq!(
+        model_of(&CheckpointStore::open_managed_with_deltas(&path).unwrap()),
+        before
+    );
+}

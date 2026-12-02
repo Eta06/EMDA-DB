@@ -1293,6 +1293,9 @@ impl CheckpointStore {
         let (Some(chain), true, true) = (chain, prefix, unchanged) else {
             return Ok(MaintenanceOutcome::Stale);
         };
+        // The base covers a log prefix; check the witness now that writers
+        // are excluded.
+        self.log.verify_witness()?;
         let rest: Vec<DeltaRef> = chain.runs[captured.len()..].to_vec();
         let next_chain = (!rest.is_empty()).then_some(DeltaChain {
             log_id: chain.log_id,

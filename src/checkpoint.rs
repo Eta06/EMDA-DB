@@ -348,7 +348,8 @@ fn create_streaming_in_directory(
     limits.validate()?;
     if let Some(tail) = &options.pending_tail {
         log.verify_witness_at(tail.witness_boundary)?;
-    } else {
+    } else if !options.verified_log.prefix_of_longer_log {
+        // A prefix of a longer log is checked by its caller under the gate.
         log.verify_witness()?;
     }
     let mut checkpoint_bytes = HEADER_BYTES + DIGEST_BYTES;
@@ -465,7 +466,11 @@ fn create_streaming_in_directory(
         #[cfg(test)]
         crate::test_support::pause_bounded_rebuild("tail-adopted")?;
     }
-    log.verify_witness()?;
+    // A prefix of a longer log is checked against the witness by its
+    // caller while writers are excluded; the log may grow meanwhile.
+    if !prefix_of_longer_log {
+        log.verify_witness()?;
+    }
     before_publish()?;
     staging.publish(destination)?;
     sync_parent(parent).map_err(|error| {
