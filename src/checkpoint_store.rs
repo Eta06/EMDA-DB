@@ -27,6 +27,8 @@ pub(crate) mod disk_budget;
 pub use disk_budget::{DiskBudgetPending, DiskBudgetStatus};
 mod commit;
 pub(crate) mod delta;
+#[allow(dead_code)] // Codec and merge first; wired into the store next.
+mod delta_blocks;
 mod delta_store;
 use commit::Mutation;
 mod compact_exchange;
