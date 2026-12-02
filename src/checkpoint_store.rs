@@ -26,6 +26,8 @@ pub(crate) mod automatic;
 pub(crate) mod disk_budget;
 pub use disk_budget::{DiskBudgetPending, DiskBudgetStatus};
 mod commit;
+#[allow(dead_code)] // Experimental; wired into rollover in the next step.
+mod delta;
 use commit::Mutation;
 mod compact_exchange;
 mod online;
