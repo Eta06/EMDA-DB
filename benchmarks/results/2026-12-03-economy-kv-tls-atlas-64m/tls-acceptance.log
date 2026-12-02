@@ -1,0 +1,124 @@
+python=3.15.0rc2 OpenSSL 3.5.8 25 Aug 2026 kernel=6.12.118+deb13-amd64 date=2026-12-02T22:37:46+01:00
+=== clients=8
+{
+ "label": "economy KV prototype acceptance (not SQL/Harbor)",
+ "clients": 8,
+ "keys": 300000,
+ "quota": 268435456,
+ "binary_sha256": "1ba6ec99bafc9d11f92bd8d6f0e793ae7e4e52540ad35c9f7b641597d49b6d67",
+ "grow": {
+  "seconds": 282.88,
+  "ops_per_s": 1061,
+  "p50_ms": 7.268746,
+  "p99_ms": 12.29704,
+  "max_ms": 52.665809,
+  "errors": {}
+ },
+ "churn": {
+  "seconds": 285.4,
+  "ops_per_s": 1051,
+  "p50_ms": 7.320925,
+  "p99_ms": 12.122155,
+  "max_ms": 45.8511,
+  "errors": {}
+ },
+ "sql_refused": "ServerError:invalid_operation",
+ "usage": {
+  "limit_bytes": 268435456,
+  "used_bytes": 71120005
+ },
+ "cgroup_before_stop": {
+  "max_bytes": "67108864",
+  "swap_max": "0",
+  "peak_mib": 64.0,
+  "anon_mib": 20.72265625,
+  "file_mib": 36.22265625,
+  "oom": 0,
+  "oom_kill": 0,
+  "max_events": 132
+ },
+ "stop_exit": 0,
+ "verify": {
+  "seconds": 43.4,
+  "ops_per_s": 6912,
+  "p50_ms": 1.018778,
+  "p99_ms": 3.204905,
+  "max_ms": 7.623609,
+  "errors": {},
+  "mismatches": 0
+ },
+ "cgroup_after_verify": {
+  "max_bytes": "67108864",
+  "swap_max": "0",
+  "peak_mib": 41.23046875,
+  "anon_mib": 4.515625,
+  "file_mib": 31.6171875,
+  "oom": 0,
+  "oom_kill": 0,
+  "max_events": 0
+ },
+ "stop_exit_after_verify": 0
+}
+exit=0
+=== clients=16
+{
+ "label": "economy KV prototype acceptance (not SQL/Harbor)",
+ "clients": 16,
+ "keys": 300000,
+ "quota": 268435456,
+ "binary_sha256": "1ba6ec99bafc9d11f92bd8d6f0e793ae7e4e52540ad35c9f7b641597d49b6d67",
+ "grow": {
+  "seconds": 303.53,
+  "ops_per_s": 988,
+  "p50_ms": 15.610165,
+  "p99_ms": 25.443395,
+  "max_ms": 60.753991,
+  "errors": {}
+ },
+ "churn": {
+  "seconds": 315.07,
+  "ops_per_s": 952,
+  "p50_ms": 16.31309,
+  "p99_ms": 26.323637,
+  "max_ms": 61.562146,
+  "errors": {}
+ },
+ "sql_refused": "ServerError:invalid_operation",
+ "usage": {
+  "limit_bytes": 268435456,
+  "used_bytes": 71120010
+ },
+ "cgroup_before_stop": {
+  "max_bytes": "67108864",
+  "swap_max": "0",
+  "peak_mib": 64.0,
+  "anon_mib": 22.39453125,
+  "file_mib": 35.71875,
+  "oom": 0,
+  "oom_kill": 0,
+  "max_events": 134
+ },
+ "stop_exit": 0,
+ "verify": {
+  "seconds": 45.84,
+  "ops_per_s": 6544,
+  "p50_ms": 2.105524,
+  "p99_ms": 7.418548,
+  "max_ms": 31.556146,
+  "errors": {},
+  "mismatches": 0
+ },
+ "cgroup_after_verify": {
+  "max_bytes": "67108864",
+  "swap_max": "0",
+  "peak_mib": 41.6953125,
+  "anon_mib": 5.0234375,
+  "file_mib": 32.1171875,
+  "oom": 0,
+  "oom_kill": 0,
+  "max_events": 0
+ },
+ "stop_exit_after_verify": 0
+}
+exit=0
+alldone

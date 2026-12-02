@@ -162,6 +162,7 @@ def main():
                     "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost,IP:127.0.0.1",
                     "-keyout", root / "key.pem", "-out", root / "cert.pem"],
                    check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    private_dir(root / "projects")
     project = private_dir(root / "projects" / "bench")
     private_dir(project / "data")
     private_dir(project / "sql")
