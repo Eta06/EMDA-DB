@@ -19,6 +19,7 @@ from pathlib import Path
 import secrets
 import subprocess
 import sys
+import threading
 import time
 
 IMAGE = "debian:bookworm-slim"
@@ -55,11 +56,41 @@ def cgroup_snapshot(container_id):
     }
 
 
-def start_server(root, name):
+SLOW_MS = 50
+
+
+class AnonSampler:
+    """Samples the container's anonymous memory every 20 ms (high-water)."""
+
+    def __init__(self, container_id):
+        self.path = cgroup_dir(container_id) / "memory.stat"
+        self.peak = 0
+        self.stop = threading.Event()
+        self.thread = threading.Thread(target=self.run, daemon=True)
+        self.thread.start()
+
+    def run(self):
+        while not self.stop.is_set():
+            try:
+                for line in self.path.read_text().splitlines():
+                    if line.startswith("anon "):
+                        self.peak = max(self.peak, int(line.split()[1]))
+                        break
+            except OSError:
+                return
+            self.stop.wait(0.02)
+
+    def finish(self):
+        self.stop.set()
+        self.thread.join()
+        return round(self.peak / 2**20, 1)
+
+
+def start_server(root, name, env=()):
     container = docker(
         "run", "-d", "--name", name, "--memory=64m", "--memory-swap=64m", "--cpus=2",
-        "--network", "host", "-v", f"{root}:{root}", IMAGE, str(root / "emda-server"),
-        str(root / "server.json"),
+        "--network", "host", *[arg for item in env for arg in ("-e", item)],
+        "-v", f"{root}:{root}", IMAGE, str(root / "emda-server"), str(root / "server.json"),
     )
     deadline = time.monotonic() + 60
     while time.monotonic() < deadline:
@@ -84,7 +115,32 @@ def stop_server(container, kill=False):
     docker("rm", container)
     stats = [json.loads(line.split(" ", 1)[1]) for line in logs.splitlines()
              if line.startswith("ECONOMY_STATS ")]
+    timeline = []
+    for line in logs.splitlines():
+        if line.startswith("DELTA_TIMELINE "):
+            fields = line.split()
+            event = {"kind": fields[1]}
+            for field in fields[2:]:
+                key, _, val = field.partition("=")
+                event[key] = int(val) if val.isdigit() else val
+            timeline.append(event)
+    TIMELINES.append(timeline)
     return int(code), stats or {"no_stats_log_tail": logs.splitlines()[-5:]}
+
+
+TIMELINES = []
+
+
+def correlate(slow, timeline):
+    """Server events overlapping each slow request (by wall-clock ms)."""
+    out = []
+    for request in slow:
+        begin, end = request["end_unix_ms"] - request["ms"], request["end_unix_ms"]
+        near = [e for e in timeline
+                if e.get("end_unix_ms", 0) - e.get("ms", 0) <= end + 5
+                and e.get("end_unix_ms", 0) >= begin - 5]
+        out.append({**request, "server_events": near[:6]})
+    return out
 
 
 def value(i, round_):
@@ -101,7 +157,7 @@ def percentile(samples, q):
 
 
 def drive(make_client, worker, keys_per_client, action):
-    latencies, errors = [], {}
+    latencies, errors, slow = [], {}, []
     client = make_client()
     session, used = None, 0
     try:
@@ -118,23 +174,30 @@ def drive(make_client, worker, keys_per_client, action):
                 errors[name] = errors.get(name, 0) + 1
                 session.close()
                 session = None
-            latencies.append(time.perf_counter_ns() - start)
+            elapsed = time.perf_counter_ns() - start
+            latencies.append(elapsed)
+            if elapsed >= SLOW_MS * 1_000_000:
+                slow.append({"end_unix_ms": time.time_ns() // 1_000_000,
+                             "ms": round(elapsed / 1e6, 1)})
             used += 1
     finally:
         if session is not None:
             session.close()
-    return latencies, errors
+    return latencies, errors, slow
 
 
-def phase(make_client, clients, keys_per_client, action):
+def phase(make_client, clients, keys_per_client, action, container):
+    sampler = AnonSampler(container)
     begin = time.monotonic()
     with ThreadPoolExecutor(clients) as pool:
         results = list(pool.map(lambda w: drive(make_client, w, keys_per_client, action),
                                 range(clients)))
     seconds = time.monotonic() - begin
+    anon_peak = sampler.finish()
     latencies = [sample for result in results for sample in result[0]]
+    slow = sorted((s for result in results for s in result[2]), key=lambda s: -s["ms"])
     errors = {}
-    for _, result_errors in results:
+    for _, result_errors, _ in results:
         for name, count in result_errors.items():
             errors[name] = errors.get(name, 0) + count
     return {
@@ -144,6 +207,9 @@ def phase(make_client, clients, keys_per_client, action):
         "p99_ms": percentile(latencies, .99),
         "max_ms": percentile(latencies, 1.0),
         "errors": errors,
+        "anon_peak_mib": anon_peak,
+        "slow_requests": len(slow),
+        "slowest": slow[:10],
     }
 
 
@@ -156,6 +222,8 @@ def main():
     parser.add_argument("--keys", type=int, default=200_000)
     parser.add_argument("--quota", type=int, default=512 << 20)
     parser.add_argument("--group-commit", action="store_true")
+    parser.add_argument("--server-env", action="append", default=[],
+                        help="KEY=VALUE passed to the server container")
     args = parser.parse_args()
     sys.path.insert(0, str(args.sdk))
     from emda_db import Client
@@ -190,17 +258,18 @@ def main():
                                        "token_sha256": hashlib.sha256(bytes.fromhex(token)).hexdigest()}]}],
     }))
     report = {"label": "economy KV prototype acceptance (not SQL/Harbor)",
-              "clients": clients, "group_commit": args.group_commit, "keys": keys_per_client * clients, "quota": args.quota,
+              "clients": clients, "group_commit": args.group_commit,
+              "server_env": args.server_env, "keys": keys_per_client * clients, "quota": args.quota,
               "binary_sha256": hashlib.sha256(args.binary.read_bytes()).hexdigest()}
 
-    container, port = start_server(root, "emda-economy-tls-" + secrets.token_hex(4))
+    container, port = start_server(root, "emda-economy-tls-" + secrets.token_hex(4), args.server_env)
 
     def make_client():
         return Client(host="127.0.0.1", port=port, server_name="localhost", project="bench",
                       credential="owner", token=token, ca_file=str(root / "cert.pem"), timeout=15)
 
     report["grow"] = phase(make_client, clients, keys_per_client,
-                           lambda s, i: s.kv_put(f"{i:010x}", value(i, 0)))
+                           lambda s, i: s.kv_put(f"{i:010x}", value(i, 0)), container)
 
     def churn(s, i):
         if deleted(i, 1):
@@ -208,7 +277,7 @@ def main():
         else:
             s.kv_put(f"{i:010x}", value(i, 1))
 
-    report["churn"] = phase(make_client, clients, keys_per_client, churn)
+    report["churn"] = phase(make_client, clients, keys_per_client, churn, container)
     # Not part of the timed phases: SQL is refused for economy data.
     try:
         make_client().sql("SELECT 1")
@@ -218,8 +287,11 @@ def main():
     report["usage"] = make_client().project_usage().get("economy_data")
     report["cgroup_before_stop"] = cgroup_snapshot(container)
     report["stop_exit"], report["stats_before_stop"] = stop_server(container)
+    for name in ("grow", "churn"):
+        report[name]["slowest"] = correlate(report[name]["slowest"], TIMELINES[-1])
+    report["timeline_events"] = len(TIMELINES[-1])
 
-    container, port = start_server(root, "emda-economy-tls-" + secrets.token_hex(4))
+    container, port = start_server(root, "emda-economy-tls-" + secrets.token_hex(4), args.server_env)
     mismatches = []
 
     def verify(s, i):
@@ -228,7 +300,7 @@ def main():
         if actual != expected:
             mismatches.append(i)
 
-    report["verify"] = phase(make_client, clients, keys_per_client, verify)
+    report["verify"] = phase(make_client, clients, keys_per_client, verify, container)
     report["verify"]["mismatches"] = len(mismatches)
     report["cgroup_after_verify"] = cgroup_snapshot(container)
     report["stop_exit_after_verify"], report["stats_after_verify"] = stop_server(container)

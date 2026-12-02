@@ -49,6 +49,20 @@ struct CapacityState {
     rejections: u64,
 }
 
+/// Experimental `EMDA_PROBE_DELTA_TIMELINE=1`: maintenance steps and slow
+/// group commits are written to standard error with wall-clock times, to
+/// relate client latency to store events. Diagnostic only.
+pub(crate) fn timeline() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("EMDA_PROBE_DELTA_TIMELINE").is_some_and(|v| v == "1"))
+}
+
+pub(crate) fn unix_ms() -> u128 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_millis())
+}
+
 /// Shared between a store, its writers and its maintenance worker.
 #[derive(Default)]
 pub(crate) struct Capacity {
@@ -269,6 +283,14 @@ fn worker_loop(store: Arc<CheckpointStore>, status: Arc<Mutex<DeltaWorkerStatus>
             let started = Instant::now();
             let outcome = store.run_delta_maintenance();
             let elapsed = started.elapsed();
+            if timeline() && !matches!(outcome, Ok(MaintenanceOutcome::Idle)) {
+                eprintln!(
+                    "DELTA_TIMELINE step end_unix_ms={} ms={} outcome={:?}",
+                    unix_ms(),
+                    elapsed.as_millis(),
+                    outcome.as_ref().map_err(|e| e.kind())
+                );
+            }
             let after = thread_usage();
             let mut current = status.lock().unwrap_or_else(|p| p.into_inner());
             current.steps += 1;

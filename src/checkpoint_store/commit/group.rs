@@ -29,11 +29,24 @@ const MAX_GROUP_RECORDS: usize = 64;
 /// keys and values, plus one encoded group, are held for them.
 const MAX_QUEUED_RECORDS: usize = 1024;
 const MAX_QUEUED_BYTES: usize = 4 << 20;
+
+/// Experimental `EMDA_PROBE_GROUP_QUEUE_BYTES` (64 KiB to 4 MiB) lowers the
+/// queued byte budget.
+fn queued_bytes_limit() -> usize {
+    static LIMIT: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *LIMIT.get_or_init(|| {
+        std::env::var("EMDA_PROBE_GROUP_QUEUE_BYTES")
+            .ok()
+            .and_then(|value| value.parse().ok())
+            .filter(|bytes| (64 << 10..=MAX_QUEUED_BYTES).contains(bytes))
+            .unwrap_or(MAX_QUEUED_BYTES)
+    })
+}
 const RECHECK: Duration = Duration::from_millis(10);
 
 type Outcome = Result<(), crate::MutationFailure>;
 
-struct Request {
+pub(crate) struct Request {
     operation: Operation,
     key: Vec<u8>,
     value: Vec<u8>,
@@ -59,12 +72,12 @@ impl Request {
 }
 
 #[derive(Default)]
-struct Queue {
-    entries: VecDeque<Arc<Request>>,
+pub(crate) struct Queue {
+    pub(crate) entries: VecDeque<Arc<Request>>,
     // Queued and led records, released when their leadership ends.
-    records: usize,
-    bytes: usize,
-    leader: bool,
+    pub(crate) records: usize,
+    pub(crate) bytes: usize,
+    pub(crate) leader: bool,
 }
 
 /// Counters for the experimental group commit.
@@ -89,7 +102,7 @@ pub struct DeltaGroupCommitStatus {
 }
 
 #[cfg(test)]
-type AppendHook = Box<dyn Fn(usize) -> io::Result<()> + Send + Sync>;
+pub(crate) type AppendHook = Box<dyn Fn(usize) -> io::Result<()> + Send + Sync>;
 
 #[derive(Default)]
 pub(crate) struct Group {
@@ -98,11 +111,11 @@ pub(crate) struct Group {
     changed: Condvar,
     status: Mutex<DeltaGroupCommitStatus>,
     #[cfg(test)]
-    pub(super) before_append: Mutex<Option<AppendHook>>,
+    pub(crate) before_append: Mutex<Option<AppendHook>>,
 }
 
 impl Group {
-    fn lock(&self) -> MutexGuard<'_, Queue> {
+    pub(crate) fn lock(&self) -> MutexGuard<'_, Queue> {
         self.queue.lock().unwrap_or_else(|p| p.into_inner())
     }
 
@@ -188,12 +201,13 @@ impl CheckpointStore {
     ) -> Option<Outcome> {
         let group = &self.delta_capacity.group;
         let length = HEADER_SIZE + key.len() + value.len() + CHECKSUM_SIZE;
-        if !self.delta_mode || !group.enabled.load(Ordering::Acquire) || length > MAX_QUEUED_BYTES {
+        let max_bytes = queued_bytes_limit();
+        if !self.delta_mode || !group.enabled.load(Ordering::Acquire) || length > max_bytes {
             return None;
         }
         let mut queue = group.lock();
         let mut waited = false;
-        while queue.records >= MAX_QUEUED_RECORDS || queue.bytes + length > MAX_QUEUED_BYTES {
+        while queue.records >= MAX_QUEUED_RECORDS || queue.bytes + length > max_bytes {
             if !waited {
                 waited = true;
                 group.count(|s| s.queue_waits += 1);
@@ -252,8 +266,24 @@ impl CheckpointStore {
             requests: pending.iter().cloned().collect(),
         };
         while !pending.is_empty() {
+            let started = Instant::now();
+            let before = pending.len();
             match self.write() {
-                Ok(state) => self.commit_group(state, &mut pending),
+                Ok(state) => {
+                    let gate = started.elapsed();
+                    self.commit_group(state, &mut pending);
+                    let total = started.elapsed();
+                    if super::super::delta_worker::timeline() && total >= Duration::from_millis(20)
+                    {
+                        eprintln!(
+                            "DELTA_TIMELINE group end_unix_ms={} ms={} gate_ms={} completed={}",
+                            super::super::delta_worker::unix_ms(),
+                            total.as_millis(),
+                            gate.as_millis(),
+                            before - pending.len()
+                        );
+                    }
+                }
                 Err(error) => {
                     for request in pending.drain(..) {
                         request.finish(Err(crate::MutationFailure::Rejected(copy(&error))));
