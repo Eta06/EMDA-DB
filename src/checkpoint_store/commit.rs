@@ -130,8 +130,7 @@ impl CheckpointStore {
         let length = HEADER_SIZE + key.len() + value_len + CHECKSUM_SIZE;
         let next_log = state
             .view
-            .base
-            .log_boundary()
+            .suffix_start()
             .checked_add(state.view.tail_bytes)
             .and_then(|size| size.checked_add(length as u64))
             .ok_or_else(|| io::Error::other("log length overflow"))?;
@@ -143,7 +142,7 @@ impl CheckpointStore {
         // nothing charged. A rollover's reservation carries the growth.
         let mut reservation = None;
         let operations = mutation.operations();
-        let can_rollover = state.automatic
+        let can_rollover = (state.automatic || self.delta_mode)
             && state.view.tail_bytes > 0
             && length as u64 <= self.max_tail_bytes
             && self.max_tail_operations.is_none_or(|max| operations <= max);
@@ -165,6 +164,15 @@ impl CheckpointStore {
         });
         let (next_tail, next_operations, new_key_bytes) = match admitted {
             Ok(value) => value,
+            Err(_) if can_rollover && self.delta_mode && self.fits_empty_suffix_keys(keys) => {
+                // Experimental: publish the overlay as a delta run.
+                self.publish_delta_locked(&mut state)?;
+                (
+                    length as u64,
+                    operations,
+                    self.admit_suffix_keys(&state, keys)?,
+                )
+            }
             Err(_) if can_rollover && self.fits_empty_suffix_keys(keys) => {
                 let rolled;
                 (rolled, reservation) = self

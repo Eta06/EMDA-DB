@@ -90,7 +90,7 @@ pub(crate) struct PendingTail<'a> {
     pub(crate) adoption_tracker: Option<&'a crate::publication_outcome::TailAdoptionTracker>,
 }
 
-fn hash_log_prefix(log: &Log, length: u64) -> io::Result<Sha256> {
+pub(crate) fn hash_log_prefix(log: &Log, length: u64) -> io::Result<Sha256> {
     if length > log.len()? {
         return Err(record::invalid_data("checkpoint prefix exceeds log"));
     }

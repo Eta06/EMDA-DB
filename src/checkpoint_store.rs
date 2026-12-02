@@ -27,6 +27,7 @@ pub(crate) mod disk_budget;
 pub use disk_budget::{DiskBudgetPending, DiskBudgetStatus};
 mod commit;
 pub(crate) mod delta;
+mod delta_store;
 use commit::Mutation;
 mod compact_exchange;
 mod online;
@@ -64,6 +65,8 @@ struct State {
     automatic: bool,
     automatic_checkpoint: Option<Box<AutomaticCheckpointState>>,
     protect_pinned_automatic_slots: bool,
+    /// Experimental delta mode: the log prefix hash at the overlay's start.
+    prefix_hash: Option<Box<delta_store::PrefixHash>>,
 }
 
 #[derive(Default)]
@@ -104,6 +107,7 @@ impl std::ops::DerefMut for StateWrite<'_> {
 enum OpenSource<'a> {
     Explicit(&'a Path, &'a [u8; 32]),
     Managed,
+    ManagedWithDeltas,
 }
 
 /// Per-open logical admission limits for a writable checkpoint-backed store.
@@ -259,6 +263,8 @@ pub struct CheckpointStore {
     // its prefix, until `verify_covered_prefix` succeeds.
     // Boxed to keep the store small while nothing is deferred.
     unverified_prefix: Mutex<Option<Box<CoveredPrefix>>>,
+    /// Experimental: opened with delta runs; rollovers publish runs.
+    delta_mode: bool,
     // Must remain the last field: its release marks every descriptor closed.
     generation_token: Arc<disk_budget::GenerationToken>,
 }
@@ -750,7 +756,12 @@ impl CheckpointStore {
         lock_result?;
         let lock = crate::store_lock::StoreLock::acquired(lock);
         lock.verify_identity(&path)?;
-        let selection = selection::load(&path)?;
+        let delta_mode = matches!(source, OpenSource::ManagedWithDeltas);
+        let selection = if delta_mode {
+            selection::load_with_deltas(&path)?
+        } else {
+            selection::load(&path)?
+        };
         let (checkpoint, digest, selection) = match source {
             OpenSource::Explicit(checkpoint, digest) => {
                 if selection.is_some() {
@@ -761,7 +772,7 @@ impl CheckpointStore {
                 }
                 (checkpoint.to_path_buf(), *digest, None)
             }
-            OpenSource::Managed => {
+            OpenSource::Managed | OpenSource::ManagedWithDeltas => {
                 let selection = selection.ok_or_else(|| {
                     io::Error::new(
                         io::ErrorKind::NotFound,
@@ -783,6 +794,11 @@ impl CheckpointStore {
                 ));
             }
         }
+        let chain = selection
+            .as_ref()
+            .and_then(|selected| selected.deltas.clone());
+        let delta_run_bytes =
+            crate::checkpoint_store::delta::max_file_bytes(max_tail_keys, max_tail_key_bytes);
         let prepared = CheckpointView::prepare_locked(
             &path,
             &checkpoint,
@@ -791,7 +807,13 @@ impl CheckpointStore {
             checkpoint_view,
             (max_log_bytes, None),
             crate::checkpoint_view::TailAdmission::Writable {
-                max_tail_bytes,
+                // With delta runs, the overlay's own suffix limit is
+                // enforced by the replay from the newest run below.
+                max_tail_bytes: if chain.is_some() {
+                    u64::MAX
+                } else {
+                    max_tail_bytes
+                },
                 recovery_scan: crate::checkpoint::RecoveryScanLimits {
                     log_bytes: recovery.max_log_scan_bytes,
                     total_bytes: max_total_scan_bytes,
@@ -803,8 +825,16 @@ impl CheckpointStore {
         let (_, range, boundary) = prepared.suffix();
         let length = range.end;
         let max_tail_operations = recovery.max_tail_operations;
-        let suffix = RecoveredCheckpointView::replay_prepared(
+        let suffix_start = match &chain {
+            Some(chain) => {
+                delta_store::admit_chain(chain, range.start, delta_run_bytes)?;
+                chain.runs.last().expect("non-empty delta chain").boundary
+            }
+            None => range.start,
+        };
+        let suffix = RecoveredCheckpointView::replay_prepared_from(
             &prepared,
+            suffix_start,
             max_tail_bytes,
             max_tail_keys,
             max_tail_key_bytes,
@@ -866,6 +896,14 @@ impl CheckpointStore {
             Ok(config)
         };
         let mut unverified_prefix = None;
+        let mut delta_runs = Vec::new();
+        let mut prefix_hash = None;
+        if chain.is_some() && (suffix.adoption_digest.is_some() || defer_prefix) {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "delta runs cannot yet be opened with tail adoption or a deferred prefix",
+            ));
+        }
         let (base, log, automatic_config) = if let Some(suffix_digest) = suffix.adoption_digest {
             let log = open_writer(&path, boundary, length)?;
             let base = prepared.verify_for_adoption(&log, &suffix_digest)?;
@@ -890,7 +928,22 @@ impl CheckpointStore {
                 unverified_prefix = Some(prepared.covered_prefix());
                 prepared.defer_prefix()?
             } else {
-                prepared.verify()?.0
+                let (base, mut hasher) = prepared.verify()?;
+                if let Some(chain) = &chain {
+                    delta_runs = delta_store::verify_chain(
+                        &base.log,
+                        chain,
+                        boundary,
+                        &mut hasher,
+                        delta_run_bytes,
+                    )?;
+                    prefix_hash = Some(Box::new(delta_store::PrefixHash {
+                        log_id: base.log.id(),
+                        boundary: suffix_start,
+                        hasher,
+                    }));
+                }
+                base
             };
             let log = open_writer(&path, boundary, length)?;
             log.require_same_checkpoint_log(&base.log)?;
@@ -900,6 +953,7 @@ impl CheckpointStore {
         };
         let (automatic_config, disk_budget) = automatic_config;
         let mut view = suffix.attach(base);
+        view.deltas = Arc::new(delta_runs);
         let default_cache = default_block_cache_limit(checkpoint_view);
         view.base.set_block_cache_limit(default_cache)?;
         let automatic = automatic_config.unwrap_or(false);
@@ -934,6 +988,7 @@ impl CheckpointStore {
                 automatic,
                 automatic_checkpoint,
                 protect_pinned_automatic_slots: false,
+                prefix_hash,
             }),
             writers: ControlledRwLock::new(()),
             append_failed: AtomicBool::new(false),
@@ -956,6 +1011,7 @@ impl CheckpointStore {
             block_cache_limit: AtomicUsize::new(default_cache),
             unverified_prefix: Mutex::new(unverified_prefix.map(Box::new)),
             generation_token: disk_budget::generation_token(),
+            delta_mode,
         })
     }
 
@@ -1625,6 +1681,7 @@ impl CheckpointStore {
     // it; views of the old checkpoint that snapshots still hold read it
     // without a cache, so at most one checkpoint holds cached blocks.
     fn install_view(&self, state: &mut State, view: RecoveredCheckpointView) -> io::Result<()> {
+        state.prefix_hash = None;
         view.base
             .set_block_cache_limit(self.block_cache_limit.load(Ordering::Acquire))?;
         let previous = std::mem::replace(&mut state.view, view);
@@ -1810,6 +1867,12 @@ impl CheckpointStore {
         }
         if check_witness {
             self.log.verify_witness()?;
+        }
+        if !view.deltas.is_empty() {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "full checkpoint verification does not support delta runs yet",
+            ));
         }
         if boundary.checked_sub(view.base.log_boundary()) != Some(view.tail_bytes) {
             return Err(record::invalid_data("checkpoint suffix length changed"));

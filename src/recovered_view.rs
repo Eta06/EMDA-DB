@@ -321,6 +321,33 @@ impl RecoveredCheckpointView {
         )
     }
 
+    /// Replays the prepared suffix from `start`, the newest delta boundary
+    /// or the base boundary, to the end of the admitted log.
+    pub(crate) fn replay_prepared_from(
+        prepared: &PreparedCheckpoint,
+        start: u64,
+        max_tail_bytes: u64,
+        max_tail_keys: usize,
+        max_tail_key_bytes: usize,
+        max_tail_operations: Option<u64>,
+    ) -> io::Result<ReplayedSuffix> {
+        let (log, range, boundary) = prepared.suffix();
+        if start < range.start || start > range.end || start > boundary.max(range.start) {
+            return Err(record::invalid_data(
+                "suffix start is outside the admitted log",
+            ));
+        }
+        Self::replay_suffix(
+            log,
+            start..range.end,
+            boundary,
+            max_tail_bytes,
+            max_tail_keys,
+            max_tail_key_bytes,
+            max_tail_operations,
+        )
+    }
+
     fn replay_suffix(
         log: &Log,
         range: std::ops::Range<u64>,

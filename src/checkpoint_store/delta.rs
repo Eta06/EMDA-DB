@@ -15,7 +15,6 @@
 //!
 //! This prototype loads a verified run into memory, like the overlay it
 //! replaces; a product version would read verified blocks on demand.
-#![allow(dead_code)] // Wired into rollover and open in the next prototype step.
 use crate::log::ValueLocation;
 use crate::record;
 use sha2::{Digest, Sha256};

@@ -1,0 +1,2 @@
+v0.4.1 (26bc919d) CheckpointStore::open_managed on a store with a V2 delta manifest (created by economy-profile):
+v0.4.1 open_managed refused: kind=InvalidData message=invalid checkpoint selection
