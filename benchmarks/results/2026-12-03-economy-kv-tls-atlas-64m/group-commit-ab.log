@@ -1,0 +1,608 @@
+python=3.15.0rc2 OpenSSL 3.5.8 25 Aug 2026 kernel=6.12.118+deb13-amd64 date=2026-12-02T23:16:51+01:00 binary=71a7ab17e097c4f3
+=== clients=1 group_commit=off
+{
+ "label": "economy KV prototype acceptance (not SQL/Harbor)",
+ "clients": 1,
+ "group_commit": false,
+ "keys": 300000,
+ "quota": 268435456,
+ "binary_sha256": "71a7ab17e097c4f3ffb637c052ea2c5d6f6da33e4f96fc4c1882ae79111329f7",
+ "grow": {
+  "seconds": 321.76,
+  "ops_per_s": 932,
+  "p50_ms": 1.017575,
+  "p99_ms": 1.971941,
+  "max_ms": 38.148175,
+  "errors": {}
+ },
+ "churn": {
+  "seconds": 320.63,
+  "ops_per_s": 936,
+  "p50_ms": 1.020149,
+  "p99_ms": 1.936603,
+  "max_ms": 34.10866,
+  "errors": {}
+ },
+ "sql_refused": "ServerError:invalid_operation",
+ "usage": {
+  "limit_bytes": 268435456,
+  "used_bytes": 71119985
+ },
+ "cgroup_before_stop": {
+  "max_bytes": "67108864",
+  "swap_max": "0",
+  "peak_mib": 64.0,
+  "anon_mib": 9.23828125,
+  "file_mib": 49.09375,
+  "oom": 0,
+  "oom_kill": 0,
+  "max_events": 75
+ },
+ "stop_exit": 0,
+ "stats_before_stop": [
+  {
+   "group_commit": false,
+   "group_syncs": 0,
+   "grouped_records": 0,
+   "largest_group": 0,
+   "single_commits": 0,
+   "refused": 0,
+   "queue_waits": 0,
+   "queue_rejections": 0,
+   "failed_groups": 0,
+   "capacity_waits": 0,
+   "capacity_rejections": 0,
+   "merges": 16,
+   "folds": 0,
+   "longest_step_ms": 110,
+   "longest_fold_ms": 0,
+   "worker_errors": 0
+  }
+ ],
+ "verify": {
+  "seconds": 43.49,
+  "ops_per_s": 6898,
+  "p50_ms": 0.134065,
+  "p99_ms": 0.279582,
+  "max_ms": 7.490344,
+  "errors": {},
+  "mismatches": 0
+ },
+ "cgroup_after_verify": {
+  "max_bytes": "67108864",
+  "swap_max": "0",
+  "peak_mib": 28.42578125,
+  "anon_mib": 4.0390625,
+  "file_mib": 18.75,
+  "oom": 0,
+  "oom_kill": 0,
+  "max_events": 0
+ },
+ "stop_exit_after_verify": 0,
+ "stats_after_verify": [
+  {
+   "group_commit": false,
+   "group_syncs": 0,
+   "grouped_records": 0,
+   "largest_group": 0,
+   "single_commits": 0,
+   "refused": 0,
+   "queue_waits": 0,
+   "queue_rejections": 0,
+   "failed_groups": 0,
+   "capacity_waits": 0,
+   "capacity_rejections": 0,
+   "merges": 0,
+   "folds": 0,
+   "longest_step_ms": 0,
+   "longest_fold_ms": 0,
+   "worker_errors": 0
+  }
+ ]
+}
+=== clients=1 group_commit=on
+{
+ "label": "economy KV prototype acceptance (not SQL/Harbor)",
+ "clients": 1,
+ "group_commit": true,
+ "keys": 300000,
+ "quota": 268435456,
+ "binary_sha256": "71a7ab17e097c4f3ffb637c052ea2c5d6f6da33e4f96fc4c1882ae79111329f7",
+ "grow": {
+  "seconds": 322.12,
+  "ops_per_s": 931,
+  "p50_ms": 1.02038,
+  "p99_ms": 1.96687,
+  "max_ms": 54.62899,
+  "errors": {}
+ },
+ "churn": {
+  "seconds": 331.24,
+  "ops_per_s": 906,
+  "p50_ms": 1.045087,
+  "p99_ms": 2.076158,
+  "max_ms": 36.802873,
+  "errors": {}
+ },
+ "sql_refused": "ServerError:invalid_operation",
+ "usage": {
+  "limit_bytes": 268435456,
+  "used_bytes": 71119985
+ },
+ "cgroup_before_stop": {
+  "max_bytes": "67108864",
+  "swap_max": "0",
+  "peak_mib": 64.0,
+  "anon_mib": 9.2734375,
+  "file_mib": 49.3359375,
+  "oom": 0,
+  "oom_kill": 0,
+  "max_events": 74
+ },
+ "stop_exit": 0,
+ "stats_before_stop": [
+  {
+   "group_commit": true,
+   "group_syncs": 599964,
+   "grouped_records": 599964,
+   "largest_group": 1,
+   "single_commits": 36,
+   "refused": 0,
+   "queue_waits": 0,
+   "queue_rejections": 0,
+   "failed_groups": 0,
+   "capacity_waits": 0,
+   "capacity_rejections": 0,
+   "merges": 16,
+   "folds": 0,
+   "longest_step_ms": 126,
+   "longest_fold_ms": 0,
+   "worker_errors": 0
+  }
+ ],
+ "verify": {
+  "seconds": 46.85,
+  "ops_per_s": 6404,
+  "p50_ms": 0.145336,
+  "p99_ms": 0.309539,
+  "max_ms": 4.206028,
+  "errors": {},
+  "mismatches": 0
+ },
+ "cgroup_after_verify": {
+  "max_bytes": "67108864",
+  "swap_max": "0",
+  "peak_mib": 28.17578125,
+  "anon_mib": 4.03125,
+  "file_mib": 18.5,
+  "oom": 0,
+  "oom_kill": 0,
+  "max_events": 0
+ },
+ "stop_exit_after_verify": 0,
+ "stats_after_verify": [
+  {
+   "group_commit": true,
+   "group_syncs": 0,
+   "grouped_records": 0,
+   "largest_group": 0,
+   "single_commits": 0,
+   "refused": 0,
+   "queue_waits": 0,
+   "queue_rejections": 0,
+   "failed_groups": 0,
+   "capacity_waits": 0,
+   "capacity_rejections": 0,
+   "merges": 0,
+   "folds": 0,
+   "longest_step_ms": 0,
+   "longest_fold_ms": 0,
+   "worker_errors": 0
+  }
+ ]
+}
+=== clients=8 group_commit=off
+{
+ "label": "economy KV prototype acceptance (not SQL/Harbor)",
+ "clients": 8,
+ "group_commit": false,
+ "keys": 300000,
+ "quota": 268435456,
+ "binary_sha256": "71a7ab17e097c4f3ffb637c052ea2c5d6f6da33e4f96fc4c1882ae79111329f7",
+ "grow": {
+  "seconds": 277.96,
+  "ops_per_s": 1079,
+  "p50_ms": 7.188529,
+  "p99_ms": 10.974758,
+  "max_ms": 50.37541,
+  "errors": {}
+ },
+ "churn": {
+  "seconds": 278.63,
+  "ops_per_s": 1077,
+  "p50_ms": 7.162157,
+  "p99_ms": 12.090188,
+  "max_ms": 47.284886,
+  "errors": {}
+ },
+ "sql_refused": "ServerError:invalid_operation",
+ "usage": {
+  "limit_bytes": 268435456,
+  "used_bytes": 71119985
+ },
+ "cgroup_before_stop": {
+  "max_bytes": "67108864",
+  "swap_max": "0",
+  "peak_mib": 64.0,
+  "anon_mib": 18.41796875,
+  "file_mib": 38.0859375,
+  "oom": 0,
+  "oom_kill": 0,
+  "max_events": 119
+ },
+ "stop_exit": 0,
+ "stats_before_stop": [
+  {
+   "group_commit": false,
+   "group_syncs": 0,
+   "grouped_records": 0,
+   "largest_group": 0,
+   "single_commits": 0,
+   "refused": 0,
+   "queue_waits": 0,
+   "queue_rejections": 0,
+   "failed_groups": 0,
+   "capacity_waits": 0,
+   "capacity_rejections": 0,
+   "merges": 16,
+   "folds": 0,
+   "longest_step_ms": 147,
+   "longest_fold_ms": 0,
+   "worker_errors": 0
+  }
+ ],
+ "verify": {
+  "seconds": 41.51,
+  "ops_per_s": 7228,
+  "p50_ms": 0.969794,
+  "p99_ms": 3.181449,
+  "max_ms": 20.375482,
+  "errors": {},
+  "mismatches": 0
+ },
+ "cgroup_after_verify": {
+  "max_bytes": "67108864",
+  "swap_max": "0",
+  "peak_mib": 39.43359375,
+  "anon_mib": 4.515625,
+  "file_mib": 29.75,
+  "oom": 0,
+  "oom_kill": 0,
+  "max_events": 0
+ },
+ "stop_exit_after_verify": 0,
+ "stats_after_verify": [
+  {
+   "group_commit": false,
+   "group_syncs": 0,
+   "grouped_records": 0,
+   "largest_group": 0,
+   "single_commits": 0,
+   "refused": 0,
+   "queue_waits": 0,
+   "queue_rejections": 0,
+   "failed_groups": 0,
+   "capacity_waits": 0,
+   "capacity_rejections": 0,
+   "merges": 0,
+   "folds": 0,
+   "longest_step_ms": 0,
+   "longest_fold_ms": 0,
+   "worker_errors": 0
+  }
+ ]
+}
+=== clients=8 group_commit=on
+{
+ "label": "economy KV prototype acceptance (not SQL/Harbor)",
+ "clients": 8,
+ "group_commit": true,
+ "keys": 300000,
+ "quota": 268435456,
+ "binary_sha256": "71a7ab17e097c4f3ffb637c052ea2c5d6f6da33e4f96fc4c1882ae79111329f7",
+ "grow": {
+  "seconds": 77.32,
+  "ops_per_s": 3880,
+  "p50_ms": 1.952423,
+  "p99_ms": 4.172132,
+  "max_ms": 196.836558,
+  "errors": {}
+ },
+ "churn": {
+  "seconds": 76.58,
+  "ops_per_s": 3917,
+  "p50_ms": 1.944228,
+  "p99_ms": 4.020675,
+  "max_ms": 43.207135,
+  "errors": {}
+ },
+ "sql_refused": "ServerError:invalid_operation",
+ "usage": {
+  "limit_bytes": 268435456,
+  "used_bytes": 71119985
+ },
+ "cgroup_before_stop": {
+  "max_bytes": "67108864",
+  "swap_max": "0",
+  "peak_mib": 64.0,
+  "anon_mib": 22.296875,
+  "file_mib": 35.3359375,
+  "oom": 0,
+  "oom_kill": 0,
+  "max_events": 130
+ },
+ "stop_exit": 0,
+ "stats_before_stop": [
+  {
+   "group_commit": true,
+   "group_syncs": 150298,
+   "grouped_records": 599964,
+   "largest_group": 7,
+   "single_commits": 36,
+   "refused": 0,
+   "queue_waits": 0,
+   "queue_rejections": 0,
+   "failed_groups": 0,
+   "capacity_waits": 0,
+   "capacity_rejections": 0,
+   "merges": 16,
+   "folds": 0,
+   "longest_step_ms": 135,
+   "longest_fold_ms": 0,
+   "worker_errors": 0
+  }
+ ],
+ "verify": {
+  "seconds": 39.08,
+  "ops_per_s": 7677,
+  "p50_ms": 0.922645,
+  "p99_ms": 2.841983,
+  "max_ms": 10.059829,
+  "errors": {},
+  "mismatches": 0
+ },
+ "cgroup_after_verify": {
+  "max_bytes": "67108864",
+  "swap_max": "0",
+  "peak_mib": 42.22265625,
+  "anon_mib": 4.5078125,
+  "file_mib": 32.5,
+  "oom": 0,
+  "oom_kill": 0,
+  "max_events": 0
+ },
+ "stop_exit_after_verify": 0,
+ "stats_after_verify": [
+  {
+   "group_commit": true,
+   "group_syncs": 0,
+   "grouped_records": 0,
+   "largest_group": 0,
+   "single_commits": 0,
+   "refused": 0,
+   "queue_waits": 0,
+   "queue_rejections": 0,
+   "failed_groups": 0,
+   "capacity_waits": 0,
+   "capacity_rejections": 0,
+   "merges": 0,
+   "folds": 0,
+   "longest_step_ms": 0,
+   "longest_fold_ms": 0,
+   "worker_errors": 0
+  }
+ ]
+}
+=== clients=16 group_commit=off
+{
+ "label": "economy KV prototype acceptance (not SQL/Harbor)",
+ "clients": 16,
+ "group_commit": false,
+ "keys": 300000,
+ "quota": 268435456,
+ "binary_sha256": "71a7ab17e097c4f3ffb637c052ea2c5d6f6da33e4f96fc4c1882ae79111329f7",
+ "grow": {
+  "seconds": 288.04,
+  "ops_per_s": 1042,
+  "p50_ms": 14.838064,
+  "p99_ms": 24.848188,
+  "max_ms": 58.18642,
+  "errors": {}
+ },
+ "churn": {
+  "seconds": 349.55,
+  "ops_per_s": 858,
+  "p50_ms": 17.365971,
+  "p99_ms": 36.41442,
+  "max_ms": 111.009952,
+  "errors": {}
+ },
+ "sql_refused": "ServerError:invalid_operation",
+ "usage": {
+  "limit_bytes": 268435456,
+  "used_bytes": 71119985
+ },
+ "cgroup_before_stop": {
+  "max_bytes": "67108864",
+  "swap_max": "0",
+  "peak_mib": 64.0,
+  "anon_mib": 22.0859375,
+  "file_mib": 35.0859375,
+  "oom": 0,
+  "oom_kill": 0,
+  "max_events": 131
+ },
+ "stop_exit": 0,
+ "stats_before_stop": [
+  {
+   "group_commit": false,
+   "group_syncs": 0,
+   "grouped_records": 0,
+   "largest_group": 0,
+   "single_commits": 0,
+   "refused": 0,
+   "queue_waits": 0,
+   "queue_rejections": 0,
+   "failed_groups": 0,
+   "capacity_waits": 0,
+   "capacity_rejections": 0,
+   "merges": 16,
+   "folds": 0,
+   "longest_step_ms": 182,
+   "longest_fold_ms": 0,
+   "worker_errors": 0
+  }
+ ],
+ "verify": {
+  "seconds": 50.68,
+  "ops_per_s": 5919,
+  "p50_ms": 2.319911,
+  "p99_ms": 8.357061,
+  "max_ms": 28.275235,
+  "errors": {},
+  "mismatches": 0
+ },
+ "cgroup_after_verify": {
+  "max_bytes": "67108864",
+  "swap_max": "0",
+  "peak_mib": 42.43359375,
+  "anon_mib": 5.03515625,
+  "file_mib": 32.75,
+  "oom": 0,
+  "oom_kill": 0,
+  "max_events": 0
+ },
+ "stop_exit_after_verify": 0,
+ "stats_after_verify": [
+  {
+   "group_commit": false,
+   "group_syncs": 0,
+   "grouped_records": 0,
+   "largest_group": 0,
+   "single_commits": 0,
+   "refused": 0,
+   "queue_waits": 0,
+   "queue_rejections": 0,
+   "failed_groups": 0,
+   "capacity_waits": 0,
+   "capacity_rejections": 0,
+   "merges": 0,
+   "folds": 0,
+   "longest_step_ms": 0,
+   "longest_fold_ms": 0,
+   "worker_errors": 0
+  }
+ ]
+}
+=== clients=16 group_commit=on
+{
+ "label": "economy KV prototype acceptance (not SQL/Harbor)",
+ "clients": 16,
+ "group_commit": true,
+ "keys": 300000,
+ "quota": 268435456,
+ "binary_sha256": "71a7ab17e097c4f3ffb637c052ea2c5d6f6da33e4f96fc4c1882ae79111329f7",
+ "grow": {
+  "seconds": 66.18,
+  "ops_per_s": 4533,
+  "p50_ms": 3.142766,
+  "p99_ms": 8.937354,
+  "max_ms": 62.336643,
+  "errors": {}
+ },
+ "churn": {
+  "seconds": 58.66,
+  "ops_per_s": 5115,
+  "p50_ms": 2.891578,
+  "p99_ms": 6.672418,
+  "max_ms": 60.396113,
+  "errors": {}
+ },
+ "sql_refused": "ServerError:invalid_operation",
+ "usage": {
+  "limit_bytes": 268435456,
+  "used_bytes": 71119985
+ },
+ "cgroup_before_stop": {
+  "max_bytes": "67108864",
+  "swap_max": "0",
+  "peak_mib": 64.0,
+  "anon_mib": 31.5234375,
+  "file_mib": 25.5859375,
+  "oom": 0,
+  "oom_kill": 0,
+  "max_events": 169
+ },
+ "stop_exit": 0,
+ "stats_before_stop": [
+  {
+   "group_commit": true,
+   "group_syncs": 88203,
+   "grouped_records": 599964,
+   "largest_group": 15,
+   "single_commits": 36,
+   "refused": 0,
+   "queue_waits": 0,
+   "queue_rejections": 0,
+   "failed_groups": 0,
+   "capacity_waits": 0,
+   "capacity_rejections": 0,
+   "merges": 16,
+   "folds": 0,
+   "longest_step_ms": 163,
+   "longest_fold_ms": 0,
+   "worker_errors": 0
+  }
+ ],
+ "verify": {
+  "seconds": 48.74,
+  "ops_per_s": 6155,
+  "p50_ms": 2.232044,
+  "p99_ms": 8.028406,
+  "max_ms": 21.81981,
+  "errors": {},
+  "mismatches": 0
+ },
+ "cgroup_after_verify": {
+  "max_bytes": "67108864",
+  "swap_max": "0",
+  "peak_mib": 51.98046875,
+  "anon_mib": 5.02734375,
+  "file_mib": 42.25,
+  "oom": 0,
+  "oom_kill": 0,
+  "max_events": 0
+ },
+ "stop_exit_after_verify": 0,
+ "stats_after_verify": [
+  {
+   "group_commit": true,
+   "group_syncs": 0,
+   "grouped_records": 0,
+   "largest_group": 0,
+   "single_commits": 0,
+   "refused": 0,
+   "queue_waits": 0,
+   "queue_rejections": 0,
+   "failed_groups": 0,
+   "capacity_waits": 0,
+   "capacity_rejections": 0,
+   "merges": 0,
+   "folds": 0,
+   "longest_step_ms": 0,
+   "longest_fold_ms": 0,
+   "worker_errors": 0
+  }
+ ]
+}
+done 2026-12-03T00:07:57+01:00
