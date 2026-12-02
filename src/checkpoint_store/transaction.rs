@@ -1255,6 +1255,11 @@ impl CheckpointStore {
         };
         check_deadline(deadline)?;
         crate::cancellation::check(cancellation)?;
+        // Delta mode: wait for chain room before the callback, holding no
+        // lock; the callback itself is never retried.
+        self.wait_for_delta_room(deadline)?;
+        check_deadline(deadline)?;
+        crate::cancellation::check(cancellation)?;
         let (generation, log_generation) = {
             let state =
                 crate::cancellation::read_lock(&self.state, deadline, cancellation, uncertain)?;

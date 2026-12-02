@@ -2053,8 +2053,10 @@ impl CheckpointStore {
 
     /// Replaces a key with structured rejection or uncertain-outcome errors.
     pub fn put_detailed(&self, key: &[u8], value: &[u8]) -> Result<(), crate::MutationFailure> {
-        crate::transaction_outcome::mutation(|tracker| {
-            self.mutate_tracked(Operation::Put, key, value, Some(tracker))
+        self.with_delta_capacity_detailed(|| {
+            crate::transaction_outcome::mutation(|tracker| {
+                self.mutate_tracked(Operation::Put, key, value, Some(tracker))
+            })
         })
     }
 
@@ -2065,8 +2067,10 @@ impl CheckpointStore {
 
     /// Deletes a key with structured rejection or uncertain-outcome errors.
     pub fn delete_detailed(&self, key: &[u8]) -> Result<(), crate::MutationFailure> {
-        crate::transaction_outcome::mutation(|tracker| {
-            self.mutate_tracked(Operation::Delete, key, &[], Some(tracker))
+        self.with_delta_capacity_detailed(|| {
+            crate::transaction_outcome::mutation(|tracker| {
+                self.mutate_tracked(Operation::Delete, key, &[], Some(tracker))
+            })
         })
     }
 
@@ -2189,8 +2193,10 @@ impl CheckpointStore {
         &self,
         operations: &[BatchOperation<'_>],
     ) -> Result<(), crate::MutationFailure> {
-        crate::transaction_outcome::mutation(|tracker| {
-            self.write_batch_tracked(operations, Some(tracker))
+        self.with_delta_capacity_detailed(|| {
+            crate::transaction_outcome::mutation(|tracker| {
+                self.write_batch_tracked(operations, Some(tracker))
+            })
         })
     }
 
@@ -2216,7 +2222,10 @@ impl CheckpointStore {
         conditions: &[(&[u8], Option<&[u8]>)],
         operations: &[BatchOperation<'_>],
     ) -> io::Result<bool> {
-        self.compare_exchange_batch_tracked(conditions, operations, None)
+        // The conditions are evaluated again on every attempt.
+        self.with_delta_capacity(|| {
+            self.compare_exchange_batch_tracked(conditions, operations, None)
+        })
     }
 
     /// Conditionally applies an atomic batch with structured mutation errors.
@@ -2226,8 +2235,10 @@ impl CheckpointStore {
         conditions: &[(&[u8], Option<&[u8]>)],
         operations: &[BatchOperation<'_>],
     ) -> Result<bool, crate::MutationFailure> {
-        crate::transaction_outcome::mutation(|tracker| {
-            self.compare_exchange_batch_tracked(conditions, operations, Some(tracker))
+        self.with_delta_capacity_detailed(|| {
+            crate::transaction_outcome::mutation(|tracker| {
+                self.compare_exchange_batch_tracked(conditions, operations, Some(tracker))
+            })
         })
     }
 

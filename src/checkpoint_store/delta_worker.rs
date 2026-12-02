@@ -392,13 +392,7 @@ impl CheckpointStore {
         if !self.delta_mode {
             return operation();
         }
-        let wait = self
-            .delta_capacity
-            .write_wait
-            .lock()
-            .unwrap_or_else(|poison| poison.into_inner())
-            .unwrap_or(Duration::from_secs(30));
-        let deadline = Instant::now() + wait;
+        let deadline = Instant::now() + self.delta_write_wait();
         loop {
             let seen = self.delta_capacity.generation();
             match operation() {
@@ -451,5 +445,70 @@ impl CheckpointStore {
             )));
         }
         Ok(())
+    }
+}
+
+impl CheckpointStore {
+    /// As [`Self::with_delta_capacity`] for the structured mutation methods:
+    /// only a refusal classified as not submitted, caused by a full delta
+    /// chain, is waited on and retried, each attempt with its own tracker.
+    pub(super) fn with_delta_capacity_detailed<T>(
+        &self,
+        mut operation: impl FnMut() -> Result<T, crate::MutationFailure>,
+    ) -> Result<T, crate::MutationFailure> {
+        if !self.delta_mode {
+            return operation();
+        }
+        let deadline = Instant::now() + self.delta_write_wait();
+        loop {
+            let seen = self.delta_capacity.generation();
+            match operation() {
+                Err(crate::MutationFailure::Rejected(error)) if is_chain_full(&error) => {
+                    if !self.delta_capacity.wait_for_progress(seen, deadline) {
+                        return Err(crate::MutationFailure::Rejected(error));
+                    }
+                }
+                other => return other,
+            }
+        }
+    }
+
+    pub(super) fn delta_write_wait(&self) -> Duration {
+        self.delta_capacity
+            .write_wait
+            .lock()
+            .unwrap_or_else(|poison| poison.into_inner())
+            .unwrap_or(Duration::from_secs(30))
+    }
+
+    /// Before a transaction callback runs: while the delta chain is full and
+    /// the overlay is three-quarters used, wait without any lock for
+    /// maintenance progress until `deadline` (or the configured writer
+    /// wait). The callback is never run twice; a commit refused later by a
+    /// full chain is returned as not submitted.
+    pub(super) fn wait_for_delta_room(&self, deadline: Option<Instant>) -> io::Result<()> {
+        if !self.delta_mode {
+            return Ok(());
+        }
+        let wait_until = Instant::now() + self.delta_write_wait();
+        let deadline = deadline.map_or(wait_until, |deadline| deadline.min(wait_until));
+        loop {
+            let seen = self.delta_capacity.generation();
+            let crowded = {
+                let state = self.read()?;
+                state.view.deltas.len() >= super::delta_store::MAX_CHAIN_RUNS
+                    && (state.view.overlay.len() * 4 >= self.max_tail_keys * 3
+                        || state.view.tail_bytes * 4 >= self.max_tail_bytes * 3)
+            };
+            if !crowded {
+                return Ok(());
+            }
+            self.delta_capacity.request();
+            if !self.delta_capacity.wait_for_progress(seen, deadline) {
+                // Let the callback run; a commit that still does not fit is
+                // refused before anything is appended.
+                return Ok(());
+            }
+        }
     }
 }
