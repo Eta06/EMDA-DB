@@ -560,6 +560,14 @@ fn run_listener(
     while !server.connections.is_idle() {
         std::thread::sleep(Duration::from_millis(10));
     }
+    // Economy data runs a maintenance worker: stop and join it before exit.
+    if let Backend::Local(hosted) = &server.backend {
+        for project in hosted.projects.values() {
+            if !project.close_economy_data(Duration::from_secs(30)) {
+                eprintln!("economy data still in use at shutdown; its worker was not joined");
+            }
+        }
+    }
     result.map_err(Into::into)
 }
 

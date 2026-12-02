@@ -4,6 +4,8 @@ use crate::log::ValueLocation;
 use crate::record::batch::BatchLayout;
 use std::fmt;
 
+pub(super) mod group;
+
 #[derive(Clone, Copy)]
 pub(super) enum Mutation<'a> {
     Single(Operation, &'a [u8], &'a [u8]),

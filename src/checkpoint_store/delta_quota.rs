@@ -46,7 +46,7 @@ pub struct DeltaQuotaStatus {
 }
 
 // Regular files below `directory`, excluding the log, recursing into stages.
-fn file_bytes(directory: &Path, top: bool) -> io::Result<u64> {
+pub(super) fn file_bytes(directory: &Path, top: bool) -> io::Result<u64> {
     let mut total = 0_u64;
     for entry in std::fs::read_dir(directory)? {
         let entry = entry?;

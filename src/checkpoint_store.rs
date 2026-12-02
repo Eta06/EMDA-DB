@@ -32,6 +32,8 @@ mod delta_store;
 mod delta_worker;
 use commit::Mutation;
 #[doc(hidden)]
+pub use commit::group::DeltaGroupCommitStatus;
+#[doc(hidden)]
 pub use delta_quota::DeltaQuotaStatus;
 #[doc(hidden)]
 pub use delta_store::{DeltaOrphans, MaintenanceOutcome};
@@ -2061,8 +2063,20 @@ impl CheckpointStore {
         deadline: std::time::Instant,
     ) -> Result<(), crate::MutationFailure> {
         self.with_delta_capacity_detailed_until(Some(deadline), || {
+            let (operation, key, value) = operation.fields();
+            if self.delta_mode {
+                record::validate(operation, key, value)
+                    .map_err(crate::MutationFailure::Rejected)?;
+                let admission = self
+                    .direct_writes
+                    .acquire()
+                    .map_err(crate::MutationFailure::Rejected)?;
+                if let Some(outcome) = self.group_point_write(operation, key, value, deadline) {
+                    return outcome;
+                }
+                drop(admission);
+            }
             crate::transaction_outcome::mutation(|tracker| {
-                let (operation, key, value) = operation.fields();
                 record::validate(operation, key, value)?;
                 let _admission = self.direct_writes.acquire()?;
                 let state = self.write()?;

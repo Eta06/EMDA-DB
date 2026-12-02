@@ -60,6 +60,8 @@ pub(crate) struct Capacity {
     pub(crate) write_wait: Mutex<Option<Duration>>,
     /// The optional byte quota over the log and every store file.
     pub(crate) quota: Mutex<super::delta_quota::QuotaState>,
+    /// The experimental group commit for independent point writes.
+    pub(crate) group: super::commit::group::Group,
 }
 
 impl Capacity {

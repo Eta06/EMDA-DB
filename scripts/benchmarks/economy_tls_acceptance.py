@@ -78,8 +78,13 @@ def stop_server(container, kill=False):
     else:
         docker("stop", "-t", 60, container, timeout=90)
     code = docker("inspect", "--format", "{{.State.ExitCode}}", container)
+    output = subprocess.run(["docker", "logs", container], capture_output=True, text=True,
+                            timeout=60)
+    logs = output.stdout + output.stderr
     docker("rm", container)
-    return int(code)
+    stats = [json.loads(line.split(" ", 1)[1]) for line in logs.splitlines()
+             if line.startswith("ECONOMY_STATS ")]
+    return int(code), stats or {"no_stats_log_tail": logs.splitlines()[-5:]}
 
 
 def value(i, round_):
@@ -150,6 +155,7 @@ def main():
     parser.add_argument("--clients", type=int, default=8)
     parser.add_argument("--keys", type=int, default=200_000)
     parser.add_argument("--quota", type=int, default=512 << 20)
+    parser.add_argument("--group-commit", action="store_true")
     args = parser.parse_args()
     sys.path.insert(0, str(args.sdk))
     from emda_db import Client
@@ -178,12 +184,13 @@ def main():
         "projects": [{"id": "bench", "max_in_flight": clients + 4, "data_log_bytes": 8 << 20,
                       "sql_log_bytes": 1 << 20, "max_live_keys_per_store": 16384,
                       "economy_data_bytes": args.quota,
+                      "economy_group_commit": args.group_commit,
                       "credentials": [{"id": "owner", "role": "admin",
                                        "expires_unix_seconds": 4102444800,
                                        "token_sha256": hashlib.sha256(bytes.fromhex(token)).hexdigest()}]}],
     }))
     report = {"label": "economy KV prototype acceptance (not SQL/Harbor)",
-              "clients": clients, "keys": keys_per_client * clients, "quota": args.quota,
+              "clients": clients, "group_commit": args.group_commit, "keys": keys_per_client * clients, "quota": args.quota,
               "binary_sha256": hashlib.sha256(args.binary.read_bytes()).hexdigest()}
 
     container, port = start_server(root, "emda-economy-tls-" + secrets.token_hex(4))
@@ -210,7 +217,7 @@ def main():
         report["sql_refused"] = type(error).__name__ + ":" + str(getattr(error, "code", ""))
     report["usage"] = make_client().project_usage().get("economy_data")
     report["cgroup_before_stop"] = cgroup_snapshot(container)
-    report["stop_exit"] = stop_server(container)
+    report["stop_exit"], report["stats_before_stop"] = stop_server(container)
 
     container, port = start_server(root, "emda-economy-tls-" + secrets.token_hex(4))
     mismatches = []
@@ -224,7 +231,7 @@ def main():
     report["verify"] = phase(make_client, clients, keys_per_client, verify)
     report["verify"]["mismatches"] = len(mismatches)
     report["cgroup_after_verify"] = cgroup_snapshot(container)
-    report["stop_exit_after_verify"] = stop_server(container)
+    report["stop_exit_after_verify"], report["stats_after_verify"] = stop_server(container)
     print(json.dumps(report, indent=1))
     if mismatches or report["verify"]["errors"]:
         sys.exit(1)

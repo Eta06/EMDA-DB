@@ -86,6 +86,10 @@ pub struct ProjectConfig {
     /// store whose log and other files share this byte quota. Only KV
     /// requests are served; the SQL store is never opened.
     economy_data_bytes: Option<u64>,
+    /// Experimental, economy data only: independent KV writes share one
+    /// append and synchronization (acknowledged only after it).
+    #[serde(default)]
+    economy_group_commit: bool,
     #[serde(default)]
     credentials: Vec<CredentialConfig>,
 }
@@ -538,6 +542,7 @@ struct ProjectStorage {
     kv_shard: Option<KvShard>,
     kv_writes: Option<crate::kv_freeze::Gate>,
     economy_data_bytes: Option<u64>,
+    economy_group_commit: bool,
     store_key: Option<zeroize::Zeroizing<[u8; 32]>>,
     #[cfg(feature = "packed-sql")]
     packed_sql: Option<PackedSql>,
@@ -667,7 +672,28 @@ struct EconomyData {
 impl Drop for EconomyData {
     fn drop(&mut self) {
         if let Some(worker) = self.worker.take() {
-            worker.stop();
+            let worker = worker.stop();
+            // Experimental diagnostics for this open, on standard error.
+            let group = self.store.delta_group_commit_status();
+            eprintln!(
+                "ECONOMY_STATS {{\"group_commit\":{},\"group_syncs\":{},\"grouped_records\":{},\"largest_group\":{},\"single_commits\":{},\"refused\":{},\"queue_waits\":{},\"queue_rejections\":{},\"failed_groups\":{},\"capacity_waits\":{},\"capacity_rejections\":{},\"merges\":{},\"folds\":{},\"longest_step_ms\":{},\"longest_fold_ms\":{},\"worker_errors\":{}}}",
+                group.enabled,
+                group.group_syncs,
+                group.grouped_records,
+                group.largest_group,
+                group.single_commits,
+                group.refused,
+                group.queue_waits,
+                group.queue_rejections,
+                group.failed_groups,
+                worker.waits,
+                worker.rejections,
+                worker.merges,
+                worker.folds,
+                worker.longest_step.as_millis(),
+                worker.longest_fold.as_millis(),
+                worker.errors,
+            );
         }
     }
 }
@@ -884,7 +910,8 @@ impl ProjectStorage {
             volume.verify(&self.directory)?;
         }
         if let Some(quota) = self.economy_data_bytes {
-            return open_economy_data(&self.directory.join("data"), quota).map(|economy| {
+            let path = self.directory.join("data");
+            return open_economy_data(&path, quota, self.economy_group_commit).map(|economy| {
                 Arc::new(ProjectStores {
                     kind: StoreKind::Economy(economy),
                     last_statement: Mutex::new(None),
@@ -1004,6 +1031,35 @@ impl ProjectStorage {
         transition.finish(Lifecycle::Closed { retry_at: None });
         None
     }
+
+    /// On shutdown, after every request finished: closes open economy data
+    /// so its maintenance worker stops and joins before the process exits.
+    /// Waits up to `limit` for handler threads to release the stores.
+    fn close_economy_data(&self, limit: Duration) -> bool {
+        if self.economy_data_bytes.is_none() {
+            return true;
+        }
+        let until = Instant::now() + limit;
+        loop {
+            let mut state = self.state.lock();
+            let Lifecycle::Open(stores) = &state.lifecycle else {
+                return true;
+            };
+            if Arc::strong_count(stores) == 1 {
+                let stores = std::mem::replace(&mut state.lifecycle, Lifecycle::Transitioning);
+                drop(state);
+                let transition = Transition::new(&self.state);
+                drop(stores);
+                transition.finish(Lifecycle::Closed { retry_at: None });
+                return true;
+            }
+            drop(state);
+            if Instant::now() >= until {
+                return false;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    }
 }
 
 fn check_wake_deadline(deadline: Option<Instant>) -> io::Result<()> {
@@ -1106,6 +1162,7 @@ impl Config {
                     .checked_add(spec.sql_log_bytes)
                     .is_none()
                 || !(1..=1_000_000).contains(&spec.max_live_keys_per_store)
+                || (spec.economy_group_commit && spec.economy_data_bytes.is_none())
                 || spec.economy_data_bytes.is_some_and(|bytes| {
                     // Economy data has no encryption, shards or packed SQL.
                     bytes < 1024 * 1024 || spec.store_key_file.is_some() || spec.kv_shard.is_some()
@@ -1160,6 +1217,7 @@ impl Config {
                 kv_shard: spec.kv_shard.clone(),
                 kv_writes,
                 economy_data_bytes: spec.economy_data_bytes,
+                economy_group_commit: spec.economy_group_commit,
                 store_key: spec
                     .store_key_file
                     .as_deref()
@@ -1571,6 +1629,11 @@ impl Project {
         self.storage.reap_idle(now)
     }
 
+    /// See `ProjectStorage::close_economy_data`.
+    pub fn close_economy_data(&self, limit: Duration) -> bool {
+        self.storage.close_economy_data(limit)
+    }
+
     pub fn execute(&self, request: Request, deadline: Instant) -> Result<Value, Failure> {
         let credential = self.authenticate(&request.credential, &request.token)?;
         if Instant::now() >= deadline {
@@ -1955,7 +2018,7 @@ fn execute_economy_kv(
 
 /// Opens a prepared economy data store (see `prepare-economy-data`) with its
 /// byte quota and maintenance worker. Plain project data is never converted.
-fn open_economy_data(path: &Path, quota: u64) -> io::Result<EconomyData> {
+fn open_economy_data(path: &Path, quota: u64, group_commit: bool) -> io::Result<EconomyData> {
     validate_economy_store(path)?;
     if !path.join("checkpoint.selection").is_file() {
         return Err(config_error(
@@ -1964,6 +2027,7 @@ fn open_economy_data(path: &Path, quota: u64) -> io::Result<EconomyData> {
     }
     let store = Arc::new(CheckpointStore::open_managed_with_deltas(path)?);
     store.set_delta_quota(Some(quota))?;
+    store.set_delta_group_commit(group_commit)?;
     let worker = CheckpointStore::start_delta_maintenance_worker(&store)?;
     Ok(EconomyData {
         worker: Some(worker),
@@ -2210,6 +2274,7 @@ mod tests {
             max_live_keys_per_store: 128,
             kv_shard: None,
             economy_data_bytes: None,
+            economy_group_commit: false,
             credentials: vec![credential(secret)],
         };
         let config = Config {
@@ -2330,6 +2395,7 @@ mod tests {
             kv_shard: None,
             kv_writes: None,
             economy_data_bytes: Some(quota),
+            economy_group_commit: true,
             store_key: None,
             #[cfg(feature = "packed-sql")]
             packed_sql: None,
@@ -2496,6 +2562,7 @@ mod tests {
             kv_shard: None,
             kv_writes: None,
             economy_data_bytes: None,
+            economy_group_commit: false,
             store_key: None,
             #[cfg(feature = "packed-sql")]
             packed_sql: None,
