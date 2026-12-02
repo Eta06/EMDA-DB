@@ -711,6 +711,15 @@ fn main() -> ExitCode {
         }
     }
     if let [command, rest @ ..] = args.as_slice() {
+        if command == "prepare-economy-data" {
+            return match project::prepare_economy_data(rest) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(error) => {
+                    eprintln!("emda-server prepare-economy-data: {error}");
+                    ExitCode::FAILURE
+                }
+            };
+        }
         #[cfg(feature = "packed-sql")]
         if command == "prepare-packed-sql" {
             return match project::prepare_packed_sql(rest) {

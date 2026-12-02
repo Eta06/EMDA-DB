@@ -31,6 +31,30 @@ pub(super) struct Usage {
     worker: Option<worker::Usage>,
     #[serde(skip_serializing_if = "Option::is_none")]
     request_cpu: Option<request_cpu::Snapshot>,
+    /// Economy data: every file of the data store against its byte quota.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    economy_data: Option<EconomyUsage>,
+}
+
+#[derive(Serialize)]
+struct EconomyUsage {
+    limit_bytes: u64,
+    used_bytes: u64,
+}
+
+// Regular files under the data directory, including stage directories.
+fn tree_bytes(path: &std::path::Path) -> io::Result<u64> {
+    let mut total = 0_u64;
+    for entry in fs::read_dir(path)? {
+        let entry = entry?;
+        let meta = fs::symlink_metadata(entry.path())?;
+        if meta.is_dir() {
+            total = total.saturating_add(tree_bytes(&entry.path())?);
+        } else if meta.is_file() {
+            total = total.saturating_add(meta.len());
+        }
+    }
+    Ok(total)
 }
 
 #[derive(Serialize)]
@@ -82,6 +106,15 @@ impl Identity {
                 .transpose()?,
             worker: single_project.then(worker::sample).flatten(),
             request_cpu: request_cpu.map(request_cpu::Meter::snapshot),
+            economy_data: storage
+                .economy_data_bytes
+                .map(|limit_bytes| {
+                    Ok::<_, io::Error>(EconomyUsage {
+                        limit_bytes,
+                        used_bytes: tree_bytes(&storage.directory.join("data"))?,
+                    })
+                })
+                .transpose()?,
         })
     }
 }

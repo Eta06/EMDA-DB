@@ -2,9 +2,9 @@ use super::protocol::{self, Failure, Operation, Request};
 use database_engine::kv_shard::{self, KvShard};
 use database_engine::sql::{SqlQueryAccess, SqlStatementKind, SqlStore};
 use database_engine::{
-    BatchOperation, DocumentDatabase, DocumentTransaction, DocumentTransactionMode,
-    MutationFailure, SqlDatabase, SqlError, SqlLimits, SqlStatement, Store, StoreRecoveryLimits,
-    TransactionFailure, is_transaction_conflict,
+    BatchOperation, CheckpointStore, DeltaMaintenanceWorker, DocumentDatabase, DocumentTransaction,
+    DocumentTransactionMode, MutationFailure, SqlDatabase, SqlError, SqlLimits, SqlStatement,
+    Store, StoreRecoveryLimits, TransactionFailure, is_transaction_conflict,
 };
 use parking_lot::{Condvar, Mutex, RwLock};
 use serde::{Deserialize, Serialize};
@@ -82,6 +82,10 @@ pub struct ProjectConfig {
     packed_sql: Option<PackedSqlConfig>,
     max_live_keys_per_store: usize,
     kv_shard: Option<KvShard>,
+    /// Experimental economy data: the data store is a prepared delta-mode
+    /// store whose log and other files share this byte quota. Only KV
+    /// requests are served; the SQL store is never opened.
+    economy_data_bytes: Option<u64>,
     #[serde(default)]
     credentials: Vec<CredentialConfig>,
 }
@@ -533,6 +537,7 @@ struct ProjectStorage {
     max_live_keys: usize,
     kv_shard: Option<KvShard>,
     kv_writes: Option<crate::kv_freeze::Gate>,
+    economy_data_bytes: Option<u64>,
     store_key: Option<zeroize::Zeroizing<[u8; 32]>>,
     #[cfg(feature = "packed-sql")]
     packed_sql: Option<PackedSql>,
@@ -641,9 +646,44 @@ fn verify_volume_capacity(_directory: &Path, _max_bytes: u64) -> io::Result<()> 
 }
 
 struct ProjectStores {
-    data: Store,
-    sql: SqlStore,
+    kind: StoreKind,
     last_statement: Mutex<Option<CachedStatement>>,
+}
+
+// Held once per open project behind an `Arc`; the variant sizes do not matter.
+#[allow(clippy::large_enum_variant)]
+enum StoreKind {
+    Plain { data: Store, sql: SqlStore },
+    Economy(EconomyData),
+}
+
+/// A delta-mode data store and its maintenance worker. The worker is
+/// declared first so it stops and joins before the store is dropped.
+struct EconomyData {
+    worker: Option<DeltaMaintenanceWorker>,
+    store: Arc<CheckpointStore>,
+}
+
+impl Drop for EconomyData {
+    fn drop(&mut self) {
+        if let Some(worker) = self.worker.take() {
+            worker.stop();
+        }
+    }
+}
+
+impl ProjectStores {
+    /// The plain data and SQL stores; economy projects refuse every path
+    /// that needs them.
+    fn plain(&self) -> io::Result<(&Store, &SqlStore)> {
+        match &self.kind {
+            StoreKind::Plain { data, sql } => Ok((data, sql)),
+            StoreKind::Economy(_) => Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "operation is not supported for economy data",
+            )),
+        }
+    }
 }
 
 fn sql_limits() -> SqlLimits {
@@ -843,6 +883,14 @@ impl ProjectStorage {
         if let Some(volume) = &self.volume {
             volume.verify(&self.directory)?;
         }
+        if let Some(quota) = self.economy_data_bytes {
+            return open_economy_data(&self.directory.join("data"), quota).map(|economy| {
+                Arc::new(ProjectStores {
+                    kind: StoreKind::Economy(economy),
+                    last_statement: Mutex::new(None),
+                })
+            });
+        }
         let mut data = open_project_store(
             &self.directory.join("data"),
             self.data_log_bytes,
@@ -879,8 +927,7 @@ impl ProjectStorage {
             sql
         };
         Ok(Arc::new(ProjectStores {
-            data,
-            sql,
+            kind: StoreKind::Plain { data, sql },
             last_statement: Mutex::new(None),
         }))
     }
@@ -1029,6 +1076,7 @@ impl Config {
                     || packed.table.is_empty()
                     || packed.table.len() > database_engine::sql::MAX_SQL_IDENTIFIER_BYTES
                     || spec.store_key_file.is_some()
+                    || spec.economy_data_bytes.is_some()
             }) {
                 return Err(config_error("invalid packed SQL configuration").into());
             }
@@ -1058,6 +1106,10 @@ impl Config {
                     .checked_add(spec.sql_log_bytes)
                     .is_none()
                 || !(1..=1_000_000).contains(&spec.max_live_keys_per_store)
+                || spec.economy_data_bytes.is_some_and(|bytes| {
+                    // Economy data has no encryption, shards or packed SQL.
+                    bytes < 1024 * 1024 || spec.store_key_file.is_some() || spec.kv_shard.is_some()
+                })
                 || spec
                     .kv_shard
                     .as_ref()
@@ -1107,6 +1159,7 @@ impl Config {
                 max_live_keys: spec.max_live_keys_per_store,
                 kv_shard: spec.kv_shard.clone(),
                 kv_writes,
+                economy_data_bytes: spec.economy_data_bytes,
                 store_key: spec
                     .store_key_file
                     .as_deref()
@@ -1402,11 +1455,10 @@ impl Project {
         let Some(stores) = self.replication_stores() else {
             return Ok(None);
         };
-        let store = if sql {
-            stores.sql.store()
-        } else {
-            &stores.data
-        };
+        let (data, sql_store) = stores
+            .plain()
+            .map_err(database_engine::PublicationFailure::NotPublished)?;
+        let store = if sql { sql_store.store() } else { data };
         store.try_export_encrypted_log_page(start, path, key, limits)
     }
 
@@ -1417,9 +1469,10 @@ impl Project {
     ) -> io::Result<Option<[u8; 120]>> {
         self.replication_stores()
             .map(|stores| {
+                let (data, sql) = stores.plain()?;
                 database_engine::capture_encrypted_project_checkpoint(
-                    &stores.data,
-                    stores.sql.store(),
+                    data,
+                    sql.store(),
                     key,
                     max_scan_bytes,
                 )
@@ -1453,9 +1506,10 @@ impl Project {
             .lease(deadline)
             .map_err(|_| io::Error::other("KV shard could not open for final checkpoint"))?;
         gate.freeze(transition, deadline, || {
+            let (data, sql) = lease.stores.plain()?;
             let checkpoint = database_engine::capture_encrypted_project_checkpoint(
-                &lease.stores.data,
-                lease.stores.sql.store(),
+                data,
+                sql.store(),
                 key,
                 max_scan_bytes,
             )?;
@@ -1492,10 +1546,10 @@ impl Project {
             return false;
         };
         let artifact = self.storage.directory.join("sql").join(PACKED_SQL_FILE);
-        let Err(error) =
-            stores
-                .sql
-                .rebuild_pending_packed_scan(&packed.table, &artifact, *packed.key)
+        let Ok((_, sql)) = stores.plain() else {
+            return false;
+        };
+        let Err(error) = sql.rebuild_pending_packed_scan(&packed.table, &artifact, *packed.key)
         else {
             return false;
         };
@@ -1538,6 +1592,16 @@ impl Project {
             return Err(Failure::WrongShard);
         }
         if self.storage.kv_shard.is_some()
+            && !is_usage
+            && !matches!(
+                request.operation,
+                Operation::KvGet { .. } | Operation::KvPut { .. } | Operation::KvDelete { .. }
+            )
+        {
+            return Err(Failure::InvalidOperation);
+        }
+        // Economy data serves KV requests only.
+        if self.storage.economy_data_bytes.is_some()
             && !is_usage
             && !matches!(
                 request.operation,
@@ -1629,7 +1693,12 @@ impl Project {
             None
         };
         let lease = self.storage.lease(deadline)?;
-        execute_data(&lease.stores.data, request.operation, deadline)
+        match &lease.stores.kind {
+            StoreKind::Plain { data, .. } => execute_data(data, request.operation, deadline),
+            StoreKind::Economy(economy) => {
+                execute_economy_kv(&economy.store, request.operation, deadline)
+            }
+        }
     }
 
     fn status(&self) -> Value {
@@ -1737,10 +1806,14 @@ impl Project {
                 .scope
                 .as_ref()
                 .is_none_or(|scope| scope.sql_row_filters.is_empty());
+        let (_, sql_store) = lease
+            .stores
+            .plain()
+            .map_err(|_| Failure::InvalidOperation)?;
         let db = if share_plans {
-            lease.stores.sql.database()
+            sql_store.database()
         } else {
-            SqlDatabase::with_limits(DocumentDatabase::new(lease.stores.sql.store()), limits)
+            SqlDatabase::with_limits(DocumentDatabase::new(sql_store.store()), limits)
                 .map_err(sql_failure)?
         };
         let result = match (isolated_mutation, scoped_query) {
@@ -1825,6 +1898,124 @@ fn execute_data(store: &Store, op: Operation, deadline: Instant) -> Result<Value
             MutationFailure::OutcomeUnknown(_) => Failure::OutcomeUnknown,
             _ => Failure::Internal,
         })
+}
+
+/// KV requests against economy data. A write is admitted against the data
+/// quota and its deadline under the writer gate just before it is appended;
+/// only refusals before submission are retried.
+fn execute_economy_kv(
+    store: &CheckpointStore,
+    op: Operation,
+    deadline: Instant,
+) -> Result<Value, Failure> {
+    if Instant::now() >= deadline {
+        return Err(Failure::Timeout);
+    }
+    let key_bytes = |key: &str| kv_key(key).map_err(|error| io_failure(&error));
+    let mutation = match op {
+        Operation::KvGet { key } => {
+            let value = store
+                .get(&key_bytes(&key)?)
+                .map_err(|error| io_failure(&error))?
+                .map_or(Value::Null, |value| protocol::hex(&value).into());
+            if Instant::now() >= deadline {
+                return Err(Failure::Timeout);
+            }
+            return Ok(value);
+        }
+        Operation::KvPut { key, value_hex } => {
+            let value = protocol::from_hex(&value_hex).ok_or(Failure::InvalidOperation)?;
+            store.write_point_detailed_until(
+                BatchOperation::Put {
+                    key: &key_bytes(&key)?,
+                    value: &value,
+                },
+                deadline,
+            )
+        }
+        Operation::KvDelete { key } => store.write_point_detailed_until(
+            BatchOperation::Delete {
+                key: &key_bytes(&key)?,
+            },
+            deadline,
+        ),
+        _ => return Err(Failure::InvalidOperation),
+    };
+    mutation
+        .map(|()| Value::Null)
+        .map_err(|failure| match failure {
+            MutationFailure::Rejected(error) if error.kind() == io::ErrorKind::TimedOut => {
+                Failure::Timeout
+            }
+            MutationFailure::Rejected(error) => io_failure(&error),
+            MutationFailure::OutcomeUnknown(_) => Failure::OutcomeUnknown,
+            _ => Failure::Internal,
+        })
+}
+
+/// Opens a prepared economy data store (see `prepare-economy-data`) with its
+/// byte quota and maintenance worker. Plain project data is never converted.
+fn open_economy_data(path: &Path, quota: u64) -> io::Result<EconomyData> {
+    validate_economy_store(path)?;
+    if !path.join("checkpoint.selection").is_file() {
+        return Err(config_error(
+            "economy data must be prepared with emda-server prepare-economy-data",
+        ));
+    }
+    let store = Arc::new(CheckpointStore::open_managed_with_deltas(path)?);
+    store.set_delta_quota(Some(quota))?;
+    let worker = CheckpointStore::start_delta_maintenance_worker(&store)?;
+    Ok(EconomyData {
+        worker: Some(worker),
+        store,
+    })
+}
+
+// Like `validate_project_store`, also allowing the store's private stage
+// directories left by an interrupted open.
+fn validate_economy_store(path: &Path) -> io::Result<()> {
+    ensure_private_directory(path)?;
+    for entry in fs::read_dir(path)? {
+        let entry = entry?;
+        let info = fs::symlink_metadata(entry.path())?;
+        let owned = info.uid() == rustix::process::geteuid().as_raw();
+        let stage = info.is_dir()
+            && entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with(".emda-stage-");
+        if !owned || !(stage || (info.is_file() && info.nlink() == 1)) {
+            return Err(config_error(
+                "economy data must contain regular, unlinked files",
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Prepares an empty economy data store in a new, empty, private directory.
+pub(crate) fn prepare_economy_data(args: &[std::ffi::OsString]) -> io::Result<()> {
+    let [directory] = args else {
+        return Err(config_error(
+            "usage: emda-server prepare-economy-data DATA_DIRECTORY",
+        ));
+    };
+    let directory = Path::new(directory);
+    ensure_private_directory(directory)?;
+    if fs::read_dir(directory)?.next().is_some() {
+        return Err(config_error(
+            "economy data must be prepared in an empty directory; existing data is never converted",
+        ));
+    }
+    let directory = fs::canonicalize(directory)?;
+    let store = Store::open(&directory)?;
+    let initial = directory.join("initial.emda-cp");
+    let digest = store.checkpoint_to(&initial)?;
+    drop(store);
+    CheckpointStore::open(&directory, &initial, &digest)?
+        .rollover_managed(directory.join("base.emda-cp"))?;
+    fs::remove_file(&initial)?;
+    Ok(())
 }
 
 fn execute_document(tx: &mut DocumentTransaction<'_, '_>, op: Operation) -> io::Result<Value> {
@@ -2018,6 +2209,7 @@ mod tests {
             packed_sql: None,
             max_live_keys_per_store: 128,
             kv_shard: None,
+            economy_data_bytes: None,
             credentials: vec![credential(secret)],
         };
         let config = Config {
@@ -2128,6 +2320,164 @@ mod tests {
         assert_eq!(scheduler.state.lock().running_weight, 0);
     }
 
+    fn economy_storage(project: &Path, quota: u64) -> ProjectStorage {
+        ProjectStorage {
+            directory: project.to_path_buf(),
+            usage_identity: usage::Identity::capture(project).unwrap(),
+            data_log_bytes: 4096,
+            sql_log_bytes: 4096,
+            max_live_keys: 32,
+            kv_shard: None,
+            kv_writes: None,
+            economy_data_bytes: Some(quota),
+            store_key: None,
+            #[cfg(feature = "packed-sql")]
+            packed_sql: None,
+            volume: None,
+            idle_timeout: None,
+            idle_reaper: None,
+            wake_weight: 1,
+            waking: Arc::new(WakeScheduler::new(1, 0, 1)),
+            state: Mutex::new(StorageState {
+                lifecycle: Lifecycle::Closed { retry_at: None },
+                last_use: Instant::now(),
+            }),
+        }
+    }
+
+    fn economy_project() -> (tempfile::TempDir, PathBuf) {
+        let directory = tempfile::tempdir().unwrap();
+        fs::set_permissions(directory.path(), fs::Permissions::from_mode(0o700)).unwrap();
+        let project = directory.path().join("project");
+        create_private_directory(&project).unwrap();
+        for name in ["data", "sql"] {
+            create_private_directory(&project.join(name)).unwrap();
+        }
+        prepare_economy_data(&[project.join("data").into_os_string()]).unwrap();
+        (directory, project)
+    }
+
+    #[test]
+    fn economy_data_serves_kv_without_opening_sql_and_refuses_store_paths() {
+        let (_directory, project) = economy_project();
+        let storage = economy_storage(&project, 8 * 1024 * 1024);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let lease = storage.lease(deadline).unwrap();
+        let StoreKind::Economy(economy) = &lease.stores.kind else {
+            panic!("economy data opened as plain stores");
+        };
+        let put = |key: &str, value: &str| {
+            execute_economy_kv(
+                &economy.store,
+                Operation::KvPut {
+                    key: key.into(),
+                    value_hex: value.into(),
+                },
+                deadline,
+            )
+        };
+        put("a", "0102").unwrap();
+        put("b", "03").unwrap();
+        execute_economy_kv(
+            &economy.store,
+            Operation::KvDelete { key: "b".into() },
+            deadline,
+        )
+        .unwrap();
+        assert_eq!(
+            execute_economy_kv(
+                &economy.store,
+                Operation::KvGet { key: "a".into() },
+                deadline
+            )
+            .unwrap(),
+            json!("0102")
+        );
+        assert_eq!(
+            execute_economy_kv(
+                &economy.store,
+                Operation::KvGet { key: "b".into() },
+                deadline
+            )
+            .unwrap(),
+            Value::Null
+        );
+        // Plain-store paths are refused rather than served from other data.
+        assert!(lease.stores.plain().is_err());
+        assert!(
+            !project.join("sql/records.log").exists(),
+            "SQL store never opened"
+        );
+        drop(lease);
+        // Closing the project stops the worker and releases the store.
+        storage.state.lock().lifecycle = Lifecycle::Closed { retry_at: None };
+        let reopened = storage.lease(deadline).unwrap();
+        let StoreKind::Economy(economy) = &reopened.stores.kind else {
+            panic!();
+        };
+        assert_eq!(
+            economy.store.get(&kv_key("a").unwrap()).unwrap().unwrap(),
+            vec![1, 2]
+        );
+    }
+
+    #[test]
+    fn economy_data_refuses_writes_beyond_its_quota_and_expired_deadlines() {
+        let (_directory, project) = economy_project();
+        let data = project.join("data");
+        let used: u64 = fs::read_dir(&data)
+            .unwrap()
+            .map(|entry| entry.unwrap().metadata().unwrap().len())
+            .sum();
+        let storage = economy_storage(&project, used + 4096);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let lease = storage.lease(deadline).unwrap();
+        let StoreKind::Economy(economy) = &lease.stores.kind else {
+            panic!();
+        };
+        let value = "ab".repeat(200);
+        let mut refused = None;
+        for n in 0..100 {
+            if let Err(failure) = execute_economy_kv(
+                &economy.store,
+                Operation::KvPut {
+                    key: format!("k{n}"),
+                    value_hex: value.clone(),
+                },
+                deadline,
+            ) {
+                refused = Some(failure);
+                break;
+            }
+        }
+        assert!(refused.is_some(), "the quota must refuse a write");
+        let past = Instant::now() - Duration::from_millis(1);
+        assert!(matches!(
+            execute_economy_kv(
+                &economy.store,
+                Operation::KvDelete { key: "k0".into() },
+                past
+            ),
+            Err(Failure::Timeout)
+        ));
+        // Every acknowledged write is readable.
+        assert!(economy.store.get(&kv_key("k0").unwrap()).unwrap().is_some());
+    }
+
+    #[test]
+    fn prepare_economy_data_refuses_existing_data() {
+        let directory = tempfile::tempdir().unwrap();
+        fs::set_permissions(directory.path(), fs::Permissions::from_mode(0o700)).unwrap();
+        let data = directory.path().join("data");
+        create_private_directory(&data).unwrap();
+        Store::open(&data).unwrap().put(b"plain", b"v").unwrap();
+        assert!(prepare_economy_data(&[data.clone().into_os_string()]).is_err());
+        assert_eq!(
+            Store::open(&data).unwrap().get(b"plain").unwrap().unwrap(),
+            b"v"
+        );
+    }
+
     #[test]
     fn wake_admission_and_leases_bound_lifecycle_transitions() {
         let directory = tempfile::tempdir().unwrap();
@@ -2145,6 +2495,7 @@ mod tests {
             max_live_keys: 32,
             kv_shard: None,
             kv_writes: None,
+            economy_data_bytes: None,
             store_key: None,
             #[cfg(feature = "packed-sql")]
             packed_sql: None,

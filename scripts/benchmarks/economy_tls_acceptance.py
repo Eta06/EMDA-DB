@@ -1,0 +1,233 @@
+"""KV prototype acceptance for economy data behind the real TLS service.
+
+Runs on a Linux Docker host. The server binary runs alone in a container
+limited to 64 MiB with swap disabled; clients connect from the host over
+TLS sessions. Phases: grow (distinct keys), churn (updates and deletes of
+the same keys), graceful shutdown and restart in a fresh container of the
+same limit, then exact verification of every key. Records end-to-end
+request latency, error classes, the economy usage report, and the
+container's cgroup memory peak and OOM events.
+
+This is a KV prototype acceptance, not an SQL or Harbor acceptance.
+"""
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+import hashlib
+import json
+import os
+from pathlib import Path
+import secrets
+import subprocess
+import sys
+import time
+
+IMAGE = "debian:bookworm-slim"
+SESSION_LIMIT = 8000
+
+
+def docker(*args, timeout=60):
+    return subprocess.check_output(["docker", *map(str, args)], text=True, timeout=timeout).strip()
+
+
+def private_dir(path):
+    path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    os.chmod(path, 0o700)
+    return path
+
+
+def cgroup_dir(container_id):
+    return Path(f"/sys/fs/cgroup/system.slice/docker-{container_id}.scope")
+
+
+def cgroup_snapshot(container_id):
+    group = cgroup_dir(container_id)
+    stat = dict(line.split() for line in (group / "memory.stat").read_text().splitlines())
+    events = dict(line.split() for line in (group / "memory.events").read_text().splitlines())
+    return {
+        "max_bytes": (group / "memory.max").read_text().strip(),
+        "swap_max": (group / "memory.swap.max").read_text().strip(),
+        "peak_mib": int((group / "memory.peak").read_text()) / 2**20,
+        "anon_mib": int(stat["anon"]) / 2**20,
+        "file_mib": int(stat["file"]) / 2**20,
+        "oom": int(events["oom"]),
+        "oom_kill": int(events["oom_kill"]),
+        "max_events": int(events["max"]),
+    }
+
+
+def start_server(root, name):
+    container = docker(
+        "run", "-d", "--name", name, "--memory=64m", "--memory-swap=64m", "--cpus=2",
+        "--network", "host", "-v", f"{root}:{root}", IMAGE, str(root / "emda-server"),
+        str(root / "server.json"),
+    )
+    deadline = time.monotonic() + 60
+    while time.monotonic() < deadline:
+        for line in docker("logs", container).splitlines():
+            if line.startswith("READY 127.0.0.1:"):
+                return container, int(line.rsplit(":", 1)[1])
+        if docker("inspect", "--format", "{{.State.Running}}", container) != "true":
+            raise RuntimeError("server exited: " + docker("logs", container))
+        time.sleep(0.1)
+    raise TimeoutError("server ready")
+
+
+def stop_server(container, kill=False):
+    if kill:
+        docker("kill", container)
+    else:
+        docker("stop", "-t", 60, container, timeout=90)
+    code = docker("inspect", "--format", "{{.State.ExitCode}}", container)
+    docker("rm", container)
+    return int(code)
+
+
+def value(i, round_):
+    return (i.to_bytes(8, "big") + round_.to_bytes(8, "big")) * 4
+
+
+def deleted(i, round_):
+    return (i * 7 + round_) % 5 == 0
+
+
+def percentile(samples, q):
+    ordered = sorted(samples)
+    return ordered[min(len(ordered) - 1, round(q * (len(ordered) - 1)))] / 1e6 if ordered else None
+
+
+def drive(make_client, worker, keys_per_client, action):
+    latencies, errors = [], {}
+    client = make_client()
+    session, used = None, 0
+    try:
+        for i in range(worker * keys_per_client, (worker + 1) * keys_per_client):
+            if session is None or used >= SESSION_LIMIT:
+                if session is not None:
+                    session.close()
+                session, used = client.open_session(), 0
+            start = time.perf_counter_ns()
+            try:
+                action(session, i)
+            except Exception as error:  # recorded, never retried
+                name = type(error).__name__ + ":" + str(getattr(error, "code", ""))
+                errors[name] = errors.get(name, 0) + 1
+                session.close()
+                session = None
+            latencies.append(time.perf_counter_ns() - start)
+            used += 1
+    finally:
+        if session is not None:
+            session.close()
+    return latencies, errors
+
+
+def phase(make_client, clients, keys_per_client, action):
+    begin = time.monotonic()
+    with ThreadPoolExecutor(clients) as pool:
+        results = list(pool.map(lambda w: drive(make_client, w, keys_per_client, action),
+                                range(clients)))
+    seconds = time.monotonic() - begin
+    latencies = [sample for result in results for sample in result[0]]
+    errors = {}
+    for _, result_errors in results:
+        for name, count in result_errors.items():
+            errors[name] = errors.get(name, 0) + count
+    return {
+        "seconds": round(seconds, 2),
+        "ops_per_s": round(len(latencies) / seconds),
+        "p50_ms": percentile(latencies, .5),
+        "p99_ms": percentile(latencies, .99),
+        "max_ms": percentile(latencies, 1.0),
+        "errors": errors,
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--binary", required=True, type=Path)
+    parser.add_argument("--sdk", required=True, type=Path)
+    parser.add_argument("--root", required=True, type=Path)
+    parser.add_argument("--clients", type=int, default=8)
+    parser.add_argument("--keys", type=int, default=200_000)
+    parser.add_argument("--quota", type=int, default=512 << 20)
+    args = parser.parse_args()
+    sys.path.insert(0, str(args.sdk))
+    from emda_db import Client
+
+    root = private_dir(args.root)
+    assert not any(root.iterdir()), "fixture root must be new and empty"
+    (root / "emda-server").write_bytes(args.binary.read_bytes())
+    os.chmod(root / "emda-server", 0o700)
+    subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+                    "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost,IP:127.0.0.1",
+                    "-keyout", root / "key.pem", "-out", root / "cert.pem"],
+                   check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+    project = private_dir(root / "projects" / "bench")
+    private_dir(project / "data")
+    private_dir(project / "sql")
+    docker("run", "--rm", "-v", f"{root}:{root}", IMAGE, str(root / "emda-server"),
+           "prepare-economy-data", str(project / "data"))
+    token = secrets.token_hex(32)
+    clients = args.clients
+    keys_per_client = args.keys // clients
+    (root / "server.json").write_text(json.dumps({
+        "bind": "127.0.0.1:0", "data_root": str(root / "projects"),
+        "tls_cert": str(root / "cert.pem"), "tls_key": str(root / "key.pem"),
+        "max_connections": clients * 2 + 8, "timeout_ms": 15000,
+        "projects": [{"id": "bench", "max_in_flight": clients + 4, "data_log_bytes": 8 << 20,
+                      "sql_log_bytes": 1 << 20, "max_live_keys_per_store": 16384,
+                      "economy_data_bytes": args.quota,
+                      "credentials": [{"id": "owner", "role": "admin",
+                                       "expires_unix_seconds": 4102444800,
+                                       "token_sha256": hashlib.sha256(bytes.fromhex(token)).hexdigest()}]}],
+    }))
+    report = {"label": "economy KV prototype acceptance (not SQL/Harbor)",
+              "clients": clients, "keys": keys_per_client * clients, "quota": args.quota,
+              "binary_sha256": hashlib.sha256(args.binary.read_bytes()).hexdigest()}
+
+    container, port = start_server(root, "emda-economy-tls-" + secrets.token_hex(4))
+
+    def make_client():
+        return Client(host="127.0.0.1", port=port, server_name="localhost", project="bench",
+                      credential="owner", token=token, ca_file=str(root / "cert.pem"), timeout=15)
+
+    report["grow"] = phase(make_client, clients, keys_per_client,
+                           lambda s, i: s.kv_put(f"{i:010x}", value(i, 0)))
+
+    def churn(s, i):
+        if deleted(i, 1):
+            s.kv_delete(f"{i:010x}")
+        else:
+            s.kv_put(f"{i:010x}", value(i, 1))
+
+    report["churn"] = phase(make_client, clients, keys_per_client, churn)
+    # Not part of the timed phases: SQL is refused for economy data.
+    try:
+        make_client().sql("SELECT 1")
+        report["sql_refused"] = False
+    except Exception as error:
+        report["sql_refused"] = type(error).__name__ + ":" + str(getattr(error, "code", ""))
+    report["usage"] = make_client().project_usage().get("economy_data")
+    report["cgroup_before_stop"] = cgroup_snapshot(container)
+    report["stop_exit"] = stop_server(container)
+
+    container, port = start_server(root, "emda-economy-tls-" + secrets.token_hex(4))
+    mismatches = []
+
+    def verify(s, i):
+        actual = s.kv_get(f"{i:010x}")
+        expected = None if deleted(i, 1) else value(i, 1)
+        if actual != expected:
+            mismatches.append(i)
+
+    report["verify"] = phase(make_client, clients, keys_per_client, verify)
+    report["verify"]["mismatches"] = len(mismatches)
+    report["cgroup_after_verify"] = cgroup_snapshot(container)
+    report["stop_exit_after_verify"] = stop_server(container)
+    print(json.dumps(report, indent=1))
+    if mismatches or report["verify"]["errors"]:
+        sys.exit(1)
+
+
+if __name__ == "__main__":
+    main()
