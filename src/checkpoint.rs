@@ -54,6 +54,9 @@ pub(crate) struct VerifiedCheckpoint {
 pub(crate) struct VerifiedLog {
     length: u64,
     digest: [u8; 32],
+    // A checkpoint of a prefix of a log that may already be longer, such as
+    // a delta-run fold; the length checks then require only the prefix.
+    prefix_of_longer_log: bool,
 }
 
 impl VerifiedLog {
@@ -62,6 +65,16 @@ impl VerifiedLog {
         Self {
             length,
             digest: hasher.finalize().into(),
+            prefix_of_longer_log: false,
+        }
+    }
+
+    /// Bind publication to the verified prefix `[0, length)` of a log that
+    /// may continue past it.
+    pub(crate) fn prefix_from_replay(length: u64, hasher: Sha256) -> Self {
+        Self {
+            prefix_of_longer_log: true,
+            ..Self::from_replay(length, hasher)
         }
     }
 
@@ -343,8 +356,19 @@ fn create_streaming_in_directory(
     let VerifiedLog {
         length: prefix,
         digest: log_digest,
+        prefix_of_longer_log,
     } = options.verified_log;
-    check_checkpoint_length(log, prefix)?;
+    let check_length = |log: &Log| {
+        if prefix_of_longer_log {
+            if log.len()? < prefix {
+                return Err(record::invalid_data("checkpoint prefix exceeds log"));
+            }
+            Ok(())
+        } else {
+            check_checkpoint_length(log, prefix)
+        }
+    };
+    check_length(log)?;
     let (mut staging, mut temp) = crate::staging::Stage::file(parent)?;
     let checkpoint_digest: [u8; 32];
     {
@@ -430,7 +454,7 @@ fn create_streaming_in_directory(
             "streamed checkpoint verification mismatch",
         ));
     }
-    check_checkpoint_length(log, prefix)?;
+    check_length(log)?;
     if let Some(tail) = options.pending_tail {
         log.verify_witness_at(tail.witness_boundary)?;
         #[cfg(test)]
@@ -473,6 +497,7 @@ pub(crate) fn create_with_hooks(
     let VerifiedLog {
         length: prefix,
         digest: log_digest,
+        ..
     } = verified_log;
     let parent = backup::parent_directory(destination)?;
     let (mut staging, mut temp) = crate::staging::Stage::file(parent)?;

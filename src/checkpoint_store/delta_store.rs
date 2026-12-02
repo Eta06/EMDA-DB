@@ -453,6 +453,8 @@ pub enum MaintenanceOutcome {
     Merged { inputs: usize, entries: u64 },
     /// The captured runs changed before publication; nothing was published.
     Stale,
+    /// `runs` runs were folded into a new base of `keys` live keys.
+    Folded { runs: usize, keys: u64 },
 }
 
 // A staged run owned by an in-flight maintenance step, outside the writer
@@ -487,14 +489,21 @@ pub struct DeltaOrphans {
     pub skipped: Vec<std::path::PathBuf>,
 }
 
+// Exactly `base-<20 digits>-<lowercase hex>.emda-base`, as folding names.
+fn is_base_name(name: &str) -> bool {
+    name.strip_prefix("base-")
+        .and_then(|rest| rest.strip_suffix(".emda-base"))
+        .is_some_and(is_boundary_nonce)
+}
+
 // Exactly `delta-<20 digits>-<lowercase hex>.emda-run`, as `run_path` names.
 fn is_run_name(name: &str) -> bool {
-    let Some(stem) = name
-        .strip_prefix("delta-")
+    name.strip_prefix("delta-")
         .and_then(|rest| rest.strip_suffix(".emda-run"))
-    else {
-        return false;
-    };
+        .is_some_and(is_boundary_nonce)
+}
+
+fn is_boundary_nonce(stem: &str) -> bool {
     let Some((boundary, nonce)) = stem.split_once('-') else {
         return false;
     };
@@ -505,6 +514,69 @@ fn is_run_name(name: &str) -> bool {
         && nonce
             .bytes()
             .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
+}
+
+fn nonce() -> u128 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |elapsed| elapsed.as_nanos())
+}
+
+#[derive(Default)]
+struct FoldStats {
+    /// Live keys in the folded result.
+    count: u64,
+    /// Keys in the base.
+    base_live: u64,
+    /// Keys the runs touch that the base does not hold.
+    touched_new: u64,
+}
+
+/// Streams the base with `runs` (oldest first) applied: a run's newest
+/// change wins and a tombstone removes the key.
+fn fold_entries(
+    base: &crate::checkpoint_view::CheckpointView,
+    runs: &[&BlockRun],
+    mut emit: impl FnMut(&[u8], ValueLocation) -> io::Result<()>,
+) -> io::Result<FoldStats> {
+    let mut changes = delta_blocks::merge(runs)?.peekable();
+    let mut stats = FoldStats::default();
+    base.visit_entries(None, None, |key, location| {
+        stats.base_live += 1;
+        loop {
+            match changes.peek() {
+                Some(Ok((next, _))) if next[..] < *key => {
+                    let (next, change) = changes.next().expect("peeked")?;
+                    stats.touched_new += 1;
+                    if let Some(change) = change {
+                        emit(&next, change)?;
+                        stats.count += 1;
+                    }
+                }
+                Some(Err(_)) => return Err(changes.next().expect("peeked").unwrap_err()),
+                _ => break,
+            }
+        }
+        let chosen = if matches!(changes.peek(), Some(Ok((next, _))) if next[..] == *key) {
+            changes.next().expect("peeked")?.1
+        } else {
+            Some(location)
+        };
+        if let Some(chosen) = chosen {
+            emit(key, chosen)?;
+            stats.count += 1;
+        }
+        Ok(std::ops::ControlFlow::Continue(()))
+    })?;
+    for change in changes {
+        let (key, change) = change?;
+        stats.touched_new += 1;
+        if let Some(change) = change {
+            emit(&key, change)?;
+            stats.count += 1;
+        }
+    }
+    Ok(stats)
 }
 
 fn run_path(store: &std::path::Path, boundary: u64) -> std::path::PathBuf {
@@ -724,45 +796,64 @@ impl CheckpointStore {
 
     // Replaces the manifest. From the replacement on an error is uncertain:
     // every file is kept and the error kind is `Other`, which fences.
-    // Replaces the manifest. A failure before the replacement starts is a
-    // certain non-publication: the new run is removed and the handle stays
-    // healthy. From the replacement on an error is uncertain: every file is
-    // kept and the error kind is `Other`, which fences.
+    // Replaces the manifest with `selected` plus `chain`.
     fn publish_manifest(
         &self,
         state: &mut State,
         selected: &selection::Selection,
         chain: DeltaChain,
-        new_run: &std::path::Path,
+        new_file: &std::path::Path,
+        before_manifest: impl FnOnce() -> io::Result<()>,
+        sync_manifest: impl FnOnce(&std::path::Path) -> io::Result<()>,
+    ) -> io::Result<()> {
+        let next = admit_chain(&chain, state.view.base.log_boundary(), self.delta_limits())
+            .and_then(|()| selected.with_deltas(Some(chain)));
+        match next {
+            Ok(next) => {
+                self.publish_selection(state, next, new_file, before_manifest, sync_manifest)
+            }
+            Err(error) => {
+                let _ = std::fs::remove_file(new_file);
+                Err(error)
+            }
+        }
+    }
+
+    // Replaces the manifest. A failure before the replacement starts is a
+    // certain non-publication: `new_file` is removed and the handle stays
+    // healthy. From the replacement on an error is uncertain: every file is
+    // kept and the error kind is `Other`, which fences.
+    fn publish_selection(
+        &self,
+        state: &mut State,
+        next: selection::Selection,
+        new_file: &std::path::Path,
         before_manifest: impl FnOnce() -> io::Result<()>,
         sync_manifest: impl FnOnce(&std::path::Path) -> io::Result<()>,
     ) -> io::Result<()> {
         let tracker = crate::publication_outcome::Tracker::default();
-        let result = admit_chain(&chain, state.view.base.log_boundary(), self.delta_limits())
-            .and_then(|()| selected.with_deltas(Some(chain.clone())))
-            .and_then(|next| {
-                selection::publish_tracked(
-                    &self.path,
-                    &next,
-                    before_manifest,
-                    sync_manifest,
-                    &tracker,
-                )?;
+        let result =
+            selection::publish_tracked(&self.path, &next, before_manifest, sync_manifest, &tracker);
+        match result {
+            Ok(()) => {
                 state.selection = Some(next);
                 Ok(())
-            });
-        result.map_err(|error| {
-            if tracker.started() {
-                io::Error::other(format!("delta manifest publication is uncertain: {error}"))
-            } else {
-                let _ = std::fs::remove_file(new_run);
+            }
+            Err(error) if tracker.started() => Err(io::Error::other(format!(
+                "delta manifest publication is uncertain: {error}"
+            ))),
+            Err(error) => {
+                let _ = std::fs::remove_file(new_file);
                 let kind = match error.kind() {
                     io::ErrorKind::Other => io::ErrorKind::InvalidData,
                     kind => kind,
                 };
-                io::Error::new(kind, format!("delta manifest was not published: {error}"))
+                Err(io::Error::new(
+                    kind,
+                    format!("delta manifest was not published: {error}"),
+                ))
             }
-        })
+        }
     }
 
     /// Experimental: publishes the current overlay as a delta run now.
@@ -919,6 +1010,12 @@ impl CheckpointStore {
                 .map(|run| run.header.level)
                 .collect();
             let Some(range) = select_merge(&levels) else {
+                drop(state);
+                // No merge is eligible: near the chain limit, fold the runs
+                // into the base so the chain can keep growing.
+                if levels.len() >= FALLBACK_RUNS {
+                    return self.fold_into_base_with(barriers, hooks);
+                }
                 return Ok(MaintenanceOutcome::Idle);
             };
             let inputs: Vec<Arc<BlockRun>> = state.view.deltas[range.clone()].to_vec();
@@ -1054,6 +1151,195 @@ impl CheckpointStore {
         })
     }
 
+    /// Experimental: folds every current delta run into a new base
+    /// checkpoint at the newest run's boundary. The new base is written,
+    /// synchronized and opened under the real checkpoint limits, verifying
+    /// the whole log prefix, without the writer gate. It is published only if
+    /// the base, log and on-disk manifest are unchanged and the folded runs
+    /// are still the oldest part of the chain; newer runs and the overlay are
+    /// kept above the new base, and their tombstones still hide base keys.
+    /// Deletes in the folded runs remove keys from the new base. Snapshots
+    /// taken before keep reading the old base and runs.
+    #[doc(hidden)]
+    pub fn fold_deltas_into_base(&self) -> io::Result<MaintenanceOutcome> {
+        self.fold_into_base_with(
+            MaintenanceBarriers {
+                after_capture: &mut || Ok(()),
+                before_publish: &mut || Ok(()),
+            },
+            no_hooks(),
+        )
+    }
+
+    pub(super) fn fold_into_base_with(
+        &self,
+        barriers: MaintenanceBarriers<'_>,
+        hooks: Hooks<
+            impl FnOnce() -> io::Result<()>,
+            impl FnOnce(&std::path::Path) -> io::Result<()>,
+            impl FnOnce() -> io::Result<()>,
+        >,
+    ) -> io::Result<MaintenanceOutcome> {
+        // Capture under the writer gate.
+        let (captured, inputs, base_view, base, log_generation, lock, claim) = {
+            let state = self.write()?;
+            if !self.delta_mode {
+                return Err(unsupported("delta runs need open_managed_with_deltas"));
+            }
+            let selected = state
+                .selection
+                .clone()
+                .ok_or_else(|| unsupported("delta runs need a managed selection"))?;
+            let Some(chain) = selected.deltas.clone() else {
+                return Ok(MaintenanceOutcome::Idle);
+            };
+            let boundary = chain.runs.last().expect("non-empty chain").boundary;
+            let path = self
+                .path
+                .join(format!("base-{boundary:020}-{:x}.emda-base", nonce()));
+            self.delta_staging
+                .lock()
+                .map_err(|_| io::Error::other("delta staging registry poisoned"))?
+                .push(path.clone());
+            let claim = StagingClaim {
+                store: self,
+                path,
+                published: false,
+            };
+            (
+                chain.runs.clone(),
+                state.view.deltas.as_ref().clone(),
+                state.view.base.for_snapshot(),
+                (selected.checkpoint.clone(), selected.digest),
+                state.log_generation,
+                state.view.base.share_store_lock()?,
+                claim,
+            )
+        };
+        (barriers.after_capture)()?;
+        // Build and prove the new base without the writer gate.
+        let boundary = captured.last().expect("non-empty chain").boundary;
+        let refs: Vec<&BlockRun> = inputs.iter().map(Arc::as_ref).collect();
+        let hasher = crate::checkpoint::hash_log_prefix(&self.log, boundary)?;
+        if <[u8; 32]>::from(hasher.clone().finalize())
+            != refs.last().expect("non-empty chain").header.prefix_digest
+        {
+            return Err(record::invalid_data(
+                "folded runs do not match the log prefix",
+            ));
+        }
+        let stats = fold_entries(&base_view, &refs, |_, _| Ok(()))?;
+        let peak = (base_view.historical_peak() as u64)
+            .max(stats.base_live + stats.touched_new)
+            .try_into()
+            .map_err(|_| io::Error::other("checkpoint peak does not fit this platform"))?;
+        let digest = crate::checkpoint::create_streaming_tracked(
+            &self.log,
+            stats.count,
+            peak,
+            &claim.path,
+            |emit| fold_entries(&base_view, &refs, |key, location| emit(key, location)).map(drop),
+            crate::directory::sync_existing,
+            crate::checkpoint::StreamingOptions {
+                limits: Some(self.checkpoint_view_limits),
+                tracker: None,
+                verified_log: crate::checkpoint::VerifiedLog::prefix_from_replay(boundary, hasher),
+                pending_tail: None,
+            },
+        )?;
+        // Open it as a reopen would, under the same limits.
+        let new_base = crate::checkpoint_view::CheckpointView::open_locked_with_limits(
+            &self.path,
+            &claim.path,
+            &digest,
+            lock,
+            self.checkpoint_view_limits,
+        )?;
+        if new_base.len() != stats.count || new_base.log_boundary() != boundary {
+            return Err(record::invalid_data("folded base does not read back"));
+        }
+        drop(refs);
+        (barriers.before_publish)()?;
+        // Publish under the writer gate, only if nothing captured changed.
+        let mut state = self.write()?;
+        let Some(selected) = state.selection.clone() else {
+            return Ok(MaintenanceOutcome::Stale);
+        };
+        let on_disk = selection::load_with_deltas(&self.path)?;
+        let chain = selected.deltas.clone();
+        let prefix = chain
+            .as_ref()
+            .is_some_and(|chain| chain.runs.starts_with(&captured));
+        let unchanged = on_disk.as_ref() == Some(&selected)
+            && (selected.checkpoint.clone(), selected.digest) == base
+            && state.log_generation == log_generation;
+        let (Some(chain), true, true) = (chain, prefix, unchanged) else {
+            return Ok(MaintenanceOutcome::Stale);
+        };
+        let rest: Vec<DeltaRef> = chain.runs[captured.len()..].to_vec();
+        let next_chain = (!rest.is_empty()).then(|| DeltaChain {
+            log_id: chain.log_id,
+            runs: rest,
+        });
+        let next = selection::Selection::new(claim.path.clone(), digest)
+            .and_then(|next| next.with_deltas(next_chain.clone()))
+            .and_then(|next| {
+                if let Some(rest) = &next_chain {
+                    admit_chain(rest, boundary, self.delta_limits())?;
+                }
+                Ok(next)
+            })?;
+        let mut claim = claim;
+        let published = self.publish_selection(
+            &mut state,
+            next,
+            &claim.path,
+            hooks.before_manifest,
+            hooks.sync_manifest,
+        );
+        if let Err(error) = published {
+            if error.kind() == io::ErrorKind::Other {
+                claim.published = true;
+                state.failed = true;
+            }
+            return Err(error);
+        }
+        claim.published = true;
+        let remaining: Vec<Arc<BlockRun>> = state.view.deltas[captured.len()..].to_vec();
+        let mut new_base = new_base;
+        if let Some(view_log) = Arc::get_mut(&mut new_base.log) {
+            view_log.try_share_checkpoint_view_file(&self.log);
+        }
+        let view = crate::recovered_view::RecoveredCheckpointView {
+            base: new_base,
+            deltas: Arc::new(remaining),
+            overlay: Arc::clone(&state.view.overlay),
+            tail_bytes: state.view.tail_bytes,
+            tail_operations: state.view.tail_operations,
+        };
+        self.install_view(&mut state, view)?;
+        let folded = inputs.len();
+        // The manifest is durable; remove a folded run only when unheld. The
+        // old base stays on disk for snapshots and orphan cleanup.
+        (hooks.before_cleanup)()
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+        drop(base_view);
+        for (run, reference) in inputs.into_iter().zip(&captured) {
+            if Arc::strong_count(&run) == 1 {
+                drop(run);
+                std::fs::remove_file(&reference.path)?;
+            } else {
+                state
+                    .retired_runs
+                    .push((reference.path.clone(), Arc::downgrade(&run)));
+            }
+        }
+        Ok(MaintenanceOutcome::Folded {
+            runs: folded,
+            keys: stats.count,
+        })
+    }
+
     /// Experimental: phase durations of this handle's delta-mode open, as
     /// (phase, duration) pairs; the remainder of `total` is directory and
     /// configuration work.
@@ -1134,6 +1420,24 @@ impl CheckpointStore {
             let path = self.path.join(name);
             if name.starts_with(".emda-stage-") {
                 found.stages.push(path);
+                continue;
+            }
+            if name.ends_with(".emda-base") {
+                let selected_base = state
+                    .selection
+                    .as_ref()
+                    .is_some_and(|selected| selected.checkpoint == path);
+                let regular = std::fs::symlink_metadata(&path)?.file_type().is_file();
+                let snapshots = self
+                    .snapshot_budget
+                    .lock()
+                    .map_err(|_| io::Error::other("checkpoint snapshot budget poisoned"))?
+                    .active();
+                if !regular || !is_base_name(name) {
+                    found.skipped.push(path);
+                } else if !selected_base && !keep.contains(&path) && snapshots == 0 {
+                    found.runs.push(path);
+                }
                 continue;
             }
             if !name.ends_with(".emda-run") {

@@ -36,10 +36,17 @@ fn child(path: &Path, start: u64) {
         out.flush().unwrap();
         // Runs are published when the overlay fills; maintenance follows
         // the selection policy until no merge is eligible.
+        // Small runs every 1,000 keys used to fill the 10-run chain near
+        // 77k keys; maintenance now merges and folds runs into the base.
         if n % 1_000 == 0 {
-            while let database_engine::MaintenanceOutcome::Merged { .. } =
-                store.run_delta_maintenance().unwrap()
-            {}
+            store.publish_delta().unwrap();
+            loop {
+                match store.run_delta_maintenance().unwrap() {
+                    database_engine::MaintenanceOutcome::Idle => break,
+                    database_engine::MaintenanceOutcome::Stale => panic!("no concurrent change"),
+                    _ => {}
+                }
+            }
         }
     }
 }
@@ -71,7 +78,7 @@ fn killed_writers_keep_every_acknowledged_write() {
     let mut seed = 0x9e37_79b9_u64;
     // Past 4 x 16,384 + 16,384 distinct keys, where merging within the
     // overlay bound used to stall the writer.
-    let target = 4 * 16_384 + 16_384 + 5_000;
+    let target = 120_000;
     let mut round = 0;
     while acknowledged < target {
         assert!(round < 80, "no progress past {acknowledged} keys");

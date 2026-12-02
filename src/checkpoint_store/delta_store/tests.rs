@@ -938,3 +938,216 @@ fn maintenance_publication_failures_are_classified_by_phase() {
     assert_eq!(reopened.delta_runs().unwrap(), 1);
     assert_eq!(reopened.get(b"c000001").unwrap().unwrap(), b"c000001");
 }
+
+fn base_files(path: &Path) -> Vec<PathBuf> {
+    let mut files: Vec<_> = std::fs::read_dir(path)
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| path.extension().is_some_and(|e| e == "emda-base"))
+        .collect();
+    files.sort();
+    files
+}
+
+#[test]
+fn folding_applies_runs_to_the_base_and_keeps_the_overlay() {
+    let root = tempfile::tempdir().unwrap();
+    let path = managed(root.path(), 100);
+    let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+    three_runs(&store);
+    for n in (0..100).step_by(5) {
+        store.delete(format!("k{n:05}").as_bytes()).unwrap();
+    }
+    store.publish_delta().unwrap();
+    write_keys(&store, "z", 0..20);
+    let before = model_of(&store);
+    let outcome = store.fold_deltas_into_base().unwrap();
+    assert_eq!(
+        outcome,
+        MaintenanceOutcome::Folded {
+            runs: 4,
+            keys: (100 - 20 + 1_200) as u64
+        }
+    );
+    assert_eq!(store.delta_runs().unwrap(), 0);
+    assert_eq!(model_of(&store), before);
+    assert!(store.get(b"k00005").unwrap().is_none());
+    assert!(runs_on_disk(&path).is_empty(), "unheld folded runs removed");
+    assert_eq!(base_files(&path).len(), 1);
+    drop(store);
+    // Without runs the manifest is V1 again, so both opens work.
+    let reopened = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+    assert_eq!(model_of(&reopened), before);
+    drop(reopened);
+    let plain = CheckpointStore::open_managed(&path).unwrap();
+    assert_eq!(model_of(&plain), before);
+}
+
+#[test]
+fn writes_and_runs_during_a_fold_survive_and_later_tombstones_still_hide_base_keys() {
+    let root = tempfile::tempdir().unwrap();
+    let path = managed(root.path(), 100);
+    let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+    three_runs(&store);
+    let snapshot = store.snapshot().unwrap();
+    let outcome = store
+        .fold_into_base_with(
+            MaintenanceBarriers {
+                after_capture: &mut || {
+                    // A newer run deletes a key the folded base will hold,
+                    // and an overlay write deletes another.
+                    store.delete(b"k00010")?;
+                    store.delete(b"a000010")?;
+                    write_keys(&store, "n", 0..50);
+                    store.publish_delta()?;
+                    store.delete(b"k00011")?;
+                    store.put(b"a000020", b"late")?;
+                    Ok(())
+                },
+                before_publish: &mut no_barrier,
+            },
+            no_hooks(),
+        )
+        .unwrap();
+    assert!(matches!(
+        outcome,
+        MaintenanceOutcome::Folded { runs: 3, .. }
+    ));
+    assert_eq!(store.delta_runs().unwrap(), 1, "the newer run is kept");
+    for key in [&b"k00010"[..], b"a000010", b"k00011"] {
+        assert!(store.get(key).unwrap().is_none(), "{key:?} came back");
+    }
+    assert_eq!(store.get(b"a000020").unwrap().unwrap(), b"late");
+    assert_eq!(store.get(b"n000049").unwrap().unwrap(), b"n000049");
+    // The snapshot still reads the old base and runs.
+    assert_eq!(snapshot.get(b"k00010").unwrap().unwrap(), b"base");
+    assert_eq!(snapshot.get(b"a000020").unwrap().unwrap(), b"a000020");
+    assert!(snapshot.get(b"n000001").unwrap().is_none());
+    let before = model_of(&store);
+    drop(snapshot);
+    drop(store);
+    let reopened = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+    assert_eq!(model_of(&reopened), before);
+}
+
+#[test]
+fn concurrent_folds_publish_once_and_the_other_is_stale() {
+    let root = tempfile::tempdir().unwrap();
+    let path = managed(root.path(), 100);
+    let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+    three_runs(&store);
+    let mut inner = None;
+    let outcome = store
+        .fold_into_base_with(
+            MaintenanceBarriers {
+                after_capture: &mut || {
+                    inner = Some(store.fold_deltas_into_base()?);
+                    Ok(())
+                },
+                before_publish: &mut no_barrier,
+            },
+            no_hooks(),
+        )
+        .unwrap();
+    assert!(matches!(inner, Some(MaintenanceOutcome::Folded { .. })));
+    assert_eq!(outcome, MaintenanceOutcome::Stale);
+    assert_eq!(base_files(&path).len(), 1, "the stale base was removed");
+    assert!(!store.read().unwrap().failed);
+    let before = model_of(&store);
+    drop(store);
+    assert_eq!(
+        model_of(&CheckpointStore::open_managed_with_deltas(&path).unwrap()),
+        before
+    );
+}
+
+#[test]
+fn fold_publication_failures_are_classified_by_phase() {
+    let root = tempfile::tempdir().unwrap();
+    let path = managed(root.path(), 100);
+    let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+    three_runs(&store);
+    let barriers = || MaintenanceBarriers {
+        after_capture: Box::leak(Box::new(no_barrier)),
+        before_publish: Box::leak(Box::new(no_barrier)),
+    };
+    let error = store
+        .fold_into_base_with(barriers(), hooks(fail, sync_ok, ok))
+        .unwrap_err();
+    assert_ne!(error.kind(), io::ErrorKind::Other);
+    assert!(
+        base_files(&path).is_empty(),
+        "certain failure: base removed"
+    );
+    assert_eq!(store.delta_runs().unwrap(), 3);
+    let error = store
+        .fold_into_base_with(barriers(), hooks(ok, sync_fail, ok))
+        .unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::Other);
+    assert!(store.get(b"a000001").is_err(), "uncertain: fenced");
+    assert_eq!(base_files(&path).len(), 1);
+    assert_eq!(runs_on_disk(&path).len(), 3, "every file kept");
+    drop(store);
+    let reopened = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+    assert_eq!(reopened.delta_runs().unwrap(), 0, "the rename happened");
+    assert_eq!(reopened.get(b"c000399").unwrap().unwrap(), b"c000399");
+}
+
+#[test]
+fn repeated_folds_let_a_chain_that_used_to_fill_keep_growing() {
+    let root = tempfile::tempdir().unwrap();
+    let path = managed(root.path(), 100);
+    let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+    let mut folds = 0;
+    // Small runs: without folding the 10-run chain fills after about 40.
+    for round in 0..120u32 {
+        write_keys(&store, &format!("r{round:03}-"), 0..20);
+        store
+            .delete(format!("k{:05}", round % 100).as_bytes())
+            .unwrap();
+        store.publish_delta().unwrap();
+        loop {
+            match store.run_delta_maintenance().unwrap() {
+                MaintenanceOutcome::Merged { .. } => {}
+                MaintenanceOutcome::Folded { .. } => folds += 1,
+                MaintenanceOutcome::Idle => break,
+                MaintenanceOutcome::Stale => panic!("no concurrent change"),
+            }
+        }
+        assert!(store.delta_runs().unwrap() < MAX_CHAIN_RUNS);
+    }
+    assert!(folds >= 2, "{folds}");
+    let before = model_of(&store);
+    assert_eq!(before.len(), 120 * 20);
+    // Old bases this store created are removable once unselected.
+    let removed = store.cleanup_delta_orphans().unwrap();
+    assert_eq!(base_files(&path).len(), 1, "{removed:?}");
+    drop(store);
+    let reopened = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+    assert_eq!(model_of(&reopened), before);
+}
+
+#[test]
+fn cleanup_keeps_old_bases_while_a_snapshot_is_active() {
+    let root = tempfile::tempdir().unwrap();
+    let path = managed(root.path(), 100);
+    let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+    three_runs(&store);
+    store.fold_deltas_into_base().unwrap();
+    three_runs(&store);
+    let snapshot = store.snapshot().unwrap();
+    store.fold_deltas_into_base().unwrap();
+    assert_eq!(base_files(&path).len(), 2);
+    let listed = store.delta_orphans().unwrap();
+    assert!(
+        listed
+            .runs
+            .iter()
+            .all(|p| p.extension().unwrap() != "emda-base")
+    );
+    assert_eq!(snapshot.get(b"c000001").unwrap().unwrap(), b"c000001");
+    drop(snapshot);
+    store.cleanup_delta_orphans().unwrap();
+    assert_eq!(base_files(&path).len(), 1);
+    assert_eq!(store.get(b"c000001").unwrap().unwrap(), b"c000001");
+}

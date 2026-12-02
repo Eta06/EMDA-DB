@@ -47,6 +47,13 @@ pub(super) struct SnapshotBudget {
     key_byte_limit: usize,
 }
 
+impl SnapshotBudget {
+    /// Snapshots currently reserved.
+    pub(super) fn active(&self) -> usize {
+        self.active
+    }
+}
+
 impl Default for SnapshotBudget {
     fn default() -> Self {
         Self {

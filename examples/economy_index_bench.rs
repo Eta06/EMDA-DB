@@ -362,10 +362,28 @@ fn grow(dir: &Path, keys: usize) -> R<()> {
     Ok(())
 }
 
+fn dir_bytes(dir: &Path) -> u64 {
+    std::fs::read_dir(dir)
+        .map(|entries| {
+            entries
+                .filter_map(Result::ok)
+                .filter_map(|entry| entry.metadata().ok())
+                .filter(|meta| meta.is_file())
+                .map(|meta| meta.len())
+                .sum()
+        })
+        .unwrap_or(0)
+}
+
 /// Diagnostic: grows a delta-mode store from empty. Overlay-full commits
-/// publish runs; a manual scheduler merges once three runs exist. Reports
-/// every maintenance pause separately.
+/// publish runs (and, with `EMDA_BENCH_PUBLISH_EVERY`, explicit small runs);
+/// after each publication the maintenance policy runs until idle, merging
+/// and folding runs into the base. Every maintenance step is timed apart
+/// from client writes, which are timed end to end.
 fn grow_delta(dir: &Path, keys: usize) -> R<()> {
+    let every: Option<usize> = std::env::var("EMDA_BENCH_PUBLISH_EVERY")
+        .ok()
+        .and_then(|value| value.parse().ok());
     {
         let store = Store::open(dir.join("store"))?;
         let digest = store.checkpoint_to(dir.join("initial.checkpoint"))?;
@@ -373,13 +391,15 @@ fn grow_delta(dir: &Path, keys: usize) -> R<()> {
         let cs = CheckpointStore::open(dir.join("store"), dir.join("initial.checkpoint"), &digest)?;
         cs.rollover_managed(dir.join("managed.checkpoint"))?;
     }
-    let cs = CheckpointStore::open_managed_with_deltas(dir.join("store"))?;
+    let store_dir = dir.join("store");
+    let cs = CheckpointStore::open_managed_with_deltas(&store_dir)?;
     let (r0, w0) = io();
     let start = Instant::now();
     let mut batches = Vec::new();
-    let mut publishes = Vec::new();
-    let mut merges = Vec::new();
+    let (mut merges, mut folds) = (Vec::new(), Vec::new());
     let mut runs = cs.delta_runs()?;
+    let mut max_dir = 0_u64;
+    let mut max_runs = 0;
     for s in (0..keys).step_by(1000) {
         let ks: Vec<_> = (s..(s + 1000).min(keys)).map(key).collect();
         let vs: Vec<_> = (s..(s + 1000).min(keys)).map(base_value).collect();
@@ -390,34 +410,47 @@ fn grow_delta(dir: &Path, keys: usize) -> R<()> {
             .collect();
         let t = Instant::now();
         cs.write_batch(&ops)?;
-        let elapsed = t.elapsed().as_nanos() as f64 / 1000.0;
-        let now = cs.delta_runs()?;
-        if now > runs {
-            publishes.push(elapsed);
-        } else {
-            batches.push(elapsed);
+        if every.is_some_and(|every| (s + 1000) % every == 0) {
+            cs.publish_delta()?;
         }
-        runs = now;
-        if runs >= 3 {
-            let t = Instant::now();
-            cs.merge_deltas()?;
-            merges.push(t.elapsed().as_nanos() as f64 / 1000.0);
+        batches.push(t.elapsed().as_nanos() as f64 / 1000.0);
+        let now = cs.delta_runs()?;
+        max_runs = max_runs.max(now);
+        if now != runs {
+            loop {
+                let t = Instant::now();
+                let outcome = cs.run_delta_maintenance()?;
+                let micros = t.elapsed().as_nanos() as f64 / 1000.0;
+                match outcome {
+                    database_engine::MaintenanceOutcome::Merged { .. } => merges.push(micros),
+                    database_engine::MaintenanceOutcome::Folded { .. } => {
+                        folds.push(micros);
+                        // Old and new base on disk together, before cleanup.
+                        max_dir = max_dir.max(dir_bytes(&store_dir));
+                        cs.cleanup_delta_orphans()?;
+                    }
+                    _ => break,
+                }
+            }
             runs = cs.delta_runs()?;
         }
+        max_dir = max_dir.max(dir_bytes(&store_dir));
     }
     let seconds = start.elapsed().as_secs_f64();
     let (r1, w1) = io();
     let app = keys as f64 * (16 + VALUE_BYTES) as f64;
     let max = |v: &[f64]| v.iter().copied().fold(0.0, f64::max);
     println!(
-        "phase=grow-delta keys={keys} seconds={seconds:.1} keys_per_s={:.0} batch[{}] publishes={} publish_max_us={:.0} merges={} merge_max_us={:.0} merge_total_s={:.2} disk_write_mib={:.1} write_amp={:.1} disk_read_mib={:.1} rss_mib={:.1} peak_mib={:.1} runs={runs}",
+        "phase=grow-delta keys={keys} publish_every={every:?} seconds={seconds:.1} keys_per_s={:.0} client_batch[{}] merges={} merge_max_us={:.0} merge_total_s={:.2} folds={} fold_max_us={:.0} fold_total_s={:.2} max_runs={max_runs} max_store_dir_mib={:.1} disk_write_mib={:.1} write_amp={:.1} disk_read_mib={:.1} rss_mib={:.1} peak_mib={:.1} runs={runs}",
         keys as f64 / seconds,
         summary(batches),
-        publishes.len(),
-        max(&publishes),
         merges.len(),
         max(&merges),
         merges.iter().sum::<f64>() / 1e6,
+        folds.len(),
+        max(&folds),
+        folds.iter().sum::<f64>() / 1e6,
+        max_dir as f64 / 1048576.0,
         (w1 - w0) as f64 / 1048576.0,
         (w1 - w0) as f64 / app,
         (r1 - r0) as f64 / 1048576.0,
