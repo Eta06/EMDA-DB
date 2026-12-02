@@ -29,6 +29,8 @@ mod commit;
 pub(crate) mod delta_blocks;
 mod delta_store;
 use commit::Mutation;
+#[doc(hidden)]
+pub use delta_store::DeltaOrphans;
 mod compact_exchange;
 mod online;
 pub use online::{
@@ -67,6 +69,9 @@ struct State {
     protect_pinned_automatic_slots: bool,
     /// Experimental delta mode: the log prefix hash at the overlay's start.
     prefix_hash: Option<Box<delta_store::PrefixHash>>,
+    /// Experimental delta mode: runs replaced by a merge while a snapshot
+    /// still held them; their files are kept until the last holder is gone.
+    retired_runs: Vec<(PathBuf, std::sync::Weak<delta_blocks::BlockRun>)>,
 }
 
 #[derive(Default)]
@@ -265,6 +270,8 @@ pub struct CheckpointStore {
     unverified_prefix: Mutex<Option<Box<CoveredPrefix>>>,
     /// Experimental: opened with delta runs; rollovers publish runs.
     delta_mode: bool,
+    /// Experimental: phase timings of a delta-mode open.
+    delta_open_timings: Option<Box<delta_store::OpenTimings>>,
     // Must remain the last field: its release marks every descriptor closed.
     generation_token: Arc<disk_budget::GenerationToken>,
 }
@@ -740,6 +747,8 @@ impl CheckpointStore {
             max_tail_keys,
             max_tail_key_bytes,
         )?;
+        let opened_at = std::time::Instant::now();
+        let mut timings = delta_store::OpenTimings::default();
         let path = std::fs::canonicalize(path)?;
         let lock = OpenOptions::new()
             .read(true)
@@ -831,6 +840,7 @@ impl CheckpointStore {
             }
             None => range.start,
         };
+        let replay_at = std::time::Instant::now();
         let suffix = RecoveredCheckpointView::replay_prepared_from(
             &prepared,
             suffix_start,
@@ -839,6 +849,7 @@ impl CheckpointStore {
             max_tail_key_bytes,
             max_tail_operations,
         )?;
+        timings.suffix_replay = replay_at.elapsed();
         // Read and validate the persisted disk budget under the exclusive
         // lock before any durable step. Its accounting is built after the
         // stabilized configuration's stage cleanup, so every leftover
@@ -911,7 +922,10 @@ impl CheckpointStore {
                     // The replayed suffix starts at the newest run, so bind
                     // the prefix, every run and that suffix in one pass.
                     log.require_same_checkpoint_log(prepared.suffix().0)?;
+                    let at = std::time::Instant::now();
                     let (base, mut hasher) = prepared.verify()?;
+                    timings.prefix_verify = at.elapsed();
+                    let at = std::time::Instant::now();
                     delta_runs = delta_store::verify_chain(
                         &base.log,
                         chain,
@@ -920,7 +934,10 @@ impl CheckpointStore {
                         delta_limits,
                         &path,
                     )?;
+                    timings.runs_verify = at.elapsed();
+                    let at = std::time::Instant::now();
                     delta_store::bind_suffix(&log, suffix_start, length, &suffix_digest)?;
+                    timings.adoption = at.elapsed();
                     prefix_hash = Some(Box::new(delta_store::PrefixHash {
                         log_id: base.log.id(),
                         boundary: suffix_start,
@@ -931,6 +948,7 @@ impl CheckpointStore {
             };
             let config = stabilize_configuration()?;
             let disk_budget = build_budget(log.id())?;
+            let sync_at = std::time::Instant::now();
             if let Some(tracker) = adoption_tracker {
                 log.sync_validated_boundary_tracked(length, Some(tracker))?;
             } else {
@@ -943,6 +961,7 @@ impl CheckpointStore {
                     )
                 })?;
             }
+            timings.adoption += sync_at.elapsed();
             (base, log, (config, disk_budget))
         } else {
             // Without a tail to adopt, the covered prefix hash can wait.
@@ -950,8 +969,11 @@ impl CheckpointStore {
                 unverified_prefix = Some(prepared.covered_prefix());
                 prepared.defer_prefix()?
             } else {
+                let at = std::time::Instant::now();
                 let (base, mut hasher) = prepared.verify()?;
+                timings.prefix_verify = at.elapsed();
                 if let Some(chain) = &chain {
+                    let at = std::time::Instant::now();
                     delta_runs = delta_store::verify_chain(
                         &base.log,
                         chain,
@@ -960,6 +982,7 @@ impl CheckpointStore {
                         delta_limits,
                         &path,
                     )?;
+                    timings.runs_verify = at.elapsed();
                     prefix_hash = Some(Box::new(delta_store::PrefixHash {
                         log_id: base.log.id(),
                         boundary: suffix_start,
@@ -1012,6 +1035,7 @@ impl CheckpointStore {
                 automatic_checkpoint,
                 protect_pinned_automatic_slots: false,
                 prefix_hash,
+                retired_runs: Vec::new(),
             }),
             writers: ControlledRwLock::new(()),
             append_failed: AtomicBool::new(false),
@@ -1035,6 +1059,10 @@ impl CheckpointStore {
             unverified_prefix: Mutex::new(unverified_prefix.map(Box::new)),
             generation_token: disk_budget::generation_token(),
             delta_mode,
+            delta_open_timings: delta_mode.then(|| {
+                timings.total = opened_at.elapsed();
+                Box::new(timings)
+            }),
         })
     }
 

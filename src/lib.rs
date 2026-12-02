@@ -54,6 +54,8 @@ pub use backup::encrypted::segment::{
 };
 pub use backup::{FormatUpgradeLimits, FullLogBackupLimits, FullLogRestoreLimits};
 pub use cancellation::{CancellationToken, ControlledTransactionError};
+#[doc(hidden)]
+pub use checkpoint_store::DeltaOrphans;
 pub use checkpoint_store::{
     BoundedFullRebuildLimits, BoundedRebuildReadLimits, BoundedSuffixAdmission,
     BoundedSuffixRebuildLimits, CheckpointCompactionLimits, CheckpointMemoryStatus,

@@ -69,6 +69,20 @@ pub(super) const LARGE_RUN_LIMITS: LargeRunLimits = LargeRunLimits {
 
 type Changes = BTreeMap<Arc<[u8]>, Option<ValueLocation>>;
 
+/// Phase durations of one delta-mode open, for diagnosis.
+#[derive(Clone, Copy, Debug, Default)]
+pub(super) struct OpenTimings {
+    pub(super) total: std::time::Duration,
+    /// Replay of the log after the newest run into the overlay.
+    pub(super) suffix_replay: std::time::Duration,
+    /// Base checkpoint and whole log prefix verification.
+    pub(super) prefix_verify: std::time::Duration,
+    /// Every run: open, replay of its range, map or spill comparison.
+    pub(super) runs_verify: std::time::Duration,
+    /// Binding and synchronizing an unwitnessed complete tail.
+    pub(super) adoption: std::time::Duration,
+}
+
 /// A running SHA-256 of the log prefix `[0, boundary]` for one log file.
 pub(super) struct PrefixHash {
     pub(super) log_id: Option<crate::witness::LogId>,
@@ -381,6 +395,38 @@ fn no_hooks() -> Hooks<impl FnOnce() -> io::Result<()>, impl FnOnce() -> io::Res
         before_manifest: || Ok(()),
         before_cleanup: || Ok(()),
     }
+}
+
+/// Leftovers found by an orphan scan.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[doc(hidden)]
+pub struct DeltaOrphans {
+    /// Run files neither selected nor read by a snapshot.
+    pub runs: Vec<std::path::PathBuf>,
+    /// Abandoned stages from an interrupted open or rebuild.
+    pub stages: Vec<std::path::PathBuf>,
+    /// Entries with a run suffix whose name or type is not this store's.
+    pub skipped: Vec<std::path::PathBuf>,
+}
+
+// Exactly `delta-<20 digits>-<lowercase hex>.emda-run`, as `run_path` names.
+fn is_run_name(name: &str) -> bool {
+    let Some(stem) = name
+        .strip_prefix("delta-")
+        .and_then(|rest| rest.strip_suffix(".emda-run"))
+    else {
+        return false;
+    };
+    let Some((boundary, nonce)) = stem.split_once('-') else {
+        return false;
+    };
+    boundary.len() == 20
+        && boundary.bytes().all(|b| b.is_ascii_digit())
+        && !nonce.is_empty()
+        && nonce.len() <= 32
+        && nonce
+            .bytes()
+            .all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f'))
 }
 
 fn run_path(store: &std::path::Path, boundary: u64) -> std::path::PathBuf {
@@ -700,9 +746,104 @@ impl CheckpointStore {
             if Arc::strong_count(&run) == 1 {
                 drop(run);
                 std::fs::remove_file(&reference.path)?;
+            } else {
+                state
+                    .retired_runs
+                    .push((reference.path.clone(), Arc::downgrade(&run)));
             }
         }
         Ok(())
+    }
+
+    /// Experimental: phase durations of this handle's delta-mode open, as
+    /// (phase, duration) pairs; the remainder of `total` is directory and
+    /// configuration work.
+    #[doc(hidden)]
+    pub fn delta_open_timings(&self) -> Option<Vec<(&'static str, std::time::Duration)>> {
+        self.delta_open_timings.as_deref().map(|t| {
+            vec![
+                ("total", t.total),
+                ("suffix_replay", t.suffix_replay),
+                ("prefix_verify", t.prefix_verify),
+                ("runs_verify", t.runs_verify),
+                ("adoption", t.adoption),
+            ]
+        })
+    }
+
+    /// Experimental: lists leftovers this store may remove, without removing
+    /// anything. See [`Self::cleanup_delta_orphans`].
+    #[doc(hidden)]
+    pub fn delta_orphans(&self) -> io::Result<DeltaOrphans> {
+        let mut state = self.write()?;
+        self.find_orphans(&mut state)
+    }
+
+    /// Experimental: removes delta-run files and abandoned stages left by an
+    /// interrupted publication, merge or open. Under the writer gate and the
+    /// exclusive store lock, it first requires the manifest on disk to equal
+    /// this handle's verified selection. It removes only regular files named
+    /// exactly like this store's runs that the manifest does not select and
+    /// no snapshot of this handle still reads, and stages recognized by their
+    /// ownership markers. Anything else with a run suffix is reported as
+    /// skipped and left alone. Repeating the call is harmless.
+    #[doc(hidden)]
+    pub fn cleanup_delta_orphans(&self) -> io::Result<DeltaOrphans> {
+        let mut state = self.write()?;
+        let found = self.find_orphans(&mut state)?;
+        for run in &found.runs {
+            std::fs::remove_file(run)?;
+        }
+        if !found.stages.is_empty() {
+            crate::cleanup_abandoned_staging(&self.path)?;
+        }
+        crate::directory::sync_existing(&self.path)?;
+        Ok(found)
+    }
+
+    fn find_orphans(&self, state: &mut State) -> io::Result<DeltaOrphans> {
+        if !self.delta_mode {
+            return Err(unsupported("delta runs need open_managed_with_deltas"));
+        }
+        if selection::load_with_deltas(&self.path)? != state.selection {
+            return Err(record::invalid_data(
+                "managed selection changed; refusing to clean up",
+            ));
+        }
+        state.retired_runs.retain(|(_, run)| run.strong_count() > 0);
+        let mut keep: Vec<std::path::PathBuf> = state
+            .selection
+            .as_ref()
+            .and_then(|selected| selected.deltas.as_ref())
+            .map(|chain| chain.runs.iter().map(|run| run.path.clone()).collect())
+            .unwrap_or_default();
+        keep.extend(state.retired_runs.iter().map(|(path, _)| path.clone()));
+        let mut found = DeltaOrphans::default();
+        for entry in std::fs::read_dir(&self.path)? {
+            let entry = entry?;
+            let name = entry.file_name();
+            let Some(name) = name.to_str() else {
+                continue;
+            };
+            let path = self.path.join(name);
+            if name.starts_with(".emda-stage-") {
+                found.stages.push(path);
+                continue;
+            }
+            if !name.ends_with(".emda-run") {
+                continue;
+            }
+            let regular = std::fs::symlink_metadata(&path)?.file_type().is_file();
+            if !regular || !is_run_name(name) {
+                found.skipped.push(path);
+            } else if !keep.contains(&path) {
+                found.runs.push(path);
+            }
+        }
+        found.runs.sort();
+        found.stages.sort();
+        found.skipped.sort();
+        Ok(found)
     }
 
     /// Experimental: the number of published delta runs on this handle.

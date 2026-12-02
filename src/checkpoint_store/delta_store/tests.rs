@@ -545,3 +545,91 @@ fn a_damaged_run_block_fails_reads_and_scans_without_falling_back() {
     let snapshot = store.snapshot().unwrap();
     assert!(snapshot.get(b"k00000").is_err());
 }
+
+#[test]
+fn orphan_cleanup_spares_selected_held_and_foreign_entries_and_repeats() {
+    let root = tempfile::tempdir().unwrap();
+    let path = managed(root.path(), 100);
+    {
+        // An uncertain publication leaves an unselected run behind.
+        let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+        write_keys(&store, "a", 0..300);
+        let mut state = store.write().unwrap();
+        let _ = store.fence_uncertain(&mut state, |store, state| {
+            store.publish_delta_inner(
+                state,
+                Hooks {
+                    before_manifest: || Err(io::Error::other("injected")),
+                    before_cleanup: || Ok(()),
+                },
+            )
+        });
+    }
+    let leftover = runs_on_disk(&path);
+    assert_eq!(leftover.len(), 1);
+    // Entries that look like runs but are not this store's names or files.
+    std::fs::write(path.join("delta-notours.emda-run"), b"x").unwrap();
+    std::os::unix::fs::symlink(
+        &leftover[0],
+        path.join("delta-00000000000000000001-abc.emda-run"),
+    )
+    .unwrap();
+    let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+    write_keys(&store, "b", 0..300);
+    store.publish_delta().unwrap();
+    write_keys(&store, "c", 0..300);
+    store.publish_delta().unwrap();
+    let selected: Vec<_> = runs_on_disk(&path)
+        .into_iter()
+        .filter(|run| !leftover.contains(run) && run.file_name().unwrap().len() > 30)
+        .filter(|run| std::fs::symlink_metadata(run).unwrap().is_file())
+        .collect();
+    assert_eq!(selected.len(), 2);
+    // A snapshot keeps both selected runs alive across a merge.
+    let snapshot = store.snapshot().unwrap();
+    store.merge_deltas().unwrap();
+    let listed = store.delta_orphans().unwrap();
+    assert_eq!(
+        listed.runs, leftover,
+        "held inputs and the merged run are kept"
+    );
+    assert_eq!(listed.skipped.len(), 2, "{listed:?}");
+    // Dry run removed nothing.
+    assert!(leftover[0].exists());
+    drop(snapshot);
+    let listed = store.delta_orphans().unwrap();
+    let mut expected = leftover.clone();
+    expected.extend(selected.iter().cloned());
+    expected.sort();
+    assert_eq!(listed.runs, expected);
+    let removed = store.cleanup_delta_orphans().unwrap();
+    assert_eq!(removed.runs, expected);
+    assert!(expected.iter().all(|run| !run.exists()));
+    assert!(path.join("delta-notours.emda-run").exists());
+    assert!(
+        std::fs::symlink_metadata(path.join("delta-00000000000000000001-abc.emda-run")).is_ok()
+    );
+    // Idempotent.
+    let again = store.cleanup_delta_orphans().unwrap();
+    assert!(again.runs.is_empty() && again.stages.is_empty());
+    assert_eq!(store.get(b"c000299").unwrap().unwrap(), b"c000299");
+    drop(store);
+    let reopened = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+    assert_eq!(reopened.get(b"a000001").unwrap().unwrap(), b"a000001");
+}
+
+#[test]
+fn orphan_cleanup_refuses_when_the_manifest_changed_on_disk() {
+    let root = tempfile::tempdir().unwrap();
+    let path = managed(root.path(), 100);
+    let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+    write_keys(&store, "a", 0..100);
+    store.publish_delta().unwrap();
+    // Replace the manifest behind the handle's back with its base-only form.
+    let selected = selection::load_with_deltas(&path).unwrap().unwrap();
+    let base_only = selected.with_deltas(None).unwrap();
+    selection::publish(&path, &base_only, || Ok(()), |_| Ok(())).unwrap();
+    let runs = runs_on_disk(&path);
+    assert!(store.cleanup_delta_orphans().is_err());
+    assert_eq!(runs_on_disk(&path), runs, "nothing removed");
+}

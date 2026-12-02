@@ -108,6 +108,8 @@ fn killed_writers_keep_every_acknowledged_write() {
         let opened = std::time::Instant::now();
         let store = CheckpointStore::open_managed_with_deltas(&path)
             .unwrap_or_else(|error| panic!("round {round}: reopen failed: {error}"));
+        // Measured before the per-key checks below, which are not open cost.
+        let open_time = opened.elapsed();
         for n in 0..acknowledged {
             assert_eq!(
                 store.get(&key(n)).unwrap(),
@@ -133,12 +135,123 @@ fn killed_writers_keep_every_acknowledged_write() {
         );
         acknowledged = present;
         eprintln!(
-            "round {round}: {acknowledged} keys, {} runs, open {:?}, dir entries {}, log {} bytes",
+            "round {round}: {acknowledged} keys, {} runs, open {:?} {:?}, dir entries {}, log {} bytes",
             store.delta_runs().unwrap(),
-            opened.elapsed(),
+            open_time,
+            store.delta_open_timings().unwrap(),
             std::fs::read_dir(&path).unwrap().count(),
             std::fs::metadata(path.join("records.log")).unwrap().len()
         );
         round += 1;
     }
+    // Interrupted publications, merges and opens leave unselected runs and
+    // stages. Cleanup removes them; the store still holds every key.
+    let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+    let listed = store.delta_orphans().unwrap();
+    let removed = store.cleanup_delta_orphans().unwrap();
+    assert_eq!(listed.runs, removed.runs);
+    assert!(listed.skipped.is_empty());
+    assert!(removed.runs.iter().all(|run| !run.exists()));
+    let again = store.cleanup_delta_orphans().unwrap();
+    assert!(again.runs.is_empty(), "{again:?}");
+    eprintln!(
+        "cleanup removed {} runs and {} stages",
+        removed.runs.len(),
+        removed.stages.len()
+    );
+    drop(store);
+    let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+    for n in 0..acknowledged {
+        assert_eq!(store.get(&key(n)).unwrap(), Some(value(n)));
+    }
+}
+
+fn copy_dir(from: &Path, to: &Path) {
+    let status = Command::new("cp")
+        .arg("-R")
+        .arg(from)
+        .arg(to)
+        .status()
+        .unwrap();
+    assert!(status.success());
+}
+
+fn timed_open(path: &Path) -> Vec<(&'static str, Duration)> {
+    let store = CheckpointStore::open_managed_with_deltas(path).unwrap();
+    store.delta_open_timings().unwrap()
+}
+
+/// Paired reopen diagnosis on one kill-grown store: each variant changes one
+/// variable, and every measurement opens a fresh copy once.
+#[test]
+#[ignore = "diagnostic; run with --ignored --nocapture"]
+fn paired_reopen_after_kills() {
+    let root = tempfile::tempdir().unwrap();
+    let grown = root.path().join("grown");
+    let path = grown.join("store");
+    {
+        let store = Store::open(&path).unwrap();
+        let digest = store.checkpoint_to(grown.join("initial")).unwrap();
+        drop(store);
+        CheckpointStore::open(&path, grown.join("initial"), &digest)
+            .unwrap()
+            .rollover_managed(grown.join("managed"))
+            .unwrap();
+    }
+    let exe = std::env::current_exe().unwrap();
+    let mut acknowledged = 0_u64;
+    let mut seed = 0x1234_5678_u64;
+    while acknowledged < 82_000 {
+        let mut child = Command::new(&exe)
+            .args([
+                "--exact",
+                "killed_writers_keep_every_acknowledged_write",
+                "--nocapture",
+            ])
+            .env("EMDA_DELTA_KILL_CHILD", &path)
+            .env("EMDA_DELTA_KILL_START", acknowledged.to_string())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .unwrap();
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        std::thread::sleep(Duration::from_millis(1_500 + seed % 1_000));
+        child.kill().unwrap();
+        child.wait().unwrap();
+        for line in std::io::BufReader::new(child.stdout.take().unwrap()).lines() {
+            if let Ok(n) = line.unwrap().trim().parse::<u64>() {
+                acknowledged = acknowledged.max(n);
+            }
+        }
+    }
+    // The manifest records absolute paths, so variants are measured by
+    // swapping copies into the same location.
+    let original = root.path().join("original");
+    copy_dir(&grown, &original);
+    let variant = |name: &str, prepare: &dyn Fn(&Path)| {
+        for repeat in 0..3 {
+            std::fs::remove_dir_all(&grown).unwrap();
+            copy_dir(&original, &grown);
+            prepare(&path);
+            let timings = timed_open(&path);
+            eprintln!("{name} #{repeat}: {timings:?}");
+        }
+    };
+    let adopt = |path: &Path| drop(CheckpointStore::open_managed_with_deltas(path).unwrap());
+    let adopt_and_clean = |path: &Path| {
+        let store = CheckpointStore::open_managed_with_deltas(path).unwrap();
+        eprintln!(
+            "cleanup: {:?}",
+            store.cleanup_delta_orphans().unwrap().runs.len()
+        );
+    };
+    eprintln!(
+        "store: {acknowledged} keys, dir entries {}",
+        std::fs::read_dir(&path).unwrap().count()
+    );
+    variant("as left (adoption may be pending, orphans kept)", &|_| {});
+    variant("adopted, orphans kept", &adopt);
+    variant("adopted, orphans removed", &adopt_and_clean);
 }
