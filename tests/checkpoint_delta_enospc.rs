@@ -100,6 +100,21 @@ fn spill_scratch_enospc_fails_the_open_and_leaves_the_store_unchanged() {
     );
     assert_eq!(stages(&path), 0, "scratch removed after ENOSPC");
     assert_eq!(digest_files(&path), before, "store files unchanged");
+    // Leave room for the stage but not for a spill chunk, so ENOSPC hits
+    // while the scratch files are being written.
+    let full = std::fs::metadata(&filler).unwrap().len();
+    std::fs::OpenOptions::new()
+        .write(true)
+        .open(&filler)
+        .unwrap()
+        .set_len(full.saturating_sub(256 * 1024))
+        .unwrap();
+    let error = CheckpointStore::open_managed_with_deltas(&path)
+        .err()
+        .expect("a spill chunk must not fit in 256 KiB");
+    eprintln!("open with 256 KiB free: kind={:?} {error}", error.kind());
+    assert_eq!(stages(&path), 0, "scratch removed after a mid-spill ENOSPC");
+    assert_eq!(digest_files(&path), before, "store files unchanged");
     std::fs::remove_file(&filler).unwrap();
     let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
     for n in (0..12_000).step_by(97) {
