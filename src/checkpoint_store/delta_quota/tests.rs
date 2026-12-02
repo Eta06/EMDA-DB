@@ -227,3 +227,66 @@ fn a_full_quota_refuses_tombstones_and_maintenance_until_it_is_raised() {
     assert_eq!(store.delta_runs().unwrap(), 0);
     assert_eq!(store.get(b"f1-00499").unwrap().unwrap(), vec![3; 200]);
 }
+
+// Design probe for reclaim: the ordinary compacted copy refuses delta runs
+// ("full checkpoint verification does not support delta runs yet"). After
+// a fold leaves only the base and overlay, the copy holds exactly the live
+// keys in a log sized by live data, not by history.
+#[test]
+fn a_compacted_copy_of_a_delta_store_keeps_only_live_records() {
+    let root = tempfile::tempdir().unwrap();
+    let path = managed(root.path());
+    let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+    for round in 0..4u32 {
+        for i in 0..300u32 {
+            let key = format!("c{i:04}");
+            if (i + round) % 3 == 0 {
+                store.delete(key.as_bytes()).unwrap();
+            } else {
+                store.put(key.as_bytes(), &[round as u8; 200]).unwrap();
+            }
+        }
+        store.publish_delta().unwrap();
+    }
+    store.put(b"overlay", b"tail").unwrap();
+    assert!(store.delta_runs().unwrap() > 0);
+    let expected = {
+        let mut all = Vec::new();
+        let mut after: Option<Vec<u8>> = None;
+        loop {
+            let page = store.scan(after.as_deref(), None, 1024).unwrap();
+            if page.is_empty() {
+                break all;
+            }
+            after = Some(page.last().unwrap().0.clone());
+            all.extend(page);
+        }
+    };
+    let copy = root.path().join("compacted");
+    let refused = store.compact_to(&copy).unwrap_err();
+    assert_eq!(refused.kind(), io::ErrorKind::Unsupported, "{refused}");
+    assert!(!copy.exists());
+    store.fold_deltas_into_base().unwrap();
+    assert_eq!(store.delta_runs().unwrap(), 0);
+    store.compact_to(&copy).unwrap();
+    let old_log = store.log.len().unwrap();
+    drop(store);
+    let new_log = std::fs::metadata(copy.join("records.log")).unwrap().len();
+    let reopened = Store::open(&copy).unwrap();
+    let mut actual = Vec::new();
+    let mut after: Option<Vec<u8>> = None;
+    loop {
+        let page = reopened.scan(after.as_deref(), None, 1024).unwrap();
+        if page.is_empty() {
+            break;
+        }
+        after = Some(page.last().unwrap().0.clone());
+        actual.extend(page);
+    }
+    assert_eq!(actual, expected);
+    eprintln!(
+        "compacted delta store: log {old_log} -> {new_log} bytes, {} live keys",
+        actual.len()
+    );
+    assert!(new_log < old_log / 2);
+}
