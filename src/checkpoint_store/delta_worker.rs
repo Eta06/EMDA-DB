@@ -133,6 +133,12 @@ pub struct DeltaWorkerStatus {
     pub cpu_ticks: u64,
     pub read_bytes: u64,
     pub write_bytes: u64,
+    /// The fold steps alone: total and longest duration, read and written
+    /// bytes (where the platform reports thread I/O).
+    pub fold_busy: Duration,
+    pub longest_fold: Duration,
+    pub fold_read_bytes: u64,
+    pub fold_write_bytes: u64,
     /// Writers that waited for capacity, and appends refused after waiting
     /// or without a worker.
     pub waits: u64,
@@ -264,10 +270,23 @@ fn worker_loop(store: Arc<CheckpointStore>, status: Arc<Mutex<DeltaWorkerStatus>
             current.steps += 1;
             current.busy += elapsed;
             current.longest_step = current.longest_step.max(elapsed);
-            if let (Some(before), Some(after)) = (usage, after) {
-                current.cpu_ticks += after.0.saturating_sub(before.0);
-                current.read_bytes += after.1.saturating_sub(before.1);
-                current.write_bytes += after.2.saturating_sub(before.2);
+            let io = match (usage, after) {
+                (Some(before), Some(after)) => {
+                    current.cpu_ticks += after.0.saturating_sub(before.0);
+                    current.read_bytes += after.1.saturating_sub(before.1);
+                    current.write_bytes += after.2.saturating_sub(before.2);
+                    (
+                        after.1.saturating_sub(before.1),
+                        after.2.saturating_sub(before.2),
+                    )
+                }
+                _ => (0, 0),
+            };
+            if matches!(outcome, Ok(MaintenanceOutcome::Folded { .. })) {
+                current.fold_busy += elapsed;
+                current.longest_fold = current.longest_fold.max(elapsed);
+                current.fold_read_bytes += io.0;
+                current.fold_write_bytes += io.1;
             }
             let stop = match &outcome {
                 Ok(MaintenanceOutcome::Merged { .. }) => {

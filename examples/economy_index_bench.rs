@@ -529,7 +529,7 @@ fn grow_worker(dir: &Path, keys: usize) -> R<()> {
     let cpu = proc_cpu_ticks() - cpu0;
     let app = keys as f64 * (16 + VALUE_BYTES) as f64;
     println!(
-        "phase=grow-worker keys={keys} publish_every={every:?} seconds={seconds:.1} keys_per_s={:.0} client_end_to_end[{}] refused=0 max_runs={max_runs} worker_steps={} merges={} folds={} stale={} errors={} worker_busy_s={:.2} worker_longest_step_ms={:.0} worker_cpu_ticks={} worker_read_mib={:.1} worker_write_mib={:.1} waits={} rejections={} process_cpu_ticks={cpu} disk_write_mib={:.1} write_amp={:.1} disk_read_mib={:.1} rss_mib={:.1} peak_mib={:.1} last_error={:?}",
+        "phase=grow-worker keys={keys} publish_every={every:?} seconds={seconds:.1} keys_per_s={:.0} client_end_to_end[{}] refused=0 max_runs={max_runs} worker_steps={} merges={} folds={} stale={} errors={} worker_busy_s={:.2} worker_longest_step_ms={:.0} worker_cpu_ticks={} worker_read_mib={:.1} worker_write_mib={:.1} fold_busy_s={:.2} longest_fold_ms={:.0} fold_read_mib={:.1} fold_write_mib={:.1} waits={} rejections={} process_cpu_ticks={cpu} disk_write_mib={:.1} write_amp={:.1} disk_read_mib={:.1} rss_mib={:.1} peak_mib={:.1} last_error={:?}",
         keys as f64 / seconds,
         summary(client),
         status.steps,
@@ -542,6 +542,10 @@ fn grow_worker(dir: &Path, keys: usize) -> R<()> {
         status.cpu_ticks,
         status.read_bytes as f64 / 1048576.0,
         status.write_bytes as f64 / 1048576.0,
+        status.fold_busy.as_secs_f64(),
+        status.longest_fold.as_secs_f64() * 1000.0,
+        status.fold_read_bytes as f64 / 1048576.0,
+        status.fold_write_bytes as f64 / 1048576.0,
         status.waits,
         status.rejections,
         (w1 - w0) as f64 / 1048576.0,
