@@ -139,56 +139,75 @@ fn a_consistent_forged_run_is_refused_by_the_replay_check() {
 
 /// Error injection (not a process kill): a failure just before the manifest
 /// rename fences the handle and keeps the staged file; the old manifest stays.
+type Inject = fn() -> io::Result<()>;
+type InjectSync = fn(&Path) -> io::Result<()>;
+
+fn hooks(before: Inject, sync: InjectSync, cleanup: Inject) -> Hooks<Inject, InjectSync, Inject> {
+    Hooks {
+        before_manifest: before,
+        sync_manifest: sync,
+        before_cleanup: cleanup,
+    }
+}
+
+fn ok() -> io::Result<()> {
+    Ok(())
+}
+
+fn fail() -> io::Result<()> {
+    Err(io::Error::other("injected"))
+}
+
+fn sync_ok(path: &Path) -> io::Result<()> {
+    selection::sync_ancestors(path)
+}
+
+fn sync_fail(_: &Path) -> io::Result<()> {
+    Err(io::Error::other("injected directory sync failure"))
+}
+
+/// Error injection (not a process kill). Before the replacement starts the
+/// failure is certain: the staged run is removed, the handle stays healthy
+/// and a retry publishes. After the rename, a failed directory sync is
+/// uncertain: the handle is fenced and every file is kept.
 #[test]
-fn injected_failure_before_the_manifest_rename_fences_and_keeps_files() {
+fn publication_failures_are_classified_by_phase() {
     let root = tempfile::tempdir().unwrap();
     let path = managed(root.path(), 50);
     let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
-    store
-        .write_batch(&[BatchOperation::Put {
-            key: b"k00002",
-            value: b"changed",
-        }])
-        .unwrap();
-    let mut state = store.write().unwrap();
-    let error = store
-        .fence_uncertain(&mut state, |store, state| {
-            store.publish_delta_inner(
-                state,
-                Hooks {
-                    before_manifest: || Err(io::Error::other("injected before rename")),
-                    before_cleanup: || Ok(()),
-                },
-            )
-        })
-        .unwrap_err();
-    assert_eq!(error.kind(), io::ErrorKind::Other);
-    assert!(state.failed);
-    drop(state);
-    assert_eq!(runs_on_disk(&path).len(), 1, "the staged run is kept");
+    store.put(b"k00002", b"changed").unwrap();
+    {
+        let mut state = store.write().unwrap();
+        let error = store
+            .fence_uncertain(&mut state, |store, state| {
+                store.publish_delta_inner(state, hooks(fail, sync_ok, ok))
+            })
+            .unwrap_err();
+        assert_ne!(error.kind(), io::ErrorKind::Other, "{error}");
+        assert!(!state.failed);
+    }
+    assert!(
+        runs_on_disk(&path).is_empty(),
+        "the certain failure removed its run"
+    );
+    assert_eq!(store.get(b"k00002").unwrap().unwrap(), b"changed");
+    {
+        let mut state = store.write().unwrap();
+        let error = store
+            .fence_uncertain(&mut state, |store, state| {
+                store.publish_delta_inner(state, hooks(ok, sync_fail, ok))
+            })
+            .unwrap_err();
+        assert_eq!(error.kind(), io::ErrorKind::Other);
+        assert!(state.failed);
+    }
+    assert_eq!(runs_on_disk(&path).len(), 1, "the uncertain run is kept");
     assert!(store.get(b"k00002").is_err(), "the handle is fenced");
     drop(store);
+    // The rename happened, so the reopened store selects the run.
     let reopened = CheckpointStore::open_managed_with_deltas(&path).unwrap();
-    assert_eq!(reopened.delta_runs().unwrap(), 0);
+    assert_eq!(reopened.delta_runs().unwrap(), 1);
     assert_eq!(reopened.get(b"k00002").unwrap().unwrap(), b"changed");
-    reopened.publish_delta().unwrap();
-    assert_eq!(runs_on_disk(&path).len(), 2, "a new file, the old one kept");
-    drop(reopened);
-    let again = CheckpointStore::open_managed_with_deltas(&path).unwrap();
-    assert_eq!(again.get(b"k00002").unwrap().unwrap(), b"changed");
-}
-
-fn write_keys(store: &CheckpointStore, prefix: &str, range: std::ops::Range<u32>) {
-    for start in range.clone().step_by(200) {
-        let keys: Vec<_> = (start..(start + 200).min(range.end))
-            .map(|n| format!("{prefix}{n:06}").into_bytes())
-            .collect();
-        let ops: Vec<_> = keys
-            .iter()
-            .map(|key| BatchOperation::Put { key, value: key })
-            .collect();
-        store.write_batch(&ops).unwrap();
-    }
 }
 
 #[test]
@@ -267,142 +286,68 @@ fn a_snapshot_keeps_merged_inputs_on_disk_and_readable() {
 /// Error injection: a merge failing before its manifest rename fences the
 /// handle and keeps every file; the old chain reopens unchanged. A failure
 /// after the durable manifest, before cleanup, keeps the inputs.
+/// Error injection for merges: a certain failure before the rename keeps
+/// the old chain and removes the staged output; an uncertain directory sync
+/// fences and keeps every file; a cleanup failure after the durable
+/// manifest keeps the inputs without fencing.
 #[test]
 fn injected_merge_failures_keep_old_runs() {
     let root = tempfile::tempdir().unwrap();
     let path = managed(root.path(), 100);
+    let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+    write_keys(&store, "a", 0..300);
+    store.publish_delta().unwrap();
+    write_keys(&store, "b", 0..300);
+    store.publish_delta().unwrap();
     {
-        let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
-        write_keys(&store, "a", 0..300);
-        store.publish_delta().unwrap();
-        write_keys(&store, "b", 0..300);
-        store.publish_delta().unwrap();
         let mut state = store.write().unwrap();
         let error = store
             .fence_uncertain(&mut state, |store, state| {
-                store.merge_deltas_inner(
-                    state,
-                    Hooks {
-                        before_manifest: || Err(io::Error::other("injected before rename")),
-                        before_cleanup: || Ok(()),
-                    },
-                )
+                store.merge_deltas_inner(state, hooks(fail, sync_ok, ok))
+            })
+            .unwrap_err();
+        assert_ne!(error.kind(), io::ErrorKind::Other);
+        assert!(!state.failed);
+        assert_eq!(state.view.deltas.len(), 2);
+    }
+    assert_eq!(
+        runs_on_disk(&path).len(),
+        2,
+        "the staged output was removed"
+    );
+    {
+        let mut state = store.write().unwrap();
+        let error = store
+            .fence_uncertain(&mut state, |store, state| {
+                store.merge_deltas_inner(state, hooks(ok, sync_fail, ok))
             })
             .unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::Other);
         assert!(state.failed);
     }
-    assert_eq!(
-        runs_on_disk(&path).len(),
-        3,
-        "inputs and staged output kept"
-    );
+    assert_eq!(runs_on_disk(&path).len(), 3, "inputs and output kept");
+    drop(store);
     {
         let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
-        assert_eq!(store.delta_runs().unwrap(), 2);
+        assert_eq!(store.delta_runs().unwrap(), 1, "the rename happened");
         assert_eq!(store.get(b"a000001").unwrap().unwrap(), b"a000001");
+        // Make two runs again and fail only the cleanup.
+        write_keys(&store, "c", 0..300);
+        store.publish_delta().unwrap();
         let mut state = store.write().unwrap();
         let error = store
             .fence_uncertain(&mut state, |store, state| {
-                store.merge_deltas_inner(
-                    state,
-                    Hooks {
-                        before_manifest: || Ok(()),
-                        before_cleanup: || Err(io::Error::other("injected before cleanup")),
-                    },
-                )
+                store.merge_deltas_inner(state, hooks(ok, sync_ok, fail))
             })
             .unwrap_err();
-        // The manifest is durable; only cleanup was skipped.
         assert_eq!(error.kind(), io::ErrorKind::InvalidData);
         assert!(!state.failed);
         assert_eq!(state.view.deltas.len(), 1);
     }
-    assert_eq!(runs_on_disk(&path).len(), 4);
     let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
     assert_eq!(store.delta_runs().unwrap(), 1);
     assert_eq!(store.get(b"b000299").unwrap().unwrap(), b"b000299");
-}
-
-fn stages_left(path: &Path) -> Vec<String> {
-    std::fs::read_dir(path)
-        .unwrap()
-        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
-        .filter(|name| name.starts_with(".emda-stage"))
-        .collect()
-}
-
-/// A store with a merged run above the overlay bound: 20,000 new keys, hot
-/// rewrites, and deletes of base keys and of keys from earlier runs, so the
-/// merged run holds canonical tombstones the base alone would not explain.
-fn large_merged(root: &Path) -> (PathBuf, std::collections::BTreeMap<Vec<u8>, Vec<u8>>) {
-    let path = managed(root, 200);
-    let mut model = std::collections::BTreeMap::new();
-    for n in 0..200 {
-        model.insert(format!("k{n:05}").into_bytes(), b"base".to_vec());
-    }
-    let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
-    write_keys(&store, "a", 0..10_000);
-    store.publish_delta().unwrap();
-    write_keys(&store, "b", 0..10_000);
-    store.publish_delta().unwrap();
-    for n in 0..10_000 {
-        model.insert(
-            format!("a{n:06}").into_bytes(),
-            format!("a{n:06}").into_bytes(),
-        );
-        model.insert(
-            format!("b{n:06}").into_bytes(),
-            format!("b{n:06}").into_bytes(),
-        );
-    }
-    for round in 0..5 {
-        for n in 0..50 {
-            let key = format!("a{n:06}").into_bytes();
-            let value = format!("hot{round}").into_bytes();
-            store.put(&key, &value).unwrap();
-            model.insert(key, value);
-        }
-    }
-    for n in (0..200).step_by(4) {
-        let key = format!("k{n:05}").into_bytes();
-        store.delete(&key).unwrap();
-        model.remove(&key);
-    }
-    for n in (100..10_000).step_by(9) {
-        let key = format!("b{n:06}").into_bytes();
-        store.delete(&key).unwrap();
-        model.remove(&key);
-    }
-    store.publish_delta().unwrap();
-    store.merge_deltas().unwrap();
-    assert_eq!(store.delta_runs().unwrap(), 1);
-    let entries = store.read().unwrap().view.deltas[0].entries;
-    assert!(entries > 16_384, "{entries}");
-    (path, model)
-}
-
-fn check_model(store: &CheckpointStore, model: &std::collections::BTreeMap<Vec<u8>, Vec<u8>>) {
-    for (key, value) in model {
-        assert_eq!(store.get(key).unwrap().as_ref(), Some(value));
-    }
-    for n in (0..200).step_by(4) {
-        assert!(store.get(format!("k{n:05}").as_bytes()).unwrap().is_none());
-    }
-    let mut after = None;
-    let mut count = 0;
-    loop {
-        let page = store.scan(after.as_deref(), None, 1024).unwrap();
-        if page.is_empty() {
-            break;
-        }
-        for (key, value) in &page {
-            assert_eq!(model.get(key), Some(value));
-        }
-        count += page.len();
-        after = Some(page.last().unwrap().0.clone());
-    }
-    assert_eq!(count, model.len());
+    assert_eq!(store.get(b"c000299").unwrap().unwrap(), b"c000299");
 }
 
 #[test]
@@ -551,22 +496,19 @@ fn orphan_cleanup_spares_selected_held_and_foreign_entries_and_repeats() {
     let root = tempfile::tempdir().unwrap();
     let path = managed(root.path(), 100);
     {
-        // An uncertain publication leaves an unselected run behind.
+        // An interrupted publication leaves an unselected run behind; model
+        // it with a copy of a real run under another valid name.
         let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
         write_keys(&store, "a", 0..300);
-        let mut state = store.write().unwrap();
-        let _ = store.fence_uncertain(&mut state, |store, state| {
-            store.publish_delta_inner(
-                state,
-                Hooks {
-                    before_manifest: || Err(io::Error::other("injected")),
-                    before_cleanup: || Ok(()),
-                },
-            )
-        });
+        store.publish_delta().unwrap();
+        let published = runs_on_disk(&path).pop().unwrap();
+        std::fs::copy(
+            &published,
+            path.join("delta-00000000000000000002-dead.emda-run"),
+        )
+        .unwrap();
     }
-    let leftover = runs_on_disk(&path);
-    assert_eq!(leftover.len(), 1);
+    let leftover = vec![path.join("delta-00000000000000000002-dead.emda-run")];
     // Entries that look like runs but are not this store's names or files.
     std::fs::write(path.join("delta-notours.emda-run"), b"x").unwrap();
     std::os::unix::fs::symlink(
@@ -584,7 +526,7 @@ fn orphan_cleanup_spares_selected_held_and_foreign_entries_and_repeats() {
         .filter(|run| !leftover.contains(run) && run.file_name().unwrap().len() > 30)
         .filter(|run| std::fs::symlink_metadata(run).unwrap().is_file())
         .collect();
-    assert_eq!(selected.len(), 2);
+    assert_eq!(selected.len(), 3);
     // A snapshot keeps both selected runs alive across a merge.
     let snapshot = store.snapshot().unwrap();
     store.merge_deltas().unwrap();
@@ -632,4 +574,367 @@ fn orphan_cleanup_refuses_when_the_manifest_changed_on_disk() {
     let runs = runs_on_disk(&path);
     assert!(store.cleanup_delta_orphans().is_err());
     assert_eq!(runs_on_disk(&path), runs, "nothing removed");
+}
+
+fn write_keys(store: &CheckpointStore, prefix: &str, range: std::ops::Range<u32>) {
+    for start in range.clone().step_by(200) {
+        let keys: Vec<_> = (start..(start + 200).min(range.end))
+            .map(|n| format!("{prefix}{n:06}").into_bytes())
+            .collect();
+        let ops: Vec<_> = keys
+            .iter()
+            .map(|key| BatchOperation::Put { key, value: key })
+            .collect();
+        store.write_batch(&ops).unwrap();
+    }
+}
+
+fn stages_left(path: &Path) -> Vec<String> {
+    std::fs::read_dir(path)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|name| name.starts_with(".emda-stage"))
+        .collect()
+}
+
+/// A store with a merged run above the overlay bound: 20,000 new keys, hot
+/// rewrites, and deletes of base keys and of keys from earlier runs, so the
+/// merged run holds canonical tombstones the base alone would not explain.
+fn large_merged(root: &Path) -> (PathBuf, std::collections::BTreeMap<Vec<u8>, Vec<u8>>) {
+    let path = managed(root, 200);
+    let mut model = std::collections::BTreeMap::new();
+    for n in 0..200 {
+        model.insert(format!("k{n:05}").into_bytes(), b"base".to_vec());
+    }
+    let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+    write_keys(&store, "a", 0..10_000);
+    store.publish_delta().unwrap();
+    write_keys(&store, "b", 0..10_000);
+    store.publish_delta().unwrap();
+    for n in 0..10_000 {
+        model.insert(
+            format!("a{n:06}").into_bytes(),
+            format!("a{n:06}").into_bytes(),
+        );
+        model.insert(
+            format!("b{n:06}").into_bytes(),
+            format!("b{n:06}").into_bytes(),
+        );
+    }
+    for round in 0..5 {
+        for n in 0..50 {
+            let key = format!("a{n:06}").into_bytes();
+            let value = format!("hot{round}").into_bytes();
+            store.put(&key, &value).unwrap();
+            model.insert(key, value);
+        }
+    }
+    for n in (0..200).step_by(4) {
+        let key = format!("k{n:05}").into_bytes();
+        store.delete(&key).unwrap();
+        model.remove(&key);
+    }
+    for n in (100..10_000).step_by(9) {
+        let key = format!("b{n:06}").into_bytes();
+        store.delete(&key).unwrap();
+        model.remove(&key);
+    }
+    store.publish_delta().unwrap();
+    store.merge_deltas().unwrap();
+    assert_eq!(store.delta_runs().unwrap(), 1);
+    let entries = store.read().unwrap().view.deltas[0].entries;
+    assert!(entries > 16_384, "{entries}");
+    (path, model)
+}
+
+fn check_model(store: &CheckpointStore, model: &std::collections::BTreeMap<Vec<u8>, Vec<u8>>) {
+    for (key, value) in model {
+        assert_eq!(store.get(key).unwrap().as_ref(), Some(value));
+    }
+    for n in (0..200).step_by(4) {
+        assert!(store.get(format!("k{n:05}").as_bytes()).unwrap().is_none());
+    }
+    let mut after = None;
+    let mut count = 0;
+    loop {
+        let page = store.scan(after.as_deref(), None, 1024).unwrap();
+        if page.is_empty() {
+            break;
+        }
+        for (key, value) in &page {
+            assert_eq!(model.get(key), Some(value));
+        }
+        count += page.len();
+        after = Some(page.last().unwrap().0.clone());
+    }
+    assert_eq!(count, model.len());
+}
+
+#[test]
+fn selection_never_mixes_levels_never_skips_and_bounds_the_chain() {
+    assert_eq!(select_merge(&[0, 0]), None);
+    assert_eq!(select_merge(&[0, 0, 0]), Some(0..3));
+    assert_eq!(select_merge(&[1, 0, 0, 0]), Some(1..4));
+    assert_eq!(
+        select_merge(&[1, 1, 0, 1]),
+        None,
+        "a level-0 run splits the level-1 group"
+    );
+    assert_eq!(select_merge(&[2, 2, 2]), None, "no level above MAX_LEVEL");
+    assert_eq!(
+        select_merge(&[2, 1, 1, 0, 0, 2, 2, 2]),
+        Some(1..3),
+        "fallback pair"
+    );
+    assert_eq!(
+        select_merge(&[2, 1, 0, 2, 1, 0, 2, 1]),
+        None,
+        "no same-level neighbours"
+    );
+    // Exhaustive growth: publish a level-0 run, then merge until idle.
+    let mut chain: Vec<u32> = Vec::new();
+    let mut publishes = 0;
+    loop {
+        if chain.len() >= MAX_CHAIN_RUNS {
+            break;
+        }
+        chain.push(0);
+        publishes += 1;
+        while let Some(range) = select_merge(&chain) {
+            let levels = &chain[range.clone()];
+            assert!(levels.iter().all(|&l| l == levels[0]), "{chain:?}");
+            let level = levels[0] + 1;
+            assert!(level <= MAX_LEVEL);
+            chain.splice(range, [level]);
+        }
+        assert!(chain.len() <= MAX_CHAIN_RUNS, "{chain:?}");
+    }
+    // With levels 0..=2 the chain holds about 3 * 3 * (MAX_CHAIN_RUNS - 4)
+    // overlay-sized runs before it is full.
+    assert!(publishes >= 40, "{publishes}");
+    // Random maintenance schedules: merges are optional at every step.
+    let mut seed = 0x51ed_u64;
+    for _ in 0..2_000 {
+        let mut chain: Vec<u32> = Vec::new();
+        for _ in 0..60 {
+            if chain.len() >= MAX_CHAIN_RUNS {
+                break;
+            }
+            chain.push(0);
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            let merges = seed % 3;
+            for _ in 0..merges {
+                let Some(range) = select_merge(&chain) else {
+                    break;
+                };
+                let level = chain[range.start];
+                assert!(chain[range.clone()].iter().all(|&l| l == level));
+                chain.splice(range, [level + 1]);
+                assert!(chain.iter().all(|&l| l <= MAX_LEVEL));
+            }
+        }
+    }
+}
+
+fn model_of(store: &CheckpointStore) -> Vec<(Vec<u8>, Vec<u8>)> {
+    let mut after: Option<Vec<u8>> = None;
+    let mut all = Vec::new();
+    loop {
+        let page = store.scan(after.as_deref(), None, 1024).unwrap();
+        if page.is_empty() {
+            return all;
+        }
+        after = Some(page.last().unwrap().0.clone());
+        all.extend(page);
+    }
+}
+
+fn three_runs(store: &CheckpointStore) {
+    for prefix in ["a", "b", "c"] {
+        write_keys(store, prefix, 0..400);
+        store.publish_delta().unwrap();
+    }
+}
+
+fn no_barrier() -> io::Result<()> {
+    Ok(())
+}
+
+#[test]
+fn maintenance_merges_while_writes_and_new_runs_continue() {
+    let root = tempfile::tempdir().unwrap();
+    let path = managed(root.path(), 100);
+    let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+    three_runs(&store);
+    assert_eq!(
+        store
+            .run_delta_maintenance_with(
+                MaintenanceBarriers {
+                    after_capture: &mut || {
+                        // Between capture and publication: rewrites and deletes of
+                        // captured keys, new keys, and a new published run.
+                        write_keys(&store, "a", 0..50);
+                        store.delete(b"b000007").unwrap();
+                        write_keys(&store, "d", 0..200);
+                        store.publish_delta().unwrap();
+                        write_keys(&store, "e", 0..10);
+                        Ok(())
+                    },
+                    before_publish: &mut no_barrier,
+                },
+                no_hooks(),
+            )
+            .unwrap(),
+        MaintenanceOutcome::Merged {
+            inputs: 3,
+            entries: 1_200
+        }
+    );
+    // The merged run replaced the three oldest; the newer run and the
+    // overlay are kept.
+    {
+        let state = store.read().unwrap();
+        let levels: Vec<u32> = state
+            .view
+            .deltas
+            .iter()
+            .map(|run| run.header.level)
+            .collect();
+        assert_eq!(levels, vec![1, 0]);
+        assert!(!state.view.overlay.is_empty());
+    }
+    assert!(store.get(b"b000007").unwrap().is_none());
+    assert_eq!(store.get(b"e000009").unwrap().unwrap(), b"e000009");
+    let before = model_of(&store);
+    assert_eq!(before.len(), 100 + 400 * 3 - 1 + 200 + 10);
+    drop(store);
+    let reopened = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+    assert_eq!(model_of(&reopened), before);
+}
+
+#[test]
+fn maintenance_with_changed_inputs_or_manifest_is_stale_and_cleans_up() {
+    let root = tempfile::tempdir().unwrap();
+    let path = managed(root.path(), 100);
+    let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+    three_runs(&store);
+    // Another merge replaces the captured runs first.
+    let outcome = store
+        .run_delta_maintenance_with(
+            MaintenanceBarriers {
+                after_capture: &mut || store.merge_deltas(),
+                before_publish: &mut no_barrier,
+            },
+            no_hooks(),
+        )
+        .unwrap();
+    assert_eq!(outcome, MaintenanceOutcome::Stale);
+    // The stale output is removed. The captured inputs were held by the
+    // in-flight step during the other merge, so they wait for cleanup.
+    assert_eq!(runs_on_disk(&path).len(), 4);
+    assert_eq!(store.cleanup_delta_orphans().unwrap().runs.len(), 3);
+    assert_eq!(runs_on_disk(&path).len(), 1);
+    assert!(!store.read().unwrap().failed);
+    let before = model_of(&store);
+    // The manifest on disk changes behind the handle.
+    write_keys(&store, "x", 0..10);
+    store.publish_delta().unwrap();
+    three_runs(&store);
+    let runs = runs_on_disk(&path);
+    let outcome = store
+        .run_delta_maintenance_with(
+            MaintenanceBarriers {
+                after_capture: &mut no_barrier,
+                before_publish: &mut || {
+                    let selected = selection::load_with_deltas(&path)?.unwrap();
+                    let changed = selected.with_deltas(None)?;
+                    selection::publish(&path, &changed, || Ok(()), |_| Ok(()))
+                },
+            },
+            no_hooks(),
+        )
+        .unwrap();
+    assert_eq!(outcome, MaintenanceOutcome::Stale);
+    assert_eq!(runs_on_disk(&path), runs, "nothing published or removed");
+    assert!(before.len() < model_of(&store).len());
+}
+
+#[test]
+fn a_long_snapshot_keeps_maintenance_inputs_until_released() {
+    let root = tempfile::tempdir().unwrap();
+    let path = managed(root.path(), 100);
+    let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+    three_runs(&store);
+    let snapshot = store.snapshot().unwrap();
+    let inputs = runs_on_disk(&path);
+    write_keys(&store, "a", 0..10);
+    assert!(matches!(
+        store.run_delta_maintenance().unwrap(),
+        MaintenanceOutcome::Merged { inputs: 3, .. }
+    ));
+    assert!(inputs.iter().all(|run| run.exists()));
+    assert!(store.delta_orphans().unwrap().runs.is_empty());
+    assert_eq!(snapshot.get(b"c000399").unwrap().unwrap(), b"c000399");
+    drop(snapshot);
+    assert_eq!(store.cleanup_delta_orphans().unwrap().runs, inputs);
+    assert_eq!(store.get(b"c000399").unwrap().unwrap(), b"c000399");
+}
+
+#[test]
+fn cleanup_spares_a_run_staged_by_in_flight_maintenance() {
+    let root = tempfile::tempdir().unwrap();
+    let path = managed(root.path(), 100);
+    let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+    three_runs(&store);
+    let mut seen = DeltaOrphans::default();
+    let outcome = store
+        .run_delta_maintenance_with(
+            MaintenanceBarriers {
+                after_capture: &mut no_barrier,
+                before_publish: &mut || {
+                    seen = store.cleanup_delta_orphans()?;
+                    Ok(())
+                },
+            },
+            no_hooks(),
+        )
+        .unwrap();
+    assert!(seen.runs.is_empty(), "{seen:?}");
+    assert!(matches!(outcome, MaintenanceOutcome::Merged { .. }));
+    drop(store);
+    CheckpointStore::open_managed_with_deltas(&path).unwrap();
+}
+
+#[test]
+fn maintenance_publication_failures_are_classified_by_phase() {
+    let root = tempfile::tempdir().unwrap();
+    let path = managed(root.path(), 100);
+    let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+    three_runs(&store);
+    let barriers = || MaintenanceBarriers {
+        after_capture: Box::leak(Box::new(no_barrier)),
+        before_publish: Box::leak(Box::new(no_barrier)),
+    };
+    let error = store
+        .run_delta_maintenance_with(barriers(), hooks(fail, sync_ok, ok))
+        .unwrap_err();
+    assert_ne!(error.kind(), io::ErrorKind::Other);
+    assert!(!store.read().unwrap().failed);
+    assert_eq!(
+        runs_on_disk(&path).len(),
+        3,
+        "certain failure: output removed"
+    );
+    let error = store
+        .run_delta_maintenance_with(barriers(), hooks(ok, sync_fail, ok))
+        .unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::Other);
+    assert!(store.get(b"a000001").is_err(), "uncertain: fenced");
+    assert_eq!(runs_on_disk(&path).len(), 4, "uncertain: every file kept");
+    drop(store);
+    let reopened = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+    assert_eq!(reopened.delta_runs().unwrap(), 1);
+    assert_eq!(reopened.get(b"c000001").unwrap().unwrap(), b"c000001");
 }

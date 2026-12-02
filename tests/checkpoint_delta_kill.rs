@@ -34,16 +34,12 @@ fn child(path: &Path, start: u64) {
         // Acknowledged: everything below `n` is durable.
         writeln!(out, "{n}").unwrap();
         out.flush().unwrap();
+        // Runs are published when the overlay fills; maintenance follows
+        // the selection policy until no merge is eligible.
         if n % 1_000 == 0 {
-            // A full chain whose merge exceeds the bound refuses further
-            // runs; the writer then continues in the overlay.
-            if let Err(error) = store.publish_delta() {
-                assert_eq!(error.kind(), std::io::ErrorKind::Unsupported, "{error}");
-            }
-            if store.delta_runs().unwrap() >= 3 {
-                // A merge beyond the verification bound is refused safely.
-                let _ = store.merge_deltas();
-            }
+            while let database_engine::MaintenanceOutcome::Merged { .. } =
+                store.run_delta_maintenance().unwrap()
+            {}
         }
     }
 }

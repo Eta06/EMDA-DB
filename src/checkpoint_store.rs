@@ -30,7 +30,7 @@ pub(crate) mod delta_blocks;
 mod delta_store;
 use commit::Mutation;
 #[doc(hidden)]
-pub use delta_store::DeltaOrphans;
+pub use delta_store::{DeltaOrphans, MaintenanceOutcome};
 mod compact_exchange;
 mod online;
 pub use online::{
@@ -270,6 +270,8 @@ pub struct CheckpointStore {
     unverified_prefix: Mutex<Option<Box<CoveredPrefix>>>,
     /// Experimental: opened with delta runs; rollovers publish runs.
     delta_mode: bool,
+    /// Experimental: runs staged by in-flight maintenance, outside the gate.
+    delta_staging: Mutex<Vec<PathBuf>>,
     /// Experimental: phase timings of a delta-mode open.
     delta_open_timings: Option<Box<delta_store::OpenTimings>>,
     // Must remain the last field: its release marks every descriptor closed.
@@ -1059,6 +1061,7 @@ impl CheckpointStore {
             unverified_prefix: Mutex::new(unverified_prefix.map(Box::new)),
             generation_token: disk_budget::generation_token(),
             delta_mode,
+            delta_staging: Mutex::new(Vec::new()),
             delta_open_timings: delta_mode.then(|| {
                 timings.total = opened_at.elapsed();
                 Box::new(timings)

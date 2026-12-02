@@ -54,8 +54,6 @@ pub use backup::encrypted::segment::{
 };
 pub use backup::{FormatUpgradeLimits, FullLogBackupLimits, FullLogRestoreLimits};
 pub use cancellation::{CancellationToken, ControlledTransactionError};
-#[doc(hidden)]
-pub use checkpoint_store::DeltaOrphans;
 pub use checkpoint_store::{
     BoundedFullRebuildLimits, BoundedRebuildReadLimits, BoundedSuffixAdmission,
     BoundedSuffixRebuildLimits, CheckpointCompactionLimits, CheckpointMemoryStatus,
@@ -66,6 +64,8 @@ pub use checkpoint_store::{
     MAX_CHECKPOINT_SNAPSHOT_TOTAL_OVERLAY_KEY_BYTES, MAX_CHECKPOINT_SNAPSHOT_TOTAL_OVERLAY_KEYS,
     OnlineCheckpointCompactionOptions, OnlineCheckpointSnapshot, OnlineCheckpointStore,
 };
+#[doc(hidden)]
+pub use checkpoint_store::{DeltaOrphans, MaintenanceOutcome};
 pub use checkpoint_view::{
     CheckpointBlockCacheStatus, CheckpointView, CheckpointViewLimits,
     MAX_CHECKPOINT_VIEW_BLOCK_BYTES, MAX_CHECKPOINT_VIEW_BLOCKS, MAX_CHECKPOINT_VIEW_FILE_BYTES,

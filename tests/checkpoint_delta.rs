@@ -123,15 +123,13 @@ fn delta_runs_match_the_model_across_reopen() {
         // Changes after the newest run stay in the overlay.
         mutate(&store, &mut model, 4, &mut probes);
         check(&store, &model, &probes);
-        // The prototype chain is full until merging exists.
-        assert_eq!(
-            store.publish_delta().unwrap_err().kind(),
-            ErrorKind::Unsupported
-        );
+        // A fifth run fits the chain.
+        store.publish_delta().unwrap();
+        assert_eq!(store.delta_runs().unwrap(), 5);
         check(&store, &model, &probes);
     }
     let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
-    assert_eq!(store.delta_runs().unwrap(), 4);
+    assert_eq!(store.delta_runs().unwrap(), 5);
     check(&store, &model, &probes);
     drop(store);
     // Base-only paths refuse the manifest instead of opening the base alone.
@@ -145,7 +143,7 @@ fn delta_runs_match_the_model_across_reopen() {
     drop(opened);
     // The refused rollover changed nothing.
     let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
-    assert_eq!(store.delta_runs().unwrap(), 4);
+    assert_eq!(store.delta_runs().unwrap(), 5);
     check(&store, &model, &probes);
 }
 
@@ -282,8 +280,8 @@ fn a_full_chain_refuses_the_write_before_appending_it() {
         }
         result
     };
-    // Fill four runs and most of the overlay.
-    while store.delta_runs().unwrap() < 4 {
+    // Without maintenance the chain fills at its run limit.
+    while store.delta_runs().unwrap() < 10 {
         write(&store, &mut model).unwrap();
     }
     let error = loop {
@@ -298,8 +296,8 @@ fn a_full_chain_refuses_the_write_before_appending_it() {
             }
         }
     };
-    assert_eq!(error.kind(), ErrorKind::Unsupported, "{error}");
-    assert_eq!(store.delta_runs().unwrap(), 4);
+    assert_eq!(error.kind(), ErrorKind::StorageFull, "{error}");
+    assert_eq!(store.delta_runs().unwrap(), 10);
     // The handle still serves every acknowledged write.
     check(&store, &model, &[key(700_000 + next - 1)]);
     drop(store);

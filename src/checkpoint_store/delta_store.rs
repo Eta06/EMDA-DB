@@ -28,8 +28,40 @@ use std::collections::BTreeMap;
 use std::io;
 use std::sync::Arc;
 
-/// Most delta runs this prototype keeps; a merge makes room.
-pub(crate) const MAX_PROTOTYPE_RUNS: usize = 4;
+/// Most delta runs a chain holds; maintenance merges make room.
+pub(crate) const MAX_PROTOTYPE_RUNS: usize = MAX_CHAIN_RUNS;
+/// Most delta runs a chain holds.
+pub(crate) const MAX_CHAIN_RUNS: usize = 10;
+/// Highest level a merge produces until runs can be folded into the base.
+pub(crate) const MAX_LEVEL: u32 = 2;
+/// Runs from which an adjacent same-level pair may be merged early.
+pub(crate) const FALLBACK_RUNS: usize = 8;
+
+/// Chooses the runs one maintenance merge replaces, given each run's level
+/// oldest first: the oldest three adjacent runs of one level below
+/// `MAX_LEVEL`, or, once the chain reaches `FALLBACK_RUNS`, the oldest
+/// adjacent same-level pair below `MAX_LEVEL`. Runs of different levels are
+/// never merged together, and no selection skips a run. `None` means no
+/// eligible merge; a full chain then refuses further runs.
+pub(crate) fn select_merge(levels: &[u32]) -> Option<std::ops::Range<usize>> {
+    let mut start = 0;
+    while start < levels.len() {
+        let mut end = start;
+        while end < levels.len() && levels[end] == levels[start] {
+            end += 1;
+        }
+        if levels[start] < MAX_LEVEL && end - start >= 3 {
+            return Some(start..start + 3);
+        }
+        start = end;
+    }
+    if levels.len() >= FALLBACK_RUNS {
+        return (0..levels.len().saturating_sub(1))
+            .find(|&i| levels[i] == levels[i + 1] && levels[i] < MAX_LEVEL)
+            .map(|i| i..i + 2);
+    }
+    None
+}
 /// Largest directory of one overlay-sized run held in memory.
 pub(crate) const MAX_RUN_DIRECTORY_BYTES: u64 = 1024 * 1024;
 
@@ -384,16 +416,62 @@ pub(super) fn bind_suffix(log: &Log, start: u64, end: u64, digest: &[u8; 32]) ->
     Ok(())
 }
 
-/// Injection points for publication tests.
-pub(super) struct Hooks<B, C> {
+/// Injection points for publication tests. `before_manifest` runs before
+/// the replacement starts (a failure there is a certain non-publication);
+/// `sync_manifest` synchronizes the directory after the rename (a failure
+/// there leaves the outcome uncertain).
+pub(super) struct Hooks<B, S, C> {
     pub(super) before_manifest: B,
+    pub(super) sync_manifest: S,
     pub(super) before_cleanup: C,
 }
 
-fn no_hooks() -> Hooks<impl FnOnce() -> io::Result<()>, impl FnOnce() -> io::Result<()>> {
+type NoHooks =
+    Hooks<fn() -> io::Result<()>, fn(&std::path::Path) -> io::Result<()>, fn() -> io::Result<()>>;
+
+fn no_hooks() -> NoHooks {
     Hooks {
         before_manifest: || Ok(()),
+        sync_manifest: selection::sync_ancestors,
         before_cleanup: || Ok(()),
+    }
+}
+
+/// Barriers that let tests run writes between maintenance phases.
+pub(super) struct MaintenanceBarriers<'a> {
+    pub(super) after_capture: &'a mut dyn FnMut() -> io::Result<()>,
+    pub(super) before_publish: &'a mut dyn FnMut() -> io::Result<()>,
+}
+
+/// Outcome of one maintenance step.
+#[derive(Clone, Debug, PartialEq, Eq)]
+#[doc(hidden)]
+pub enum MaintenanceOutcome {
+    /// No merge is eligible.
+    Idle,
+    /// `inputs` runs were replaced by one run of `entries` entries.
+    Merged { inputs: usize, entries: u64 },
+    /// The captured runs changed before publication; nothing was published.
+    Stale,
+}
+
+// A staged run owned by an in-flight maintenance step, outside the writer
+// gate. Orphan cleanup never removes it; dropping the guard removes the
+// file unless it was published.
+struct StagingClaim<'a> {
+    store: &'a CheckpointStore,
+    path: std::path::PathBuf,
+    published: bool,
+}
+
+impl Drop for StagingClaim<'_> {
+    fn drop(&mut self) {
+        if !self.published {
+            let _ = std::fs::remove_file(&self.path);
+        }
+        if let Ok(mut staging) = self.store.delta_staging.lock() {
+            staging.retain(|path| path != &self.path);
+        }
     }
 }
 
@@ -491,7 +569,11 @@ impl CheckpointStore {
     pub(super) fn publish_delta_inner(
         &self,
         state: &mut State,
-        hooks: Hooks<impl FnOnce() -> io::Result<()>, impl FnOnce() -> io::Result<()>>,
+        hooks: Hooks<
+            impl FnOnce() -> io::Result<()>,
+            impl FnOnce(&std::path::Path) -> io::Result<()>,
+            impl FnOnce() -> io::Result<()>,
+        >,
     ) -> io::Result<()> {
         let selected = state
             .selection
@@ -502,8 +584,11 @@ impl CheckpointStore {
             .as_ref()
             .map(|chain| chain.runs.clone())
             .unwrap_or_default();
-        if references.len() >= MAX_PROTOTYPE_RUNS {
-            return Err(unsupported("delta chain is full; merge the runs first"));
+        if references.len() >= MAX_CHAIN_RUNS {
+            return Err(io::Error::new(
+                io::ErrorKind::StorageFull,
+                "delta chain is full and no merge has made room",
+            ));
         }
         if state.view.overlay.is_empty() {
             return Err(io::Error::new(
@@ -568,7 +653,14 @@ impl CheckpointStore {
             log_id,
             runs: references,
         };
-        self.publish_manifest(state, &selected, chain, &path, hooks.before_manifest)?;
+        self.publish_manifest(
+            state,
+            &selected,
+            chain,
+            &path,
+            hooks.before_manifest,
+            hooks.sync_manifest,
+        )?;
         Arc::make_mut(&mut state.view.deltas).push(Arc::new(run.0));
         state.view.overlay = Arc::new(Default::default());
         state.view.tail_bytes = 0;
@@ -632,6 +724,10 @@ impl CheckpointStore {
 
     // Replaces the manifest. From the replacement on an error is uncertain:
     // every file is kept and the error kind is `Other`, which fences.
+    // Replaces the manifest. A failure before the replacement starts is a
+    // certain non-publication: the new run is removed and the handle stays
+    // healthy. From the replacement on an error is uncertain: every file is
+    // kept and the error kind is `Other`, which fences.
     fn publish_manifest(
         &self,
         state: &mut State,
@@ -639,27 +735,34 @@ impl CheckpointStore {
         chain: DeltaChain,
         new_run: &std::path::Path,
         before_manifest: impl FnOnce() -> io::Result<()>,
+        sync_manifest: impl FnOnce(&std::path::Path) -> io::Result<()>,
     ) -> io::Result<()> {
-        admit_chain(&chain, state.view.base.log_boundary(), self.delta_limits())
+        let tracker = crate::publication_outcome::Tracker::default();
+        let result = admit_chain(&chain, state.view.base.log_boundary(), self.delta_limits())
             .and_then(|()| selected.with_deltas(Some(chain.clone())))
             .and_then(|next| {
-                selection::publish(
+                selection::publish_tracked(
                     &self.path,
                     &next,
                     before_manifest,
-                    selection::sync_ancestors,
-                )
-                .map_err(|error| {
-                    io::Error::other(format!("delta manifest publication is uncertain: {error}"))
-                })?;
+                    sync_manifest,
+                    &tracker,
+                )?;
                 state.selection = Some(next);
                 Ok(())
-            })
-            .inspect_err(|error| {
-                if error.kind() != io::ErrorKind::Other {
-                    let _ = std::fs::remove_file(new_run);
-                }
-            })
+            });
+        result.map_err(|error| {
+            if tracker.started() {
+                io::Error::other(format!("delta manifest publication is uncertain: {error}"))
+            } else {
+                let _ = std::fs::remove_file(new_run);
+                let kind = match error.kind() {
+                    io::ErrorKind::Other => io::ErrorKind::InvalidData,
+                    kind => kind,
+                };
+                io::Error::new(kind, format!("delta manifest was not published: {error}"))
+            }
+        })
     }
 
     /// Experimental: publishes the current overlay as a delta run now.
@@ -685,7 +788,11 @@ impl CheckpointStore {
     pub(super) fn merge_deltas_inner(
         &self,
         state: &mut State,
-        hooks: Hooks<impl FnOnce() -> io::Result<()>, impl FnOnce() -> io::Result<()>>,
+        hooks: Hooks<
+            impl FnOnce() -> io::Result<()>,
+            impl FnOnce(&std::path::Path) -> io::Result<()>,
+            impl FnOnce() -> io::Result<()>,
+        >,
     ) -> io::Result<()> {
         let selected = state
             .selection
@@ -703,7 +810,7 @@ impl CheckpointStore {
         let first = &chain.runs[0];
         let last = chain.runs.last().expect("two runs");
         let header = RunHeader {
-            level: refs.iter().map(|run| run.header.level).max().unwrap_or(0) + 1,
+            level: (refs.iter().map(|run| run.header.level).max().unwrap_or(0) + 1).min(MAX_LEVEL),
             log_id: chain.log_id,
             parent: first.parent,
             boundary: last.boundary,
@@ -735,7 +842,14 @@ impl CheckpointStore {
                 file_bytes: merged.1.file_bytes,
             }],
         };
-        self.publish_manifest(state, &selected, next_chain, &path, hooks.before_manifest)?;
+        self.publish_manifest(
+            state,
+            &selected,
+            next_chain,
+            &path,
+            hooks.before_manifest,
+            hooks.sync_manifest,
+        )?;
         state.view.deltas = Arc::new(vec![Arc::new(merged.0)]);
         drop(refs);
         // The manifest is durable. Remove a replaced file only when this
@@ -753,6 +867,191 @@ impl CheckpointStore {
             }
         }
         Ok(())
+    }
+
+    /// Experimental: one maintenance step. Under the writer gate it chooses
+    /// adjacent runs with [`select_merge`] and captures them with the base,
+    /// log and manifest identity. It then writes, synchronizes and verifies
+    /// the merged run without the gate, so writes and new runs continue.
+    /// Retaking the gate briefly, it publishes only if the base, log and
+    /// on-disk manifest are unchanged and the captured runs are still the
+    /// same adjacent part of the chain; newer runs and the overlay are kept.
+    /// Otherwise it reports `Stale` and removes its staged file.
+    #[doc(hidden)]
+    pub fn run_delta_maintenance(&self) -> io::Result<MaintenanceOutcome> {
+        self.run_delta_maintenance_with(
+            MaintenanceBarriers {
+                after_capture: &mut || Ok(()),
+                before_publish: &mut || Ok(()),
+            },
+            no_hooks(),
+        )
+    }
+
+    pub(super) fn run_delta_maintenance_with(
+        &self,
+        barriers: MaintenanceBarriers<'_>,
+        hooks: Hooks<
+            impl FnOnce() -> io::Result<()>,
+            impl FnOnce(&std::path::Path) -> io::Result<()>,
+            impl FnOnce() -> io::Result<()>,
+        >,
+    ) -> io::Result<MaintenanceOutcome> {
+        let limits = self.delta_limits();
+        // Capture under the writer gate.
+        let (captured, inputs, base, log_generation, claim, header) = {
+            let state = self.write()?;
+            if !self.delta_mode {
+                return Err(unsupported("delta runs need open_managed_with_deltas"));
+            }
+            let selected = state
+                .selection
+                .clone()
+                .ok_or_else(|| unsupported("delta runs need a managed selection"))?;
+            let chain = match selected.deltas.clone() {
+                Some(chain) => chain,
+                None => return Ok(MaintenanceOutcome::Idle),
+            };
+            let levels: Vec<u32> = state
+                .view
+                .deltas
+                .iter()
+                .map(|run| run.header.level)
+                .collect();
+            let Some(range) = select_merge(&levels) else {
+                return Ok(MaintenanceOutcome::Idle);
+            };
+            let inputs: Vec<Arc<BlockRun>> = state.view.deltas[range.clone()].to_vec();
+            let entries: u64 = inputs.iter().map(|run| run.entries).sum();
+            if entries > limits.max_entries() {
+                return Ok(MaintenanceOutcome::Idle);
+            }
+            let captured: Vec<DeltaRef> = chain.runs[range].to_vec();
+            let first = captured.first().expect("selected runs");
+            let last = captured.last().expect("selected runs");
+            let header = RunHeader {
+                level: inputs.iter().map(|run| run.header.level).max().unwrap_or(0) + 1,
+                log_id: chain.log_id,
+                parent: first.parent,
+                boundary: last.boundary,
+                prefix_digest: inputs.last().expect("selected runs").header.prefix_digest,
+            };
+            let path = run_path(&self.path, last.boundary);
+            self.delta_staging
+                .lock()
+                .map_err(|_| io::Error::other("delta staging registry poisoned"))?
+                .push(path.clone());
+            let claim = StagingClaim {
+                store: self,
+                path,
+                published: false,
+            };
+            (
+                captured,
+                inputs,
+                (selected.checkpoint.clone(), selected.digest),
+                state.log_generation,
+                claim,
+                header,
+            )
+        };
+        (barriers.after_capture)()?;
+        // Stage and verify without the writer gate.
+        let refs: Vec<&BlockRun> = inputs.iter().map(Arc::as_ref).collect();
+        let (merged, written) = self.stage_run(
+            &claim.path,
+            header,
+            limits,
+            delta_blocks::merge(&refs)?,
+            |run| {
+                let mut again = delta_blocks::merge(&refs)?;
+                for entry in run.stream() {
+                    if Some(entry?) != again.next().transpose()? {
+                        return Err(record::invalid_data("merged delta run does not read back"));
+                    }
+                }
+                if again.next().is_some() {
+                    return Err(record::invalid_data("merged delta run does not read back"));
+                }
+                Ok(())
+            },
+        )?;
+        drop(refs);
+        (barriers.before_publish)()?;
+        // Publish under the writer gate, only if nothing captured changed.
+        let mut state = self.write()?;
+        let Some(selected) = state.selection.clone() else {
+            return Ok(MaintenanceOutcome::Stale);
+        };
+        let on_disk = selection::load_with_deltas(&self.path)?;
+        let chain = selected.deltas.clone();
+        let position = chain.as_ref().and_then(|chain| {
+            chain
+                .runs
+                .windows(captured.len())
+                .position(|window| window == captured.as_slice())
+        });
+        let unchanged = on_disk.as_ref() == Some(&selected)
+            && (selected.checkpoint.clone(), selected.digest) == base
+            && state.log_generation == log_generation;
+        let (Some(chain), Some(position), true) = (chain, position, unchanged) else {
+            return Ok(MaintenanceOutcome::Stale);
+        };
+        let mut runs = chain.runs.clone();
+        runs.splice(
+            position..position + captured.len(),
+            [DeltaRef {
+                path: claim.path.clone(),
+                digest: written.digest,
+                parent: header.parent,
+                boundary: header.boundary,
+                entries: written.entries,
+                file_bytes: written.file_bytes,
+            }],
+        );
+        let next = DeltaChain {
+            log_id: chain.log_id,
+            runs,
+        };
+        let mut claim = claim;
+        let published = self.publish_manifest(
+            &mut state,
+            &selected,
+            next,
+            &claim.path,
+            hooks.before_manifest,
+            hooks.sync_manifest,
+        );
+        if let Err(error) = published {
+            if error.kind() == io::ErrorKind::Other {
+                // Uncertain: keep every file and fence the handle.
+                claim.published = true;
+                state.failed = true;
+            }
+            return Err(error);
+        }
+        claim.published = true;
+        let mut deltas = state.view.deltas.as_ref().clone();
+        deltas.splice(position..position + captured.len(), [Arc::new(merged)]);
+        state.view.deltas = Arc::new(deltas);
+        let replaced = inputs.len();
+        // The manifest is durable; remove an input only when unheld.
+        (hooks.before_cleanup)()
+            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+        for (run, reference) in inputs.into_iter().zip(&captured) {
+            if Arc::strong_count(&run) == 1 {
+                drop(run);
+                std::fs::remove_file(&reference.path)?;
+            } else {
+                state
+                    .retired_runs
+                    .push((reference.path.clone(), Arc::downgrade(&run)));
+            }
+        }
+        Ok(MaintenanceOutcome::Merged {
+            inputs: replaced,
+            entries: written.entries,
+        })
     }
 
     /// Experimental: phase durations of this handle's delta-mode open, as
@@ -818,6 +1117,13 @@ impl CheckpointStore {
             .map(|chain| chain.runs.iter().map(|run| run.path.clone()).collect())
             .unwrap_or_default();
         keep.extend(state.retired_runs.iter().map(|(path, _)| path.clone()));
+        keep.extend(
+            self.delta_staging
+                .lock()
+                .map_err(|_| io::Error::other("delta staging registry poisoned"))?
+                .iter()
+                .cloned(),
+        );
         let mut found = DeltaOrphans::default();
         for entry in std::fs::read_dir(&self.path)? {
             let entry = entry?;
