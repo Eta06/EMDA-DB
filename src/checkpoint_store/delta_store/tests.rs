@@ -52,15 +52,12 @@ fn chain_admission_is_checked_from_the_manifest_before_any_run_is_read() {
     };
     // The files do not exist: admission does not open them.
     admit_chain(&ok, 100, limits).unwrap();
-    // A run the reopen could not verify within its bound is refused.
-    let too_many = DeltaChain {
+    // Above the overlay bound a run is admitted under the large-run bounds.
+    let large = DeltaChain {
         runs: vec![reference("/missing/a", 100, 200, 16_385, 1_000)],
         ..ok.clone()
     };
-    assert_eq!(
-        admit_chain(&too_many, 100, limits).unwrap_err().kind(),
-        io::ErrorKind::InvalidInput
-    );
+    admit_chain(&large, 100, limits).unwrap();
     let too_big = DeltaChain {
         runs: vec![reference(
             "/missing/a",
@@ -99,7 +96,7 @@ fn a_consistent_forged_run_is_refused_by_the_replay_check() {
     let run = BlockRun::open(
         &original.path,
         written(original),
-        DeltaLimits::new(16_384, 4 << 20).open_limits(),
+        DeltaLimits::new(16_384, 4 << 20).open_limits(original.entries),
     )
     .unwrap();
     // Turn a real write into a tombstone, with every digest consistent.
@@ -327,25 +324,204 @@ fn injected_merge_failures_keep_old_runs() {
     assert_eq!(store.get(b"b000299").unwrap().unwrap(), b"b000299");
 }
 
-#[test]
-fn a_merge_beyond_the_verification_bound_publishes_nothing() {
-    let root = tempfile::tempdir().unwrap();
-    let path = managed(root.path(), 10);
+fn stages_left(path: &Path) -> Vec<String> {
+    std::fs::read_dir(path)
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned())
+        .filter(|name| name.starts_with(".emda-stage"))
+        .collect()
+}
+
+/// A store with a merged run above the overlay bound: 20,000 new keys, hot
+/// rewrites, and deletes of base keys and of keys from earlier runs, so the
+/// merged run holds canonical tombstones the base alone would not explain.
+fn large_merged(root: &Path) -> (PathBuf, std::collections::BTreeMap<Vec<u8>, Vec<u8>>) {
+    let path = managed(root, 200);
+    let mut model = std::collections::BTreeMap::new();
+    for n in 0..200 {
+        model.insert(format!("k{n:05}").into_bytes(), b"base".to_vec());
+    }
     let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
-    // Two runs of 10,000 distinct keys each merge into 20,000 > 16,384.
     write_keys(&store, "a", 0..10_000);
     store.publish_delta().unwrap();
     write_keys(&store, "b", 0..10_000);
     store.publish_delta().unwrap();
-    let before = runs_on_disk(&path);
-    let error = store.merge_deltas().unwrap_err();
-    assert_eq!(error.kind(), io::ErrorKind::InvalidInput, "{error}");
-    assert_eq!(runs_on_disk(&path), before, "no output left behind");
-    assert_eq!(store.delta_runs().unwrap(), 2);
-    assert_eq!(store.get(b"b009999").unwrap().unwrap(), b"b009999");
-    drop(store);
+    for n in 0..10_000 {
+        model.insert(
+            format!("a{n:06}").into_bytes(),
+            format!("a{n:06}").into_bytes(),
+        );
+        model.insert(
+            format!("b{n:06}").into_bytes(),
+            format!("b{n:06}").into_bytes(),
+        );
+    }
+    for round in 0..5 {
+        for n in 0..50 {
+            let key = format!("a{n:06}").into_bytes();
+            let value = format!("hot{round}").into_bytes();
+            store.put(&key, &value).unwrap();
+            model.insert(key, value);
+        }
+    }
+    for n in (0..200).step_by(4) {
+        let key = format!("k{n:05}").into_bytes();
+        store.delete(&key).unwrap();
+        model.remove(&key);
+    }
+    for n in (100..10_000).step_by(9) {
+        let key = format!("b{n:06}").into_bytes();
+        store.delete(&key).unwrap();
+        model.remove(&key);
+    }
+    store.publish_delta().unwrap();
+    store.merge_deltas().unwrap();
+    assert_eq!(store.delta_runs().unwrap(), 1);
+    let entries = store.read().unwrap().view.deltas[0].entries;
+    assert!(entries > 16_384, "{entries}");
+    (path, model)
+}
+
+fn check_model(store: &CheckpointStore, model: &std::collections::BTreeMap<Vec<u8>, Vec<u8>>) {
+    for (key, value) in model {
+        assert_eq!(store.get(key).unwrap().as_ref(), Some(value));
+    }
+    for n in (0..200).step_by(4) {
+        assert!(store.get(format!("k{n:05}").as_bytes()).unwrap().is_none());
+    }
+    let mut after = None;
+    let mut count = 0;
+    loop {
+        let page = store.scan(after.as_deref(), None, 1024).unwrap();
+        if page.is_empty() {
+            break;
+        }
+        for (key, value) in &page {
+            assert_eq!(model.get(key), Some(value));
+        }
+        count += page.len();
+        after = Some(page.last().unwrap().0.clone());
+    }
+    assert_eq!(count, model.len());
+}
+
+#[test]
+fn a_merged_run_above_the_overlay_bound_reopens_through_spill_verification() {
+    let root = tempfile::tempdir().unwrap();
+    let (path, model) = large_merged(root.path());
     let reopened = CheckpointStore::open_managed_with_deltas(&path).unwrap();
-    assert_eq!(reopened.delta_runs().unwrap(), 2);
+    assert_eq!(reopened.delta_runs().unwrap(), 1);
+    check_model(&reopened, &model);
+    assert!(stages_left(&path).is_empty(), "{:?}", stages_left(&path));
+}
+
+fn verify_directly(store: &CheckpointStore, limits: LargeRunLimits) -> io::Result<()> {
+    let state = store.read().unwrap();
+    let run = Arc::clone(&state.view.deltas[0]);
+    drop(state);
+    let mut hasher = crate::checkpoint::hash_log_prefix(&store.log, run.header.parent)?;
+    verify_large_run(&store.log, &run, &mut hasher, limits, &store.path)
+}
+
+#[test]
+fn spill_verification_honors_each_budget_and_always_removes_its_scratch() {
+    let root = tempfile::tempdir().unwrap();
+    let (path, _) = large_merged(root.path());
+    let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+    // Small chunks force several spill files and merges; it still matches.
+    let small = LargeRunLimits {
+        chunk_keys: 1_000,
+        fan_in: 2,
+        ..LARGE_RUN_LIMITS
+    };
+    verify_directly(&store, small).unwrap();
+    assert!(stages_left(&path).is_empty());
+    // The range has a known number of operations; one fewer is refused.
+    let operations = 10_000 + 10_000 + 250 + 50 + 1_100;
+    verify_directly(
+        &store,
+        LargeRunLimits {
+            max_replay_operations: operations,
+            ..small
+        },
+    )
+    .unwrap();
+    for (name, limits) in [
+        (
+            "replay operations",
+            LargeRunLimits {
+                max_replay_operations: operations - 1,
+                ..small
+            },
+        ),
+        (
+            "scratch bytes (ENOSPC-like refusal)",
+            LargeRunLimits {
+                max_scratch_bytes: 4096,
+                ..small
+            },
+        ),
+        (
+            "scratch read bytes",
+            LargeRunLimits {
+                max_scratch_read_bytes: 4096,
+                ..small
+            },
+        ),
+    ] {
+        assert!(verify_directly(&store, limits).is_err(), "{name}");
+        assert!(
+            stages_left(&path).is_empty(),
+            "{name}: {:?}",
+            stages_left(&path)
+        );
+    }
+}
+
+#[test]
+fn admission_refuses_a_run_one_over_the_large_bound_before_reading_it() {
+    let limits = DeltaLimits::new(16_384, 4 * 1024 * 1024);
+    let chain = |entries, bytes| DeltaChain {
+        log_id: [1; 16],
+        runs: vec![reference("/missing/a", 100, 200, entries, bytes)],
+    };
+    admit_chain(&chain(LARGE_RUN_LIMITS.max_entries, 1_000), 100, limits).unwrap();
+    admit_chain(&chain(20_000, LARGE_RUN_LIMITS.max_file_bytes), 100, limits).unwrap();
+    // An overlay-sized run keeps the overlay-sized file bound.
+    assert!(admit_chain(&chain(1_000, limits.max_file_bytes + 1), 100, limits).is_err());
+    for (entries, bytes) in [
+        (LARGE_RUN_LIMITS.max_entries + 1, 1_000),
+        (20_000, LARGE_RUN_LIMITS.max_file_bytes + 1),
+    ] {
+        assert_eq!(
+            admit_chain(&chain(entries, bytes), 100, limits)
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::InvalidInput
+        );
+    }
+}
+
+#[test]
+fn a_late_damaged_log_record_in_a_large_run_fails_the_open_and_cleans_scratch() {
+    let root = tempfile::tempdir().unwrap();
+    let (path, _) = large_merged(root.path());
+    let (parent, boundary) = {
+        let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+        let run = Arc::clone(&store.read().unwrap().view.deltas[0]);
+        (run.header.parent, run.header.boundary)
+    };
+    // Damage a byte near the end of the run's range.
+    let log = path.join("records.log");
+    let mut bytes = std::fs::read(&log).unwrap();
+    let at = (boundary - (boundary - parent) / 50) as usize;
+    bytes[at] ^= 0x01;
+    std::fs::write(&log, &bytes).unwrap();
+    let error = CheckpointStore::open_managed_with_deltas(&path)
+        .err()
+        .unwrap();
+    assert_eq!(error.kind(), io::ErrorKind::InvalidData, "{error}");
+    assert!(stages_left(&path).is_empty(), "{:?}", stages_left(&path));
 }
 
 #[test]

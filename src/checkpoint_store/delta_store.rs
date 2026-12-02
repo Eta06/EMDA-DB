@@ -30,8 +30,42 @@ use std::sync::Arc;
 
 /// Most delta runs this prototype keeps; a merge makes room.
 pub(crate) const MAX_PROTOTYPE_RUNS: usize = 4;
-/// Largest directory of one run held in memory.
+/// Largest directory of one overlay-sized run held in memory.
 pub(crate) const MAX_RUN_DIRECTORY_BYTES: u64 = 1024 * 1024;
+
+/// Explicit bounds for a merged run larger than the overlay. Opening verifies
+/// such a run against the log through bounded spill files, never one map.
+#[derive(Clone, Copy, Debug)]
+pub(super) struct LargeRunLimits {
+    /// Entries in one run, including tombstones.
+    pub(super) max_entries: u64,
+    /// Encoded bytes of one run file.
+    pub(super) max_file_bytes: u64,
+    /// Bytes of its block directory held in memory while it is open.
+    pub(super) max_directory_bytes: u64,
+    /// Distinct keys and key bytes held in memory per spill chunk.
+    pub(super) chunk_keys: usize,
+    pub(super) chunk_key_bytes: usize,
+    /// Scratch bytes written and read by the spill files of one verification.
+    pub(super) max_scratch_bytes: u64,
+    pub(super) max_scratch_read_bytes: u64,
+    /// Spill files merged at once.
+    pub(super) fan_in: usize,
+    /// Log operations replayed for one run's range.
+    pub(super) max_replay_operations: u64,
+}
+
+pub(super) const LARGE_RUN_LIMITS: LargeRunLimits = LargeRunLimits {
+    max_entries: 4 * 1024 * 1024,
+    max_file_bytes: 512 * 1024 * 1024,
+    max_directory_bytes: 16 * 1024 * 1024,
+    chunk_keys: 16_384,
+    chunk_key_bytes: 4 * 1024 * 1024,
+    max_scratch_bytes: 1024 * 1024 * 1024,
+    max_scratch_read_bytes: 8 * 1024 * 1024 * 1024,
+    fan_in: 16,
+    max_replay_operations: 32 * 1024 * 1024,
+};
 
 type Changes = BTreeMap<Arc<[u8]>, Option<ValueLocation>>;
 
@@ -49,6 +83,7 @@ pub(super) struct PrefixHash {
 pub(super) struct DeltaLimits {
     pub(super) max_keys: usize,
     pub(super) max_file_bytes: u64,
+    pub(super) large: LargeRunLimits,
 }
 
 impl DeltaLimits {
@@ -61,15 +96,39 @@ impl DeltaLimits {
         Self {
             max_keys,
             max_file_bytes,
+            large: LARGE_RUN_LIMITS,
         }
     }
 
-    fn open_limits(self) -> delta_blocks::OpenLimits {
-        delta_blocks::OpenLimits {
-            max_file_bytes: self.max_file_bytes,
-            max_directory_bytes: MAX_RUN_DIRECTORY_BYTES,
-            max_blocks: self.max_keys as u64,
+    /// Whether a run of `entries` keys is verified through the overlay-sized
+    /// map rather than spill files.
+    fn small(self, entries: u64) -> bool {
+        entries <= self.max_keys as u64
+    }
+
+    fn max_entries(self) -> u64 {
+        self.large.max_entries.max(self.max_keys as u64)
+    }
+
+    fn open_limits(self, entries: u64) -> delta_blocks::OpenLimits {
+        if self.small(entries) {
+            delta_blocks::OpenLimits {
+                max_file_bytes: self.max_file_bytes,
+                max_directory_bytes: MAX_RUN_DIRECTORY_BYTES,
+                max_blocks: self.max_keys as u64,
+            }
+        } else {
+            delta_blocks::OpenLimits {
+                max_file_bytes: self.large.max_file_bytes,
+                max_directory_bytes: self.large.max_directory_bytes,
+                max_blocks: self.large.max_entries,
+            }
         }
+    }
+
+    // Directory bytes a writer may produce for a run within these limits.
+    fn max_directory_bytes(self) -> u64 {
+        self.large.max_directory_bytes.max(MAX_RUN_DIRECTORY_BYTES)
     }
 }
 
@@ -101,7 +160,12 @@ pub(super) fn admit_chain(
                 "delta runs do not continue from the verified base",
             ));
         }
-        if run.file_bytes > limits.max_file_bytes || run.entries > limits.max_keys as u64 {
+        let fits = if limits.small(run.entries) {
+            run.file_bytes <= limits.max_file_bytes
+        } else {
+            run.entries <= limits.large.max_entries && run.file_bytes <= limits.large.max_file_bytes
+        };
+        if !fits {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "delta run exceeds the bound its verification needs",
@@ -136,6 +200,61 @@ fn replay_changes(
         Ok(())
     })?;
     Ok(changes)
+}
+
+fn check_prefix(hasher: &Sha256, run: &BlockRun) -> io::Result<()> {
+    if <[u8; 32]>::from(hasher.clone().finalize()) != run.header.prefix_digest {
+        return Err(record::invalid_data(
+            "delta run prefix digest does not match the log",
+        ));
+    }
+    Ok(())
+}
+
+/// Verifies a run larger than the overlay against the replay of its range
+/// without holding that replay in memory. The range is replayed into bounded
+/// spill files under a private stage in `scratch`, where every touched key
+/// keeps its final change, a delete as a tombstone, and the sorted result is
+/// compared with the run entry by entry. Nothing in the store, its log or its
+/// manifest is changed, and no tail is adopted. The stage is removed on
+/// return, including after an error.
+pub(super) fn verify_large_run(
+    log: &Log,
+    run: &BlockRun,
+    hasher: &mut Sha256,
+    limits: LargeRunLimits,
+    scratch: &std::path::Path,
+) -> io::Result<()> {
+    let mut spill_limits = super::rebuild_spill::SpillLimits::new(
+        limits.chunk_keys,
+        limits.chunk_key_bytes,
+        limits.max_scratch_bytes,
+        limits.fan_in,
+        limits.max_replay_operations,
+    )?;
+    spill_limits.max_spill_read_bytes = Some(limits.max_scratch_read_bytes);
+    let mut spill = super::rebuild_spill::SpillSession::create(scratch, spill_limits, 0, 0, 0)?;
+    let (parent, boundary) = (run.header.parent, run.header.boundary);
+    // A key's state before the range is irrelevant to the run: a delete in
+    // the range is a canonical tombstone whether or not the base held the key.
+    log.visit_records_with_digest(parent, boundary, boundary, hasher, |key, location| {
+        spill.push_final_state(&key, location)
+    })?;
+    check_prefix(hasher, run)?;
+    spill.prepare_for_emit()?;
+    let mismatch = || record::invalid_data("delta run does not match the replay of its log range");
+    let mut stream = run.stream();
+    let mut key = Vec::new();
+    while let Some(state) = spill.read_latest(&mut key)? {
+        match stream.next().transpose()? {
+            Some((run_key, location)) if run_key[..] == key[..] && location == state => {}
+            _ => return Err(mismatch()),
+        }
+    }
+    if stream.next().is_some() {
+        return Err(mismatch());
+    }
+    Ok(())
 }
 
 /// Requires `entries` to equal `expected` exactly, in order.
@@ -176,6 +295,7 @@ pub(super) fn verify_chain(
     witnessed: u64,
     hasher: &mut Sha256,
     limits: DeltaLimits,
+    scratch: &std::path::Path,
 ) -> io::Result<Vec<Arc<BlockRun>>> {
     let log_id = log
         .id()
@@ -190,7 +310,11 @@ pub(super) fn verify_chain(
                 "delta run extends past the witnessed log",
             ));
         }
-        let run = BlockRun::open(&reference.path, written(reference), limits.open_limits())?;
+        let run = BlockRun::open(
+            &reference.path,
+            written(reference),
+            limits.open_limits(reference.entries),
+        )?;
         if run.header.log_id != log_id
             || run.header.parent != reference.parent
             || run.header.boundary != reference.boundary
@@ -199,23 +323,23 @@ pub(super) fn verify_chain(
                 "delta run does not match its manifest",
             ));
         }
-        let replayed = replay_changes(
-            log,
-            reference.parent,
-            reference.boundary,
-            hasher,
-            limits.max_keys,
-        )?;
-        if <[u8; 32]>::from(hasher.clone().finalize()) != run.header.prefix_digest {
-            return Err(record::invalid_data(
-                "delta run prefix digest does not match the log",
-            ));
+        if limits.small(reference.entries) {
+            let replayed = replay_changes(
+                log,
+                reference.parent,
+                reference.boundary,
+                hasher,
+                limits.max_keys,
+            )?;
+            check_prefix(hasher, &run)?;
+            require_equal(
+                run.stream(),
+                &replayed,
+                "delta run does not match the replay of its log range",
+            )?;
+        } else {
+            verify_large_run(log, &run, hasher, limits.large, scratch)?;
         }
-        require_equal(
-            run.stream(),
-            &replayed,
-            "delta run does not match the replay of its log range",
-        )?;
         runs.push(Arc::new(run));
     }
     Ok(runs)
@@ -424,7 +548,7 @@ impl CheckpointStore {
         entries: impl IntoIterator<Item = io::Result<RunEntry>>,
         check: impl FnOnce(&BlockRun) -> io::Result<()>,
     ) -> io::Result<(BlockRun, Written)> {
-        let max_keys = limits.max_keys as u64;
+        let max_keys = limits.max_entries();
         let mut count = 0_u64;
         let bounded = entries.into_iter().map(|entry| {
             count += 1;
@@ -436,10 +560,11 @@ impl CheckpointStore {
             }
             entry
         });
-        let written = delta_blocks::write_new(path, header, MAX_RUN_DIRECTORY_BYTES, bounded)?;
+        let written = delta_blocks::write_new(path, header, limits.max_directory_bytes(), bounded)?;
         let staged: io::Result<BlockRun> = (|| {
             crate::directory::sync_existing(&self.path)?;
-            let run = BlockRun::open(path, written, limits.open_limits())?;
+            // The same limits a reopen admits: a published run can be reopened.
+            let run = BlockRun::open(path, written, limits.open_limits(written.entries))?;
             check(&run)?;
             Ok(run)
         })();

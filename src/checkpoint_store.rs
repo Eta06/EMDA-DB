@@ -918,6 +918,7 @@ impl CheckpointStore {
                         boundary,
                         &mut hasher,
                         delta_limits,
+                        &path,
                     )?;
                     delta_store::bind_suffix(&log, suffix_start, length, &suffix_digest)?;
                     prefix_hash = Some(Box::new(delta_store::PrefixHash {
@@ -957,6 +958,7 @@ impl CheckpointStore {
                         boundary,
                         &mut hasher,
                         delta_limits,
+                        &path,
                     )?;
                     prefix_hash = Some(Box::new(delta_store::PrefixHash {
                         log_id: base.log.id(),

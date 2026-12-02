@@ -73,7 +73,12 @@ fn killed_writers_keep_every_acknowledged_write() {
     let exe = std::env::current_exe().unwrap();
     let mut acknowledged = 0_u64;
     let mut seed = 0x9e37_79b9_u64;
-    for round in 0..10 {
+    // Past 4 x 16,384 + 16,384 distinct keys, where merging within the
+    // overlay bound used to stall the writer.
+    let target = 4 * 16_384 + 16_384 + 5_000;
+    let mut round = 0;
+    while acknowledged < target {
+        assert!(round < 80, "no progress past {acknowledged} keys");
         let mut child = Command::new(&exe)
             .args([
                 "--exact",
@@ -100,6 +105,7 @@ fn killed_writers_keep_every_acknowledged_write() {
         }
         // Reopen: every acknowledged key is present with its value, and the
         // only other keys are from the one batch that may have been in flight.
+        let opened = std::time::Instant::now();
         let store = CheckpointStore::open_managed_with_deltas(&path)
             .unwrap_or_else(|error| panic!("round {round}: reopen failed: {error}"));
         for n in 0..acknowledged {
@@ -127,9 +133,12 @@ fn killed_writers_keep_every_acknowledged_write() {
         );
         acknowledged = present;
         eprintln!(
-            "round {round}: {acknowledged} keys, {} runs",
-            store.delta_runs().unwrap()
+            "round {round}: {acknowledged} keys, {} runs, open {:?}, dir entries {}, log {} bytes",
+            store.delta_runs().unwrap(),
+            opened.elapsed(),
+            std::fs::read_dir(&path).unwrap().count(),
+            std::fs::metadata(path.join("records.log")).unwrap().len()
         );
+        round += 1;
     }
-    assert!(acknowledged > 0);
 }

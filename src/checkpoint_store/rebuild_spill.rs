@@ -825,6 +825,29 @@ impl SpillSession {
         &mut self,
         key: &[u8],
         location: Option<ValueLocation>,
+        base: impl FnMut(&[u8]) -> io::Result<Option<ValueLocation>>,
+    ) -> io::Result<()> {
+        self.push_with(key, location, true, base)
+    }
+
+    /// Applies one mutation for a caller that needs only each key's final
+    /// change, such as delta-run verification: a key first seen in a new
+    /// chunk starts absent instead of being looked up in earlier spill runs.
+    /// Live counts are then not meaningful; emitted final states are, since
+    /// newer runs win in the merge.
+    pub(super) fn push_final_state(
+        &mut self,
+        key: &[u8],
+        location: Option<ValueLocation>,
+    ) -> io::Result<()> {
+        self.push_with(key, location, false, |_| Ok(None))
+    }
+
+    fn push_with(
+        &mut self,
+        key: &[u8],
+        location: Option<ValueLocation>,
+        lookup_prior: bool,
         mut base: impl FnMut(&[u8]) -> io::Result<Option<ValueLocation>>,
     ) -> io::Result<()> {
         if !matches!(self.emit, Emit::Pending) {
@@ -847,9 +870,13 @@ impl SpillSession {
             {
                 self.write_dirty()?;
             }
-            let prior = match self.lookup_persisted(key)? {
-                Find::Found(state) => state,
-                Find::Absent => base(key)?,
+            let prior = if lookup_prior {
+                match self.lookup_persisted(key)? {
+                    Find::Found(state) => state,
+                    Find::Absent => base(key)?,
+                }
+            } else {
+                base(key)?
             };
             self.chunk_key_bytes = self
                 .chunk_key_bytes
