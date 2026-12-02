@@ -263,12 +263,14 @@ mod tests {
         bytes
     }
 
+    type Edit = Box<dyn Fn(&mut Vec<u8>)>;
+
     #[test]
     fn rejects_non_canonical_fields_even_when_checksummed() {
         let bytes = encode(&run()).unwrap();
         let first_tail = HEADER_BYTES + 2 + 1;
         let second_tail = first_tail + 16 + 2 + 1;
-        let cases: Vec<Box<dyn Fn(&mut Vec<u8>)>> = vec![
+        let cases: Vec<Edit> = vec![
             // Tombstone with a non-zero offset or checksum.
             Box::new(move |b| b[second_tail] = 1),
             Box::new(move |b| b[second_tail + 12] = 1),
