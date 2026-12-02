@@ -21,6 +21,7 @@ const READS: usize = 20_000;
 const HOT_KEYS: usize = 1_000;
 const SAME_WRITES: usize = 20_000;
 const DISTINCT_WRITES: usize = 100_000;
+const MAINT_OPS: usize = 40_000;
 
 fn key(n: usize) -> [u8; 16] {
     let mut k = [0; 16];
@@ -64,6 +65,18 @@ fn workload(name: &str, keys: usize) -> Vec<Op> {
                 .map(|i| Op::Put(rng.next(HOT_KEYS) * (keys / HOT_KEYS), i as u64 + 1))
                 .collect()
         }
+        // 40,000 distinct keys: the last 20,000 base keys (every fifth
+        // deleted) and 20,000 new keys, so maintenance runs about twice.
+        "maint" => (0..MAINT_OPS)
+            .map(|i| {
+                let n = keys - MAINT_OPS / 2 + i;
+                if n < keys && i % 5 == 0 {
+                    Op::Delete(n)
+                } else {
+                    Op::Put(n, (SAME_WRITES + DISTINCT_WRITES + i) as u64 + 1)
+                }
+            })
+            .collect(),
         "write-distinct" => {
             let mut rng = Rng(0x5eed_0002);
             (0..DISTINCT_WRITES)
@@ -126,6 +139,9 @@ impl Engine {
         Ok(match kind {
             "store" => Engine::Store(Store::open(dir.join("store"))?),
             "checkpoint" => Engine::Checkpoint(CheckpointStore::open_managed(dir.join("store"))?),
+            "delta" => Engine::Checkpoint(CheckpointStore::open_managed_with_deltas(
+                dir.join("store"),
+            )?),
             "sqlite" => {
                 let c = rusqlite::Connection::open(dir.join("kv.sqlite"))?;
                 c.pragma_update(None, "journal_mode", "WAL")?;
@@ -464,12 +480,16 @@ fn scan(kind: &str, dir: &Path, keys: usize) -> R<()> {
 }
 
 fn verify(kind: &str, dir: &Path, keys: usize, after_writes: bool) -> R<()> {
-    let mut model: HashMap<usize, Option<u64>> = HashMap::new();
     let workloads: &[&str] = if after_writes {
         &["write-same", "write-distinct"]
     } else {
         &[]
     };
+    verify_with(kind, dir, keys, workloads)
+}
+
+fn verify_with(kind: &str, dir: &Path, keys: usize, workloads: &[&str]) -> R<()> {
+    let mut model: HashMap<usize, Option<u64>> = HashMap::new();
     for &name in workloads {
         for op in workload(name, keys) {
             match op {
@@ -483,12 +503,19 @@ fn verify(kind: &str, dir: &Path, keys: usize, after_writes: bool) -> R<()> {
     let open_s = start.elapsed().as_secs_f64();
     let open_rss = rss_mib();
     let (mut present, mut absent) = (0usize, 0usize);
-    for n in 0..keys {
+    let extent = keys
+        + if workloads.contains(&"maint") {
+            MAINT_OPS / 2
+        } else {
+            0
+        };
+    for n in 0..extent {
         let got = engine.get(&key(n))?;
         let want = match model.get(&n) {
             Some(Some(v)) => Some(versioned_value(*v)),
             Some(None) => None,
-            None => Some(base_value(n)),
+            None if n < keys => Some(base_value(n)),
+            None => None,
         };
         if got != want {
             return Err(format!("mismatch at key {n}").into());
@@ -523,7 +550,8 @@ fn main() -> R<()> {
         "prepare" => prepare(kind, dir, keys),
         "grow" if kind == "checkpoint" => grow(dir, keys),
         "read" => read(kind, dir, keys),
-        name @ ("write-same" | "write-distinct") => write(kind, dir, keys, name),
+        name @ ("write-same" | "write-distinct" | "maint") => write(kind, dir, keys, name),
+        "verify-maint" => verify_with(kind, dir, keys, &["maint"]),
         "verify" => verify(kind, dir, keys, true),
         "verify-grown" => verify(kind, dir, keys, false),
         "scan" => scan(kind, dir, keys),
