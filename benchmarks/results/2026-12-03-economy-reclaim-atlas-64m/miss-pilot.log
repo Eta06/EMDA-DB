@@ -1,0 +1,6 @@
+date=2026-12-03T14:45:20+01:00 server=9a63cf82c81788f2
+=== pilot keys=1000000 lookup=off
+./miss-pilot.sh: 12: /usr/bin/time: not found
+=== pilot keys=1000000 lookup=on
+./miss-pilot.sh: 12: /usr/bin/time: not found
+done 2026-12-03T14:45:20+01:00
