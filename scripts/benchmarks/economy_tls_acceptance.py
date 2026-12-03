@@ -153,6 +153,44 @@ def deleted(i, round_):
     return (i * 7 + round_) % 5 == 0
 
 
+# Per-key acknowledgement model. A write applies to the model only when the
+# server acknowledged it; a definite refusal leaves the model unchanged; any
+# other failure (outcome unknown, timeout, transport) makes both the old and
+# the attempted value acceptable for that key, reported separately.
+ABSENT = object()
+MODEL = {}
+UNKNOWN = {}
+DEFINITE = {"limit", "busy", "rate_limited", "unavailable", "invalid_request",
+            "invalid_operation", "forbidden", "unauthorized", "not_found", "conflict"}
+OUTCOMES = {"acknowledged": 0, "refused": 0, "unknown": 0}
+OUTCOME_LOCK = threading.Lock()
+
+
+def count(outcome):
+    with OUTCOME_LOCK:
+        OUTCOMES[outcome] += 1
+
+
+def acked(op):
+    """Wraps op(i) -> (expected value or None for a delete, call(session))."""
+    def action(session, i):
+        expected, call = op(i)
+        try:
+            call(session)
+        except Exception as error:
+            code = getattr(error, "code", None)
+            if type(error).__name__ == "ServerError" and code in DEFINITE:
+                count("refused")
+            else:
+                count("unknown")
+                UNKNOWN.setdefault(i, {MODEL.get(i, None)}).add(expected)
+            raise
+        count("acknowledged")
+        MODEL[i] = expected
+        UNKNOWN.pop(i, None)
+    return action
+
+
 def safe(call):
     """Records a failure instead of aborting the run (and leaking containers)."""
     try:
@@ -304,15 +342,18 @@ def main():
                       credential="owner", token=token, ca_file=str(root / "cert.pem"), timeout=15)
 
     failed = set()
-    report["grow"] = phase(make_client, clients, keys_per_client,
-                           lambda s, i: s.kv_put(f"{i:010x}", value(i, 0)), container, failed)
 
-    def churn(s, i):
+    def grow_op(i):
+        return value(i, 0), lambda s: s.kv_put(f"{i:010x}", value(i, 0))
+
+    def churn_op(i):
         if deleted(i, 1):
-            s.kv_delete(f"{i:010x}")
-        else:
-            s.kv_put(f"{i:010x}", value(i, 1))
+            return None, lambda s: s.kv_delete(f"{i:010x}")
+        return value(i, 1), lambda s: s.kv_put(f"{i:010x}", value(i, 1))
 
+    report["grow"] = phase(make_client, clients, keys_per_client, acked(grow_op), container,
+                           failed)
+    churn = acked(churn_op)
     report["churn"] = phase(make_client, clients, keys_per_client, churn, container, failed)
     report["refused_keys_before_reclaim"] = len(failed)
     # Not part of the timed phases: SQL is refused for economy data.
@@ -384,16 +425,27 @@ def main():
     report["timeline_events"] = len(TIMELINES[-1])
 
     container, port = start_server(root, "emda-economy-tls-" + secrets.token_hex(4), args.server_env)
-    mismatches = []
+    mismatches, unknown_seen = [], []
 
     def verify(s, i):
         actual = s.kv_get(f"{i:010x}")
-        expected = None if deleted(i, 1) else value(i, 1)
-        if actual != expected:
+        if i in UNKNOWN:
+            unknown_seen.append(i)
+            if actual not in UNKNOWN[i]:
+                mismatches.append(i)
+        elif actual != MODEL.get(i):
             mismatches.append(i)
 
     report["verify"] = phase(make_client, clients, keys_per_client, verify, container)
+    # Against the acknowledged model: refused writes were never applied.
     report["verify"]["mismatches"] = len(mismatches)
+    report["verify"]["unknown_keys"] = len(unknown_seen)
+    report["write_outcomes"] = dict(OUTCOMES)
+    # How many keys differ from the workload's intended final state only
+    # because their writes were refused (expected, not data loss).
+    report["verify"]["not_intended_final"] = sum(
+        1 for i in range(keys_per_client * clients)
+        if MODEL.get(i) != (None if deleted(i, 1) else value(i, 1)))
     report["cgroup_after_verify"] = cgroup_snapshot(container)
     report["stop_exit_after_verify"], report["stats_after_verify"] = stop_server(container)
     report["server_reclaim_notes"] = SERVER_NOTES
