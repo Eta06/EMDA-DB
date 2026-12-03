@@ -1,0 +1,81 @@
+start 2026-12-03T21:43:58+01:00 engine=economy keys=1000000 bench=51bf43c3d1601f76
+phase=prepare engine=economy keys=1000000 seconds=9.85 rss_mib=180.3 peak_mib=181.8
+phase=read engine=economy keys=1000000 open_s=0.269 open_disk_read_mib=0.0 rss_before_open_mib=2.7 rss_after_open_mib=12.0 rss_after_reads_mib=12.4 peak_mib=12.4 after_cold_open[p50_us=32.02 p99_us=57.80 max_us=10261.7 disk_read_kib_per_get=0.0 blocks=1039 directory_kib=288 cache_hits=4961 cache_misses=16078 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768] evicted[p50_us=166.90 p99_us=415.82 max_us=3168.8 disk_read_kib_per_get=5.5 blocks=1039 directory_kib=288 cache_hits=9889 cache_misses=31150 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768] warm[p50_us=149.44 p99_us=327.89 max_us=2842.0 disk_read_kib_per_get=3.5 blocks=1039 directory_kib=288 cache_hits=14847 cache_misses=46192 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768]
+exit=0
+cgroup after=read peak_mib=64 anon_mib=0 file_mib=54   low 0 high 0 max 484 oom 0 oom_kill 0 oom_group_kill 0 
+phase=write-same engine=economy keys=1000000 ops=20000 seconds=16.27 ops_per_s=1229 p50_us=784.84 p99_us=1485.99 max_us=10578.8 rollovers=0 app_mib=1.53 disk_write_mib=80.0 write_amp=52.4 disk_read_mib=0.0 rss_mib=12.6 peak_mib=12.7 blocks=1039 directory_kib=288 cache_hits=183 cache_misses=1856 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768
+exit=0
+cgroup after=write-same peak_mib=64 anon_mib=0 file_mib=53   low 0 high 0 max 852 oom 0 oom_kill 0 oom_group_kill 0 
+phase=write-distinct engine=economy keys=1000000 ops=100000 seconds=83.68 ops_per_s=1195 p50_us=797.82 p99_us=1449.93 max_us=193223.6 rollovers=6 app_mib=6.41 disk_write_mib=405.4 write_amp=63.2 disk_read_mib=96.6 rss_mib=16.3 peak_mib=18.1 blocks=1039 directory_kib=288 cache_hits=23352 cache_misses=72650 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768
+exit=0
+cgroup after=write-distinct peak_mib=64 anon_mib=0 file_mib=47   low 0 high 0 max 1684 oom 0 oom_kill 0 oom_group_kill 0 
+phase=verify engine=economy keys=1000000 open_s=0.688 rss_after_open_mib=15.9 verify_s=43.6 present=981060 deleted=18940 rss_mib=16.0 peak_mib=16.0 result=exact
+exit=0
+cgroup after=verify peak_mib=64 anon_mib=0 file_mib=50   low 0 high 0 max 2971 oom 0 oom_kill 0 oom_group_kill 0 
+phase=read engine=economy keys=1000000 open_s=0.784 open_disk_read_mib=95.1 rss_before_open_mib=2.7 rss_after_open_mib=12.9 rss_after_reads_mib=13.3 peak_mib=13.3 after_cold_open[p50_us=406.87 p99_us=770.83 max_us=12453.0 disk_read_kib_per_get=3.5 blocks=1039 directory_kib=288 cache_hits=4442 cache_misses=14661 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768] evicted[p50_us=396.35 p99_us=1199.62 max_us=21078.8 disk_read_kib_per_get=6.7 blocks=1039 directory_kib=288 cache_hits=8854 cache_misses=28313 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768] warm[p50_us=384.31 p99_us=892.06 max_us=7142.0 disk_read_kib_per_get=4.1 blocks=1039 directory_kib=288 cache_hits=13295 cache_misses=41936 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768]
+exit=0
+cgroup after=read peak_mib=64 anon_mib=0 file_mib=53   low 0 high 0 max 4246 oom 0 oom_kill 0 oom_group_kill 0 
+254:0 rbytes=1209720832 wbytes=509104128 rios=120877 wios=122676 dbytes=0 dios=0
+175	/root/emda-economy-lab/fx-economy-1000000
+done 2026-12-03T21:47:03+01:00
+start 2026-12-03T21:47:03+01:00 engine=sqlite keys=1000000 bench=51bf43c3d1601f76
+phase=prepare engine=sqlite keys=1000000 seconds=39.50 rss_mib=4.5 peak_mib=6.3
+phase=read engine=sqlite keys=1000000 open_s=0.001 open_disk_read_mib=0.0 rss_before_open_mib=2.8 rss_after_open_mib=4.4 rss_after_reads_mib=6.5 peak_mib=6.6 after_cold_open[p50_us=5.78 p99_us=17.11 max_us=9239.8 disk_read_kib_per_get=0.0 ] evicted[p50_us=128.03 p99_us=364.34 max_us=3314.8 disk_read_kib_per_get=3.5 ] warm[p50_us=75.70 p99_us=257.31 max_us=1527.0 disk_read_kib_per_get=4.4 ]
+exit=0
+cgroup after=read peak_mib=64 anon_mib=0 file_mib=60   low 0 high 0 max 370 oom 0 oom_kill 0 oom_group_kill 0 
+phase=write-same engine=sqlite keys=1000000 ops=20000 seconds=8.05 ops_per_s=2484 p50_us=301.98 p99_us=1068.58 max_us=16386.2 rollovers=0 app_mib=1.53 disk_write_mib=205.7 write_amp=134.8 disk_read_mib=3.6 rss_mib=6.8 peak_mib=6.8 
+exit=0
+cgroup after=write-same peak_mib=64 anon_mib=0 file_mib=55   low 0 high 0 max 403 oom 0 oom_kill 0 oom_group_kill 0 
+phase=write-distinct engine=sqlite keys=1000000 ops=100000 seconds=48.57 ops_per_s=2059 p50_us=404.82 p99_us=1228.49 max_us=26872.0 rollovers=0 app_mib=6.41 disk_write_mib=1165.9 write_amp=181.8 disk_read_mib=321.8 rss_mib=8.6 peak_mib=9.8 
+exit=0
+cgroup after=write-distinct peak_mib=64 anon_mib=0 file_mib=52   low 0 high 0 max 1735 oom 0 oom_kill 0 oom_group_kill 0 
+phase=verify engine=sqlite keys=1000000 open_s=0.001 rss_after_open_mib=8.0 verify_s=180.0 present=981060 deleted=18940 rss_mib=9.3 peak_mib=10.4 result=exact
+exit=0
+cgroup after=verify peak_mib=64 anon_mib=0 file_mib=57   low 0 high 0 max 20654 oom 0 oom_kill 0 oom_group_kill 0 
+phase=read engine=sqlite keys=1000000 open_s=0.001 open_disk_read_mib=0.0 rss_before_open_mib=2.8 rss_after_open_mib=4.3 rss_after_reads_mib=6.5 peak_mib=6.5 after_cold_open[p50_us=15.45 p99_us=718.22 max_us=10443.8 disk_read_kib_per_get=3.2 ] evicted[p50_us=255.65 p99_us=1013.47 max_us=6202.9 disk_read_kib_per_get=3.5 ] warm[p50_us=119.66 p99_us=1553.81 max_us=8759.8 disk_read_kib_per_get=4.4 ]
+exit=0
+cgroup after=read peak_mib=64 anon_mib=0 file_mib=60   low 0 high 0 max 21263 oom 0 oom_kill 0 oom_group_kill 0 
+254:0 rbytes=5692616704 wbytes=1416241152 rios=943691 wios=326205 dbytes=0 dios=0
+95	/root/emda-economy-lab/fx-sqlite-1000000
+done 2026-12-03T21:51:57+01:00
+start 2026-12-03T21:51:57+01:00 engine=sqlite keys=1000000 bench=51bf43c3d1601f76
+phase=prepare engine=sqlite keys=1000000 seconds=40.43 rss_mib=4.4 peak_mib=6.2
+phase=read engine=sqlite keys=1000000 open_s=0.000 open_disk_read_mib=0.0 rss_before_open_mib=2.8 rss_after_open_mib=4.3 rss_after_reads_mib=6.5 peak_mib=6.5 after_cold_open[p50_us=6.09 p99_us=17.39 max_us=9342.7 disk_read_kib_per_get=0.0 ] evicted[p50_us=118.52 p99_us=284.90 max_us=3344.6 disk_read_kib_per_get=3.5 ] warm[p50_us=87.12 p99_us=246.56 max_us=2351.0 disk_read_kib_per_get=4.4 ]
+exit=0
+cgroup after=read peak_mib=64 anon_mib=0 file_mib=60   low 0 high 0 max 370 oom 0 oom_kill 0 oom_group_kill 0 
+phase=write-same engine=sqlite keys=1000000 ops=20000 seconds=8.55 ops_per_s=2340 p50_us=316.59 p99_us=1164.77 max_us=15383.6 rollovers=0 app_mib=1.53 disk_write_mib=205.7 write_amp=134.8 disk_read_mib=3.5 rss_mib=6.9 peak_mib=7.0 
+exit=0
+cgroup after=write-same peak_mib=64 anon_mib=0 file_mib=55   low 0 high 0 max 403 oom 0 oom_kill 0 oom_group_kill 0 
+phase=write-distinct engine=sqlite keys=1000000 ops=100000 seconds=50.28 ops_per_s=1989 p50_us=419.61 p99_us=1269.07 max_us=25972.7 rollovers=0 app_mib=6.41 disk_write_mib=1165.9 write_amp=181.8 disk_read_mib=321.1 rss_mib=8.8 peak_mib=9.7 
+exit=0
+cgroup after=write-distinct peak_mib=64 anon_mib=0 file_mib=51   low 0 high 0 max 1733 oom 0 oom_kill 0 oom_group_kill 0 
+phase=verify engine=sqlite keys=1000000 open_s=0.001 rss_after_open_mib=8.2 verify_s=171.1 present=981060 deleted=18940 rss_mib=9.5 peak_mib=10.3 result=exact
+exit=0
+cgroup after=verify peak_mib=64 anon_mib=0 file_mib=57   low 0 high 0 max 20691 oom 0 oom_kill 0 oom_group_kill 0 
+phase=read engine=sqlite keys=1000000 open_s=0.001 open_disk_read_mib=0.0 rss_before_open_mib=2.7 rss_after_open_mib=4.3 rss_after_reads_mib=6.4 peak_mib=6.5 after_cold_open[p50_us=16.46 p99_us=670.02 max_us=12957.5 disk_read_kib_per_get=3.1 ] evicted[p50_us=258.75 p99_us=1381.91 max_us=14514.3 disk_read_kib_per_get=3.5 ] warm[p50_us=110.11 p99_us=687.36 max_us=13752.4 disk_read_kib_per_get=4.4 ]
+exit=0
+cgroup after=read peak_mib=64 anon_mib=0 file_mib=60   low 0 high 0 max 21293 oom 0 oom_kill 0 oom_group_kill 0 
+254:0 rbytes=5700493312 wbytes=1416503296 rios=943396 wios=325218 dbytes=0 dios=0
+95	/root/emda-economy-lab/fx-sqlite-1000000
+done 2026-12-03T21:56:45+01:00
+start 2026-12-03T21:56:45+01:00 engine=economy keys=1000000 bench=51bf43c3d1601f76
+phase=prepare engine=economy keys=1000000 seconds=8.13 rss_mib=180.4 peak_mib=182.0
+phase=read engine=economy keys=1000000 open_s=0.253 open_disk_read_mib=0.0 rss_before_open_mib=2.7 rss_after_open_mib=11.9 rss_after_reads_mib=12.4 peak_mib=12.4 after_cold_open[p50_us=31.37 p99_us=54.69 max_us=10958.2 disk_read_kib_per_get=0.0 blocks=1039 directory_kib=288 cache_hits=4961 cache_misses=16078 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768] evicted[p50_us=165.29 p99_us=382.64 max_us=1781.2 disk_read_kib_per_get=5.5 blocks=1039 directory_kib=288 cache_hits=9889 cache_misses=31150 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768] warm[p50_us=171.61 p99_us=320.95 max_us=2267.7 disk_read_kib_per_get=3.5 blocks=1039 directory_kib=288 cache_hits=14847 cache_misses=46192 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768]
+exit=0
+cgroup after=read peak_mib=64 anon_mib=0 file_mib=54   low 0 high 0 max 486 oom 0 oom_kill 0 oom_group_kill 0 
+phase=write-same engine=economy keys=1000000 ops=20000 seconds=17.16 ops_per_s=1166 p50_us=824.30 p99_us=1388.60 max_us=5544.6 rollovers=0 app_mib=1.53 disk_write_mib=80.0 write_amp=52.4 disk_read_mib=0.0 rss_mib=12.6 peak_mib=12.6 blocks=1039 directory_kib=288 cache_hits=183 cache_misses=1856 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768
+exit=0
+cgroup after=write-same peak_mib=64 anon_mib=0 file_mib=53   low 0 high 0 max 855 oom 0 oom_kill 0 oom_group_kill 0 
+phase=write-distinct engine=economy keys=1000000 ops=100000 seconds=88.80 ops_per_s=1126 p50_us=849.50 p99_us=1503.46 max_us=215250.6 rollovers=6 app_mib=6.41 disk_write_mib=405.4 write_amp=63.2 disk_read_mib=96.8 rss_mib=16.5 peak_mib=18.2 blocks=1039 directory_kib=288 cache_hits=23352 cache_misses=72650 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768
+exit=0
+cgroup after=write-distinct peak_mib=64 anon_mib=0 file_mib=46   low 0 high 0 max 1693 oom 0 oom_kill 0 oom_group_kill 0 
+phase=verify engine=economy keys=1000000 open_s=0.792 rss_after_open_mib=15.9 verify_s=44.4 present=981060 deleted=18940 rss_mib=16.0 peak_mib=16.0 result=exact
+exit=0
+cgroup after=verify peak_mib=64 anon_mib=0 file_mib=50   low 0 high 0 max 3018 oom 0 oom_kill 0 oom_group_kill 0 
+phase=read engine=economy keys=1000000 open_s=0.847 open_disk_read_mib=100.9 rss_before_open_mib=2.8 rss_after_open_mib=13.0 rss_after_reads_mib=13.3 peak_mib=13.3 after_cold_open[p50_us=437.55 p99_us=1096.48 max_us=14187.3 disk_read_kib_per_get=3.5 blocks=1039 directory_kib=288 cache_hits=4442 cache_misses=14661 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768] evicted[p50_us=450.86 p99_us=1340.12 max_us=17298.4 disk_read_kib_per_get=6.7 blocks=1039 directory_kib=288 cache_hits=8854 cache_misses=28313 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768] warm[p50_us=440.08 p99_us=1095.99 max_us=7316.7 disk_read_kib_per_get=4.1 blocks=1039 directory_kib=288 cache_hits=13295 cache_misses=41936 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768]
+exit=0
+cgroup after=read peak_mib=64 anon_mib=0 file_mib=53   low 0 high 0 max 4316 oom 0 oom_kill 0 oom_group_kill 0 
+254:0 rbytes=1228152832 wbytes=509218816 rios=121880 wios=122708 dbytes=0 dios=0
+175	/root/emda-economy-lab/fx-economy-1000000
+done 2026-12-03T21:59:58+01:00
+ALLDONE
