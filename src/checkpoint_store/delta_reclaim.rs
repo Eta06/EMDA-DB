@@ -1,0 +1,524 @@
+//! Experimental operator-triggered reclaim of a delta-mode (economy) store.
+//!
+//! The log of a delta-mode store keeps every record, so a long-lived store
+//! fills its byte quota regardless of live data. Reclaim folds any runs into
+//! the base, computes the exact size of a compacted generation (one record
+//! per live key plus its checkpoint), refuses before staging unless the old
+//! generation, the new one and their metadata fit the quota plus an explicit
+//! operator grant, and then reuses the blocking compact-and-exchange handoff:
+//! a verified candidate is built at a sibling path and the two directories
+//! are exchanged atomically. The previous generation is removed only after
+//! the new one has been reopened (verified) and the parent synchronized.
+//!
+//! A two-phase marker next to the store names the expected sibling and the
+//! old and, once known, new log ids. `recover_delta_reclaim` resolves an
+//! interrupted reclaim before the store is opened: it removes only a
+//! generation proven by those ids to be the candidate or the retired one,
+//! and refuses (deleting nothing) when it cannot prove which is current.
+use super::compact_exchange::ExchangePoint;
+use super::{CheckpointCompactionLimits, CheckpointStore};
+use crate::record::{CHECKSUM_SIZE, HEADER_SIZE};
+use crate::witness::{LOG_HEADER_SIZE, LogId};
+use std::fs;
+use std::io::{self, Read, Write};
+use std::path::{Path, PathBuf};
+
+/// Metadata of a generation beyond its log and checkpoint: witness, lock,
+/// selection and staging names. Generous against their actual sizes.
+const METADATA_BYTES: u64 = 64 * 1024;
+const MARKER_MAGIC: &str = "EMDARCL1";
+
+/// A reclaimed store, or the error with the store when nothing was staged
+/// (boxed: the store is large).
+#[doc(hidden)]
+pub type ReclaimResult =
+    Result<(CheckpointStore, DeltaReclaimReport), (Option<Box<CheckpointStore>>, io::Error)>;
+
+/// Sizes of a completed reclaim.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[doc(hidden)]
+pub struct DeltaReclaimReport {
+    /// The old generation after folding (log and every store file).
+    pub old_bytes: u64,
+    /// Exact compacted log and checkpoint, plus the metadata allowance.
+    pub new_bound_bytes: u64,
+    /// The new generation as published.
+    pub new_bytes: u64,
+    pub live_keys: u64,
+    /// Runs folded into the base first.
+    pub folded_runs: usize,
+}
+
+/// Points of a reclaim at which tests stop or kill the process.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[doc(hidden)]
+pub enum ReclaimPoint {
+    Folded,
+    MarkerBegun,
+    CandidateReady,
+    MarkerReady,
+    Exchanged,
+    Verified,
+    RemovalStarted,
+    Removed,
+}
+
+/// How an interrupted reclaim was resolved before opening.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[doc(hidden)]
+pub enum ReclaimRecovery {
+    /// No reclaim marker: nothing to do.
+    None,
+    /// The exchange had not happened: the candidate was removed.
+    RolledBack,
+    /// The exchange had happened: the retired generation was removed.
+    Completed,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+struct Marker {
+    source: PathBuf,
+    previous: PathBuf,
+    old: LogId,
+    new: Option<LogId>,
+}
+
+fn hex(id: &LogId) -> String {
+    id.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn unhex(text: &str) -> io::Result<LogId> {
+    let invalid = || crate::record::invalid_data("invalid reclaim marker log id");
+    if text.len() != 32 {
+        return Err(invalid());
+    }
+    let mut id = [0_u8; 16];
+    for (i, byte) in id.iter_mut().enumerate() {
+        *byte = u8::from_str_radix(&text[2 * i..2 * i + 2], 16).map_err(|_| invalid())?;
+    }
+    Ok(id)
+}
+
+/// The marker path for a store directory: `<parent>/<name>.emda-reclaim`.
+pub(crate) fn marker_path(source: &Path) -> io::Result<PathBuf> {
+    let name = source
+        .file_name()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "store path has no name"))?;
+    let mut file = name.to_os_string();
+    file.push(".emda-reclaim");
+    Ok(source.with_file_name(file))
+}
+
+fn parent(path: &Path) -> io::Result<&Path> {
+    path.parent()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "store path has no parent"))
+}
+
+impl Marker {
+    fn encode(&self) -> String {
+        format!(
+            "{MARKER_MAGIC}\nsource={}\nprevious={}\nold={}\nnew={}\n",
+            self.source.display(),
+            self.previous.display(),
+            hex(&self.old),
+            self.new.as_ref().map_or_else(|| "-".to_owned(), hex)
+        )
+    }
+
+    fn decode(text: &str) -> io::Result<Self> {
+        let invalid = || crate::record::invalid_data("invalid reclaim marker");
+        let mut lines = text.lines();
+        if lines.next() != Some(MARKER_MAGIC) {
+            return Err(invalid());
+        }
+        let mut field = |name: &str| {
+            lines
+                .next()
+                .and_then(|line| line.strip_prefix(name)?.strip_prefix('='))
+                .map(str::to_owned)
+                .ok_or_else(invalid)
+        };
+        let source = PathBuf::from(field("source")?);
+        let previous = PathBuf::from(field("previous")?);
+        let old = unhex(&field("old")?)?;
+        let new = match field("new")?.as_str() {
+            "-" => None,
+            text => Some(unhex(text)?),
+        };
+        if !source.is_absolute() || previous.parent() != source.parent() {
+            return Err(invalid());
+        }
+        Ok(Self {
+            source,
+            previous,
+            old,
+            new,
+        })
+    }
+
+    // Written durably: a synchronized temporary file renamed into place,
+    // then the parent directory synchronized.
+    fn write(&self) -> io::Result<()> {
+        let path = marker_path(&self.source)?;
+        let temporary = path.with_extension("emda-reclaim-tmp");
+        let mut file = fs::OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .open(&temporary)?;
+        file.write_all(self.encode().as_bytes())?;
+        file.sync_all()?;
+        drop(file);
+        fs::rename(&temporary, &path)?;
+        crate::directory::sync_existing(parent(&path)?)
+    }
+
+    fn read(source: &Path) -> io::Result<Option<Self>> {
+        let path = marker_path(source)?;
+        let mut text = String::new();
+        match fs::File::open(&path) {
+            Ok(file) => {
+                file.take(4096).read_to_string(&mut text)?;
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error),
+        }
+        let marker = Self::decode(&text)?;
+        if marker.source != source {
+            return Err(crate::record::invalid_data(
+                "reclaim marker names a different store",
+            ));
+        }
+        Ok(Some(marker))
+    }
+
+    fn remove(&self) -> io::Result<()> {
+        let path = marker_path(&self.source)?;
+        fs::remove_file(&path)?;
+        crate::directory::sync_existing(parent(&path)?)
+    }
+}
+
+/// The log id of a generation, or `None` when its log is missing or its
+/// header cannot be read (a partly removed or partly built directory).
+fn log_id(directory: &Path) -> Option<LogId> {
+    let mut header = [0_u8; LOG_HEADER_SIZE];
+    let mut file = fs::File::open(directory.join("records.log")).ok()?;
+    file.read_exact(&mut header).ok()?;
+    crate::witness::parse_header(&header).ok()
+}
+
+fn remove_generation(directory: &Path) -> io::Result<()> {
+    match fs::remove_dir_all(directory) {
+        Ok(()) => {}
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(error) => return Err(error),
+    }
+    crate::directory::sync_existing(parent(directory)?)
+}
+
+/// Delta-mode source files allowed in the blocking handoff after a fold:
+/// the ordinary checkpoint-store files plus managed base checkpoints.
+fn delta_directory_is_owned(path: &Path) -> io::Result<()> {
+    for entry in fs::read_dir(path)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let kind = entry.file_type()?;
+        let known = [
+            "store.lock",
+            "records.log",
+            "commit.state",
+            "checkpoint.selection",
+            crate::COMPACTED_CHECKPOINT_FILE,
+        ]
+        .iter()
+        .any(|allowed| name == *allowed);
+        let name_text = name.to_string_lossy();
+        let base = name_text.ends_with(".emda-cp") || name_text.ends_with(".emda-base");
+        if !(kind.is_file() && (known || base)) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                format!(
+                    "economy reclaim found an unexpected entry {:?}; runs, stages and orphans must be gone",
+                    name
+                ),
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Resolves an interrupted reclaim of the store at `source` before it is
+/// opened. See the module notes.
+#[doc(hidden)]
+pub fn recover_delta_reclaim(source: &Path) -> io::Result<ReclaimRecovery> {
+    let Some(marker) = Marker::read(source)? else {
+        return Ok(ReclaimRecovery::None);
+    };
+    let unproven = |detail: &str| {
+        io::Error::other(format!(
+            "economy reclaim cannot prove which generation is current ({detail}); nothing was removed"
+        ))
+    };
+    let current = log_id(source);
+    let other = log_id(&marker.previous);
+    if current == Some(marker.old) {
+        // Not exchanged: the store still holds the old log and stays
+        // current. The sibling path was absent when the marker was written,
+        // so whatever is there is the unpublished candidate (named by the
+        // ready marker, or not yet named). One holding the old log, or a log
+        // other than the named candidate, contradicts that.
+        if other == Some(marker.old) {
+            return Err(unproven("both paths hold the old log"));
+        }
+        if let (Some(other), Some(new)) = (other, marker.new) {
+            if other != new {
+                return Err(unproven("the sibling holds an unknown log"));
+            }
+        }
+        remove_generation(&marker.previous)?;
+        marker.remove()?;
+        return Ok(ReclaimRecovery::RolledBack);
+    }
+    match (current, marker.new) {
+        (Some(current), Some(new)) if current == new => {
+            // Exchanged: the sibling holds the retired generation (or what
+            // is left of its removal). Verify the new one before removing.
+            if other.is_some_and(|other| other != marker.old) {
+                return Err(unproven("the sibling holds an unknown log"));
+            }
+            crate::directory::sync_existing(parent(source)?)?;
+            drop(CheckpointStore::open_managed_with_deltas(source)?);
+            remove_generation(&marker.previous)?;
+            marker.remove()?;
+            Ok(ReclaimRecovery::Completed)
+        }
+        _ => Err(unproven("the store holds neither the old nor the new log")),
+    }
+}
+
+impl CheckpointStore {
+    /// Experimental: reclaims a delta-mode store into a compacted generation
+    /// (see the module notes). `previous` is the sibling used for the
+    /// candidate and then the retired generation; it must not exist. `grant`
+    /// is explicit, temporary extra quota from the operator.
+    ///
+    /// On error the store is returned when nothing was staged; otherwise
+    /// the caller must drop everything and run `recover_delta_reclaim`
+    /// before opening the store again.
+    #[doc(hidden)]
+    pub fn reclaim_delta(self, previous: &Path, grant: u64) -> ReclaimResult {
+        self.reclaim_delta_with(previous, grant, |_| Ok(()))
+    }
+
+    #[doc(hidden)]
+    pub fn reclaim_delta_with(
+        self,
+        previous: &Path,
+        grant: u64,
+        mut hook: impl FnMut(ReclaimPoint) -> io::Result<()>,
+    ) -> ReclaimResult {
+        // The sibling by its resolved parent, as the store path is resolved.
+        let resolved = previous
+            .parent()
+            .zip(previous.file_name())
+            .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "invalid reclaim sibling"))
+            .and_then(|(parent, name)| Ok(fs::canonicalize(parent)?.join(name)));
+        let previous = match resolved {
+            Ok(previous) => previous,
+            Err(error) => return Err((Some(Box::new(self)), error)),
+        };
+        let previous = previous.as_path();
+        let prepared = self.prepare_reclaim(previous, grant, &mut hook);
+        let (report, marker) = match prepared {
+            Ok(prepared) => prepared,
+            Err(error) => return Err((Some(Box::new(self)), error)),
+        };
+        let source = self.path.clone();
+        let mut new_id = None;
+        let mut exchange_hook = |point: ExchangePoint| -> io::Result<()> {
+            if point == ExchangePoint::CandidateReady {
+                // The candidate's selection must name its final path.
+                let selection = super::selection::load(previous)?.ok_or_else(|| {
+                    io::Error::other("reclaim candidate has no managed selection")
+                })?;
+                if selection.checkpoint != source.join(crate::COMPACTED_CHECKPOINT_FILE) {
+                    return Err(io::Error::other(
+                        "reclaim candidate selection does not name its final path",
+                    ));
+                }
+                hook(ReclaimPoint::CandidateReady)?;
+                let id = log_id(previous)
+                    .ok_or_else(|| io::Error::other("reclaim candidate log id unreadable"))?;
+                new_id = Some(id);
+                Marker {
+                    new: Some(id),
+                    ..marker.clone()
+                }
+                .write()?;
+                hook(ReclaimPoint::MarkerReady)?;
+            }
+            Ok(())
+        };
+        let limits = CheckpointCompactionLimits {
+            max_target_log_bytes: Some(report.new_bound_bytes),
+            ..Default::default()
+        };
+        let exchanged = self.compact_and_replace_tracked(
+            previous,
+            limits,
+            (&mut exchange_hook, crate::directory::sync_existing),
+            delta_directory_is_owned,
+            None,
+        );
+        let candidate = match exchanged {
+            Ok((candidate, _digest)) => candidate,
+            Err(error) => return Err((None, error)),
+        };
+        drop(candidate);
+        let mut finish = || -> io::Result<(Self, DeltaReclaimReport)> {
+            hook(ReclaimPoint::Exchanged)?;
+            if log_id(&source) != new_id {
+                return Err(io::Error::other(
+                    "reclaimed store does not hold the new log",
+                ));
+            }
+            // Verify the new generation before the old one is removed.
+            let store = CheckpointStore::open_managed_with_deltas(&source)?;
+            hook(ReclaimPoint::Verified)?;
+            let _ = fs::remove_file(previous.join("records.log"));
+            hook(ReclaimPoint::RemovalStarted)?;
+            remove_generation(previous)?;
+            hook(ReclaimPoint::Removed)?;
+            marker.remove()?;
+            let (log, files) = (
+                store.log.len()?,
+                super::delta_quota::file_bytes(&source, true)?,
+            );
+            Ok((
+                store,
+                DeltaReclaimReport {
+                    new_bytes: log + files,
+                    ..report
+                },
+            ))
+        };
+        finish().map_err(|error| (None, error))
+    }
+
+    // Everything before staging: no file of the candidate exists on error.
+    fn prepare_reclaim(
+        &self,
+        previous: &Path,
+        grant: u64,
+        hook: &mut impl FnMut(ReclaimPoint) -> io::Result<()>,
+    ) -> io::Result<(DeltaReclaimReport, Marker)> {
+        if !self.delta_mode {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "reclaim needs open_managed_with_deltas",
+            ));
+        }
+        if !cfg!(any(target_os = "linux", target_os = "macos")) {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "reclaim needs an atomic directory exchange (Linux or macOS APFS)",
+            ));
+        }
+        if previous.exists() || marker_path(&self.path)?.exists() {
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                "a reclaim sibling or marker already exists; recover it first",
+            ));
+        }
+        if previous.parent() != self.path.parent() {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "the reclaim sibling must share the store's parent",
+            ));
+        }
+        if self.snapshot_budget_status()?.active > 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::WouldBlock,
+                "snapshots are open; drain them before reclaiming",
+            ));
+        }
+        let limit = self.delta_quota_status()?.limit;
+        // Maintenance within the operator's grant; restored on every path.
+        let granted = limit.map(|limit| limit.saturating_add(grant));
+        self.set_delta_quota(granted)?;
+        let prepared = (|| {
+            self.cleanup_delta_orphans()?;
+            let folded_runs = self.delta_runs()?;
+            if folded_runs > 0 {
+                self.fold_deltas_into_base()?;
+            }
+            if self.delta_runs()? != 0 {
+                return Err(io::Error::other("runs remain after folding"));
+            }
+            hook(ReclaimPoint::Folded)?;
+            let old_bytes = self.log.len()? + super::delta_quota::file_bytes(&self.path, true)?;
+            let (live_keys, log_bytes, key_bytes) = self.live_record_bytes()?;
+            let checkpoint = crate::checkpoint::file_bytes(live_keys, key_bytes)
+                .ok_or_else(|| io::Error::other("reclaim checkpoint size overflow"))?;
+            let new_log = log_bytes + LOG_HEADER_SIZE as u64;
+            let new_bound_bytes = new_log + checkpoint + METADATA_BYTES;
+            let needed = old_bytes.saturating_add(new_bound_bytes);
+            if let Some(available) = granted {
+                if needed > available {
+                    return Err(io::Error::new(
+                        io::ErrorKind::StorageFull,
+                        format!(
+                            "economy reclaim needs {needed} bytes at once (old {old_bytes} + new at most {new_bound_bytes}); quota and grant allow {available}, short by {}",
+                            needed - available
+                        ),
+                    ));
+                }
+            }
+            let old =
+                log_id(&self.path).ok_or_else(|| io::Error::other("store log id unreadable"))?;
+            let marker = Marker {
+                source: self.path.clone(),
+                previous: previous.to_path_buf(),
+                old,
+                new: None,
+            };
+            marker.write()?;
+            hook(ReclaimPoint::MarkerBegun)?;
+            Ok((
+                DeltaReclaimReport {
+                    old_bytes,
+                    new_bound_bytes,
+                    new_bytes: 0,
+                    live_keys,
+                    folded_runs,
+                },
+                marker,
+            ))
+        })();
+        if prepared.is_err() {
+            let _ = self.set_delta_quota(limit);
+        }
+        prepared
+    }
+
+    // Exact compacted log record bytes: one put record per live key.
+    fn live_record_bytes(&self) -> io::Result<(u64, u64, u64)> {
+        let (mut count, mut bytes, mut key_bytes) = (0_u64, 0_u64, 0_u64);
+        let mut after: Option<Vec<u8>> = None;
+        loop {
+            let page = self.scan(after.as_deref(), None, 1024)?;
+            let Some(last) = page.last() else { break };
+            for (key, value) in &page {
+                count += 1;
+                key_bytes += key.len() as u64;
+                bytes += (HEADER_SIZE + key.len() + value.len() + CHECKSUM_SIZE) as u64;
+            }
+            after = Some(last.0.clone());
+        }
+        Ok((count, bytes, key_bytes))
+    }
+}
+
+#[cfg(test)]
+mod tests;

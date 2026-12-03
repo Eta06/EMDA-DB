@@ -5,7 +5,7 @@ use std::io;
 use std::path::Path;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum ExchangePoint {
+pub(super) enum ExchangePoint {
     CopyPublished,
     SelectionBeforeRename,
     SelectionBeforeSync,
@@ -111,7 +111,13 @@ impl CheckpointStore {
         sync_parent: impl FnOnce(&Path) -> io::Result<()>,
     ) -> Result<(Self, [u8; 32]), crate::HandoffFailure> {
         crate::publication_outcome::track_handoff(|tracker| {
-            self.compact_and_replace_tracked(previous, limits, hook, sync_parent, Some(tracker))
+            self.compact_and_replace_tracked(
+                previous,
+                limits,
+                (hook, sync_parent),
+                source_directory_is_owned,
+                Some(tracker),
+            )
         })
     }
 
@@ -124,18 +130,23 @@ impl CheckpointStore {
         self.compact_and_replace_tracked(
             previous,
             CheckpointCompactionLimits::default(),
-            hook,
-            sync_parent,
+            (hook, sync_parent),
+            source_directory_is_owned,
             None,
         )
     }
 
-    fn compact_and_replace_tracked(
+    /// The blocking handoff. `owned` decides which source files may exist;
+    /// economy reclaim passes a check that also knows delta-mode files.
+    pub(super) fn compact_and_replace_tracked(
         self,
         previous: &Path,
         limits: CheckpointCompactionLimits,
-        hook: impl FnMut(ExchangePoint) -> io::Result<()>,
-        sync_parent: impl FnOnce(&Path) -> io::Result<()>,
+        (hook, sync_parent): (
+            impl FnMut(ExchangePoint) -> io::Result<()>,
+            impl FnOnce(&Path) -> io::Result<()>,
+        ),
+        owned: fn(&Path) -> io::Result<()>,
         tracker: Option<&crate::publication_outcome::HandoffTracker>,
     ) -> io::Result<(Self, [u8; 32])> {
         // The blocking handoff does not carry or account for the budget.
@@ -162,7 +173,7 @@ impl CheckpointStore {
             ));
         }
         drop(state);
-        source_directory_is_owned(&source)?;
+        owned(&source)?;
         let digest = self.compact_to_using(
             &previous,
             limits,

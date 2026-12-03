@@ -28,6 +28,7 @@ pub use disk_budget::{DiskBudgetPending, DiskBudgetStatus};
 mod commit;
 pub(crate) mod delta_blocks;
 mod delta_quota;
+mod delta_reclaim;
 mod delta_store;
 mod delta_worker;
 use commit::Mutation;
@@ -35,6 +36,8 @@ use commit::Mutation;
 pub use commit::group::DeltaGroupCommitStatus;
 #[doc(hidden)]
 pub use delta_quota::DeltaQuotaStatus;
+#[doc(hidden)]
+pub use delta_reclaim::{DeltaReclaimReport, ReclaimPoint, ReclaimRecovery, recover_delta_reclaim};
 #[doc(hidden)]
 pub use delta_store::{DeltaOrphans, MaintenanceOutcome};
 #[doc(hidden)]

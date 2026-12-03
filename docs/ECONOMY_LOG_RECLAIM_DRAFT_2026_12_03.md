@@ -200,3 +200,88 @@ A tombstone-only cleanup or a fold never helps on its own: both add bytes
   startup environment variable for an isolated Linux/glibc economy worker.
   There is no `mallopt` call, no default and no global setting in the
   shared server.
+
+## First implementation (opt-in, operator-triggered, per project)
+
+Decisions applied (2026-12-03):
+- New projects target a reserved reclaim share. That is not built yet.
+- First recovery of an existing tight-quota project uses an explicit,
+  bounded, operator-given temporary grant. There is no silent limit
+  increase.
+
+Engine (`src/checkpoint_store/delta_reclaim.rs`):
+
+- `CheckpointStore::reclaim_delta(self, sibling, grant)`:
+  1. Remove orphans.
+  2. Fold runs within `limit + grant`.
+  3. Compute the **exact** compacted size: one put record per live key
+     plus the log header, the checkpoint length from
+     `checkpoint::file_bytes`, plus a 64 KiB metadata allowance.
+  4. Refuse with `StorageFull` and the exact shortfall, before anything is
+     staged, unless old generation + new bound ≤ limit + grant. The
+     measured 90.8 MB is not used as the reserve.
+  5. The copy is held to the computed log bound
+     (`max_target_log_bytes`).
+- It reuses `compact_and_replace` (copy, verified candidate, managed
+  selection, atomic exchange, parent sync). A delta-aware ownership check
+  admits only checkpoint-store files and managed bases; runs, stages and
+  orphans must be gone. A missing atomic exchange is refused.
+- **Selection binding:** before the exchange, the candidate's selection
+  must name its final path (`<store>/COMPACTED_CHECKPOINT_FILE`).
+- **Marker** `<store>.emda-reclaim`, written durably in two phases: begin
+  (store, sibling, old log id) before staging, and ready (adding the
+  candidate's new log id) before the exchange.
+- The new generation is reopened (verified) and the parent synchronized
+  before the old one is removed.
+- `recover_delta_reclaim` runs before every open:
+
+  | Condition | Action | Result |
+  |---|---|---|
+  | Store holds the old id | Remove the sibling (never one holding the old id or an unnamed log) | rolled back |
+  | Store holds the new id | Verify by reopening, then remove the sibling | completed |
+  | Anything else | Refuse; remove nothing | — |
+
+Server (`emda-server`, economy projects only):
+
+- Per-project approval through `economy_reclaim_max_grant_bytes`. A grant
+  above it is refused.
+- `reclaim_economy_data(grant, drain)`:
+  1. Close admission: the project becomes `Transitioning`, so new requests
+     get the existing retryable `Busy`.
+  2. Drain leases until the deadline. If they do not drain, restore the
+     project and exit before anything is staged.
+  3. Stop and join the worker, take the sole store handle and reclaim.
+  4. Reopen with quota, group commit and worker.
+- After an uncertain failure the open path runs recovery. If recovery
+  cannot prove the current generation, the project stays closed.
+- The **operator trigger** (a protocol request or a local control) is not
+  wired yet; it is a shared contract and needs a decision.
+
+Tests:
+
+- Engine:
+  - The store shrinks and every key stays exact, also after reopen.
+  - A tight quota is refused before staging, then succeeds with exactly
+    the reported shortfall as grant.
+  - An unprovable marker is refused and nothing is removed.
+  - SIGKILL at eight points: before the marker → none; begin, candidate
+    ready, ready → rolled back; exchanged, verified, removal started,
+    removed → completed. Every case reopens to the exact data.
+- Server:
+  - A held lease past the drain deadline is restored with nothing staged.
+  - The project answers `Busy` during the transition while another project
+    keeps serving. After reclaim the keys are exact, the data is smaller,
+    and the sibling and marker are gone; the same holds after a reopen.
+  - An unprovable recovery keeps the project closed and removes nothing.
+- A snapshot borrows the store, so none can be open while `reclaim_delta`
+  consumes it; the server drains shared handles instead.
+
+Known gaps:
+
+- `compact_to` stages the copy under a random name in the parent before
+  publishing it at the sibling path. A crash during the copy leaves that
+  stage outside the marker's coverage. It is not removed (unproven), and it
+  is not yet counted against the quota.
+- The live-size pass reads every value once, which adds about one copy's
+  worth of reads.
+- The reserved-share admission for new projects is not built.

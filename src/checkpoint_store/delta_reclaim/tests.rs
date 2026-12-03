@@ -1,0 +1,220 @@
+use super::*;
+use crate::Store;
+
+const KEYS: u32 = 600;
+
+fn managed(root: &Path) -> PathBuf {
+    let path = root.join("data");
+    let store = Store::open(&path).unwrap();
+    store.put(b"seed", b"seed").unwrap();
+    let digest = store.checkpoint_to(path.join("initial.emda-cp")).unwrap();
+    drop(store);
+    CheckpointStore::open(&path, path.join("initial.emda-cp"), &digest)
+        .unwrap()
+        .rollover_managed(path.join("base.emda-cp"))
+        .unwrap();
+    fs::remove_file(path.join("initial.emda-cp")).unwrap();
+    fs::canonicalize(path).unwrap()
+}
+
+fn expected(i: u32) -> Option<Vec<u8>> {
+    (i % 4 != 0).then(|| format!("v3-{i}").repeat(8).into_bytes())
+}
+
+// Three rounds of churn with published runs, then the final round.
+fn churn(path: &Path) {
+    let store = CheckpointStore::open_managed_with_deltas(path).unwrap();
+    for round in 0..4 {
+        for i in 0..KEYS {
+            let key = format!("k{i:05}");
+            if round == 3 && i % 4 == 0 {
+                store.delete(key.as_bytes()).unwrap();
+            } else {
+                let value = format!("v{round}-{i}").repeat(8);
+                store.put(key.as_bytes(), value.as_bytes()).unwrap();
+            }
+        }
+        if round < 3 {
+            store.publish_delta().unwrap();
+        }
+    }
+    assert!(store.delta_runs().unwrap() > 0);
+}
+
+fn check(store: &CheckpointStore) {
+    assert_eq!(store.get(b"seed").unwrap().as_deref(), Some(&b"seed"[..]));
+    for i in 0..KEYS {
+        assert_eq!(
+            store.get(format!("k{i:05}").as_bytes()).unwrap(),
+            expected(i),
+            "{i}"
+        );
+    }
+}
+
+fn used(store: &CheckpointStore) -> u64 {
+    store.log.len().unwrap() + super::super::delta_quota::file_bytes(&store.path, true).unwrap()
+}
+
+#[test]
+fn reclaim_shrinks_the_store_and_keeps_every_key() {
+    let root = tempfile::tempdir().unwrap();
+    let path = managed(root.path());
+    churn(&path);
+    let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+    let before = used(&store);
+    store.set_delta_quota(Some(before * 4)).unwrap();
+    let previous = path.with_file_name("data.reclaim");
+    let (store, report) = store
+        .reclaim_delta(&previous, 0)
+        .map_err(|(_, e)| e)
+        .unwrap();
+    assert!(report.folded_runs > 0);
+    assert_eq!(report.live_keys, u64::from(KEYS - KEYS / 4) + 1);
+    assert!(report.new_bytes <= report.new_bound_bytes, "{report:?}");
+    assert!(report.new_bytes < before / 2, "{report:?} before {before}");
+    assert_eq!(used(&store), report.new_bytes);
+    assert!(!previous.exists());
+    assert!(!marker_path(&path).unwrap().exists());
+    check(&store);
+    store.put(b"after", b"reclaim").unwrap();
+    drop(store);
+    assert_eq!(recover_delta_reclaim(&path).unwrap(), ReclaimRecovery::None);
+    let reopened = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+    check(&reopened);
+    assert_eq!(
+        reopened.get(b"after").unwrap().as_deref(),
+        Some(&b"reclaim"[..])
+    );
+}
+
+#[test]
+fn a_quota_without_room_refuses_before_staging_until_the_operator_grants_it() {
+    let root = tempfile::tempdir().unwrap();
+    let path = managed(root.path());
+    churn(&path);
+    let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+    store.fold_deltas_into_base().unwrap();
+    // Folded already; little room for a copy next to the old generation.
+    let limit = used(&store) + 1_000;
+    store.set_delta_quota(Some(limit)).unwrap();
+    let previous = path.with_file_name("data.reclaim");
+    let (store, error) = match store.reclaim_delta(&previous, 0) {
+        Err((Some(store), error)) => (*store, error),
+        other => panic!("{:?}", other.err().map(|e| e.1)),
+    };
+    assert_eq!(error.kind(), io::ErrorKind::StorageFull, "{error}");
+    let short: u64 = error
+        .to_string()
+        .rsplit_once("short by ")
+        .unwrap()
+        .1
+        .parse()
+        .unwrap();
+    assert!(!previous.exists() && !marker_path(&path).unwrap().exists());
+    assert_eq!(store.delta_quota_status().unwrap().limit, Some(limit));
+    check(&store);
+    // The explicit grant of exactly the shortfall is enough.
+    let (store, report) = store
+        .reclaim_delta(&previous, short)
+        .map_err(|(_, e)| e)
+        .unwrap();
+    assert_eq!(report.folded_runs, 0);
+    assert!(report.old_bytes + report.new_bound_bytes <= limit + short);
+    check(&store);
+}
+
+// A snapshot borrows the store, so one cannot be open while `reclaim_delta`
+// consumes it; the server drains its leases (shared handles) instead.
+
+#[test]
+fn an_unprovable_generation_is_refused_and_nothing_is_removed() {
+    let root = tempfile::tempdir().unwrap();
+    let path = managed(root.path());
+    churn(&path);
+    let previous = path.with_file_name("data.reclaim");
+    fs::create_dir(&previous).unwrap();
+    fs::copy(path.join("records.log"), previous.join("records.log")).unwrap();
+    // A marker whose old and new ids match neither generation.
+    Marker {
+        source: path.clone(),
+        previous: previous.clone(),
+        old: [1; 16],
+        new: Some([2; 16]),
+    }
+    .write()
+    .unwrap();
+    let error = recover_delta_reclaim(&path).unwrap_err();
+    assert!(error.to_string().contains("nothing was removed"), "{error}");
+    assert!(previous.join("records.log").exists());
+    assert!(marker_path(&path).unwrap().exists());
+    check(&CheckpointStore::open_managed_with_deltas(&path).unwrap());
+}
+
+const POINTS: [(ReclaimPoint, &str); 8] = [
+    (ReclaimPoint::Folded, "folded"),
+    (ReclaimPoint::MarkerBegun, "marker-begun"),
+    (ReclaimPoint::CandidateReady, "candidate-ready"),
+    (ReclaimPoint::MarkerReady, "marker-ready"),
+    (ReclaimPoint::Exchanged, "exchanged"),
+    (ReclaimPoint::Verified, "verified"),
+    (ReclaimPoint::RemovalStarted, "removal-started"),
+    (ReclaimPoint::Removed, "removed"),
+];
+
+// SIGKILL at every reclaim point. The running OS keeps its caches, so this
+// is process termination, not power loss.
+#[test]
+fn sigkill_at_every_reclaim_point_recovers_one_exact_generation() {
+    const CHILD: &str = "EMDA_RECLAIM_SIGKILL_CHILD";
+    if let Ok(spec) = std::env::var(CHILD) {
+        let (path, name) = spec.split_once('|').unwrap();
+        let path = PathBuf::from(path);
+        let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+        let previous = path.with_file_name("data.reclaim");
+        let _ = store.reclaim_delta_with(&previous, 0, |point| {
+            if POINTS.iter().any(|(p, n)| *p == point && *n == name) {
+                let _ = std::process::Command::new("kill")
+                    .args(["-KILL", &std::process::id().to_string()])
+                    .status();
+                std::thread::sleep(std::time::Duration::from_secs(60));
+            }
+            Ok(())
+        });
+        std::process::exit(3);
+    }
+    let mut outcomes = Vec::new();
+    for (_, name) in POINTS {
+        let root = tempfile::tempdir().unwrap();
+        let path = managed(root.path());
+        churn(&path);
+        let status = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "checkpoint_store::delta_reclaim::tests::sigkill_at_every_reclaim_point_recovers_one_exact_generation",
+                "--test-threads=1",
+            ])
+            .env(CHILD, format!("{}|{name}", path.display()))
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::null())
+            .status()
+            .unwrap();
+        assert!(
+            !status.success() && status.code() != Some(3),
+            "{name}: {status:?}"
+        );
+        let recovery = crate::test_support::retry_lock(|| recover_delta_reclaim(&path)).unwrap();
+        let previous = path.with_file_name("data.reclaim");
+        assert!(!previous.exists(), "{name}");
+        assert!(!marker_path(&path).unwrap().exists(), "{name}");
+        let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+        check(&store);
+        outcomes.push((name, recovery));
+    }
+    eprintln!("reclaim sigkill recoveries: {outcomes:?}");
+    use ReclaimRecovery::*;
+    let expected = [
+        None, RolledBack, RolledBack, RolledBack, Completed, Completed, Completed, Completed,
+    ];
+    assert_eq!(outcomes.iter().map(|o| o.1).collect::<Vec<_>>(), expected);
+}
