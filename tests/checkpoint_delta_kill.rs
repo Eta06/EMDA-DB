@@ -19,6 +19,10 @@ fn value(n: u64) -> Vec<u8> {
 
 fn child(path: &Path, start: u64) {
     let store = CheckpointStore::open_managed_with_deltas(path).unwrap();
+    // A kill during maintenance can leave the chain full. A server's worker
+    // is woken by the first refused writer; this child has no worker, so it
+    // finishes pending maintenance before writing.
+    maintain(&store);
     let mut out = std::io::stdout().lock();
     let mut n = start;
     loop {
@@ -40,13 +44,17 @@ fn child(path: &Path, start: u64) {
         // 77k keys; maintenance now merges and folds runs into the base.
         if n % 1_000 == 0 {
             store.publish_delta().unwrap();
-            loop {
-                match store.run_delta_maintenance().unwrap() {
-                    database_engine::MaintenanceOutcome::Idle => break,
-                    database_engine::MaintenanceOutcome::Stale => panic!("no concurrent change"),
-                    _ => {}
-                }
-            }
+            maintain(&store);
+        }
+    }
+}
+
+fn maintain(store: &CheckpointStore) {
+    loop {
+        match store.run_delta_maintenance().unwrap() {
+            database_engine::MaintenanceOutcome::Idle => break,
+            database_engine::MaintenanceOutcome::Stale => panic!("no concurrent change"),
+            _ => {}
         }
     }
 }
@@ -91,7 +99,7 @@ fn killed_writers_keep_every_acknowledged_write() {
             .env("EMDA_DELTA_KILL_CHILD", &path)
             .env("EMDA_DELTA_KILL_START", acknowledged.to_string())
             .stdout(Stdio::piped())
-            .stderr(Stdio::null())
+            .stderr(Stdio::piped())
             .spawn()
             .unwrap();
         seed ^= seed << 13;
@@ -103,6 +111,11 @@ fn killed_writers_keep_every_acknowledged_write() {
         let mut output = std::io::BufReader::new(child.stdout.take().unwrap());
         let mut first = String::new();
         output.read_line(&mut first).unwrap();
+        if first.is_empty() {
+            let mut stderr = String::new();
+            let _ = std::io::Read::read_to_string(&mut child.stderr.take().unwrap(), &mut stderr);
+            panic!("round {round}: the child exited before acknowledging: {stderr}");
+        }
         std::thread::sleep(Duration::from_millis(150 + seed % 900));
         child.kill().unwrap();
         child.wait().unwrap();
