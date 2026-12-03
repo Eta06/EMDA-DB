@@ -1379,6 +1379,17 @@ impl Log {
         self.file.read_exact_at(buffer, offset)
     }
 
+    /// See [`crate::log_io::verify_direct_enabled`].
+    pub(crate) fn direct_verification_reader(
+        &self,
+    ) -> io::Result<Option<crate::log_io::DirectReader>> {
+        if crate::log_io::verify_direct_enabled() {
+            self.file.direct_verification_reader()
+        } else {
+            Ok(None)
+        }
+    }
+
     /// See [`crate::log_io::verify_noreuse_enabled`].
     pub(crate) fn verification_reader(&self) -> io::Result<Option<File>> {
         if crate::log_io::verify_noreuse_enabled() {

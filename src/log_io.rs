@@ -416,6 +416,113 @@ pub(crate) trait LogIo: Send + Sync {
     fn verification_reader(&self) -> io::Result<Option<File>> {
         Ok(None)
     }
+    // A second open file description of the same inode opened O_DIRECT for
+    // a one-pass verification scan that bypasses the page cache
+    // (experimental). `None` where unsupported.
+    fn direct_verification_reader(&self) -> io::Result<Option<DirectReader>> {
+        Ok(None)
+    }
+}
+
+/// Experimental (`EMDA_PROBE_VERIFY_DIRECT=1`, Linux): open-time prefix
+/// verification reads the aligned part of the covered log with O_DIRECT, so
+/// the scan neither fills nor turns over the page cache. The unaligned tail
+/// is read through the log as before. What is hashed and compared does not
+/// change.
+pub(crate) fn verify_direct_enabled() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| {
+        cfg!(target_os = "linux")
+            && std::env::var("EMDA_PROBE_VERIFY_DIRECT").is_ok_and(|value| value == "1")
+    })
+}
+
+/// An O_DIRECT descriptor of a log file and the alignment its file system
+/// requires for offsets, lengths and buffers.
+pub(crate) struct DirectReader {
+    file: File,
+    align: usize,
+}
+
+/// The bounded buffer of one direct read.
+const DIRECT_CHUNK: usize = 1 << 20;
+
+impl DirectReader {
+    /// The largest prefix of `[0, end)` that direct reads cover.
+    pub(crate) fn aligned_end(&self, end: u64) -> u64 {
+        end / self.align as u64 * self.align as u64
+    }
+
+    /// Reads `[0, self.aligned_end(end))` in order, passing each chunk to
+    /// `consume`. A short read or any error fails the scan.
+    pub(crate) fn scan(&self, end: u64, mut consume: impl FnMut(&[u8])) -> io::Result<()> {
+        let end = self.aligned_end(end);
+        let mut storage = vec![0_u8; DIRECT_CHUNK + self.align];
+        let shift = storage.as_ptr().align_offset(self.align);
+        let buffer = &mut storage[shift..shift + DIRECT_CHUNK];
+        let mut offset = 0;
+        while offset < end {
+            let count = (end - offset).min(DIRECT_CHUNK as u64) as usize;
+            let read = loop {
+                match FileExt::read_at(&self.file, &mut buffer[..count], offset) {
+                    Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+                    result => break result?,
+                }
+            };
+            if read != count {
+                return Err(io::Error::new(
+                    io::ErrorKind::UnexpectedEof,
+                    "short direct read of the log prefix",
+                ));
+            }
+            consume(&buffer[..count]);
+            offset += count as u64;
+        }
+        Ok(())
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn direct_reader(file: &File) -> io::Result<Option<DirectReader>> {
+    use rustix::fs::{AtFlags, Mode, OFlags, StatxFlags};
+    use rustix::io::Errno;
+    use std::os::fd::AsRawFd;
+    let stat = match rustix::fs::statx(file, c"", AtFlags::EMPTY_PATH, StatxFlags::DIOALIGN) {
+        Ok(stat) => stat,
+        Err(Errno::NOSYS | Errno::INVAL) => return Ok(None),
+        Err(error) => return Err(error.into()),
+    };
+    let (memory, offset) = (stat.stx_dio_mem_align, stat.stx_dio_offset_align);
+    if stat.stx_mask & StatxFlags::DIOALIGN.bits() == 0 || memory == 0 || offset == 0 {
+        return Ok(None);
+    }
+    let align = memory.max(offset) as usize;
+    if !align.is_power_of_two() || align > DIRECT_CHUNK {
+        return Ok(None);
+    }
+    let path = format!("/proc/self/fd/{}", file.as_raw_fd());
+    let flags = OFlags::RDONLY | OFlags::DIRECT | OFlags::CLOEXEC;
+    let reader = match rustix::fs::open(path.as_str(), flags, Mode::empty()) {
+        Ok(fd) => File::from(fd),
+        Err(Errno::NOENT | Errno::INVAL) => return Ok(None),
+        Err(error) => return Err(error.into()),
+    };
+    let (ours, theirs) = (file.metadata()?, reader.metadata()?);
+    if (ours.dev(), ours.ino()) != (theirs.dev(), theirs.ino()) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "direct verification reader is not the log file",
+        ));
+    }
+    Ok(Some(DirectReader {
+        file: reader,
+        align,
+    }))
+}
+
+#[cfg(not(target_os = "linux"))]
+fn direct_reader(_: &File) -> io::Result<Option<DirectReader>> {
+    Ok(None)
 }
 
 /// Experimental (`EMDA_PROBE_VERIFY_NOREUSE=1`, Linux): open-time prefix
@@ -500,6 +607,10 @@ impl LogIo for File {
     fn verification_reader(&self) -> io::Result<Option<File>> {
         noreuse_reader(self)
     }
+
+    fn direct_verification_reader(&self) -> io::Result<Option<DirectReader>> {
+        direct_reader(self)
+    }
 }
 
 // Sharing ownership keeps one descriptor while the log and its metadata
@@ -543,6 +654,10 @@ impl LogIo for Arc<File> {
 
     fn verification_reader(&self) -> io::Result<Option<File>> {
         noreuse_reader(self.as_ref())
+    }
+
+    fn direct_verification_reader(&self) -> io::Result<Option<DirectReader>> {
+        direct_reader(self.as_ref())
     }
 }
 

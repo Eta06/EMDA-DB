@@ -998,6 +998,12 @@ pub(crate) fn verify_fixed_log_prefix(
     log: &Log,
     verified: &VerifiedCheckpoint,
 ) -> io::Result<Sha256> {
+    if let Some(direct) = log.direct_verification_reader()? {
+        if verified.prefix > log.len()? {
+            return Err(record::invalid_data("checkpoint prefix exceeds log"));
+        }
+        return verify_prefix_direct(log, &direct, verified.prefix, &verified.log_digest);
+    }
     let Some(reader) = log.verification_reader()? else {
         return verify_log_prefix(log, verified);
     };
@@ -1005,6 +1011,24 @@ pub(crate) fn verify_fixed_log_prefix(
         return Err(record::invalid_data("checkpoint prefix exceeds log"));
     }
     verify_prefix_through(&reader, verified.prefix, &verified.log_digest)
+}
+
+// The aligned part through O_DIRECT, the unaligned tail through the log.
+fn verify_prefix_direct(
+    log: &Log,
+    direct: &crate::log_io::DirectReader,
+    prefix: u64,
+    digest: &[u8; 32],
+) -> io::Result<Sha256> {
+    let mut hasher = Sha256::new();
+    direct.scan(prefix, |bytes| hasher.update(bytes))?;
+    read_log_range(log, direct.aligned_end(prefix), prefix, |bytes| {
+        hasher.update(bytes)
+    })?;
+    if hasher.clone().finalize().as_slice() != digest {
+        return Err(record::invalid_data("checkpoint does not match log prefix"));
+    }
+    Ok(hasher)
 }
 
 fn verify_prefix_through(reader: &File, prefix: u64, digest: &[u8; 32]) -> io::Result<Sha256> {
@@ -1052,6 +1076,41 @@ mod noreuse_tests {
         );
         // A prefix past the end is a short read, never a success.
         assert!(verify_prefix_through(&reader, 400_000, &digest).is_err());
+    }
+
+    // On the crate's own file system (tmpfs may refuse O_DIRECT).
+    #[test]
+    fn the_direct_reader_covers_the_aligned_prefix_and_sees_damage_and_shrinking() {
+        let dir = tempfile::tempdir_in(env!("CARGO_MANIFEST_DIR")).unwrap();
+        let path = dir.path().join("log");
+        let bytes: Vec<u8> = (0..3_000_001_u32).map(|i| (i * 13 + 5) as u8).collect();
+        std::fs::write(&path, &bytes).unwrap();
+        let file = File::options().read(true).write(true).open(&path).unwrap();
+        let Some(direct) = file.direct_verification_reader().unwrap() else {
+            eprintln!("O_DIRECT unsupported here; nothing to check");
+            return;
+        };
+        let hash = |direct: &crate::log_io::DirectReader, prefix: u64| -> io::Result<[u8; 32]> {
+            let mut hasher = Sha256::new();
+            direct.scan(prefix, |chunk| hasher.update(chunk))?;
+            let tail = direct.aligned_end(prefix) as usize..prefix as usize;
+            hasher.update(&std::fs::read(&path)?[tail]);
+            Ok(hasher.finalize().into())
+        };
+        // Past one chunk, and not aligned.
+        let prefix = 2_500_003;
+        assert!(direct.aligned_end(prefix) < prefix);
+        let digest: [u8; 32] = Sha256::digest(&bytes[..prefix as usize]).into();
+        assert_eq!(hash(&direct, prefix).unwrap(), digest);
+        // A write through the log's own descriptor is seen by direct reads.
+        std::os::unix::fs::FileExt::write_all_at(&file, &[bytes[4_096] ^ 1], 4_096).unwrap();
+        assert_ne!(hash(&direct, prefix).unwrap(), digest);
+        // A file shorter than the prefix is a short read, never a success.
+        file.set_len(1 << 20).unwrap();
+        assert_eq!(
+            direct.scan(prefix, |_| {}).unwrap_err().kind(),
+            io::ErrorKind::UnexpectedEof
+        );
     }
 }
 
