@@ -23,9 +23,7 @@ use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
-/// Metadata of a generation beyond its log and checkpoint: witness, lock,
-/// selection and staging names. Generous against their actual sizes.
-const METADATA_BYTES: u64 = 64 * 1024;
+use super::delta_quota::RECLAIM_METADATA_BYTES as METADATA_BYTES;
 const MARKER_MAGIC: &str = "EMDARCL1";
 
 /// A reclaimed store, or the error with the store when nothing was staged
@@ -549,8 +547,10 @@ impl CheckpointStore {
         }
         let limit = self.delta_quota_status()?.limit;
         // Maintenance within the operator's grant; restored on every path.
+        // The reclaim reserve exists for this: the reclaim may use it.
         let granted = limit.map(|limit| limit.saturating_add(grant));
         self.set_delta_quota(granted)?;
+        self.set_reclaiming(true);
         let prepared = (|| {
             self.cleanup_delta_orphans()?;
             let folded_runs = self.delta_runs()?;
@@ -615,6 +615,7 @@ impl CheckpointStore {
         })();
         if prepared.is_err() {
             let _ = self.set_delta_quota(limit);
+            self.set_reclaiming(false);
         }
         prepared
     }

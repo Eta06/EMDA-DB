@@ -290,3 +290,306 @@ fn a_compacted_copy_of_a_delta_store_keeps_only_live_records() {
     );
     assert!(new_log < old_log / 2);
 }
+
+// ---- Reclaim reserve -------------------------------------------------
+
+fn status(store: &CheckpointStore) -> DeltaQuotaStatus {
+    store.delta_quota_status().unwrap()
+}
+
+// The invariant at a quiescent point: every store file, the log and the
+// reserve fit the limit.
+fn assert_invariant(store: &CheckpointStore) {
+    let quota = status(store);
+    let on_disk = used(store);
+    assert!(
+        on_disk + quota.reclaim_reserve_bytes <= quota.limit.unwrap(),
+        "used {on_disk} + reserve {} > limit {:?}",
+        quota.reclaim_reserve_bytes,
+        quota.limit
+    );
+}
+
+#[test]
+fn the_reserve_refuses_writes_before_the_quota_is_full_and_reclaim_restores_them() {
+    let root = tempfile::tempdir().unwrap();
+    let path = managed(root.path());
+    let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+    let limit = used(&store) + 400_000;
+    store.set_delta_quota(Some(limit)).unwrap();
+    store.set_delta_reclaim_reserve(true).unwrap();
+    // Churn the same keys, publishing runs, until the reserve refuses.
+    let mut model = std::collections::HashMap::new();
+    let mut round = 0u32;
+    let refusal = 'churn: loop {
+        for i in 0..300u32 {
+            let key = format!("r{i:04}");
+            let value = format!("{round}-{i}").repeat(10);
+            match store.put(key.as_bytes(), value.as_bytes()) {
+                Ok(()) => {
+                    model.insert(key, value);
+                }
+                Err(error) => break 'churn error,
+            }
+        }
+        let _ = store.publish_delta();
+        round += 1;
+    };
+    assert!(is_quota(&refusal), "{refusal}");
+    assert!(refusal.to_string().contains("reclaim reserve"), "{refusal}");
+    let quota = status(&store);
+    let on_disk = used(&store);
+    assert!(
+        on_disk < limit,
+        "refused before the quota was full: {on_disk} < {limit}"
+    );
+    assert_invariant(&store);
+    let usable = on_disk as f64 / limit as f64;
+    eprintln!(
+        "reserve refusal at {on_disk} of {limit} bytes ({:.1}% usable), reserve {}, live bound {} keys / {} bytes",
+        usable * 100.0,
+        quota.reclaim_reserve_bytes,
+        quota.live_keys_bound,
+        quota.live_record_bytes_bound
+    );
+    // A reclaim with no grant fits because the reserve kept its room.
+    let previous = path.with_file_name("store.reclaim");
+    let (store, report) = store
+        .reclaim_delta(&previous, 0)
+        .map_err(|(_, e)| e)
+        .unwrap();
+    assert!(report.new_bytes < on_disk);
+    store.set_delta_quota(Some(limit)).unwrap();
+    store.set_delta_reclaim_reserve(true).unwrap();
+    assert_invariant(&store);
+    // Writable again, and exact after reopen.
+    for i in 0..300u32 {
+        let key = format!("r{i:04}");
+        let value = format!("after-{i}");
+        store.put(key.as_bytes(), value.as_bytes()).unwrap();
+        model.insert(key, value);
+    }
+    assert_invariant(&store);
+    drop(store);
+    let reopened = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+    for (key, value) in &model {
+        assert_eq!(
+            reopened.get(key.as_bytes()).unwrap().unwrap(),
+            value.as_bytes()
+        );
+    }
+}
+
+#[test]
+fn the_reserve_admits_the_exact_bound_and_refuses_one_byte_more() {
+    let root = tempfile::tempdir().unwrap();
+    let path = managed(root.path());
+    let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+    store.set_delta_quota(Some(u64::MAX / 4)).unwrap();
+    store.set_delta_reclaim_reserve(true).unwrap();
+    let (key, value) = (b"edge-key".as_slice(), [9_u8; 100]);
+    let record =
+        (crate::record::HEADER_SIZE + key.len() + value.len() + crate::record::CHECKSUM_SIZE)
+            as u64;
+    // What one more new key's put needs: its record in the log, and in the
+    // reserve its compacted record plus its checkpoint entry.
+    let need = |store: &CheckpointStore| {
+        let quota = status(store);
+        quota.log_bytes
+            + quota.file_bytes
+            + quota.reserved_bytes
+            + quota.reclaim_reserve_bytes
+            + record
+            + record
+            + crate::checkpoint::ENTRY_FIXED_BYTES
+            + key.len() as u64
+    };
+    let exact = need(&store);
+    store.set_delta_quota(Some(exact - 1)).unwrap();
+    let refused = store.put(key, &value).unwrap_err();
+    assert!(is_quota(&refused), "{refused}");
+    store.set_delta_quota(Some(exact)).unwrap();
+    store.put(key, &value).unwrap();
+    assert_invariant(&store);
+    // The same key again while its put is in the overlay: the old put is
+    // released, so only the log grows; the reserve stays the same.
+    let quota = status(&store);
+    let exact = quota.log_bytes
+        + quota.file_bytes
+        + quota.reserved_bytes
+        + quota.reclaim_reserve_bytes
+        + record;
+    store.set_delta_quota(Some(exact - 1)).unwrap();
+    assert!(is_quota(&store.put(key, &value).unwrap_err()));
+    store.set_delta_quota(Some(exact)).unwrap();
+    store.put(key, &value).unwrap();
+    assert_eq!(
+        status(&store).reclaim_reserve_bytes,
+        quota.reclaim_reserve_bytes
+    );
+    // A delete of it releases the put from the reserve.
+    store.set_delta_quota(Some(u64::MAX / 4)).unwrap();
+    store.delete(key).unwrap();
+    assert!(status(&store).reclaim_reserve_bytes < quota.reclaim_reserve_bytes);
+}
+
+#[test]
+fn concurrent_appends_and_maintenance_keep_the_reserve_and_a_reclaim_fits() {
+    let root = tempfile::tempdir().unwrap();
+    let path = managed(root.path());
+    let store = Arc::new(CheckpointStore::open_managed_with_deltas(&path).unwrap());
+    let limit = used(&store) + 12 * 1024 * 1024;
+    store.set_delta_quota(Some(limit)).unwrap();
+    store.set_delta_reclaim_reserve(true).unwrap();
+    let worker = CheckpointStore::start_delta_maintenance_worker(&store).unwrap();
+    let acked: Vec<Vec<(Vec<u8>, Vec<u8>)>> = std::thread::scope(|scope| {
+        let handles: Vec<_> = (0..8)
+            .map(|t| {
+                let store = &store;
+                scope.spawn(move || {
+                    let mut acked = Vec::new();
+                    let mut refusals = 0;
+                    for n in 0..200_000u32 {
+                        let key = format!("t{t}-{:05}", n % 3_000).into_bytes();
+                        let value = format!("{t}:{n}").repeat(4).into_bytes();
+                        match store.put(&key, &value) {
+                            Ok(()) => acked.push((key, value)),
+                            Err(error) => {
+                                assert!(error.kind() == io::ErrorKind::StorageFull, "{error}");
+                                refusals += 1;
+                                if refusals > 50 {
+                                    break;
+                                }
+                            }
+                        }
+                    }
+                    acked
+                })
+            })
+            .collect();
+        handles.into_iter().map(|h| h.join().unwrap()).collect()
+    });
+    let status_worker = worker.stop();
+    assert!(
+        status_worker.merges + status_worker.folds > 0,
+        "{status_worker:?}"
+    );
+    assert_invariant(&store);
+    let mut model = std::collections::HashMap::new();
+    for (key, value) in acked.into_iter().flatten() {
+        model.insert(key, value);
+    }
+    eprintln!(
+        "concurrent reserve: {} keys acknowledged, used {} of {limit}, reserve {}, worker {status_worker:?}",
+        model.len(),
+        used(&store),
+        status(&store).reclaim_reserve_bytes
+    );
+    let store = Arc::into_inner(store).unwrap();
+    let previous = path.with_file_name("store.reclaim");
+    let (store, _) = store
+        .reclaim_delta(&previous, 0)
+        .map_err(|(_, e)| e)
+        .unwrap();
+    for (key, value) in &model {
+        assert_eq!(store.get(key).unwrap().as_deref(), Some(&value[..]));
+    }
+}
+
+// SIGKILL while writes are being refused by the reserve: reopening rebuilds
+// the bound from the base, runs and overlay, the invariant still holds and
+// a reclaim with no grant fits.
+#[test]
+fn sigkill_then_reopen_rebuilds_the_reserve() {
+    use std::io::{BufRead, Write};
+    const CHILD: &str = "EMDA_RESERVE_SIGKILL_CHILD";
+    if let Ok(spec) = std::env::var(CHILD) {
+        let (path, limit) = spec.split_once('|').unwrap();
+        let store = Arc::new(CheckpointStore::open_managed_with_deltas(path).unwrap());
+        store.set_delta_quota(Some(limit.parse().unwrap())).unwrap();
+        store.set_delta_reclaim_reserve(true).unwrap();
+        let _worker = CheckpointStore::start_delta_maintenance_worker(&store).unwrap();
+        let mut out = std::io::stdout();
+        for n in 0..u32::MAX {
+            let key = format!("s{:05}", n % 2_000);
+            let value = format!("{n}").repeat(6);
+            match store.put(key.as_bytes(), value.as_bytes()) {
+                Ok(()) => writeln!(out, "ack {key} {value}").unwrap(),
+                Err(_) => writeln!(out, "refused").unwrap(),
+            }
+            out.flush().unwrap();
+        }
+        unreachable!();
+    }
+    let root = tempfile::tempdir().unwrap();
+    let path = managed(root.path());
+    let limit = {
+        let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+        used(&store) + 600_000
+    };
+    let mut child = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "checkpoint_store::delta_quota::tests::sigkill_then_reopen_rebuilds_the_reserve",
+            "--nocapture",
+            "--test-threads=1",
+        ])
+        .env(CHILD, format!("{}|{limit}", path.display()))
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut model = std::collections::HashMap::new();
+    let mut refusals = 0;
+    let mut lines = std::io::BufReader::new(child.stdout.take().unwrap()).lines();
+    while refusals < 20 {
+        let Some(Ok(line)) = lines.next() else { break };
+        let mut parts = line.split(' ');
+        match parts.next() {
+            Some("ack") => {
+                let (key, value) = (parts.next().unwrap(), parts.next().unwrap());
+                model.insert(key.to_owned(), value.to_owned());
+            }
+            Some("refused") => refusals += 1,
+            _ => {}
+        }
+    }
+    child.kill().unwrap();
+    child.wait().unwrap();
+    for line in lines.map_while(Result::ok) {
+        let mut parts = line.split(' ');
+        if parts.next() == Some("ack") {
+            let (key, value) = (parts.next().unwrap(), parts.next().unwrap());
+            model.insert(key.to_owned(), value.to_owned());
+        }
+    }
+    assert!(refusals >= 20, "the reserve refused writes before the kill");
+    let store =
+        crate::test_support::retry_lock(|| CheckpointStore::open_managed_with_deltas(&path))
+            .unwrap();
+    store.set_delta_quota(Some(limit)).unwrap();
+    store.set_delta_reclaim_reserve(true).unwrap();
+    assert_invariant(&store);
+    assert!(status(&store).reclaim_reserve_bytes > 0);
+    for (key, value) in &model {
+        assert_eq!(
+            store.get(key.as_bytes()).unwrap().unwrap(),
+            value.as_bytes()
+        );
+    }
+    let previous = path.with_file_name("store.reclaim");
+    let (store, _) = store
+        .reclaim_delta(&previous, 0)
+        .map_err(|(_, e)| e)
+        .unwrap();
+    for (key, value) in &model {
+        assert_eq!(
+            store.get(key.as_bytes()).unwrap().unwrap(),
+            value.as_bytes()
+        );
+    }
+    eprintln!(
+        "reserve after SIGKILL: {} acknowledged keys exact, reclaim fit",
+        model.len()
+    );
+}

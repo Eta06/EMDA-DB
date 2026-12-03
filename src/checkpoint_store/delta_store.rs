@@ -19,6 +19,7 @@
 //! rereads the prefix and detects it at publication time. A merge reads its
 //! input runs, verifying each block, and does not reread the log.
 use super::delta_blocks::{self, BlockRun, RunEntry, RunHeader, Written};
+use super::delta_quota::{LiveSize, ReserveUse};
 use super::selection::{self, DeltaChain, DeltaRef};
 use super::{CheckpointStore, State, StateWrite};
 use crate::log::{Log, ValueLocation};
@@ -553,6 +554,25 @@ struct FoldStats {
 
 /// Streams the base with `runs` (oldest first) applied: a run's newest
 /// change wins and a tombstone removes the key.
+pub(super) type BlockRunRef = BlockRun;
+
+/// Visits the live entries of `base` with `runs` applied (an index pass).
+pub(super) fn visit_live(
+    base: &crate::checkpoint_view::CheckpointView,
+    runs: &[&BlockRun],
+    mut emit: impl FnMut(&[u8], ValueLocation) -> io::Result<()>,
+) -> io::Result<u64> {
+    if runs.is_empty() {
+        let mut count = 0;
+        base.visit_entries(None, None, |key, location| {
+            count += 1;
+            emit(key, location).map(|()| std::ops::ControlFlow::Continue(()))
+        })?;
+        return Ok(count);
+    }
+    fold_entries(base, runs, emit).map(|stats| stats.count)
+}
+
 fn fold_entries(
     base: &crate::checkpoint_view::CheckpointView,
     runs: &[&BlockRun],
@@ -727,7 +747,8 @@ impl CheckpointStore {
         let data: u64 = overlay.keys().map(|key| 2 + key.len() as u64 + 16).sum();
         let blocks = data / delta_blocks::TARGET_BLOCK as u64 + 1;
         let bound = delta_blocks::HEADER_BYTES as u64 + 40 + data + blocks * (2 + 1024 + 48);
-        let _quota = self.reserve_delta_quota(bound)?;
+        let fold_part = self.fold_part_of(state)?;
+        let _quota = self.reserve_delta_quota(bound, (ReserveUse::Run, fold_part))?;
         let run = self.stage_run(
             &path,
             header,
@@ -1059,7 +1080,8 @@ impl CheckpointStore {
                 .map(|run| run.file_bytes)
                 .sum();
             self.admit_maintenance(inputs.len(), output)?;
-            let quota = self.reserve_delta_quota(output)?;
+            let fold_part = self.fold_part_of(&state)?;
+            let quota = self.reserve_delta_quota(output, (ReserveUse::Run, fold_part))?;
             let captured: Vec<DeltaRef> = chain.runs[range].to_vec();
             let first = captured.first().expect("selected runs");
             let last = captured.last().expect("selected runs");
@@ -1220,7 +1242,10 @@ impl CheckpointStore {
         >,
     ) -> io::Result<MaintenanceOutcome> {
         // Capture under the writer gate.
-        let (captured, inputs, base_view, base, log_generation, lock, claim, cached_prefix, _quota) = {
+        let (
+            (captured, inputs, base_view, base, log_generation, lock, claim, cached_prefix, _quota),
+            (growth_at_capture, overlay_at_capture),
+        ) = {
             let state = self.write()?;
             if !self.delta_mode {
                 return Err(unsupported("delta runs need open_managed_with_deltas"));
@@ -1237,7 +1262,10 @@ impl CheckpointStore {
             let base_bytes = std::fs::metadata(&selected.checkpoint)?.len();
             let runs_bytes: u64 = chain.runs.iter().map(|run| run.file_bytes).sum();
             self.admit_maintenance(chain.runs.len() + 1, base_bytes.saturating_add(runs_bytes))?;
-            let quota = self.reserve_delta_quota(base_bytes.saturating_add(runs_bytes))?;
+            let quota = self.reserve_delta_quota(
+                base_bytes.saturating_add(runs_bytes),
+                (ReserveUse::Fold, 0),
+            )?;
             let path = self
                 .path
                 .join(format!("base-{boundary:020}-{:x}.emda-base", nonce()));
@@ -1261,15 +1289,23 @@ impl CheckpointStore {
                 .filter(|prefix| prefix.boundary == boundary && prefix.log_id == self.log.id())
                 .map(|prefix| prefix.hasher.clone());
             (
-                chain.runs.clone(),
-                state.view.deltas.as_ref().clone(),
-                state.view.base.for_snapshot(),
-                (selected.checkpoint.clone(), selected.digest),
-                state.log_generation,
-                state.view.base.share_store_lock()?,
-                claim,
-                cached_prefix,
-                quota,
+                (
+                    chain.runs.clone(),
+                    state.view.deltas.as_ref().clone(),
+                    state.view.base.for_snapshot(),
+                    (selected.checkpoint.clone(), selected.digest),
+                    state.log_generation,
+                    state.view.base.share_store_lock()?,
+                    claim,
+                    cached_prefix,
+                    quota,
+                ),
+                // The reclaim reserve's live bound is carried across the
+                // fold: what it writes, the overlay now, growth after now.
+                (
+                    self.live_growth(),
+                    super::delta_quota::overlay_puts(&state.view.overlay),
+                ),
             )
         };
         (barriers.after_capture)()?;
@@ -1287,7 +1323,11 @@ impl CheckpointStore {
                 "folded runs do not match the log prefix",
             ));
         }
-        let stats = fold_entries(&base_view, &refs, |_, _| Ok(()))?;
+        let mut folded_live = LiveSize::default();
+        let stats = fold_entries(&base_view, &refs, |key, location| {
+            folded_live = folded_live.add(LiveSize::put(key.len(), location.length()));
+            Ok(())
+        })?;
         let peak = (base_view.historical_peak() as u64)
             .max(stats.base_live + stats.touched_new)
             .try_into()
@@ -1385,6 +1425,11 @@ impl CheckpointStore {
             tail_operations: state.view.tail_operations,
         };
         self.install_view(&mut state, view)?;
+        self.set_live_bound(
+            folded_live
+                .add(overlay_at_capture)
+                .add(self.live_growth().since(growth_at_capture)),
+        );
         let folded = inputs.len();
         // The manifest is durable; remove a folded run only when unheld. The
         // old base stays on disk for snapshots and orphan cleanup.

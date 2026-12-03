@@ -333,6 +333,19 @@ impl CheckpointStore {
                 return refuse(request, error);
             }
         };
+        let fold_part = match self.fold_part_of(&state) {
+            Ok(part) => part,
+            Err(error) => {
+                let request = pending.pop_front().expect("pending is not empty");
+                return refuse(request, error);
+            }
+        };
+        use super::super::delta_quota::{LiveChange, LiveSize};
+        let mut growth = LiveChange::default();
+        // The put each key last contributed in this group, released when
+        // the key is written again.
+        let mut last_put: std::collections::HashMap<Vec<u8>, LiveSize> =
+            std::collections::HashMap::new();
         let mut admitted: Vec<Admitted> = Vec::new();
         let mut new_keys: HashSet<Vec<u8>> = HashSet::new();
         let (mut end, mut tail_bytes, mut tail_operations, mut key_bytes) = (
@@ -377,19 +390,34 @@ impl CheckpointStore {
                 } else {
                     key_bytes
                 };
-                self.admit_delta_append(next).ok()?;
+                let added = if request.operation == Operation::Put {
+                    LiveSize::put(request.key.len(), request.value.len())
+                } else {
+                    LiveSize::default()
+                };
+                let released = match last_put.get(&request.key) {
+                    Some(previous) => *previous,
+                    None => match state.view.overlay.get(&request.key[..]) {
+                        Some(Some(old)) => LiveSize::put(request.key.len(), old.length()),
+                        _ => LiveSize::default(),
+                    },
+                };
+                let grown = growth.then(LiveChange { added, released });
+                self.admit_delta_append(next, grown, fold_part).ok()?;
                 if let Some(budget) = &budget {
                     budget.check_log(next).ok()?;
                 }
-                Some((next, bytes, operations, keys, new_key))
+                Some((next, bytes, operations, keys, new_key, grown, added))
             })();
             match fits {
-                Some((next, bytes, operations, keys, new_key)) => {
+                Some((next, bytes, operations, keys, new_key, grown, added)) => {
+                    growth = grown;
                     (end, tail_bytes, tail_operations, key_bytes) = (next, bytes, operations, keys);
                     let request = pending.pop_front().expect("front exists");
                     if new_key {
                         new_keys.insert(request.key.clone());
                     }
+                    last_put.insert(request.key.clone(), added);
                     admitted.push(Admitted { request, new_key });
                 }
                 None if admitted.is_empty() => {
@@ -446,7 +474,7 @@ impl CheckpointStore {
         // record is refused; the others are admitted again without it.
         let now = Instant::now();
         let after_budget = || -> io::Result<()> {
-            self.admit_delta_append(end)?;
+            self.admit_delta_append(end, growth, fold_part)?;
             if let Some(budget) = &budget {
                 budget.admit_log(end)?;
             }
@@ -521,6 +549,7 @@ impl CheckpointStore {
         state.generation = generation + admitted.len() as u64;
         append.published = true;
         drop(state);
+        self.record_live_growth(growth);
         for Admitted { request, .. } in admitted {
             request.finish(Ok(()));
         }

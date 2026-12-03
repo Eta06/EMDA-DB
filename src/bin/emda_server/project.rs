@@ -93,6 +93,10 @@ pub struct ProjectConfig {
     /// Experimental, economy data only: allows operator-triggered reclaim
     /// with at most this much temporary extra quota.
     economy_reclaim_max_grant_bytes: Option<u64>,
+    /// Experimental, with reclaim enabled: keeps room in the quota for the
+    /// next reclaim, refusing writes early so a reclaim always fits.
+    #[serde(default)]
+    economy_reclaim_reserve: bool,
     #[serde(default)]
     credentials: Vec<CredentialConfig>,
 }
@@ -549,6 +553,7 @@ struct ProjectStorage {
     economy_data_bytes: Option<u64>,
     economy_group_commit: bool,
     economy_reclaim_max_grant_bytes: Option<u64>,
+    economy_reclaim_reserve: bool,
     store_key: Option<zeroize::Zeroizing<[u8; 32]>>,
     #[cfg(feature = "packed-sql")]
     packed_sql: Option<PackedSql>,
@@ -698,8 +703,12 @@ impl Drop for EconomyData {
             let worker = worker.stop();
             // Experimental diagnostics for this open, on standard error.
             let group = self.store.delta_group_commit_status();
+            let reserve = self
+                .store
+                .delta_quota_status()
+                .map_or(0, |status| status.reclaim_reserve_bytes);
             eprintln!(
-                "ECONOMY_STATS {{\"group_commit\":{},\"group_syncs\":{},\"grouped_records\":{},\"largest_group\":{},\"single_commits\":{},\"refused\":{},\"queue_waits\":{},\"queue_rejections\":{},\"failed_groups\":{},\"capacity_waits\":{},\"capacity_rejections\":{},\"merges\":{},\"folds\":{},\"longest_step_ms\":{},\"longest_fold_ms\":{},\"worker_errors\":{}}}",
+                "ECONOMY_STATS {{\"group_commit\":{},\"group_syncs\":{},\"grouped_records\":{},\"largest_group\":{},\"single_commits\":{},\"refused\":{},\"queue_waits\":{},\"queue_rejections\":{},\"failed_groups\":{},\"capacity_waits\":{},\"capacity_rejections\":{},\"merges\":{},\"folds\":{},\"longest_step_ms\":{},\"longest_fold_ms\":{},\"worker_errors\":{},\"reclaim_reserve_bytes\":{}}}",
                 group.enabled,
                 group.group_syncs,
                 group.grouped_records,
@@ -716,6 +725,7 @@ impl Drop for EconomyData {
                 worker.longest_step.as_millis(),
                 worker.longest_fold.as_millis(),
                 worker.errors,
+                reserve,
             );
         }
     }
@@ -934,7 +944,7 @@ impl ProjectStorage {
         }
         if let Some(quota) = self.economy_data_bytes {
             let path = self.directory.join("data");
-            return open_economy_data(&path, quota, self.economy_group_commit).map(|economy| {
+            return open_economy_data(&path, quota, self.economy_options()).map(|economy| {
                 Arc::new(ProjectStores {
                     kind: StoreKind::Economy(economy),
                     last_statement: Mutex::new(None),
@@ -1126,7 +1136,7 @@ impl ProjectStorage {
         };
         let path = self.directory.join("data");
         let open = |store: CheckpointStore| {
-            start_economy_data(store, quota, self.economy_group_commit).map(|economy| {
+            start_economy_data(store, quota, self.economy_options()).map(|economy| {
                 Lifecycle::Open(Arc::new(ProjectStores {
                     kind: StoreKind::Economy(economy),
                     last_statement: Mutex::new(None),
@@ -1159,7 +1169,7 @@ impl ProjectStorage {
             Err((None, error)) => {
                 // Staging had begun: recovery decides which generation is
                 // current; when it cannot prove it, the project stays closed.
-                match open_economy_data(&path, quota, self.economy_group_commit) {
+                match open_economy_data(&path, quota, self.economy_options()) {
                     Ok(economy) => {
                         // Either generation may now hold the data path.
                         self.refresh_data_identity();
@@ -1179,6 +1189,10 @@ impl ProjectStorage {
                 Err(Uncertain(error))
             }
         }
+    }
+
+    fn economy_options(&self) -> (bool, bool) {
+        (self.economy_group_commit, self.economy_reclaim_reserve)
     }
 
     // After reclaim or its recovery, the data directory may be another
@@ -1325,6 +1339,7 @@ impl Config {
                 || !(1..=1_000_000).contains(&spec.max_live_keys_per_store)
                 || ((spec.economy_group_commit || spec.economy_reclaim_max_grant_bytes.is_some())
                     && spec.economy_data_bytes.is_none())
+                || (spec.economy_reclaim_reserve && spec.economy_reclaim_max_grant_bytes.is_none())
                 || spec.economy_data_bytes.is_some_and(|bytes| {
                     // Economy data has no encryption, shards or packed SQL.
                     bytes < 1024 * 1024 || spec.store_key_file.is_some() || spec.kv_shard.is_some()
@@ -1381,6 +1396,7 @@ impl Config {
                 economy_data_bytes: spec.economy_data_bytes,
                 economy_group_commit: spec.economy_group_commit,
                 economy_reclaim_max_grant_bytes: spec.economy_reclaim_max_grant_bytes,
+                economy_reclaim_reserve: spec.economy_reclaim_reserve,
                 store_key: spec
                     .store_key_file
                     .as_deref()
@@ -2251,7 +2267,7 @@ fn execute_economy_kv(
 
 /// Opens a prepared economy data store (see `prepare-economy-data`) with its
 /// byte quota and maintenance worker. Plain project data is never converted.
-fn open_economy_data(path: &Path, quota: u64, group_commit: bool) -> io::Result<EconomyData> {
+fn open_economy_data(path: &Path, quota: u64, options: (bool, bool)) -> io::Result<EconomyData> {
     // An interrupted reclaim is resolved first; when it cannot prove which
     // generation is current the project stays closed and nothing is removed.
     let recovery = database_engine::recover_delta_reclaim(path)?;
@@ -2270,18 +2286,19 @@ fn open_economy_data(path: &Path, quota: u64, group_commit: bool) -> io::Result<
     start_economy_data(
         CheckpointStore::open_managed_with_deltas(path)?,
         quota,
-        group_commit,
+        options,
     )
 }
 
 fn start_economy_data(
     store: CheckpointStore,
     quota: u64,
-    group_commit: bool,
+    (group_commit, reserve): (bool, bool),
 ) -> io::Result<EconomyData> {
     let store = Arc::new(store);
     store.set_delta_quota(Some(quota))?;
     store.set_delta_group_commit(group_commit)?;
+    store.set_delta_reclaim_reserve(reserve)?;
     let worker = CheckpointStore::start_delta_maintenance_worker(&store)?;
     Ok(EconomyData {
         worker: Some(worker),
@@ -2544,6 +2561,7 @@ mod tests {
             economy_data_bytes: None,
             economy_group_commit: false,
             economy_reclaim_max_grant_bytes: None,
+            economy_reclaim_reserve: false,
             credentials: vec![credential(secret)],
         };
         let config = Config {
@@ -2631,6 +2649,7 @@ mod tests {
             economy_data_bytes: economy.then_some(64 << 20),
             economy_group_commit: false,
             economy_reclaim_max_grant_bytes: grant,
+            economy_reclaim_reserve: false,
             credentials: vec![
                 credential("owner", n + 1, "admin", false),
                 credential("dataset", n + 2, "admin", true),
@@ -2876,6 +2895,7 @@ mod tests {
             economy_data_bytes: Some(quota),
             economy_group_commit: true,
             economy_reclaim_max_grant_bytes: Some(64 << 20),
+            economy_reclaim_reserve: false,
             store_key: None,
             #[cfg(feature = "packed-sql")]
             packed_sql: None,
@@ -3193,6 +3213,7 @@ mod tests {
             economy_data_bytes: None,
             economy_group_commit: false,
             economy_reclaim_max_grant_bytes: None,
+            economy_reclaim_reserve: false,
             store_key: None,
             #[cfg(feature = "packed-sql")]
             packed_sql: None,

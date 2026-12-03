@@ -213,6 +213,40 @@ impl CheckpointStore {
         // Immutable keys are shared between the old and new maps.
         let next_overlay = (Arc::strong_count(&state.view.overlay) > 1)
             .then(|| Arc::new(state.view.overlay.as_ref().clone()));
+        // Experimental reclaim reserve: live growth of this mutation and the
+        // fold part for the current runs.
+        use super::delta_quota::{LiveChange, LiveSize};
+        let growth = match mutation {
+            Mutation::Single(operation, key, value) => LiveChange {
+                added: if operation == Operation::Put {
+                    LiveSize::put(key.len(), value.len())
+                } else {
+                    LiveSize::default()
+                },
+                // A put already in the overlay is replaced or deleted.
+                released: match state.view.overlay.get(key) {
+                    Some(Some(old)) => LiveSize::put(key.len(), old.length()),
+                    _ => LiveSize::default(),
+                },
+            },
+            // Conservative for batches: nothing is released.
+            Mutation::Batch(batch) => LiveChange {
+                added: batch
+                    .operations()
+                    .iter()
+                    .filter_map(|child| {
+                        let (operation, key, value) = child.fields();
+                        (operation == Operation::Put).then(|| LiveSize::put(key.len(), value.len()))
+                    })
+                    .fold(LiveSize::default(), LiveSize::add),
+                released: LiveSize::default(),
+            },
+        };
+        let fold_part = if self.delta_mode {
+            self.fold_part_of(&state)?
+        } else {
+            0
+        };
         let StateWrite { state, _writer } = state;
         // Keep the writer gate but let readers use the published view while
         // we encode the admitted mutation.
@@ -255,7 +289,7 @@ impl CheckpointStore {
         }
         crate::cancellation::check(cancellation)?;
         // Delta mode: the byte quota over the log and every store file.
-        self.admit_delta_append(next_log)?;
+        self.admit_delta_append(next_log, growth, fold_part)?;
         if let Some(budget) = self.disk_budget()? {
             match reservation.take() {
                 Some(reserved) => budget.admit_log_reserved(next_log, reserved)?,
@@ -300,6 +334,8 @@ impl CheckpointStore {
         state.overlay_key_bytes = new_key_bytes;
         state.generation = next_generation;
         pending.published = true;
+        drop(state);
+        self.record_live_growth(growth);
         Ok(())
     }
 

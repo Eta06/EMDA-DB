@@ -858,6 +858,12 @@ impl CheckpointView {
 
     // The caller's snapshot borrows the open store and thus relies on its
     // exclusive lock; leaking a snapshot must not leak an extra lock descriptor.
+    /// Length of the checkpoint file (an fstat); `u64::MAX` if unknown so
+    /// that quota checks fail closed.
+    pub(crate) fn file_bytes(&self) -> u64 {
+        self.index.file.metadata().map_or(u64::MAX, |m| m.len())
+    }
+
     pub(crate) fn for_snapshot(&self) -> Self {
         Self {
             log: Arc::clone(&self.log),

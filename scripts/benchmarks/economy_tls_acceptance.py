@@ -168,7 +168,7 @@ def percentile(samples, q):
 
 def drive(make_client, worker, keys_per_client, action):
     began = time.monotonic()
-    latencies, errors, slow = [], {}, []
+    latencies, errors, slow, failed = [], {}, [], []
     client = make_client()
     session, used = None, 0
     try:
@@ -183,6 +183,7 @@ def drive(make_client, worker, keys_per_client, action):
             except Exception as error:  # recorded, never retried
                 name = type(error).__name__ + ":" + str(getattr(error, "code", ""))
                 errors[name] = errors.get(name, 0) + 1
+                failed.append(i)
                 session.close()
                 session = None
             elapsed = time.perf_counter_ns() - start
@@ -194,10 +195,10 @@ def drive(make_client, worker, keys_per_client, action):
     finally:
         if session is not None:
             session.close()
-    return latencies, errors, slow, time.monotonic() - began
+    return latencies, errors, slow, time.monotonic() - began, failed
 
 
-def phase(make_client, clients, keys_per_client, action, container):
+def phase(make_client, clients, keys_per_client, action, container, failed_out=None):
     sampler = AnonSampler(container)
     begin = time.monotonic()
     with ThreadPoolExecutor(clients) as pool:
@@ -220,7 +221,10 @@ def phase(make_client, clients, keys_per_client, action, container):
                                       round(client_p99[-1], 1)],
         "p999_ms": percentile(latencies, .999),
     }
-    for _, result_errors, _, _ in results:
+    if failed_out is not None:
+        for result in results:
+            failed_out.update(result[4])
+    for _, result_errors, _, _, _ in results:
         for name, count in result_errors.items():
             errors[name] = errors.get(name, 0) + count
     return {
@@ -248,6 +252,8 @@ def main():
     parser.add_argument("--group-commit", action="store_true")
     parser.add_argument("--reclaim-grant", type=int, default=None,
                         help="after churn, reclaim economy data with this grant (bytes)")
+    parser.add_argument("--reclaim-reserve", action="store_true",
+                        help="keep room for the next reclaim in the quota")
     parser.add_argument("--server-env", action="append", default=[],
                         help="KEY=VALUE passed to the server container")
     args = parser.parse_args()
@@ -281,6 +287,7 @@ def main():
                       "economy_group_commit": args.group_commit,
                       **({"economy_reclaim_max_grant_bytes": max(args.reclaim_grant, 1)}
                          if args.reclaim_grant is not None else {}),
+                      **({"economy_reclaim_reserve": True} if args.reclaim_reserve else {}),
                       "credentials": [{"id": "owner", "role": "admin",
                                        "expires_unix_seconds": 4102444800,
                                        "token_sha256": hashlib.sha256(bytes.fromhex(token)).hexdigest()}]}],
@@ -296,8 +303,9 @@ def main():
         return Client(host="127.0.0.1", port=port, server_name="localhost", project="bench",
                       credential="owner", token=token, ca_file=str(root / "cert.pem"), timeout=15)
 
+    failed = set()
     report["grow"] = phase(make_client, clients, keys_per_client,
-                           lambda s, i: s.kv_put(f"{i:010x}", value(i, 0)), container)
+                           lambda s, i: s.kv_put(f"{i:010x}", value(i, 0)), container, failed)
 
     def churn(s, i):
         if deleted(i, 1):
@@ -305,7 +313,8 @@ def main():
         else:
             s.kv_put(f"{i:010x}", value(i, 1))
 
-    report["churn"] = phase(make_client, clients, keys_per_client, churn, container)
+    report["churn"] = phase(make_client, clients, keys_per_client, churn, container, failed)
+    report["refused_keys_before_reclaim"] = len(failed)
     # Not part of the timed phases: SQL is refused for economy data.
     try:
         make_client().sql("SELECT 1")
@@ -353,6 +362,21 @@ def main():
             "usage_after": safe(lambda: make_client().project_usage().get("economy_data")),
             "cgroup_after": cgroup_snapshot(container),
         }
+        # Every key whose write was refused is written again (its final
+        # churn operation); the reclaim must have made room for all.
+        refused = sorted(failed)
+        if refused:
+            failed_again = set()
+            per = max(1, -(-len(refused) // clients))
+            chunks = [refused[k:k + per] for k in range(0, len(refused), per)]
+
+            def rewrite(s, j):
+                churn(s, refused_flat[j])
+
+            refused_flat = [i for chunk in chunks for i in chunk]
+            report["rewrite"] = phase(make_client, 1, len(refused_flat), rewrite, container,
+                                      failed_again)
+            report["rewrite"]["refused_again"] = len(failed_again)
     report["cgroup_before_stop"] = cgroup_snapshot(container)
     report["stop_exit"], report["stats_before_stop"] = stop_server(container)
     for name in ("grow", "churn"):
