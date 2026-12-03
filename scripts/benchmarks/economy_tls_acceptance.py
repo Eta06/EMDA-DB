@@ -157,6 +157,7 @@ def percentile(samples, q):
 
 
 def drive(make_client, worker, keys_per_client, action):
+    began = time.monotonic()
     latencies, errors, slow = [], {}, []
     client = make_client()
     session, used = None, 0
@@ -183,7 +184,7 @@ def drive(make_client, worker, keys_per_client, action):
     finally:
         if session is not None:
             session.close()
-    return latencies, errors, slow
+    return latencies, errors, slow, time.monotonic() - began
 
 
 def phase(make_client, clients, keys_per_client, action, container):
@@ -197,7 +198,19 @@ def phase(make_client, clients, keys_per_client, action, container):
     latencies = [sample for result in results for sample in result[0]]
     slow = sorted((s for result in results for s in result[2]), key=lambda s: -s["ms"])
     errors = {}
-    for _, result_errors, _ in results:
+    # Fairness across clients: each issues the same number of requests, so
+    # a starved client finishes late and has a worse tail.
+    finish = sorted(result[3] for result in results)
+    client_p99 = sorted(percentile(result[0], .99) for result in results)
+    fairness = {
+        "client_seconds_min_med_max": [round(finish[0], 2), round(finish[len(finish) // 2], 2),
+                                       round(finish[-1], 2)],
+        "client_p99_ms_min_med_max": [round(client_p99[0], 1),
+                                      round(client_p99[len(client_p99) // 2], 1),
+                                      round(client_p99[-1], 1)],
+        "p999_ms": percentile(latencies, .999),
+    }
+    for _, result_errors, _, _ in results:
         for name, count in result_errors.items():
             errors[name] = errors.get(name, 0) + count
     return {
@@ -208,6 +221,7 @@ def phase(make_client, clients, keys_per_client, action, container):
         "max_ms": percentile(latencies, 1.0),
         "errors": errors,
         "anon_peak_mib": anon_peak,
+        "fairness": fairness,
         "slow_requests": len(slow),
         "slowest": slow[:10],
     }
