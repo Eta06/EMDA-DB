@@ -4,6 +4,9 @@ use std::fs;
 use std::io;
 use std::path::Path;
 
+/// Decides which source files may exist before a blocking handoff.
+pub(super) type OwnedCheck = fn(&Path) -> io::Result<()>;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum ExchangePoint {
     CopyPublished,
@@ -146,7 +149,7 @@ impl CheckpointStore {
             impl FnMut(ExchangePoint) -> io::Result<()>,
             impl FnOnce(&Path) -> io::Result<()>,
         ),
-        (owned, stage_parent): (fn(&Path) -> io::Result<()>, Option<&Path>),
+        (owned, stage_parent): (OwnedCheck, Option<&Path>),
         tracker: Option<&crate::publication_outcome::HandoffTracker>,
     ) -> io::Result<(Self, [u8; 32])> {
         // The blocking handoff does not carry or account for the budget.
