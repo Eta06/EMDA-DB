@@ -262,7 +262,7 @@ def main():
     (root / "server.json").write_text(json.dumps({
         "bind": "127.0.0.1:0", "data_root": str(root / "projects"),
         "tls_cert": str(root / "cert.pem"), "tls_key": str(root / "key.pem"),
-        "max_connections": clients * 2 + 8, "timeout_ms": 15000,
+        "max_connections": min(128, clients * 2 + 8), "timeout_ms": 15000,
         "projects": [{"id": "bench", "max_in_flight": clients + 4, "data_log_bytes": 8 << 20,
                       "sql_log_bytes": 1 << 20, "max_live_keys_per_store": 16384,
                       "economy_data_bytes": args.quota,

@@ -9,8 +9,9 @@
 //!        economy_reclaim_probe compact <store> <sibling>
 //!        economy_reclaim_probe verify <store|sibling> <keys> [<digest-file>]
 //!
-//! `verify` checks the TLS acceptance harness model after churn: key
-//! `{i:010x}`, deleted when (i * 7 + 1) % 5 == 0, else value(i, 1). With a
+//! `verify` checks the TLS acceptance harness model after churn: store key
+//! `K` + the KV key
+//! `{i:010x}` (the server prefixes KV keys with `K`), deleted when (i * 7 + 1) % 5 == 0, else value(i, 1). With a
 //! digest file it opens the compacted copy by its checkpoint and digest.
 use database_engine::{COMPACTED_CHECKPOINT_FILE, CheckpointStore};
 use std::error::Error;
@@ -234,7 +235,7 @@ fn main() -> R<()> {
             let started = Instant::now();
             let (mut live, mut deleted, mut mismatches) = (0u64, 0u64, 0u64);
             for i in 0..keys {
-                let key = format!("{i:010x}");
+                let key = format!("K{i:010x}");
                 let actual = store.get(key.as_bytes())?;
                 let expected = ((i * 7 + 1) % 5 != 0).then(|| value(i, 1));
                 match (&actual, &expected) {
