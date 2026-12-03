@@ -54,10 +54,16 @@ def partition(ops, clients):
     return parts
 
 
+def diagnostics(make_client):
+    usage = base.safe(lambda: make_client().project_usage().get("economy_data"))
+    return (usage or {}).get("diagnostics") or {}
+
+
 def measured(make_client, clients, ops, container):
     """Runs `ops` (a list of (key index, op)) across clients, per key in order."""
     parts = partition(ops, clients)
     per = max(len(part) for part in parts)
+    diag_before = diagnostics(make_client)
     before = io_counters(container)
 
     def action(session, j):
@@ -69,7 +75,15 @@ def measured(make_client, clients, ops, container):
 
     result = base.phase(make_client, clients, per, action, container)
     after = io_counters(container)
+    diag_after = diagnostics(make_client)
     result["io"] = {key: after[key] - before[key] for key in before}
+    # Index block cache lookups and the maintenance worker's own thread I/O
+    # during the phase; request-path physical reads are roughly
+    # io.rbytes - worker_read_bytes.
+    result["diagnostics"] = {key: diag_after.get(key, 0) - diag_before.get(key, 0)
+                             for key in diag_after if isinstance(diag_after.get(key), int)
+                             and not key.endswith("limit_bytes") and key != "index_cache_bytes"}
+    result["index_cache_bytes"] = diag_after.get("index_cache_bytes")
     result["requests"] = len(ops)
     return result
 
@@ -86,6 +100,8 @@ def main():
     parser.add_argument("--lookup", action="store_true")
     parser.add_argument("--quota", type=int, default=512 << 20)
     parser.add_argument("--seed", type=int, default=7)
+    parser.add_argument("--phases", default="new_keys,wide_first,warm_reads,wide_warmed,"
+                        "hot_first,hot_warmed")
     args = parser.parse_args()
     sys.path.insert(0, str(args.sdk))
     from emda_db import Client
@@ -153,7 +169,13 @@ def main():
 
     rng_ops = {}
     keys = list(range(args.keys))
-    report["new_keys"] = measured(make_client, clients, ops_for(keys, put(0)), container)
+    phases = set(args.phases.split(","))
+
+    def run(name, ops):
+        if name in phases:
+            report[name] = measured(make_client, clients, ops, container)
+
+    run("new_keys", ops_for(keys, put(0)))
     wide_a = rng.sample(keys, args.wide)
     wide_b = rng.sample(keys, args.wide)
     hot = rng.sample(keys, 1000)
@@ -167,12 +189,12 @@ def main():
         rng_ops[(i, 3)] = rng.random() < 0.2
     for i in set(hot_b):
         rng_ops[(i, 4)] = rng.random() < 0.2
-    report["wide_first"] = measured(make_client, clients, ops_for(wide_a, write(1)), container)
-    report["warm_reads"] = measured(make_client, clients, reads_for(wide_b), container)
-    report["wide_warmed"] = measured(make_client, clients, ops_for(wide_b, write(2)), container)
+    run("wide_first", ops_for(wide_a, write(1)))
+    run("warm_reads", reads_for(wide_b))
+    run("wide_warmed", ops_for(wide_b, write(2)))
     # Each hot key is written by one client only (see partition).
-    report["hot_first"] = measured(make_client, clients, ops_for(hot_a, write(3)), container)
-    report["hot_warmed"] = measured(make_client, clients, ops_for(hot_b, write(4)), container)
+    run("hot_first", ops_for(hot_a, write(3)))
+    run("hot_warmed", ops_for(hot_b, write(4)))
     report["write_outcomes"] = dict(base.OUTCOMES)
     report["usage"] = base.safe(lambda: make_client().project_usage().get("economy_data"))
     report["cgroup_before_stop"] = base.cgroup_snapshot(container)
@@ -199,7 +221,8 @@ def main():
     report["stop_exit_after_verify"], _ = base.stop_server(container)
     for name in ("new_keys", "wide_first", "warm_reads", "wide_warmed", "hot_first",
                  "hot_warmed", "verify"):
-        report[name].pop("slowest", None)
+        if name in report:
+            report[name].pop("slowest", None)
     print(json.dumps(report, indent=1))
     refused = report["write_outcomes"]["refused"] + report["write_outcomes"]["unknown"]
     if mismatches or refused:

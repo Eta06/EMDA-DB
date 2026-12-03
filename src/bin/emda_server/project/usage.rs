@@ -40,6 +40,44 @@ pub(super) struct Usage {
 struct EconomyUsage {
     limit_bytes: u64,
     used_bytes: u64,
+    /// Experimental diagnostics while the data is open: the verified index
+    /// block cache and the maintenance worker's thread I/O.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    diagnostics: Option<EconomyDiagnostics>,
+}
+
+#[derive(Serialize)]
+struct EconomyDiagnostics {
+    index_cache_hits: u64,
+    index_cache_misses: u64,
+    index_cache_bytes: usize,
+    index_cache_limit_bytes: usize,
+    worker_read_bytes: u64,
+    worker_write_bytes: u64,
+    worker_merges: u64,
+    worker_folds: u64,
+}
+
+fn economy_diagnostics(storage: &ProjectStorage) -> Option<EconomyDiagnostics> {
+    let state = storage.state.lock();
+    let super::Lifecycle::Open(stores) = &state.lifecycle else {
+        return None;
+    };
+    let super::StoreKind::Economy(economy) = &stores.kind else {
+        return None;
+    };
+    let cache = economy.store.checkpoint_memory_status().ok()?.block_cache;
+    let worker = economy.worker.as_ref().map(|worker| worker.status());
+    Some(EconomyDiagnostics {
+        index_cache_hits: cache.hits,
+        index_cache_misses: cache.misses,
+        index_cache_bytes: cache.cached_bytes,
+        index_cache_limit_bytes: cache.limit_bytes,
+        worker_read_bytes: worker.as_ref().map_or(0, |w| w.read_bytes),
+        worker_write_bytes: worker.as_ref().map_or(0, |w| w.write_bytes),
+        worker_merges: worker.as_ref().map_or(0, |w| w.merges),
+        worker_folds: worker.as_ref().map_or(0, |w| w.folds),
+    })
 }
 
 // Regular files under the data directory, including stage directories.
@@ -112,6 +150,7 @@ impl Identity {
                     Ok::<_, io::Error>(EconomyUsage {
                         limit_bytes,
                         used_bytes: tree_bytes(&storage.directory.join("data"))?,
+                        diagnostics: economy_diagnostics(storage),
                     })
                 })
                 .transpose()?,
