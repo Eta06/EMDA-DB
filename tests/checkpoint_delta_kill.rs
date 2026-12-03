@@ -97,11 +97,16 @@ fn killed_writers_keep_every_acknowledged_write() {
         seed ^= seed << 13;
         seed ^= seed >> 7;
         seed ^= seed << 17;
+        // The random kill point is counted from the child's first
+        // acknowledgement: opening a grown store takes long on slow hosts,
+        // and a child killed while opening makes no progress.
+        let mut output = std::io::BufReader::new(child.stdout.take().unwrap());
+        let mut first = String::new();
+        output.read_line(&mut first).unwrap();
         std::thread::sleep(Duration::from_millis(150 + seed % 900));
         child.kill().unwrap();
         child.wait().unwrap();
-        let output = std::io::BufReader::new(child.stdout.take().unwrap());
-        for line in output.lines() {
+        for line in std::iter::once(Ok(first)).chain(output.lines()) {
             if let Ok(n) = line.unwrap().trim().parse::<u64>() {
                 acknowledged = acknowledged.max(n);
             }
