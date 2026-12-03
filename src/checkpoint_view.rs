@@ -428,7 +428,7 @@ impl PreparedCheckpoint {
     }
 
     pub(crate) fn verify(self) -> io::Result<(CheckpointView, Sha256)> {
-        let covered_log_hash = checkpoint::verify_log_prefix(&self.base.log, &self.verified)?;
+        let covered_log_hash = checkpoint::verify_fixed_log_prefix(&self.base.log, &self.verified)?;
         if self.base.log.len()? != self.log_length {
             return Err(record::invalid_data(
                 "log length changed while opening checkpoint view",

@@ -1379,6 +1379,15 @@ impl Log {
         self.file.read_exact_at(buffer, offset)
     }
 
+    /// See [`crate::log_io::verify_noreuse_enabled`].
+    pub(crate) fn verification_reader(&self) -> io::Result<Option<File>> {
+        if crate::log_io::verify_noreuse_enabled() {
+            self.file.verification_reader()
+        } else {
+            Ok(None)
+        }
+    }
+
     fn checked_append_offset(&self) -> io::Result<u64> {
         self.require_attached_witness()?;
         let offset = self.file.len()?;

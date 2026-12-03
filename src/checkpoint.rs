@@ -991,6 +991,70 @@ pub(crate) fn visit_file(
     Ok((verified, hasher))
 }
 
+/// [`verify_log_prefix`] for a reopen of a fixed prefix: with the opt-in
+/// probe, the bytes are read through a separate no-reuse descriptor of the
+/// same file. Any read error, short read or mismatch fails as before.
+pub(crate) fn verify_fixed_log_prefix(
+    log: &Log,
+    verified: &VerifiedCheckpoint,
+) -> io::Result<Sha256> {
+    let Some(reader) = log.verification_reader()? else {
+        return verify_log_prefix(log, verified);
+    };
+    if verified.prefix > log.len()? {
+        return Err(record::invalid_data("checkpoint prefix exceeds log"));
+    }
+    verify_prefix_through(&reader, verified.prefix, &verified.log_digest)
+}
+
+fn verify_prefix_through(reader: &File, prefix: u64, digest: &[u8; 32]) -> io::Result<Sha256> {
+    let mut hasher = Sha256::new();
+    let mut bytes = vec![0_u8; CHUNK];
+    let mut offset = 0;
+    while offset < prefix {
+        let count = (prefix - offset).min(CHUNK as u64) as usize;
+        std::os::unix::fs::FileExt::read_exact_at(reader, &mut bytes[..count], offset)?;
+        hasher.update(&bytes[..count]);
+        offset += count as u64;
+    }
+    if hasher.clone().finalize().as_slice() != digest {
+        return Err(record::invalid_data("checkpoint does not match log prefix"));
+    }
+    Ok(hasher)
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod noreuse_tests {
+    use super::*;
+    use crate::log_io::LogIo;
+
+    #[test]
+    fn the_noreuse_reader_hashes_the_same_file_and_fails_like_the_log_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("log");
+        let bytes: Vec<u8> = (0..300_000_u32).map(|i| (i * 7) as u8).collect();
+        std::fs::write(&path, &bytes).unwrap();
+        let file = File::options().read(true).write(true).open(&path).unwrap();
+        let reader = file
+            .verification_reader()
+            .unwrap()
+            .expect("Linux has /proc");
+        let digest: [u8; 32] = Sha256::digest(&bytes[..200_001]).into();
+        let hasher = verify_prefix_through(&reader, 200_001, &digest).unwrap();
+        assert_eq!(<[u8; 32]>::from(hasher.finalize()), digest);
+        // A damaged byte through the log's own descriptor is seen.
+        std::os::unix::fs::FileExt::write_all_at(&file, &[bytes[9] ^ 1], 9).unwrap();
+        assert_eq!(
+            verify_prefix_through(&reader, 200_001, &digest)
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::InvalidData
+        );
+        // A prefix past the end is a short read, never a success.
+        assert!(verify_prefix_through(&reader, 400_000, &digest).is_err());
+    }
+}
+
 pub(crate) fn verify_log_prefix(log: &Log, verified: &VerifiedCheckpoint) -> io::Result<Sha256> {
     let hasher = hash_log_prefix(log, verified.prefix)?;
     if hasher.clone().finalize().as_slice() != verified.log_digest {

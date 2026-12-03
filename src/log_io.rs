@@ -410,6 +410,54 @@ pub(crate) trait LogIo: Send + Sync {
     fn shared_file(&self) -> Option<Arc<File>> {
         None
     }
+    // A second open file description of the same inode for a read-only,
+    // one-pass verification scan, advised not to be reused (experimental).
+    // `None` where it is unsupported; callers then read through the log.
+    fn verification_reader(&self) -> io::Result<Option<File>> {
+        Ok(None)
+    }
+}
+
+/// Experimental (`EMDA_PROBE_VERIFY_NOREUSE=1`, Linux): open-time prefix
+/// verification reads through a separate descriptor advised
+/// `POSIX_FADV_NOREUSE`, so its one-pass scan is less likely to displace
+/// pages that requests reuse. Advisory only: nothing guarantees the pages
+/// are not cached. What is hashed and compared does not change.
+pub(crate) fn verify_noreuse_enabled() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| {
+        cfg!(target_os = "linux")
+            && std::env::var("EMDA_PROBE_VERIFY_NOREUSE").is_ok_and(|value| value == "1")
+    })
+}
+
+#[cfg(target_os = "linux")]
+fn noreuse_reader(file: &File) -> io::Result<Option<File>> {
+    use std::os::fd::AsRawFd;
+    // A new open file description (unlike dup), so the advice does not
+    // apply to the log's own descriptor.
+    let reader = match File::open(format!("/proc/self/fd/{}", file.as_raw_fd())) {
+        Ok(reader) => reader,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    let (ours, theirs) = (file.metadata()?, reader.metadata()?);
+    if (ours.dev(), ours.ino()) != (theirs.dev(), theirs.ino()) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "verification reader is not the log file",
+        ));
+    }
+    match rustix::fs::fadvise(&reader, 0, None, rustix::fs::Advice::NoReuse) {
+        Ok(()) => Ok(Some(reader)),
+        Err(rustix::io::Errno::INVAL | rustix::io::Errno::NOSYS) => Ok(None),
+        Err(error) => Err(error.into()),
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn noreuse_reader(_: &File) -> io::Result<Option<File>> {
+    Ok(None)
 }
 
 impl LogIo for File {
@@ -447,6 +495,10 @@ impl LogIo for File {
     fn file_identity(&self) -> io::Result<Option<(u64, u64)>> {
         let metadata = self.metadata()?;
         Ok(Some((metadata.dev(), metadata.ino())))
+    }
+
+    fn verification_reader(&self) -> io::Result<Option<File>> {
+        noreuse_reader(self)
     }
 }
 
@@ -487,6 +539,10 @@ impl LogIo for Arc<File> {
 
     fn shared_file(&self) -> Option<Arc<File>> {
         Some(Arc::clone(self))
+    }
+
+    fn verification_reader(&self) -> io::Result<Option<File>> {
+        noreuse_reader(self.as_ref())
     }
 }
 
