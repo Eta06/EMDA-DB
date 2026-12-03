@@ -1,0 +1,89 @@
+start 2026-12-03T18:39:14+01:00 engine=economy keys=1000000 bench=8e77f62cb5f5b5f9
+phase=prepare engine=economy keys=1000000 seconds=8.96 rss_mib=180.4 peak_mib=182.0
+phase=reclaim engine=economy seconds=6.98 old_bytes=101026182 new_bytes=135000286 live_keys=1000000 disk_read_mib=546.5 disk_write_mib=129.2 rss_mib=12.3 peak_mib=12.5
+exit=0
+cgroup after=reclaim peak_mib=64 low 0 high 0 max 2587 oom 0 oom_kill 0 oom_group_kill 0  io=[254:0 rbytes=573059072 wbytes=135434240 rios=4397 wios=470 dbytes=0 dios=0 ]
+phase=read engine=economy keys=1000000 open_s=0.398 open_disk_read_mib=161.2 rss_before_open_mib=2.7 rss_after_open_mib=11.9 rss_after_reads_mib=12.4 peak_mib=12.4 after_cold_open[p50_us=180.68 p99_us=392.52 max_us=2994.4 disk_read_kib_per_get=3.8 blocks=1039 directory_kib=288 cache_hits=4961 cache_misses=16078 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768] evicted[p50_us=168.21 p99_us=458.13 max_us=2732.3 disk_read_kib_per_get=5.9 blocks=1039 directory_kib=288 cache_hits=9889 cache_misses=31150 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768] warm[p50_us=174.40 p99_us=360.03 max_us=3945.6 disk_read_kib_per_get=3.7 blocks=1039 directory_kib=288 cache_hits=14847 cache_misses=46192 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768]
+exit=0
+cgroup after=read peak_mib=64 low 0 high 0 max 4064 oom 0 oom_kill 0 oom_group_kill 0  io=[254:0 rbytes=1016848384 wbytes=135434240 rios=55829 wios=471 dbytes=0 dios=0 ]
+phase=write-same engine=economy keys=1000000 ops=20000 seconds=16.69 ops_per_s=1198 p50_us=788.17 p99_us=1538.86 max_us=22382.4 rollovers=0 app_mib=1.53 disk_write_mib=80.0 write_amp=52.4 disk_read_mib=0.0 rss_mib=12.5 peak_mib=12.5 blocks=1039 directory_kib=288 cache_hits=183 cache_misses=1856 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768
+exit=0
+cgroup after=write-same peak_mib=64 low 0 high 0 max 4439 oom 0 oom_kill 0 oom_group_kill 0  io=[254:0 rbytes=1112518656 wbytes=219414528 rios=57507 wios=20981 dbytes=0 dios=0 ]
+phase=write-distinct engine=economy keys=1000000 ops=100000 seconds=89.91 ops_per_s=1112 p50_us=853.48 p99_us=1631.37 max_us=199240.4 rollovers=6 app_mib=6.41 disk_write_mib=405.4 write_amp=63.2 disk_read_mib=99.4 rss_mib=16.3 peak_mib=18.2 blocks=1039 directory_kib=288 cache_hits=23352 cache_misses=72650 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768
+exit=0
+cgroup after=write-distinct peak_mib=64 low 0 high 0 max 5299 oom 0 oom_kill 0 oom_group_kill 0  io=[254:0 rbytes=1317998592 wbytes=644812800 rios=59160 wios=123222 dbytes=0 dios=0 ]
+phase=verify engine=economy keys=1000000 open_s=0.773 rss_after_open_mib=16.0 verify_s=442.0 present=981060 deleted=18940 rss_mib=16.1 peak_mib=16.1 result=exact
+exit=0
+cgroup after=verify peak_mib=64 low 0 high 0 max 21132 oom 0 oom_kill 0 oom_group_kill 0  io=[254:0 rbytes=5476675584 wbytes=644820992 rios=1030451 wios=123225 dbytes=0 dios=0 ]
+phase=read engine=economy keys=1000000 open_s=0.854 open_disk_read_mib=103.8 rss_before_open_mib=2.9 rss_after_open_mib=12.9 rss_after_reads_mib=13.2 peak_mib=13.2 after_cold_open[p50_us=328.65 p99_us=743.22 max_us=19708.2 disk_read_kib_per_get=3.5 blocks=1039 directory_kib=288 cache_hits=4442 cache_misses=14661 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768] evicted[p50_us=342.63 p99_us=1546.00 max_us=13088.0 disk_read_kib_per_get=6.5 blocks=1039 directory_kib=288 cache_hits=8854 cache_misses=28313 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768] warm[p50_us=312.13 p99_us=824.45 max_us=15264.3 disk_read_kib_per_get=3.8 blocks=1039 directory_kib=288 cache_hits=13295 cache_misses=41936 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768]
+exit=0
+cgroup after=read peak_mib=64 low 0 high 0 max 22402 oom 0 oom_kill 0 oom_group_kill 0  io=[254:0 rbytes=5868294144 wbytes=644829184 rios=1084057 wios=123228 dbytes=0 dios=0 ]
+149189416	/lab/ab-economy-1000000/store
+done 2026-12-03T18:49:13+01:00
+start 2026-12-03T18:49:13+01:00 engine=economy-inline keys=1000000 bench=8e77f62cb5f5b5f9
+phase=prepare engine=economy-inline keys=1000000 seconds=9.07 rss_mib=180.6 peak_mib=182.1
+phase=reclaim engine=economy-inline seconds=7.07 old_bytes=101026189 new_bytes=199000293 live_keys=1000000 disk_read_mib=848.8 disk_write_mib=189.9 rss_mib=12.3 peak_mib=12.6
+exit=0
+cgroup after=reclaim peak_mib=64 low 0 high 0 max 3940 oom 0 oom_kill 0 oom_group_kill 0  io=[254:0 rbytes=890011648 wbytes=199172096 rios=6833 wios=330 dbytes=0 dios=0 ]
+phase=read engine=economy-inline keys=1000000 open_s=0.683 open_disk_read_mib=283.2 rss_before_open_mib=2.8 rss_after_open_mib=12.1 rss_after_reads_mib=12.5 peak_mib=12.5 after_cold_open[p50_us=170.37 p99_us=387.29 max_us=2607.7 disk_read_kib_per_get=24.1 blocks=2995 directory_kib=448 cache_hits=1729 cache_misses=21266 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768] evicted[p50_us=175.74 p99_us=365.20 max_us=3699.2 disk_read_kib_per_get=25.4 blocks=2995 directory_kib=448 cache_hits=3445 cache_misses=39550 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768] warm[p50_us=167.17 p99_us=365.24 max_us=1970.1 disk_read_kib_per_get=23.8 blocks=2995 directory_kib=448 cache_hits=5170 cache_misses=57825 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768]
+exit=0
+cgroup after=read peak_mib=64 low 0 high 0 max 10584 oom 0 oom_kill 0 oom_group_kill 0  io=[254:0 rbytes=2687885312 wbytes=199172096 rios=52786 wios=331 dbytes=0 dios=0 ]
+phase=write-same engine=economy-inline keys=1000000 ops=20000 seconds=16.96 ops_per_s=1179 p50_us=807.00 p99_us=1539.86 max_us=4892.2 rollovers=0 app_mib=1.53 disk_write_mib=80.0 write_amp=52.4 disk_read_mib=19.0 rss_mib=12.6 peak_mib=12.7 blocks=2995 directory_kib=448 cache_hits=27 cache_misses=3968 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768
+exit=0
+cgroup after=write-same peak_mib=64 low 0 high 0 max 11630 oom 0 oom_kill 0 oom_group_kill 0  io=[254:0 rbytes=2958827520 wbytes=283156480 rios=57920 wios=20843 dbytes=0 dios=0 ]
+phase=write-distinct engine=economy-inline keys=1000000 ops=100000 seconds=115.12 ops_per_s=869 p50_us=1036.74 p99_us=2387.30 max_us=182807.0 rollovers=6 app_mib=6.41 disk_write_mib=405.4 write_amp=63.2 disk_read_mib=2412.0 rss_mib=16.5 peak_mib=18.1 blocks=2995 directory_kib=448 cache_hits=8124 cache_misses=89834 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768
+exit=0
+cgroup after=write-distinct peak_mib=64 low 0 high 0 max 22343 oom 0 oom_kill 0 oom_group_kill 0  io=[254:0 rbytes=5749821440 wbytes=708354048 rios=146989 wios=123020 dbytes=0 dios=0 ]
+phase=verify engine=economy-inline keys=1000000 open_s=1.649 rss_after_open_mib=16.2 verify_s=587.9 present=981060 deleted=18940 rss_mib=16.3 peak_mib=16.3 result=exact
+exit=0
+cgroup after=verify peak_mib=64 low 0 high 0 max 129576 oom 0 oom_kill 0 oom_group_kill 0  io=[254:0 rbytes=33865297920 wbytes=708362240 rios=1225897 wios=123023 dbytes=0 dios=0 ]
+phase=read engine=economy-inline keys=1000000 open_s=1.660 open_disk_read_mib=246.2 rss_before_open_mib=2.7 rss_after_open_mib=12.9 rss_after_reads_mib=13.2 peak_mib=13.2 after_cold_open[p50_us=286.87 p99_us=1490.22 max_us=41883.5 disk_read_kib_per_get=21.3 blocks=2995 directory_kib=448 cache_hits=1552 cache_misses=19507 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768] evicted[p50_us=297.44 p99_us=1220.91 max_us=9097.9 disk_read_kib_per_get=25.4 blocks=2995 directory_kib=448 cache_hits=3091 cache_misses=36032 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768] warm[p50_us=307.35 p99_us=1128.27 max_us=28756.8 disk_read_kib_per_get=24.0 blocks=2995 directory_kib=448 cache_hits=4641 cache_misses=52546 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768]
+exit=0
+cgroup after=read peak_mib=64 low 0 high 0 max 135858 oom 0 oom_kill 0 oom_group_kill 0  io=[254:0 rbytes=35570892800 wbytes=708370432 rios=1280929 wios=123026 dbytes=0 dios=0 ]
+213189437	/lab/ab-economy-inline-1000000/store
+done 2026-12-03T19:02:06+01:00
+start 2026-12-03T19:02:06+01:00 engine=economy-inline keys=1000000 bench=8e77f62cb5f5b5f9
+phase=prepare engine=economy-inline keys=1000000 seconds=9.53 rss_mib=180.4 peak_mib=181.8
+phase=reclaim engine=economy-inline seconds=9.14 old_bytes=101026189 new_bytes=199000293 live_keys=1000000 disk_read_mib=858.1 disk_write_mib=190.2 rss_mib=12.3 peak_mib=12.6
+exit=0
+cgroup after=reclaim peak_mib=64 low 0 high 0 max 4293 oom 0 oom_kill 0 oom_group_kill 0  io=[254:0 rbytes=899776512 wbytes=199434240 rios=6919 wios=571 dbytes=0 dios=0 ]
+phase=read engine=economy-inline keys=1000000 open_s=0.693 open_disk_read_mib=283.0 rss_before_open_mib=2.8 rss_after_open_mib=12.2 rss_after_reads_mib=12.5 peak_mib=12.5 after_cold_open[p50_us=147.55 p99_us=302.50 max_us=1871.6 disk_read_kib_per_get=24.0 blocks=2995 directory_kib=448 cache_hits=1729 cache_misses=21266 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768] evicted[p50_us=164.23 p99_us=366.13 max_us=2541.2 disk_read_kib_per_get=25.5 blocks=2995 directory_kib=448 cache_hits=3445 cache_misses=39550 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768] warm[p50_us=163.29 p99_us=382.71 max_us=2856.1 disk_read_kib_per_get=23.8 blocks=2995 directory_kib=448 cache_hits=5170 cache_misses=57825 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768]
+exit=0
+cgroup after=read peak_mib=64 low 0 high 0 max 10938 oom 0 oom_kill 0 oom_group_kill 0  io=[254:0 rbytes=2698149888 wbytes=199434240 rios=52775 wios=572 dbytes=0 dios=0 ]
+phase=write-same engine=economy-inline keys=1000000 ops=20000 seconds=17.70 ops_per_s=1130 p50_us=847.75 p99_us=1644.17 max_us=5002.3 rollovers=0 app_mib=1.53 disk_write_mib=80.0 write_amp=52.4 disk_read_mib=19.1 rss_mib=12.7 peak_mib=12.8 blocks=2995 directory_kib=448 cache_hits=27 cache_misses=3968 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768
+exit=0
+cgroup after=write-same peak_mib=64 low 0 high 0 max 11990 oom 0 oom_kill 0 oom_group_kill 0  io=[254:0 rbytes=2970284032 wbytes=283443200 rios=57885 wios=21091 dbytes=0 dios=0 ]
+phase=write-distinct engine=economy-inline keys=1000000 ops=100000 seconds=124.81 ops_per_s=801 p50_us=1099.08 p99_us=2998.02 max_us=474786.7 rollovers=6 app_mib=6.41 disk_write_mib=405.4 write_amp=63.2 disk_read_mib=2408.6 rss_mib=16.4 peak_mib=18.0 blocks=2995 directory_kib=448 cache_hits=8124 cache_misses=89834 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768
+exit=0
+cgroup after=write-distinct peak_mib=64 low 0 high 0 max 22692 oom 0 oom_kill 0 oom_group_kill 0  io=[254:0 rbytes=5757988864 wbytes=708583424 rios=146710 wios=123250 dbytes=0 dios=0 ]
+phase=verify engine=economy-inline keys=1000000 open_s=2.532 rss_after_open_mib=16.0 verify_s=581.5 present=981060 deleted=18940 rss_mib=16.0 peak_mib=16.0 result=exact
+exit=0
+cgroup after=verify peak_mib=64 low 0 high 0 max 130001 oom 0 oom_kill 0 oom_group_kill 0  io=[254:0 rbytes=33897185280 wbytes=708591616 rios=1224868 wios=123253 dbytes=0 dios=0 ]
+phase=read engine=economy-inline keys=1000000 open_s=1.556 open_disk_read_mib=246.5 rss_before_open_mib=2.9 rss_after_open_mib=13.0 rss_after_reads_mib=13.3 peak_mib=13.3 after_cold_open[p50_us=281.98 p99_us=932.32 max_us=4683.2 disk_read_kib_per_get=21.4 blocks=2995 directory_kib=448 cache_hits=1552 cache_misses=19507 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768] evicted[p50_us=319.91 p99_us=1434.62 max_us=17730.0 disk_read_kib_per_get=25.4 blocks=2995 directory_kib=448 cache_hits=3091 cache_misses=36032 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768] warm[p50_us=318.89 p99_us=1187.00 max_us=7849.3 disk_read_kib_per_get=23.8 blocks=2995 directory_kib=448 cache_hits=4641 cache_misses=52546 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768]
+exit=0
+cgroup after=read peak_mib=64 low 0 high 0 max 136277 oom 0 oom_kill 0 oom_group_kill 0  io=[254:0 rbytes=35601338368 wbytes=708599808 rios=1279922 wios=123256 dbytes=0 dios=0 ]
+213189437	/lab/ab-economy-inline-1000000/store
+done 2026-12-03T19:15:04+01:00
+start 2026-12-03T19:15:04+01:00 engine=economy keys=1000000 bench=8e77f62cb5f5b5f9
+phase=prepare engine=economy keys=1000000 seconds=10.87 rss_mib=180.5 peak_mib=181.9
+phase=reclaim engine=economy seconds=5.73 old_bytes=101026182 new_bytes=135000286 live_keys=1000000 disk_read_mib=538.5 disk_write_mib=128.8 rss_mib=12.2 peak_mib=12.5
+exit=0
+cgroup after=reclaim peak_mib=64 low 0 high 0 max 2557 oom 0 oom_kill 0 oom_group_kill 0  io=[254:0 rbytes=564674560 wbytes=135049216 rios=4338 wios=271 dbytes=0 dios=0 ]
+phase=read engine=economy keys=1000000 open_s=0.467 open_disk_read_mib=161.2 rss_before_open_mib=2.8 rss_after_open_mib=12.1 rss_after_reads_mib=12.5 peak_mib=12.5 after_cold_open[p50_us=188.59 p99_us=515.36 max_us=14418.6 disk_read_kib_per_get=3.8 blocks=1039 directory_kib=288 cache_hits=4961 cache_misses=16078 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768] evicted[p50_us=171.31 p99_us=506.62 max_us=2524.0 disk_read_kib_per_get=5.9 blocks=1039 directory_kib=288 cache_hits=9889 cache_misses=31150 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768] warm[p50_us=170.28 p99_us=404.55 max_us=3480.8 disk_read_kib_per_get=3.8 blocks=1039 directory_kib=288 cache_hits=14847 cache_misses=46192 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768]
+exit=0
+cgroup after=read peak_mib=64 low 0 high 0 max 4034 oom 0 oom_kill 0 oom_group_kill 0  io=[254:0 rbytes=1008291840 wbytes=135049216 rios=55760 wios=272 dbytes=0 dios=0 ]
+phase=write-same engine=economy keys=1000000 ops=20000 seconds=16.45 ops_per_s=1216 p50_us=787.01 p99_us=1504.47 max_us=4666.5 rollovers=0 app_mib=1.53 disk_write_mib=80.0 write_amp=52.4 disk_read_mib=0.0 rss_mib=12.5 peak_mib=12.7 blocks=1039 directory_kib=288 cache_hits=183 cache_misses=1856 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768
+exit=0
+cgroup after=write-same peak_mib=64 low 0 high 0 max 4408 oom 0 oom_kill 0 oom_group_kill 0  io=[254:0 rbytes=1103876096 wbytes=219000832 rios=57450 wios=20772 dbytes=0 dios=0 ]
+phase=write-distinct engine=economy keys=1000000 ops=100000 seconds=91.71 ops_per_s=1090 p50_us=872.84 p99_us=1621.67 max_us=244979.8 rollovers=6 app_mib=6.41 disk_write_mib=405.4 write_amp=63.2 disk_read_mib=99.4 rss_mib=16.3 peak_mib=17.9 blocks=1039 directory_kib=288 cache_hits=23352 cache_misses=72650 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768
+exit=0
+cgroup after=write-distinct peak_mib=64 low 0 high 0 max 5268 oom 0 oom_kill 0 oom_group_kill 0  io=[254:0 rbytes=1309372416 wbytes=644411392 rios=59103 wios=123016 dbytes=0 dios=0 ]
+phase=verify engine=economy keys=1000000 open_s=0.877 rss_after_open_mib=15.8 verify_s=442.5 present=981060 deleted=18940 rss_mib=15.9 peak_mib=15.9 result=exact
+exit=0
+cgroup after=verify peak_mib=64 low 0 high 0 max 21109 oom 0 oom_kill 0 oom_group_kill 0  io=[254:0 rbytes=5468143616 wbytes=644419584 rios=1030409 wios=123019 dbytes=0 dios=0 ]
+phase=read engine=economy keys=1000000 open_s=0.836 open_disk_read_mib=103.7 rss_before_open_mib=2.8 rss_after_open_mib=12.7 rss_after_reads_mib=13.1 peak_mib=13.1 after_cold_open[p50_us=293.37 p99_us=648.27 max_us=15663.5 disk_read_kib_per_get=3.5 blocks=1039 directory_kib=288 cache_hits=4442 cache_misses=14661 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768] evicted[p50_us=313.93 p99_us=1276.87 max_us=43930.1 disk_read_kib_per_get=6.5 blocks=1039 directory_kib=288 cache_hits=8854 cache_misses=28313 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768] warm[p50_us=321.46 p99_us=915.38 max_us=15834.3 disk_read_kib_per_get=3.8 blocks=1039 directory_kib=288 cache_hits=13295 cache_misses=41936 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768]
+exit=0
+cgroup after=read peak_mib=64 low 0 high 0 max 22378 oom 0 oom_kill 0 oom_group_kill 0  io=[254:0 rbytes=5859700736 wbytes=644427776 rios=1084037 wios=123022 dbytes=0 dios=0 ]
+149189416	/lab/ab-economy-1000000/store
+done 2026-12-03T19:25:04+01:00
+ALLDONE
