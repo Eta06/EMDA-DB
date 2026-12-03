@@ -2634,10 +2634,7 @@ mod tests {
                 project("beta", 20, false, None),
             ],
         };
-        for id in ["beta"] {
-            let project = directory.path().join(id);
-            create_private_directory(&project).unwrap();
-        }
+        create_private_directory(&directory.path().join("beta")).unwrap();
         let hosted = config.open_projects(false).unwrap();
         let projects = &hosted.projects;
         let request = |id: &str, who: &str, secret: u8, operation: Operation| Request {
