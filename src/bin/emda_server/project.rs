@@ -539,7 +539,8 @@ struct RequestCounters {
 
 struct ProjectStorage {
     directory: PathBuf,
-    usage_identity: usage::Identity,
+    // Replaced only when economy reclaim exchanges the data directory.
+    usage_identity: Mutex<usage::Identity>,
     data_log_bytes: u64,
     sql_log_bytes: u64,
     max_live_keys: usize,
@@ -1140,6 +1141,8 @@ impl ProjectStorage {
         match store.reclaim_delta(&self.directory.join("data.reclaim"), grant) {
             Ok((store, report)) => match open(store) {
                 Ok(lifecycle) => {
+                    // The verified new generation now holds the data path.
+                    self.refresh_data_identity();
                     transition.finish(lifecycle);
                     Ok(report)
                 }
@@ -1157,10 +1160,14 @@ impl ProjectStorage {
                 // Staging had begun: recovery decides which generation is
                 // current; when it cannot prove it, the project stays closed.
                 match open_economy_data(&path, quota, self.economy_group_commit) {
-                    Ok(economy) => transition.finish(Lifecycle::Open(Arc::new(ProjectStores {
-                        kind: StoreKind::Economy(economy),
-                        last_statement: Mutex::new(None),
-                    }))),
+                    Ok(economy) => {
+                        // Either generation may now hold the data path.
+                        self.refresh_data_identity();
+                        transition.finish(Lifecycle::Open(Arc::new(ProjectStores {
+                            kind: StoreKind::Economy(economy),
+                            last_statement: Mutex::new(None),
+                        })));
+                    }
                     Err(recovery) => {
                         eprintln!(
                             "economy data reclaim of {} failed and recovery refused: {recovery}",
@@ -1171,6 +1178,18 @@ impl ProjectStorage {
                 }
                 Err(Uncertain(error))
             }
+        }
+    }
+
+    // After reclaim or its recovery, the data directory may be another
+    // inode; usage measurement verifies directory identities.
+    fn refresh_data_identity(&self) {
+        match usage::Identity::capture(&self.directory) {
+            Ok(identity) => *self.usage_identity.lock() = identity,
+            Err(error) => eprintln!(
+                "economy reclaim could not refresh the usage identity of {}: {error}",
+                self.directory.display()
+            ),
         }
     }
 
@@ -1352,7 +1371,7 @@ impl Config {
                 .map(|_| crate::kv_freeze::Gate::load(&directory))
                 .transpose()?;
             let mut storage = ProjectStorage {
-                usage_identity: usage::Identity::capture(&directory)?,
+                usage_identity: Mutex::new(usage::Identity::capture(&directory)?),
                 directory,
                 data_log_bytes: spec.data_log_bytes,
                 sql_log_bytes: spec.sql_log_bytes,
@@ -1900,7 +1919,7 @@ impl Project {
         }
         self.counters.admitted.fetch_add(1, Ordering::Relaxed);
         if is_usage {
-            let usage = self.storage.usage_identity.measure(
+            let usage = self.storage.usage_identity.lock().measure(
                 &self.storage,
                 self.single_project,
                 self.request_cpu.as_ref(),
@@ -2736,6 +2755,17 @@ mod tests {
             "{report}"
         );
         assert_eq!(report["live_keys"], json!(200));
+        // Usage still measures the exchanged data directory.
+        let usage = eco
+            .execute(
+                request("eco", "owner", 1, Operation::ProjectUsage),
+                deadline(),
+            )
+            .unwrap();
+        assert_eq!(
+            usage["economy_data"]["used_bytes"], report["new_bytes"],
+            "{usage}"
+        );
         for i in 0..200 {
             assert_eq!(
                 eco.execute(
@@ -2837,7 +2867,7 @@ mod tests {
     fn economy_storage(project: &Path, quota: u64) -> ProjectStorage {
         ProjectStorage {
             directory: project.to_path_buf(),
-            usage_identity: usage::Identity::capture(project).unwrap(),
+            usage_identity: Mutex::new(usage::Identity::capture(project).unwrap()),
             data_log_bytes: 4096,
             sql_log_bytes: 4096,
             max_live_keys: 32,
@@ -3154,7 +3184,7 @@ mod tests {
         }
         let mut storage = ProjectStorage {
             directory: project.clone(),
-            usage_identity: usage::Identity::capture(&project).unwrap(),
+            usage_identity: Mutex::new(usage::Identity::capture(&project).unwrap()),
             data_log_bytes: 4096,
             sql_log_bytes: 4096,
             max_live_keys: 32,

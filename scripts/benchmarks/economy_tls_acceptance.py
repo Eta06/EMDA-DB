@@ -153,6 +153,14 @@ def deleted(i, round_):
     return (i * 7 + round_) % 5 == 0
 
 
+def safe(call):
+    """Records a failure instead of aborting the run (and leaking containers)."""
+    try:
+        return call()
+    except Exception as error:  # recorded, never retried
+        return {"error": type(error).__name__ + ":" + str(getattr(error, "code", ""))}
+
+
 def percentile(samples, q):
     ordered = sorted(samples)
     return ordered[min(len(ordered) - 1, round(q * (len(ordered) - 1)))] / 1e6 if ordered else None
@@ -342,7 +350,7 @@ def main():
             "result": result,
             "disk_peak_bytes": peak["bytes"],
             "entries_seen": sorted(peak["entries"]),
-            "usage_after": make_client().project_usage().get("economy_data"),
+            "usage_after": safe(lambda: make_client().project_usage().get("economy_data")),
             "cgroup_after": cgroup_snapshot(container),
         }
     report["cgroup_before_stop"] = cgroup_snapshot(container)
