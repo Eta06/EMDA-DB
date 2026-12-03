@@ -617,3 +617,165 @@ fn a_refused_run_keeps_the_cached_prefix_hash() {
     store.set_delta_quota(None).unwrap();
     store.publish_delta().unwrap();
 }
+
+// ---- Reserve candidates: the bound never falls below the live data ----
+
+// Exact live data by a full scan (test oracle only).
+fn exact_live(store: &CheckpointStore) -> LiveSize {
+    let mut live = LiveSize::default();
+    let mut after: Option<Vec<u8>> = None;
+    loop {
+        let page = store.scan(after.as_deref(), None, 1024).unwrap();
+        let Some(last) = page.last() else { break };
+        for (key, value) in &page {
+            live = live.add(LiveSize::put(key.len(), value.len()));
+        }
+        after = Some(last.0.clone());
+    }
+    live
+}
+
+fn assert_bound_covers(store: &CheckpointStore, context: &str) {
+    let quota = status(store);
+    let exact = exact_live(store);
+    assert!(
+        quota.live_keys_bound >= exact.keys
+            && quota.live_key_bytes_bound >= exact.key_bytes
+            && quota.live_record_bytes_bound >= exact.record_bytes,
+        "{context}: bound {}/{}/{} below exact {exact:?}",
+        quota.live_keys_bound,
+        quota.live_key_bytes_bound,
+        quota.live_record_bytes_bound
+    );
+}
+
+// A deterministic mix of puts, overwrites, deletes (also of absent keys),
+// runs and folds, checked after every step for each candidate.
+#[test]
+fn every_candidate_bound_covers_live_data_through_writes_runs_and_folds() {
+    for (fold_bound, lookup) in [(false, false), (true, false), (false, true), (true, true)] {
+        let root = tempfile::tempdir().unwrap();
+        let path = managed(root.path());
+        let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+        store.set_delta_quota(Some(u64::MAX / 4)).unwrap();
+        store.set_delta_reclaim_reserve(true).unwrap();
+        store
+            .set_delta_reclaim_reserve_options(fold_bound, lookup)
+            .unwrap();
+        let mut seed = 0x9e37_79b9_u64;
+        let mut next = || {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            seed
+        };
+        for step in 0..1_200u32 {
+            let key = format!("m{:03}", next() % 400).into_bytes();
+            match next() % 10 {
+                0..=5 => {
+                    let value = vec![b'v'; (next() % 300) as usize];
+                    store.put(&key, &value).unwrap();
+                }
+                6..=7 => store.delete(&key).unwrap(),
+                8 => {
+                    let ops: Vec<_> = (0..4)
+                        .map(|n| format!("b{:03}", (next() + n) % 400).into_bytes())
+                        .collect();
+                    let batch: Vec<_> = ops
+                        .iter()
+                        .map(|key| crate::BatchOperation::Put {
+                            key,
+                            value: b"batch",
+                        })
+                        .collect();
+                    store.write_batch(&batch).unwrap();
+                }
+                _ => {
+                    let _ = store.publish_delta();
+                }
+            }
+            if step % 400 == 250 && store.delta_runs().unwrap() > 0 {
+                // A fold's output never exceeds the bound it was given.
+                let quota = store.delta_quota_status().unwrap();
+                let bound_before = store.fold_part_of(&store.read().unwrap()).unwrap();
+                store.fold_deltas_into_base().unwrap();
+                let state = store.read().unwrap();
+                assert!(
+                    state.view.base.file_bytes() <= bound_before,
+                    "fold output {} above its bound {bound_before} ({quota:?})",
+                    state.view.base.file_bytes()
+                );
+            }
+            if step % 50 == 0 {
+                assert_bound_covers(&store, &format!("{fold_bound}/{lookup} step {step}"));
+            }
+        }
+        assert_bound_covers(&store, &format!("{fold_bound}/{lookup} end"));
+        let quota = status(&store);
+        eprintln!(
+            "candidate fold_bound={fold_bound} lookup={lookup}: bound {} keys / {} record bytes, exact {:?}, reserve {}",
+            quota.live_keys_bound,
+            quota.live_record_bytes_bound,
+            exact_live(&store),
+            quota.reclaim_reserve_bytes
+        );
+        drop(store);
+        // Reopen rebuilds the bound; it still covers the data.
+        let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+        store.set_delta_reclaim_reserve(true).unwrap();
+        assert_bound_covers(&store, "after reopen");
+    }
+}
+
+// Group commit with the lookup candidate: one key written in queue order
+// inside groups, with tombstones, by many writers; the bound still covers
+// the live data and a reclaim with no grant fits a reserve-limited quota.
+#[test]
+fn grouped_writes_of_one_key_with_tombstones_keep_the_bound() {
+    let root = tempfile::tempdir().unwrap();
+    let path = managed(root.path());
+    let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+    store.set_delta_group_commit(true).unwrap();
+    store.set_delta_quota(Some(u64::MAX / 4)).unwrap();
+    store.set_delta_reclaim_reserve(true).unwrap();
+    store.set_delta_reclaim_reserve_options(true, true).unwrap();
+    let deadline = || std::time::Instant::now() + std::time::Duration::from_secs(30);
+    std::thread::scope(|scope| {
+        for t in 0..12u32 {
+            let store = &store;
+            scope.spawn(move || {
+                for n in 0..300u32 {
+                    let key = format!("hot{}", n % 5).into_bytes();
+                    let outcome = if (n + t) % 4 == 0 {
+                        store.write_point_detailed_until(
+                            crate::BatchOperation::Delete { key: &key },
+                            deadline(),
+                        )
+                    } else {
+                        let value = vec![t as u8; 10 + (n % 50) as usize];
+                        store.write_point_detailed_until(
+                            crate::BatchOperation::Put {
+                                key: &key,
+                                value: &value,
+                            },
+                            deadline(),
+                        )
+                    };
+                    outcome.unwrap();
+                }
+            });
+        }
+    });
+    assert!(store.delta_group_commit_status().largest_group > 1);
+    assert_bound_covers(&store, "grouped hot keys");
+    let quota = status(&store);
+    // Five hot keys: the bound stays near them, not near 3,600 writes.
+    assert!(quota.live_keys_bound <= 5 + 100 + 1, "{quota:?}");
+    let limit = used(&store) + quota.reclaim_reserve_bytes;
+    store.set_delta_quota(Some(limit)).unwrap();
+    let previous = path.with_file_name("store.reclaim");
+    store
+        .reclaim_delta(&previous, 0)
+        .map_err(|(_, e)| e)
+        .unwrap();
+}

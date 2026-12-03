@@ -1252,7 +1252,7 @@ impl CheckpointStore {
         // Capture under the writer gate.
         let (
             (captured, inputs, base_view, base, log_generation, lock, claim, cached_prefix, _quota),
-            (growth_at_capture, overlay_at_capture),
+            (growth_at_capture, overlay_at_capture, output_bound),
         ) = {
             let state = self.write()?;
             if !self.delta_mode {
@@ -1270,10 +1270,9 @@ impl CheckpointStore {
             let base_bytes = std::fs::metadata(&selected.checkpoint)?.len();
             let runs_bytes: u64 = chain.runs.iter().map(|run| run.file_bytes).sum();
             self.admit_maintenance(chain.runs.len() + 1, base_bytes.saturating_add(runs_bytes))?;
-            let quota = self.reserve_delta_quota(
-                base_bytes.saturating_add(runs_bytes),
-                (ReserveUse::Fold, 0),
-            )?;
+            // The same proven bound limits the writer below.
+            let output_bound = self.fold_output_bound(base_bytes.saturating_add(runs_bytes));
+            let quota = self.reserve_delta_quota(output_bound, (ReserveUse::Fold, 0))?;
             let path = self
                 .path
                 .join(format!("base-{boundary:020}-{:x}.emda-base", nonce()));
@@ -1313,6 +1312,9 @@ impl CheckpointStore {
                 (
                     self.live_growth(),
                     super::delta_quota::overlay_puts(&state.view.overlay),
+                    // Only the experimental bound limits the writer; the
+                    // ordinary reservation keeps the view limits.
+                    (output_bound < base_bytes.saturating_add(runs_bytes)).then_some(output_bound),
                 ),
             )
         };
@@ -1348,7 +1350,13 @@ impl CheckpointStore {
             |emit| fold_entries(&base_view, &refs, |key, location| emit(key, location)).map(drop),
             crate::directory::sync_existing,
             crate::checkpoint::StreamingOptions {
-                limits: Some(self.checkpoint_view_limits),
+                limits: Some(crate::checkpoint_view::CheckpointViewLimits {
+                    max_file_bytes: output_bound
+                        .map_or(self.checkpoint_view_limits.max_file_bytes, |bound| {
+                            self.checkpoint_view_limits.max_file_bytes.min(bound)
+                        }),
+                    ..self.checkpoint_view_limits
+                }),
                 tracker: None,
                 verified_log: crate::checkpoint::VerifiedLog::prefix_from_replay(boundary, hasher),
                 pending_tail: None,

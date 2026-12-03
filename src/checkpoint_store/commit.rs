@@ -223,10 +223,18 @@ impl CheckpointStore {
                 } else {
                     LiveSize::default()
                 },
-                // A put already in the overlay is replaced or deleted.
-                released: match state.view.overlay.get(key) {
-                    Some(Some(old)) => LiveSize::put(key.len(), old.length()),
-                    _ => LiveSize::default(),
+                // The replaced or deleted version: one still in the overlay,
+                // or (experimental lookup) the newest in the base or runs.
+                released: if self.reserve_lookup() {
+                    match state.view.location(key) {
+                        Ok(Some(old)) => LiveSize::put(key.len(), old.length()),
+                        _ => LiveSize::default(),
+                    }
+                } else {
+                    match state.view.overlay.get(key) {
+                        Some(Some(old)) => LiveSize::put(key.len(), old.length()),
+                        _ => LiveSize::default(),
+                    }
                 },
             },
             // Conservative for batches: nothing is released.

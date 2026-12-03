@@ -112,6 +112,9 @@ pub(crate) struct QuotaState {
     pub(crate) growth: LiveSize,
     // A reclaim in progress may consume the reserve.
     reclaiming: bool,
+    // Experimental candidates (see `set_delta_reclaim_reserve_options`).
+    fold_bound: bool,
+    lookup: bool,
 }
 
 impl QuotaState {
@@ -157,6 +160,7 @@ pub struct DeltaQuotaStatus {
     pub reclaim_reserve_bytes: u64,
     /// The live-data upper bound behind the reserve: keys and record bytes.
     pub live_keys_bound: u64,
+    pub live_key_bytes_bound: u64,
     pub live_record_bytes_bound: u64,
 }
 
@@ -217,12 +221,14 @@ impl CheckpointStore {
     #[doc(hidden)]
     pub fn delta_quota_status(&self) -> io::Result<DeltaQuotaStatus> {
         let log_bytes = self.log.len()?;
+        // Taken before the quota lock: it reads the state and the quota
+        // itself. Writers lock state then quota, never the reverse.
+        let fold_part = self.fold_reserve_part()?;
         let quota = self
             .delta_capacity
             .quota
             .lock()
             .map_err(|_| io::Error::other("delta quota poisoned"))?;
-        let fold_part = self.fold_reserve_part()?;
         Ok(DeltaQuotaStatus {
             limit: quota.limit,
             log_bytes,
@@ -230,6 +236,7 @@ impl CheckpointStore {
             reserved_bytes: quota.reserved,
             reclaim_reserve_bytes: quota.reserve_bytes(LiveChange::default(), fold_part),
             live_keys_bound: quota.bound.keys,
+            live_key_bytes_bound: quota.bound.key_bytes,
             live_record_bytes_bound: quota.bound.record_bytes,
         })
     }
@@ -338,7 +345,52 @@ impl CheckpointStore {
             return Ok(0);
         };
         let runs: u64 = chain.runs.iter().map(|run| run.file_bytes).sum();
-        Ok(state.view.base.file_bytes().saturating_add(runs))
+        Ok(self.fold_output_bound(state.view.base.file_bytes().saturating_add(runs)))
+    }
+
+    /// The bound a fold reserves and its writer may not exceed: the base and
+    /// run files it replaces, or (experimental `fold_bound`, with the reserve
+    /// on) the exact checkpoint length for the live bound's keys and key
+    /// bytes when that is smaller. A fold writes one entry per live key of
+    /// the base and folded runs, and the live bound counts each of them.
+    pub(super) fn fold_output_bound(&self, base_and_runs: u64) -> u64 {
+        let Ok(quota) = self.delta_capacity.quota.lock() else {
+            return base_and_runs;
+        };
+        if !(quota.reserve && quota.fold_bound) {
+            return base_and_runs;
+        }
+        crate::checkpoint::file_bytes(quota.bound.keys, quota.bound.key_bytes)
+            .map_or(base_and_runs, |bound| bound.min(base_and_runs))
+    }
+
+    /// Whether puts release the previous version found by an index lookup
+    /// (experimental `lookup`), not only one still in the overlay.
+    pub(super) fn reserve_lookup(&self) -> bool {
+        self.delta_capacity
+            .quota
+            .lock()
+            .is_ok_and(|quota| quota.reserve && quota.lookup)
+    }
+
+    /// Experimental candidates for the reclaim reserve, for A/B runs:
+    /// `fold_bound` bounds a fold's reservation and output by the live
+    /// bound; `lookup` releases a replaced or deleted version found in the
+    /// base or runs (one index lookup per write, possibly a block read).
+    #[doc(hidden)]
+    pub fn set_delta_reclaim_reserve_options(
+        &self,
+        fold_bound: bool,
+        lookup: bool,
+    ) -> io::Result<()> {
+        let mut quota = self
+            .delta_capacity
+            .quota
+            .lock()
+            .map_err(|_| io::Error::other("delta quota poisoned"))?;
+        quota.fold_bound = fold_bound;
+        quota.lookup = lookup;
+        Ok(())
     }
 
     fn fold_reserve_part(&self) -> io::Result<u64> {

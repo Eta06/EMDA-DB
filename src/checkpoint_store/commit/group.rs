@@ -342,6 +342,7 @@ impl CheckpointStore {
         };
         use super::super::delta_quota::{LiveChange, LiveSize};
         let mut growth = LiveChange::default();
+        let lookup = self.reserve_lookup();
         // The put each key last contributed in this group, released when
         // the key is written again.
         let mut last_put: std::collections::HashMap<Vec<u8>, LiveSize> =
@@ -396,7 +397,12 @@ impl CheckpointStore {
                     LiveSize::default()
                 };
                 let released = match last_put.get(&request.key) {
+                    // Written earlier in this group: that version is replaced.
                     Some(previous) => *previous,
+                    None if lookup => match state.view.location(&request.key) {
+                        Ok(Some(old)) => LiveSize::put(request.key.len(), old.length()),
+                        _ => LiveSize::default(),
+                    },
                     None => match state.view.overlay.get(&request.key[..]) {
                         Some(Some(old)) => LiveSize::put(request.key.len(), old.length()),
                         _ => LiveSize::default(),

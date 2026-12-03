@@ -2299,6 +2299,14 @@ fn start_economy_data(
     store.set_delta_quota(Some(quota))?;
     store.set_delta_group_commit(group_commit)?;
     store.set_delta_reclaim_reserve(reserve)?;
+    if reserve {
+        // Diagnostic A/B candidates for the reserve, off unless set.
+        let probe = |name: &str| std::env::var_os(name).is_some_and(|value| value == "1");
+        store.set_delta_reclaim_reserve_options(
+            probe("EMDA_PROBE_RESERVE_FOLD_BOUND"),
+            probe("EMDA_PROBE_RESERVE_LOOKUP"),
+        )?;
+    }
     let worker = CheckpointStore::start_delta_maintenance_worker(&store)?;
     Ok(EconomyData {
         worker: Some(worker),
