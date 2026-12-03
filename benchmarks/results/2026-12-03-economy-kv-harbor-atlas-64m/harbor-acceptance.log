@@ -1,0 +1,362 @@
+date=2026-12-03T15:35:06+01:00 server=0aae688cd5e08013 root=/var/tmp/emda-economy-harbor.66NyHU
+{
+ "label": "economy KV Harbor acceptance",
+ "project_id": "atlas-62f1b743",
+ "unit": "emda-server-economy@atlas-62f1b743.service",
+ "clients": 16,
+ "keys": 300000,
+ "quota": 268435456,
+ "volume_bytes": 536870912,
+ "grant": 0,
+ "binary_sha256": "0aae688cd5e08013a2e343ab65e4314295ee34688a13405d81ac2735295f15a5",
+ "grow": {
+  "seconds": 421.77,
+  "ops_per_s": 711,
+  "p50_ms": 20.303899,
+  "p99_ms": 65.817202,
+  "max_ms": 270.995477,
+  "errors": {},
+  "anon_peak_mib": 7.1,
+  "fairness": {
+   "client_seconds_min_med_max": [
+    419.43,
+    420.96,
+    421.75
+   ],
+   "client_p99_ms_min_med_max": [
+    65.2,
+    65.9,
+    66.5
+   ],
+   "p999_ms": 75.198107
+  },
+  "slow_requests": 12815,
+  "slowest": [
+   {
+    "end_unix_ms": 1796308507741,
+    "ms": 271.0
+   },
+   {
+    "end_unix_ms": 1796308507702,
+    "ms": 239.1
+   },
+   {
+    "end_unix_ms": 1796308507701,
+    "ms": 238.7
+   },
+   {
+    "end_unix_ms": 1796308507699,
+    "ms": 236.2
+   },
+   {
+    "end_unix_ms": 1796308507700,
+    "ms": 236.0
+   },
+   {
+    "end_unix_ms": 1796308507700,
+    "ms": 234.9
+   },
+   {
+    "end_unix_ms": 1796308507696,
+    "ms": 232.7
+   },
+   {
+    "end_unix_ms": 1796308507697,
+    "ms": 232.1
+   },
+   {
+    "end_unix_ms": 1796308507695,
+    "ms": 231.2
+   },
+   {
+    "end_unix_ms": 1796308507702,
+    "ms": 230.9
+   }
+  ]
+ },
+ "churn": {
+  "seconds": 413.79,
+  "ops_per_s": 725,
+  "p50_ms": 19.899551,
+  "p99_ms": 65.645459,
+  "max_ms": 105.757768,
+  "errors": {},
+  "anon_peak_mib": 7.1,
+  "fairness": {
+   "client_seconds_min_med_max": [
+    411.36,
+    413.23,
+    413.78
+   ],
+   "client_p99_ms_min_med_max": [
+    65.3,
+    65.6,
+    66.1
+   ],
+   "p999_ms": 73.912084
+  },
+  "slow_requests": 13171,
+  "slowest": [
+   {
+    "end_unix_ms": 1796308945495,
+    "ms": 105.8
+   },
+   {
+    "end_unix_ms": 1796309306258,
+    "ms": 100.2
+   },
+   {
+    "end_unix_ms": 1796309144952,
+    "ms": 94.4
+   },
+   {
+    "end_unix_ms": 1796309321490,
+    "ms": 93.4
+   },
+   {
+    "end_unix_ms": 1796309282226,
+    "ms": 93.1
+   },
+   {
+    "end_unix_ms": 1796309329622,
+    "ms": 92.1
+   },
+   {
+    "end_unix_ms": 1796308989863,
+    "ms": 92.1
+   },
+   {
+    "end_unix_ms": 1796309280420,
+    "ms": 90.3
+   },
+   {
+    "end_unix_ms": 1796309102887,
+    "ms": 89.4
+   },
+   {
+    "end_unix_ms": 1796309166059,
+    "ms": 87.9
+   }
+  ]
+ },
+ "refused_keys_before_reclaim": 0,
+ "sql_refused": "ServerError:invalid_operation",
+ "usage_before_reclaim": {
+  "diagnostics": {
+   "index_cache_bytes": 0,
+   "index_cache_hits": 0,
+   "index_cache_limit_bytes": 8388608,
+   "index_cache_misses": 0,
+   "worker_folds": 0,
+   "worker_merges": 16,
+   "worker_read_bytes": 0,
+   "worker_write_bytes": 34914304
+  },
+  "limit_bytes": 268435456,
+  "used_bytes": 71120055
+ },
+ "reclaim": {
+  "seconds": 3.87,
+  "result": {
+   "folded_runs": 4,
+   "live_keys": 240000,
+   "new_bound_bytes": 30065664,
+   "new_bytes": 30000319,
+   "old_bytes": 60779499
+  },
+  "disk_peak_bytes": 90780205,
+  "entries_seen": [
+   "data",
+   "data.emda-reclaim",
+   "data.emda-reclaim-tmp",
+   "data.reclaim",
+   "data.reclaim-stage"
+  ],
+  "usage_after": {
+   "diagnostics": {
+    "index_cache_bytes": 6960000,
+    "index_cache_hits": 0,
+    "index_cache_limit_bytes": 8388608,
+    "index_cache_misses": 213,
+    "worker_folds": 0,
+    "worker_merges": 0,
+    "worker_read_bytes": 0,
+    "worker_write_bytes": 0
+   },
+   "limit_bytes": 268435456,
+   "used_bytes": 30000319
+  },
+  "cgroup_after": {
+   "max_bytes": "67108864",
+   "swap_max": "0",
+   "peak_mib": 61.0625,
+   "anon_mib": 13.46875,
+   "file_mib": 28.64453125,
+   "oom": 0,
+   "oom_kill": 0,
+   "max_events": 0,
+   "high_bytes": "62914560"
+  }
+ },
+ "cgroup_before_stop": {
+  "max_bytes": "67108864",
+  "swap_max": "0",
+  "peak_mib": 61.0625,
+  "anon_mib": 13.46875,
+  "file_mib": 28.64453125,
+  "oom": 0,
+  "oom_kill": 0,
+  "max_events": 0,
+  "high_bytes": "62914560"
+ },
+ "restart": {
+  "pid_before_stop": 2198514,
+  "stop_exit_status": 0,
+  "wake_seconds": 0.22,
+  "wake_attempts": 2,
+  "stale_route_invalidated": true,
+  "pid_after_wake": 3032652,
+  "wake_status": {
+   "data_log_bytes": 8388608,
+   "in_flight": 0,
+   "luks2_volume_required": false,
+   "max_in_flight": 20,
+   "max_volume_bytes": 536870912,
+   "request_rate": null,
+   "requests": {
+    "admitted": 0,
+    "busy": 0,
+    "rate_limited": 0
+   },
+   "sql_log_bytes": 1048576,
+   "storage": "open",
+   "wake_weight": 1
+  }
+ },
+ "verify": {
+  "seconds": 363.95,
+  "ops_per_s": 824,
+  "p50_ms": 17.645549,
+  "p99_ms": 61.932991,
+  "max_ms": 94.784049,
+  "errors": {},
+  "anon_peak_mib": 8.4,
+  "fairness": {
+   "client_seconds_min_med_max": [
+    359.97,
+    362.52,
+    363.94
+   ],
+   "client_p99_ms_min_med_max": [
+    61.3,
+    62.0,
+    62.5
+   ],
+   "p999_ms": 70.302994
+  },
+  "slow_requests": 9625,
+  "slowest": [
+   {
+    "end_unix_ms": 1796309402344,
+    "ms": 94.8
+   },
+   {
+    "end_unix_ms": 1796309402961,
+    "ms": 94.1
+   },
+   {
+    "end_unix_ms": 1796309401339,
+    "ms": 92.8
+   },
+   {
+    "end_unix_ms": 1796309402196,
+    "ms": 92.4
+   },
+   {
+    "end_unix_ms": 1796309402214,
+    "ms": 85.6
+   },
+   {
+    "end_unix_ms": 1796309403813,
+    "ms": 84.9
+   },
+   {
+    "end_unix_ms": 1796309406541,
+    "ms": 84.7
+   },
+   {
+    "end_unix_ms": 1796309402032,
+    "ms": 84.5
+   },
+   {
+    "end_unix_ms": 1796309703232,
+    "ms": 84.2
+   },
+   {
+    "end_unix_ms": 1796309402460,
+    "ms": 83.7
+   }
+  ],
+  "mismatches": 0,
+  "unknown_keys": 0,
+  "not_intended_final": 0
+ },
+ "usage_after_verify": {
+  "diagnostics": {
+   "index_cache_bytes": 6960000,
+   "index_cache_hits": 300000,
+   "index_cache_limit_bytes": 8388608,
+   "index_cache_misses": 213,
+   "worker_folds": 0,
+   "worker_merges": 0,
+   "worker_read_bytes": 0,
+   "worker_write_bytes": 0
+  },
+  "limit_bytes": 268435456,
+  "used_bytes": 30000319
+ },
+ "cgroup_after_verify": {
+  "max_bytes": "67108864",
+  "swap_max": "0",
+  "peak_mib": 10.8046875,
+  "anon_mib": 8.2578125,
+  "file_mib": 0.0,
+  "oom": 0,
+  "oom_kill": 0,
+  "max_events": 0,
+  "high_bytes": "62914560"
+ },
+ "write_outcomes": {
+  "acknowledged": 600000,
+  "refused": 0,
+  "unknown": 0
+ },
+ "economy_stats": [
+  {
+   "group_commit": true,
+   "group_syncs": 0,
+   "grouped_records": 0,
+   "largest_group": 0,
+   "single_commits": 0,
+   "refused": 0,
+   "queue_waits": 0,
+   "queue_rejections": 0,
+   "failed_groups": 0,
+   "capacity_waits": 0,
+   "capacity_rejections": 0,
+   "merges": 0,
+   "folds": 0,
+   "longest_step_ms": 0,
+   "longest_fold_ms": 0,
+   "worker_errors": 0,
+   "reclaim_reserve_bytes": 30065664
+  }
+ ],
+ "server_reclaim_notes": [
+  "ECONOMY_STATS {\"group_commit\":true,\"group_syncs\":0,\"grouped_records\":0,\"largest_group\":0,\"single_commits\":0,\"refused\":0,\"queue_waits\":0,\"queue_rejections\":0,\"failed_groups\":0,\"capacity_waits\":0,\"capacity_rejections\":0,\"merges\":0,\"folds\":0,\"longest_step_ms\":0,\"longest_fold_ms\":0,\"worker_errors\":0,\"reclaim_reserve_bytes\":30065664}"
+ ],
+ "failures": []
+}
+exit=0
+0
+done 2026-12-03T15:55:15+01:00
