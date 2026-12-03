@@ -390,3 +390,72 @@ fn a_damaged_input_stops_the_merge_and_leaves_no_output() {
     assert!(write_new(&output, combined, 1 << 24, merge(&[&a, &b]).unwrap()).is_err());
     assert!(!output.exists());
 }
+
+// Damages one byte in every block of an open run, under the handle.
+fn damage_every_block(path: &Path, run: &BlockRun) {
+    use std::os::unix::fs::FileExt;
+    let file = std::fs::OpenOptions::new().write(true).open(path).unwrap();
+    for info in &run.blocks {
+        let at = HEADER_BYTES as u64 + info.offset + u64::from(info.length / 2);
+        let mut byte = [0_u8];
+        run.file.read_exact_at(&mut byte, at).unwrap();
+        file.write_all_at(&[byte[0] ^ 0x55], at).unwrap();
+    }
+    file.sync_all().unwrap();
+}
+
+#[test]
+fn the_key_filter_is_built_only_by_a_complete_verified_stream() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut rng = Rng(0x5eed);
+    let model = model(&mut rng, 2_000, 1_000, 1_000_000);
+    let (path, written) = write(dir.path(), "run", header(1_000, 1_000_000), &model);
+    let run = BlockRun::open(&path, written, LIMITS).unwrap();
+    assert_eq!(run.filter_bytes(), 0, "open alone builds no filter");
+    // A partial stream builds none.
+    assert_eq!(run.stream().take(10).count(), 10);
+    assert_eq!(run.filter_bytes(), 0);
+    assert_eq!(collect(&run), model);
+    // About 10 bits per key.
+    assert_eq!(run.filter_bytes(), (2_000 * 10_usize).div_ceil(64) * 8);
+    // No false negatives: every key and tombstone is still found.
+    for (key, location) in &model {
+        assert_eq!(run.get(key).unwrap(), Some(*location));
+    }
+    // A stream after the filter exists builds nothing new and agrees.
+    assert_eq!(collect(&run), model);
+
+    // With every block damaged, a lookup that reads a block fails, so a
+    // successful miss proves the filter skipped the read. Keys outside the
+    // model's alphabet are absent.
+    damage_every_block(&path, &run);
+    let skipped = (0..10_000)
+        .filter(|n| run.get(format!("zz-absent-{n}").as_bytes()).is_ok())
+        .count();
+    assert!(
+        skipped >= 9_700,
+        "only {skipped} of 10000 misses skipped the read"
+    );
+    let present = model.keys().next().unwrap();
+    assert!(
+        run.get(present).is_err(),
+        "present keys still read and verify the block"
+    );
+}
+
+#[test]
+fn a_failed_stream_builds_no_filter() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut rng = Rng(0xfeed);
+    let model = model(&mut rng, 2_000, 1_000, 1_000_000);
+    let (path, written) = write(dir.path(), "run", header(1_000, 1_000_000), &model);
+    let run = BlockRun::open(&path, written, LIMITS).unwrap();
+    damage_every_block(&path, &run);
+    assert!(run.stream().any(|entry| entry.is_err()));
+    assert!(run.stream().collect::<io::Result<Vec<_>>>().is_err());
+    assert_eq!(run.filter_bytes(), 0);
+    assert!(
+        run.get(b"zz-absent").is_err(),
+        "without a filter a miss reads the block"
+    );
+}

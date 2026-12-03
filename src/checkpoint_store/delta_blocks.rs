@@ -269,6 +269,64 @@ pub(crate) struct BlockRun {
     pub(crate) entries: u64,
     file: File,
     blocks: Vec<BlockInfo>,
+    // Built from the run's first complete, verified stream (every path that
+    // makes a run usable reads it whole: open verification, publication
+    // readback, merges). Until then lookups read the block.
+    filter: std::sync::OnceLock<KeyFilter>,
+}
+
+/// An in-memory Bloom filter over a run's keys (about 10 bits per key, 7
+/// probes, near 1% false positives). It never reports a present key absent,
+/// so a negative answer skips the block read; a false positive costs one.
+pub(crate) struct KeyFilter {
+    bits: Vec<u64>,
+}
+
+const FILTER_BITS_PER_KEY: u64 = 10;
+const FILTER_PROBES: u64 = 7;
+
+impl KeyFilter {
+    fn new(entries: u64) -> Self {
+        let words = (entries.max(1) * FILTER_BITS_PER_KEY).div_ceil(64) as usize;
+        Self {
+            bits: vec![0; words],
+        }
+    }
+
+    fn probes(&self, key: &[u8]) -> impl Iterator<Item = (usize, u64)> {
+        // FNV-1a, then a splitmix64 step for the second hash.
+        let mut first = 0xcbf2_9ce4_8422_2325_u64;
+        for byte in key {
+            first ^= u64::from(*byte);
+            first = first.wrapping_mul(0x0100_0000_01b3);
+        }
+        let mut second = first.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        second = (second ^ (second >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        second = (second ^ (second >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        second ^= second >> 31;
+        let bits = self.bits.len() as u64 * 64;
+        (0..FILTER_PROBES).map(move |probe| {
+            let bit = first.wrapping_add(probe.wrapping_mul(second | 1)) % bits;
+            ((bit / 64) as usize, 1_u64 << (bit % 64))
+        })
+    }
+
+    fn insert(&mut self, key: &[u8]) {
+        let probes: Vec<_> = self.probes(key).collect();
+        for (word, mask) in probes {
+            self.bits[word] |= mask;
+        }
+    }
+
+    fn may_contain(&self, key: &[u8]) -> bool {
+        self.probes(key)
+            .all(|(word, mask)| self.bits[word] & mask != 0)
+    }
+
+    #[cfg(test)]
+    fn bytes(&self) -> usize {
+        self.bits.len() * 8
+    }
 }
 
 impl std::fmt::Debug for BlockRun {
@@ -401,6 +459,7 @@ impl BlockRun {
             entries,
             file,
             blocks,
+            filter: std::sync::OnceLock::new(),
         })
     }
 
@@ -480,6 +539,13 @@ impl BlockRun {
     /// The change recorded for `key`: `None` when absent, `Some(None)` for a
     /// tombstone. Only the one block that can hold it is read and verified.
     pub(crate) fn get(&self, key: &[u8]) -> io::Result<Option<Option<ValueLocation>>> {
+        if self
+            .filter
+            .get()
+            .is_some_and(|filter| !filter.may_contain(key))
+        {
+            return Ok(None);
+        }
         let Some(index) = self.block_for(key) else {
             return Ok(None);
         };
@@ -496,7 +562,20 @@ impl BlockRun {
             run: self,
             block: 0,
             entries: Vec::new().into_iter(),
+            filter: self
+                .filter
+                .get()
+                .is_none()
+                .then(|| KeyFilter::new(self.entries)),
+            seen: 0,
+            failed: false,
         }
+    }
+
+    /// Bytes of the run's key filter, once built.
+    #[cfg(test)]
+    pub(crate) fn filter_bytes(&self) -> usize {
+        self.filter.get().map_or(0, KeyFilter::bytes)
     }
 }
 
@@ -505,6 +584,11 @@ pub(crate) struct RunStream<'a> {
     run: &'a BlockRun,
     block: usize,
     entries: std::vec::IntoIter<RunEntry>,
+    // Filled while streaming; installed only after a complete stream of
+    // every verified block without error.
+    filter: Option<KeyFilter>,
+    seen: u64,
+    failed: bool,
 }
 
 impl Iterator for RunStream<'_> {
@@ -513,9 +597,18 @@ impl Iterator for RunStream<'_> {
     fn next(&mut self) -> Option<Self::Item> {
         loop {
             if let Some(entry) = self.entries.next() {
+                if let Some(filter) = &mut self.filter {
+                    filter.insert(&entry.0);
+                }
+                self.seen += 1;
                 return Some(Ok(entry));
             }
             if self.block >= self.run.blocks.len() {
+                if !self.failed && self.seen == self.run.entries {
+                    if let Some(filter) = self.filter.take() {
+                        let _ = self.run.filter.set(filter);
+                    }
+                }
                 return None;
             }
             match self.run.read_block(self.block) {
@@ -525,6 +618,7 @@ impl Iterator for RunStream<'_> {
                 }
                 Err(error) => {
                     self.block = self.run.blocks.len();
+                    self.failed = true;
                     return Some(Err(error));
                 }
             }
