@@ -1,0 +1,549 @@
+python=3.15.0rc2 OpenSSL 3.5.8 25 Aug 2026 kernel=6.12.118+deb13-amd64 date=2026-12-03T07:24:44+01:00 server=29867fc3c6e72af2
+=== reserve quota=100000000 grant=0
+{
+ "label": "economy KV prototype acceptance (not SQL/Harbor)",
+ "clients": 16,
+ "group_commit": true,
+ "server_env": [],
+ "keys": 300000,
+ "quota": 100000000,
+ "binary_sha256": "29867fc3c6e72af2b63a684e9903bde522703b6323934e82b7907cc414fc2031",
+ "grow": {
+  "seconds": 52.72,
+  "ops_per_s": 5690,
+  "p50_ms": 2.61423,
+  "p99_ms": 6.040744,
+  "max_ms": 67.268351,
+  "errors": {},
+  "anon_peak_mib": 9.6,
+  "fairness": {
+   "client_seconds_min_med_max": [
+    52.48,
+    52.63,
+    52.72
+   ],
+   "client_p99_ms_min_med_max": [
+    5.9,
+    6.0,
+    6.2
+   ],
+   "p999_ms": 20.668835
+  },
+  "slow_requests": 16,
+  "slowest": [
+   {
+    "end_unix_ms": 1796279103641,
+    "ms": 67.3,
+    "server_events": []
+   },
+   {
+    "end_unix_ms": 1796279103640,
+    "ms": 66.9,
+    "server_events": []
+   },
+   {
+    "end_unix_ms": 1796279103639,
+    "ms": 66.1,
+    "server_events": []
+   },
+   {
+    "end_unix_ms": 1796279103638,
+    "ms": 65.3,
+    "server_events": []
+   },
+   {
+    "end_unix_ms": 1796279103638,
+    "ms": 65.2,
+    "server_events": []
+   },
+   {
+    "end_unix_ms": 1796279103639,
+    "ms": 64.9,
+    "server_events": []
+   },
+   {
+    "end_unix_ms": 1796279103638,
+    "ms": 64.3,
+    "server_events": []
+   },
+   {
+    "end_unix_ms": 1796279103636,
+    "ms": 63.0,
+    "server_events": []
+   },
+   {
+    "end_unix_ms": 1796279103631,
+    "ms": 58.5,
+    "server_events": []
+   },
+   {
+    "end_unix_ms": 1796279103641,
+    "ms": 57.8,
+    "server_events": []
+   }
+  ]
+ },
+ "churn": {
+  "seconds": 214.3,
+  "ops_per_s": 1400,
+  "p50_ms": 2.652262,
+  "p99_ms": 19.656231,
+  "max_ms": 36.917568,
+  "errors": {
+   "ServerError:limit": 232222
+  },
+  "anon_peak_mib": 10.1,
+  "fairness": {
+   "client_seconds_min_med_max": [
+    211.82,
+    214.09,
+    214.29
+   ],
+   "client_p99_ms_min_med_max": [
+    19.0,
+    19.7,
+    20.1
+   ],
+   "p999_ms": 28.399454
+  },
+  "slow_requests": 0,
+  "slowest": []
+ },
+ "refused_keys_before_reclaim": 232222,
+ "sql_refused": "ServerError:invalid_operation",
+ "usage": {
+  "limit_bytes": 100000000,
+  "used_bytes": 45048414
+ },
+ "reclaim": {
+  "seconds": 3.63,
+  "result": {
+   "folded_runs": 4,
+   "live_keys": 286440,
+   "new_bound_bytes": 35870664,
+   "new_bytes": 35805305,
+   "old_bytes": 42788679
+  },
+  "disk_peak_bytes": 78594329,
+  "entries_seen": [
+   "data",
+   "data.emda-reclaim",
+   "data.reclaim",
+   "data.reclaim-stage"
+  ],
+  "usage_after": {
+   "limit_bytes": 100000000,
+   "used_bytes": 35805305
+  },
+  "cgroup_after": {
+   "max_bytes": "67108864",
+   "swap_max": "0",
+   "peak_mib": 64.0,
+   "anon_mib": 18.2109375,
+   "file_mib": 25.78515625,
+   "oom": 0,
+   "oom_kill": 0,
+   "max_events": 749
+  }
+ },
+ "rewrite": {
+  "seconds": 592.07,
+  "ops_per_s": 392,
+  "p50_ms": 0.835429,
+  "p99_ms": 1.760046,
+  "max_ms": 53.874909,
+  "errors": {
+   "ServerError:limit": 150302
+  },
+  "anon_peak_mib": 40.8,
+  "fairness": {
+   "client_seconds_min_med_max": [
+    592.07,
+    592.07,
+    592.07
+   ],
+   "client_p99_ms_min_med_max": [
+    1.8,
+    1.8,
+    1.8
+   ],
+   "p999_ms": 3.243798
+  },
+  "slow_requests": 1,
+  "slowest": [
+   {
+    "end_unix_ms": 1796279376930,
+    "ms": 53.9
+   }
+  ],
+  "refused_again": 150302
+ },
+ "cgroup_before_stop": {
+  "max_bytes": "67108864",
+  "swap_max": "0",
+  "peak_mib": 64.0,
+  "anon_mib": 40.796875,
+  "file_mib": 20.50390625,
+  "oom": 0,
+  "oom_kill": 0,
+  "max_events": 760
+ },
+ "stop_exit": 0,
+ "stats_before_stop": [
+  {
+   "group_commit": true,
+   "group_syncs": 81916,
+   "grouped_records": 81916,
+   "largest_group": 1,
+   "single_commits": 150306,
+   "refused": 0,
+   "queue_waits": 0,
+   "queue_rejections": 0,
+   "failed_groups": 0,
+   "capacity_waits": 0,
+   "capacity_rejections": 0,
+   "merges": 1,
+   "folds": 0,
+   "longest_step_ms": 37,
+   "longest_fold_ms": 0,
+   "worker_errors": 0,
+   "reclaim_reserve_bytes": 54298849
+  }
+ ],
+ "timeline_events": 0,
+ "verify": {
+  "seconds": 41.0,
+  "ops_per_s": 7317,
+  "p50_ms": 1.909019,
+  "p99_ms": 6.36943,
+  "max_ms": 13.499485,
+  "errors": {},
+  "anon_peak_mib": 11.9,
+  "fairness": {
+   "client_seconds_min_med_max": [
+    40.66,
+    40.92,
+    40.99
+   ],
+   "client_p99_ms_min_med_max": [
+    6.2,
+    6.4,
+    6.5
+   ],
+   "p999_ms": 8.802506
+  },
+  "slow_requests": 0,
+  "slowest": [],
+  "mismatches": 150302
+ },
+ "cgroup_after_verify": {
+  "max_bytes": "67108864",
+  "swap_max": "0",
+  "peak_mib": 35.76953125,
+  "anon_mib": 11.72265625,
+  "file_mib": 22.0,
+  "oom": 0,
+  "oom_kill": 0,
+  "max_events": 0
+ },
+ "stop_exit_after_verify": 0,
+ "stats_after_verify": [
+  {
+   "group_commit": true,
+   "group_syncs": 0,
+   "grouped_records": 0,
+   "largest_group": 0,
+   "single_commits": 0,
+   "refused": 0,
+   "queue_waits": 0,
+   "queue_rejections": 0,
+   "failed_groups": 0,
+   "capacity_waits": 0,
+   "capacity_rejections": 0,
+   "merges": 0,
+   "folds": 0,
+   "longest_step_ms": 0,
+   "longest_fold_ms": 0,
+   "worker_errors": 0,
+   "reclaim_reserve_bytes": 46106849
+  }
+ ],
+ "server_reclaim_notes": [
+  "ECONOMY_STATS {\"group_commit\":true,\"group_syncs\":81916,\"grouped_records\":81916,\"largest_group\":1,\"single_commits\":150306,\"refused\":0,\"queue_waits\":0,\"queue_rejections\":0,\"failed_groups\":0,\"capacity_waits\":0,\"capacity_rejections\":0,\"merges\":1,\"folds\":0,\"longest_step_ms\":37,\"longest_fold_ms\":0,\"worker_errors\":0,\"reclaim_reserve_bytes\":54298849}",
+  "ECONOMY_STATS {\"group_commit\":true,\"group_syncs\":0,\"grouped_records\":0,\"largest_group\":0,\"single_commits\":0,\"refused\":0,\"queue_waits\":0,\"queue_rejections\":0,\"failed_groups\":0,\"capacity_waits\":0,\"capacity_rejections\":0,\"merges\":0,\"folds\":0,\"longest_step_ms\":0,\"longest_fold_ms\":0,\"worker_errors\":0,\"reclaim_reserve_bytes\":46106849}"
+ ]
+}
+=== reserve quota=134217728 grant=0
+{
+ "label": "economy KV prototype acceptance (not SQL/Harbor)",
+ "clients": 16,
+ "group_commit": true,
+ "server_env": [],
+ "keys": 300000,
+ "quota": 134217728,
+ "binary_sha256": "29867fc3c6e72af2b63a684e9903bde522703b6323934e82b7907cc414fc2031",
+ "grow": {
+  "seconds": 49.88,
+  "ops_per_s": 6015,
+  "p50_ms": 2.511867,
+  "p99_ms": 5.169549,
+  "max_ms": 56.230769,
+  "errors": {},
+  "anon_peak_mib": 10.1,
+  "fairness": {
+   "client_seconds_min_med_max": [
+    49.73,
+    49.83,
+    49.87
+   ],
+   "client_p99_ms_min_med_max": [
+    5.1,
+    5.2,
+    5.2
+   ],
+   "p999_ms": 11.438748
+  },
+  "slow_requests": 14,
+  "slowest": [
+   {
+    "end_unix_ms": 1796280002877,
+    "ms": 56.2,
+    "server_events": []
+   },
+   {
+    "end_unix_ms": 1796280002875,
+    "ms": 54.1,
+    "server_events": []
+   },
+   {
+    "end_unix_ms": 1796280002873,
+    "ms": 53.2,
+    "server_events": []
+   },
+   {
+    "end_unix_ms": 1796280002873,
+    "ms": 53.1,
+    "server_events": []
+   },
+   {
+    "end_unix_ms": 1796280002873,
+    "ms": 53.1,
+    "server_events": []
+   },
+   {
+    "end_unix_ms": 1796280002873,
+    "ms": 53.1,
+    "server_events": []
+   },
+   {
+    "end_unix_ms": 1796280002875,
+    "ms": 52.8,
+    "server_events": []
+   },
+   {
+    "end_unix_ms": 1796280002876,
+    "ms": 52.6,
+    "server_events": []
+   },
+   {
+    "end_unix_ms": 1796280002872,
+    "ms": 52.6,
+    "server_events": []
+   },
+   {
+    "end_unix_ms": 1796280002872,
+    "ms": 52.5,
+    "server_events": []
+   }
+  ]
+ },
+ "churn": {
+  "seconds": 127.24,
+  "ops_per_s": 2358,
+  "p50_ms": 2.588902,
+  "p99_ms": 26.129168,
+  "max_ms": 46.384618,
+  "errors": {
+   "ServerError:limit": 92096
+  },
+  "anon_peak_mib": 12.7,
+  "fairness": {
+   "client_seconds_min_med_max": [
+    125.54,
+    127.13,
+    127.23
+   ],
+   "client_p99_ms_min_med_max": [
+    25.4,
+    26.1,
+    27.1
+   ],
+   "p999_ms": 36.637327
+  },
+  "slow_requests": 0,
+  "slowest": []
+ },
+ "refused_keys_before_reclaim": 92096,
+ "sql_refused": "ServerError:invalid_operation",
+ "usage": {
+  "limit_bytes": 134217728,
+  "used_bytes": 60564493
+ },
+ "reclaim": {
+  "seconds": 3.88,
+  "result": {
+   "folded_runs": 4,
+   "live_keys": 258418,
+   "new_bound_bytes": 32367914,
+   "new_bytes": 32302555,
+   "old_bytes": 53687190
+  },
+  "disk_peak_bytes": 85990372,
+  "entries_seen": [
+   "data",
+   "data.emda-reclaim",
+   "data.emda-reclaim-tmp",
+   "data.reclaim",
+   "data.reclaim-stage"
+  ],
+  "usage_after": {
+   "limit_bytes": 134217728,
+   "used_bytes": 32302555
+  },
+  "cgroup_after": {
+   "max_bytes": "67108864",
+   "swap_max": "0",
+   "peak_mib": 64.0,
+   "anon_mib": 18.05078125,
+   "file_mib": 27.28515625,
+   "oom": 0,
+   "oom_kill": 0,
+   "max_events": 1156
+  }
+ },
+ "rewrite": {
+  "seconds": 101.15,
+  "ops_per_s": 911,
+  "p50_ms": 1.044486,
+  "p99_ms": 1.923647,
+  "max_ms": 55.85778,
+  "errors": {},
+  "anon_peak_mib": 20.1,
+  "fairness": {
+   "client_seconds_min_med_max": [
+    101.15,
+    101.15,
+    101.15
+   ],
+   "client_p99_ms_min_med_max": [
+    1.9,
+    1.9,
+    1.9
+   ],
+   "p999_ms": 3.273904
+  },
+  "slow_requests": 1,
+  "slowest": [
+   {
+    "end_unix_ms": 1796280194578,
+    "ms": 55.9
+   }
+  ],
+  "refused_again": 0
+ },
+ "cgroup_before_stop": {
+  "max_bytes": "67108864",
+  "swap_max": "0",
+  "peak_mib": 64.0,
+  "anon_mib": 20.06640625,
+  "file_mib": 40.4296875,
+  "oom": 0,
+  "oom_kill": 0,
+  "max_events": 1156
+ },
+ "stop_exit": 0,
+ "stats_before_stop": [
+  {
+   "group_commit": true,
+   "group_syncs": 92091,
+   "grouped_records": 92091,
+   "largest_group": 1,
+   "single_commits": 5,
+   "refused": 0,
+   "queue_waits": 0,
+   "queue_rejections": 0,
+   "failed_groups": 0,
+   "capacity_waits": 0,
+   "capacity_rejections": 0,
+   "merges": 1,
+   "folds": 0,
+   "longest_step_ms": 51,
+   "longest_fold_ms": 0,
+   "worker_errors": 0,
+   "reclaim_reserve_bytes": 51483317
+  }
+ ],
+ "timeline_events": 0,
+ "verify": {
+  "seconds": 42.91,
+  "ops_per_s": 6992,
+  "p50_ms": 1.981528,
+  "p99_ms": 6.882557,
+  "max_ms": 25.10183,
+  "errors": {},
+  "anon_peak_mib": 10.5,
+  "fairness": {
+   "client_seconds_min_med_max": [
+    42.39,
+    42.85,
+    42.9
+   ],
+   "client_p99_ms_min_med_max": [
+    6.7,
+    6.9,
+    7.1
+   ],
+   "p999_ms": 9.778251
+  },
+  "slow_requests": 0,
+  "slowest": [],
+  "mismatches": 0
+ },
+ "cgroup_after_verify": {
+  "max_bytes": "67108864",
+  "swap_max": "0",
+  "peak_mib": 12.3671875,
+  "anon_mib": 10.2890625,
+  "file_mib": 0.0,
+  "oom": 0,
+  "oom_kill": 0,
+  "max_events": 0
+ },
+ "stop_exit_after_verify": 0,
+ "stats_after_verify": [
+  {
+   "group_commit": true,
+   "group_syncs": 0,
+   "grouped_records": 0,
+   "largest_group": 0,
+   "single_commits": 0,
+   "refused": 0,
+   "queue_waits": 0,
+   "queue_rejections": 0,
+   "failed_groups": 0,
+   "capacity_waits": 0,
+   "capacity_rejections": 0,
+   "merges": 0,
+   "folds": 0,
+   "longest_step_ms": 0,
+   "longest_fold_ms": 0,
+   "worker_errors": 0,
+   "reclaim_reserve_bytes": 41243317
+  }
+ ],
+ "server_reclaim_notes": [
+  "ECONOMY_STATS {\"group_commit\":true,\"group_syncs\":92091,\"grouped_records\":92091,\"largest_group\":1,\"single_commits\":5,\"refused\":0,\"queue_waits\":0,\"queue_rejections\":0,\"failed_groups\":0,\"capacity_waits\":0,\"capacity_rejections\":0,\"merges\":1,\"folds\":0,\"longest_step_ms\":51,\"longest_fold_ms\":0,\"worker_errors\":0,\"reclaim_reserve_bytes\":51483317}",
+  "ECONOMY_STATS {\"group_commit\":true,\"group_syncs\":0,\"grouped_records\":0,\"largest_group\":0,\"single_commits\":0,\"refused\":0,\"queue_waits\":0,\"queue_rejections\":0,\"failed_groups\":0,\"capacity_waits\":0,\"capacity_rejections\":0,\"merges\":0,\"folds\":0,\"longest_step_ms\":0,\"longest_fold_ms\":0,\"worker_errors\":0,\"reclaim_reserve_bytes\":41243317}"
+ ]
+}
+done 2026-12-03T07:45:22+01:00
