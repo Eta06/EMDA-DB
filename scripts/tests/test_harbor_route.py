@@ -14,6 +14,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "deploy" / "harbor"
 from ebs_lifecycle import EbsProject, LifecycleError
 from fleet_lifecycle import request_route_status
 from route import (
+    load_systemd_config,
     Route, Server, SystemdProject, control_server, remove_stale_socket, settings_from,
     validate_socket_directory,
 )
@@ -160,6 +161,27 @@ class RoutingTest(unittest.TestCase):
             path.chmod(0o2730)
             with self.assertRaises(LifecycleError):
                 validate_socket_directory(path, group)
+
+    def test_economy_projects_use_their_own_unit_and_others_keep_theirs(self):
+        self.assertEqual(SystemdProject({"project": "free", "timeout_seconds": 2,
+                                         "economy": True}).unit,
+                         "emda-server-economy@free.service")
+        self.assertEqual(SystemdProject({"project": "paid", "timeout_seconds": 2,
+                                         "economy": False}).unit,
+                         "emda-server@paid.service")
+        self.assertEqual(SystemdProject({"project": "paid", "timeout_seconds": 2}).unit,
+                         "emda-server@paid.service")
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "project.json"
+            for economy, valid in ((True, True), (False, True), ("yes", False), (1, False)):
+                path.write_text(json.dumps({"project": "free", "max_volume_bytes": 1 << 20,
+                                            "timeout_seconds": 10, "economy": economy}))
+                path.chmod(0o600)
+                if valid:
+                    self.assertEqual(load_systemd_config(path)["economy"], economy)
+                else:
+                    with self.assertRaises(LifecycleError):
+                        load_systemd_config(path)
 
     def test_local_worker_requires_confirmed_process_state(self):
         project = SystemdProject({"project": "library", "timeout_seconds": 2})

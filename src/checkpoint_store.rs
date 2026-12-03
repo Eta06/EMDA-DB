@@ -37,7 +37,9 @@ pub use commit::group::DeltaGroupCommitStatus;
 #[doc(hidden)]
 pub use delta_quota::DeltaQuotaStatus;
 #[doc(hidden)]
-pub use delta_reclaim::{DeltaReclaimReport, ReclaimPoint, ReclaimRecovery, recover_delta_reclaim};
+pub use delta_reclaim::{
+    DeltaReclaimReport, ReclaimPoint, ReclaimRecovery, reclaim_marker_exists, recover_delta_reclaim,
+};
 #[doc(hidden)]
 pub use delta_store::{DeltaOrphans, MaintenanceOutcome};
 #[doc(hidden)]

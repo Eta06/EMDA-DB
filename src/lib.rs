@@ -68,7 +68,7 @@ pub use checkpoint_store::{
 pub use checkpoint_store::{
     DeltaGroupCommitStatus, DeltaMaintenanceWorker, DeltaOrphans, DeltaQuotaStatus,
     DeltaReclaimReport, DeltaWorkerStatus, MaintenanceOutcome, ReclaimPoint, ReclaimRecovery,
-    recover_delta_reclaim,
+    reclaim_marker_exists, recover_delta_reclaim,
 };
 pub use checkpoint_view::{
     CheckpointBlockCacheStatus, CheckpointView, CheckpointViewLimits,

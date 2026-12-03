@@ -24,6 +24,46 @@ authenticated database readiness before forwarding requests. The
 [scale-to-zero evidence](../../docs/SCALE_TO_ZERO.md) records the independent
 storage drill for a cross-host transfer.
 
+## Economy (free tier) workers
+
+Economy projects serve KV requests only, inside 64 MiB with no swap. Install
+`emda-server-economy@.service` next to the ordinary template; it is the same
+hardened unit with `MemoryMax=64M`, `MemoryHigh=60M`, `MemorySwapMax=0` and
+`MALLOC_ARENA_MAX=2`. Ordinary projects keep `emda-server@.service` and its
+limits.
+
+Give the project an `economy_data_bytes` quota in its `server.json`. That one
+setting turns on the economy defaults: group commit for independent writes,
+the reclaim reserve, and admin-triggered reclaim with no extra quota. The
+data directory starts empty and is prepared on first open; a directory that
+holds anything else is refused and left untouched, never converted.
+
+```json
+{"id":"free-123","max_in_flight":20,"data_log_bytes":8388608,
+ "sql_log_bytes":1048576,"max_live_keys_per_store":16384,
+ "economy_data_bytes":268435456,"credentials":[...]}
+```
+
+Set `"economy": true` in the router's project configuration so it manages
+`emda-server-economy@<project>.service`:
+
+```json
+{"project":"free-123","max_volume_bytes":536870912,"timeout_seconds":60,"economy":true}
+```
+
+When usage approaches the quota, writes are refused before it is full so a
+reclaim always fits. Reclaim with an admin credential (the server chooses
+every path, one reclaim runs at a time, the project answers `busy` meanwhile
+and other projects keep serving):
+
+```json
+{"op":"economy_reclaim","grant_bytes":0}
+```
+
+A larger `grant_bytes` needs `economy_reclaim_max_grant_bytes` in the
+project's configuration. Optional overrides, normally left unset:
+`economy_group_commit`, `economy_reclaim_reserve` (both default `true`).
+
 ## Private fleet controller
 
 Run the router with `--fleet` for projects whose storage provider can fence

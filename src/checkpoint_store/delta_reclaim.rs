@@ -340,6 +340,13 @@ fn delta_directory_is_owned(path: &Path) -> io::Result<()> {
     Ok(())
 }
 
+/// Whether a reclaim marker exists next to the store at `source` (an
+/// interrupted reclaim that `recover_delta_reclaim` must resolve).
+#[doc(hidden)]
+pub fn reclaim_marker_exists(source: &Path) -> io::Result<bool> {
+    Ok(marker_path(&fs::canonicalize(source)?)?.exists())
+}
+
 /// Resolves an interrupted reclaim of the store at `source` before it is
 /// opened. See the module notes.
 #[doc(hidden)]

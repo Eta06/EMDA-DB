@@ -28,7 +28,9 @@ from quorum_fleet import QuorumFleetProject
 
 class SystemdProject:
     def __init__(self, config):
-        self.unit = f"emda-server@{config['project']}.service"
+        # Economy (free tier) projects run under their own bounded template.
+        template = "emda-server-economy" if config.get("economy") else "emda-server"
+        self.unit = f"{template}@{config['project']}.service"
         self.timeout = config["timeout_seconds"]
 
     def operate(self, action, preferred=None):
@@ -500,10 +502,11 @@ def validate_socket_directory(parent, ingress_gid):
 
 def load_systemd_config(path):
     config = json.loads(read_private(path, 8192))
-    if not isinstance(config, dict) or config.keys() != {
-        "project", "max_volume_bytes", "timeout_seconds",
-    }:
+    required = {"project", "max_volume_bytes", "timeout_seconds"}
+    if not isinstance(config, dict) or not required <= config.keys() <= required | {"economy"}:
         raise LifecycleError("Invalid local worker configuration fields")
+    if "economy" in config and type(config["economy"]) is not bool:
+        raise LifecycleError("Invalid local project economy flag")
     if not isinstance(config["project"], str) or not re.fullmatch(r"[a-z0-9-]{1,26}", config["project"]):
         raise LifecycleError("Invalid local project identifier")
     for name, maximum in (("max_volume_bytes", (1 << 64) - 1), ("timeout_seconds", 300)):

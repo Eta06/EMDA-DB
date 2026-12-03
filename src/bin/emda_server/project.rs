@@ -82,21 +82,20 @@ pub struct ProjectConfig {
     packed_sql: Option<PackedSqlConfig>,
     max_live_keys_per_store: usize,
     kv_shard: Option<KvShard>,
-    /// Experimental economy data: the data store is a prepared delta-mode
-    /// store whose log and other files share this byte quota. Only KV
-    /// requests are served; the SQL store is never opened.
+    /// Economy (free tier) data: a delta-mode store whose log and other
+    /// files share this byte quota. Only KV requests are served; the SQL
+    /// store is never opened. An empty data directory is prepared on first
+    /// open. Setting this turns on the economy defaults below.
     economy_data_bytes: Option<u64>,
-    /// Experimental, economy data only: independent KV writes share one
-    /// append and synchronization (acknowledged only after it).
-    #[serde(default)]
-    economy_group_commit: bool,
-    /// Experimental, economy data only: allows operator-triggered reclaim
-    /// with at most this much temporary extra quota.
+    /// Economy only (default on): independent KV writes share one append
+    /// and synchronization (each acknowledged only after it).
+    economy_group_commit: Option<bool>,
+    /// Economy only: reclaim by an admin request is always allowed; this is
+    /// the most temporary extra quota an operator may grant it (default 0).
     economy_reclaim_max_grant_bytes: Option<u64>,
-    /// Experimental, with reclaim enabled: keeps room in the quota for the
-    /// next reclaim, refusing writes early so a reclaim always fits.
-    #[serde(default)]
-    economy_reclaim_reserve: bool,
+    /// Economy only (default on): keeps room in the quota for the next
+    /// reclaim, refusing writes early so a reclaim always fits.
+    economy_reclaim_reserve: Option<bool>,
     #[serde(default)]
     credentials: Vec<CredentialConfig>,
 }
@@ -1337,9 +1336,10 @@ impl Config {
                     .checked_add(spec.sql_log_bytes)
                     .is_none()
                 || !(1..=1_000_000).contains(&spec.max_live_keys_per_store)
-                || ((spec.economy_group_commit || spec.economy_reclaim_max_grant_bytes.is_some())
+                || ((spec.economy_group_commit.is_some()
+                    || spec.economy_reclaim_max_grant_bytes.is_some()
+                    || spec.economy_reclaim_reserve.is_some())
                     && spec.economy_data_bytes.is_none())
-                || (spec.economy_reclaim_reserve && spec.economy_reclaim_max_grant_bytes.is_none())
                 || spec.economy_data_bytes.is_some_and(|bytes| {
                     // Economy data has no encryption, shards or packed SQL.
                     bytes < 1024 * 1024 || spec.store_key_file.is_some() || spec.kv_shard.is_some()
@@ -1394,9 +1394,13 @@ impl Config {
                 kv_shard: spec.kv_shard.clone(),
                 kv_writes,
                 economy_data_bytes: spec.economy_data_bytes,
-                economy_group_commit: spec.economy_group_commit,
-                economy_reclaim_max_grant_bytes: spec.economy_reclaim_max_grant_bytes,
-                economy_reclaim_reserve: spec.economy_reclaim_reserve,
+                // Economy defaults: group commit, reclaim (no extra quota
+                // unless configured) and the reclaim reserve are on.
+                economy_group_commit: spec.economy_group_commit.unwrap_or(true),
+                economy_reclaim_max_grant_bytes: spec
+                    .economy_data_bytes
+                    .map(|_| spec.economy_reclaim_max_grant_bytes.unwrap_or(0)),
+                economy_reclaim_reserve: spec.economy_reclaim_reserve.unwrap_or(true),
                 store_key: spec
                     .store_key_file
                     .as_deref()
@@ -2270,6 +2274,12 @@ fn execute_economy_kv(
 fn open_economy_data(path: &Path, quota: u64, options: (bool, bool)) -> io::Result<EconomyData> {
     // An interrupted reclaim is resolved first; when it cannot prove which
     // generation is current the project stays closed and nothing is removed.
+    // A new economy project starts with an empty data directory. Only a
+    // completely empty one is prepared; anything else is opened as is or
+    // refused, so existing data is never replaced or converted.
+    if fs::read_dir(path)?.next().is_none() && !database_engine::reclaim_marker_exists(path)? {
+        prepare_economy_store(path)?;
+    }
     let recovery = database_engine::recover_delta_reclaim(path)?;
     if recovery != database_engine::ReclaimRecovery::None {
         eprintln!(
@@ -2300,8 +2310,9 @@ fn start_economy_data(
     store.set_delta_group_commit(group_commit)?;
     store.set_delta_reclaim_reserve(reserve)?;
     if reserve {
-        // Diagnostic A/B candidates for the reserve, off unless set.
-        let probe = |name: &str| std::env::var_os(name).is_some_and(|value| value == "1");
+        // The measured best reserve: the fold bound and released lookups.
+        // Diagnostic runs may turn either off with the probe set to "0".
+        let probe = |name: &str| std::env::var_os(name).is_none_or(|value| value != "0");
         store.set_delta_reclaim_reserve_options(
             probe("EMDA_PROBE_RESERVE_FOLD_BOUND"),
             probe("EMDA_PROBE_RESERVE_LOOKUP"),
@@ -2356,7 +2367,11 @@ pub(crate) fn prepare_economy_data(args: &[std::ffi::OsString]) -> io::Result<()
             "usage: emda-server prepare-economy-data DATA_DIRECTORY",
         ));
     };
-    let directory = Path::new(directory);
+    prepare_economy_store(Path::new(directory))
+}
+
+/// Prepares economy data in an empty, private directory.
+fn prepare_economy_store(directory: &Path) -> io::Result<()> {
     ensure_private_directory(directory)?;
     if fs::read_dir(directory)?.next().is_some() {
         return Err(config_error(
@@ -2567,9 +2582,9 @@ mod tests {
             max_live_keys_per_store: 128,
             kv_shard: None,
             economy_data_bytes: None,
-            economy_group_commit: false,
+            economy_group_commit: None,
             economy_reclaim_max_grant_bytes: None,
-            economy_reclaim_reserve: false,
+            economy_reclaim_reserve: None,
             credentials: vec![credential(secret)],
         };
         let config = Config {
@@ -2618,14 +2633,16 @@ mod tests {
     fn economy_reclaim_request_is_admin_only_bounded_single_and_leaves_others_serving() {
         let directory = tempfile::tempdir().unwrap();
         fs::set_permissions(directory.path(), fs::Permissions::from_mode(0o700)).unwrap();
+        // "eco" is prepared explicitly; "unapproved" (no grant configured)
+        // starts empty and is prepared on first open.
         for id in ["eco", "unapproved"] {
             let project = directory.path().join(id);
             create_private_directory(&project).unwrap();
             for name in ["data", "sql"] {
                 create_private_directory(&project.join(name)).unwrap();
             }
-            prepare_economy_data(&[project.join("data").into_os_string()]).unwrap();
         }
+        prepare_economy_data(&[directory.path().join("eco/data").into_os_string()]).unwrap();
         let credential = |id: &str, secret: u8, role: &str, scoped: bool| {
             let mut value = json!({
                 "id": id,
@@ -2655,9 +2672,9 @@ mod tests {
             max_live_keys_per_store: 128,
             kv_shard: None,
             economy_data_bytes: economy.then_some(64 << 20),
-            economy_group_commit: false,
+            economy_group_commit: None,
             economy_reclaim_max_grant_bytes: grant,
-            economy_reclaim_reserve: false,
+            economy_reclaim_reserve: None,
             credentials: vec![
                 credential("owner", n + 1, "admin", false),
                 credential("dataset", n + 2, "admin", true),
@@ -2737,8 +2754,9 @@ mod tests {
         );
         assert_eq!(
             projects["unapproved"]
-                .execute(request("unapproved", "owner", 11, reclaim(0)), deadline()),
-            Err(Failure::InvalidOperation)
+                .execute(request("unapproved", "owner", 11, reclaim(1)), deadline()),
+            Err(Failure::Limit),
+            "without a configured grant the maximum is zero"
         );
         assert_eq!(
             projects["beta"].execute(request("beta", "owner", 21, reclaim(0)), deadline()),
@@ -3078,6 +3096,103 @@ mod tests {
         ));
         assert!(marker.exists() && sibling.join("records.log").exists());
         assert!(data.join("records.log").exists());
+    }
+
+    #[test]
+    fn economy_defaults_apply_only_to_economy_projects_and_empty_data_is_prepared() {
+        let directory = tempfile::tempdir().unwrap();
+        fs::set_permissions(directory.path(), fs::Permissions::from_mode(0o700)).unwrap();
+        let credential = |secret: u8| CredentialConfig {
+            id: "owner".into(),
+            token_sha256: protocol::hex(&Sha256::digest([secret; 32])),
+            role: Role::Admin,
+            scope: None,
+            expires_unix_seconds: u64::MAX,
+        };
+        let spec = |id: &str, economy: Option<u64>, secret| ProjectConfig {
+            id: id.into(),
+            max_in_flight: 4,
+            request_rate: None,
+            measure_request_cpu: false,
+            idle_timeout_ms: None,
+            wake_weight: 1,
+            data_log_bytes: 4096,
+            sql_log_bytes: 4096,
+            max_volume_bytes: None,
+            luks2_volume_uuid: None,
+            store_key_file: None,
+            #[cfg(feature = "packed-sql")]
+            packed_sql: None,
+            max_live_keys_per_store: 128,
+            kv_shard: None,
+            economy_data_bytes: economy,
+            economy_group_commit: None,
+            economy_reclaim_max_grant_bytes: None,
+            economy_reclaim_reserve: None,
+            credentials: vec![credential(secret)],
+        };
+        let config = |projects| Config {
+            bind: "127.0.0.1:0".parse().unwrap(),
+            data_root: directory.path().to_owned(),
+            tls_cert: PathBuf::new(),
+            tls_key: PathBuf::new(),
+            require_hybrid_kex: true,
+            max_connections: 8,
+            max_concurrent_wakes: 2,
+            max_queued_wakes: 0,
+            max_total_wake_weight: None,
+            timeout_ms: 10_000,
+            credentials_file: None,
+            credentials_poll_ms: None,
+            projects,
+        };
+        let hosted = config(vec![spec("free", Some(64 << 20), 1), spec("paid", None, 2)])
+            .open_projects(false)
+            .unwrap();
+        let free = &hosted.projects["free"].storage;
+        let paid = &hosted.projects["paid"].storage;
+        assert!(free.economy_group_commit && free.economy_reclaim_reserve);
+        assert_eq!(free.economy_reclaim_max_grant_bytes, Some(0));
+        assert_eq!(paid.economy_data_bytes, None);
+        assert_eq!(paid.economy_reclaim_max_grant_bytes, None);
+        // The new, empty economy data directory is prepared on first open
+        // with every default switched on.
+        let lease = free
+            .lease(Instant::now() + Duration::from_secs(10))
+            .unwrap();
+        let StoreKind::Economy(economy) = &lease.stores.kind else {
+            panic!("economy data opened as plain stores");
+        };
+        assert!(economy.store.delta_group_commit_status().enabled);
+        assert!(economy.store.delta_quota_status().unwrap().limit == Some(64 << 20));
+        drop(lease);
+        // Economy settings on a project without economy data are refused.
+        let mut stray = spec("paid2", None, 3);
+        stray.economy_group_commit = Some(true);
+        assert!(config(vec![stray]).open_projects(false).is_err());
+    }
+
+    #[test]
+    fn a_non_empty_unprepared_economy_directory_is_refused_and_kept() {
+        let directory = tempfile::tempdir().unwrap();
+        fs::set_permissions(directory.path(), fs::Permissions::from_mode(0o700)).unwrap();
+        let project = directory.path().join("project");
+        create_private_directory(&project).unwrap();
+        for name in ["data", "sql"] {
+            create_private_directory(&project.join(name)).unwrap();
+        }
+        fs::write(project.join("data/records.log"), b"someone's data").unwrap();
+        let storage = economy_storage(&project, 64 << 20);
+        assert!(
+            storage
+                .lease(Instant::now() + Duration::from_secs(5))
+                .is_err()
+        );
+        assert_eq!(
+            fs::read(project.join("data/records.log")).unwrap(),
+            b"someone's data"
+        );
+        assert_eq!(fs::read_dir(project.join("data")).unwrap().count(), 1);
     }
 
     #[test]
