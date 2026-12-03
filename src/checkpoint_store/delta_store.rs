@@ -719,6 +719,21 @@ impl CheckpointStore {
             .log
             .id()
             .ok_or_else(|| unsupported("delta runs require a log with an identity"))?;
+        // Admit the run against the quota (and reclaim reserve) before the
+        // prefix hash and suffix replay: a refusal must stay cheap, and the
+        // cached prefix hash must not be consumed by a refused attempt.
+        // The run's largest size: every entry, and a directory entry per
+        // block of at least `TARGET_BLOCK` bytes (one more for the last).
+        let data: u64 = state
+            .view
+            .overlay
+            .keys()
+            .map(|key| 2 + key.len() as u64 + 16)
+            .sum();
+        let blocks = data / delta_blocks::TARGET_BLOCK as u64 + 1;
+        let bound = delta_blocks::HEADER_BYTES as u64 + 40 + data + blocks * (2 + 1024 + 48);
+        let fold_part = self.fold_part_of(state)?;
+        let _quota = self.reserve_delta_quota(bound, (ReserveUse::Run, fold_part))?;
         self.log.verify_witness()?;
         let mut hasher = match state.prefix_hash.take() {
             Some(prefix) if prefix.boundary == start && prefix.log_id == Some(log_id) => {
@@ -742,13 +757,6 @@ impl CheckpointStore {
         };
         let path = run_path(&self.path, boundary);
         let overlay = Arc::clone(&state.view.overlay);
-        // The run's largest size: every entry, and a directory entry per
-        // block of at least `TARGET_BLOCK` bytes (one more for the last).
-        let data: u64 = overlay.keys().map(|key| 2 + key.len() as u64 + 16).sum();
-        let blocks = data / delta_blocks::TARGET_BLOCK as u64 + 1;
-        let bound = delta_blocks::HEADER_BYTES as u64 + 40 + data + blocks * (2 + 1024 + 48);
-        let fold_part = self.fold_part_of(state)?;
-        let _quota = self.reserve_delta_quota(bound, (ReserveUse::Run, fold_part))?;
         let run = self.stage_run(
             &path,
             header,

@@ -593,3 +593,27 @@ fn sigkill_then_reopen_rebuilds_the_reserve() {
         model.len()
     );
 }
+
+// A run refused by the quota is refused before the log prefix is hashed:
+// the cached prefix hash survives, so repeated refusals stay cheap.
+#[test]
+fn a_refused_run_keeps_the_cached_prefix_hash() {
+    let root = tempfile::tempdir().unwrap();
+    let path = managed(root.path());
+    let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+    for i in 0..200u32 {
+        store.put(format!("p{i:04}").as_bytes(), b"v").unwrap();
+    }
+    store.publish_delta().unwrap();
+    for i in 0..200u32 {
+        store.put(format!("q{i:04}").as_bytes(), b"v").unwrap();
+    }
+    assert!(store.read().unwrap().prefix_hash.is_some());
+    store.set_delta_quota(Some(used(&store) + 100)).unwrap();
+    for _ in 0..3 {
+        assert!(is_quota(&store.publish_delta().unwrap_err()));
+        assert!(store.read().unwrap().prefix_hash.is_some(), "hash kept");
+    }
+    store.set_delta_quota(None).unwrap();
+    store.publish_delta().unwrap();
+}
