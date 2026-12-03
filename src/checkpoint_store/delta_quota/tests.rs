@@ -438,11 +438,20 @@ fn concurrent_appends_and_maintenance_keep_the_reserve_and_a_reclaim_fits() {
     let root = tempfile::tempdir().unwrap();
     let path = managed(root.path());
     let store = Arc::new(CheckpointStore::open_managed_with_deltas(&path).unwrap());
-    let limit = used(&store) + 12 * 1024 * 1024;
+    let limit = used(&store) + 1024 * 1024;
     store.set_delta_quota(Some(limit)).unwrap();
     store.set_delta_reclaim_reserve(true).unwrap();
     let worker = CheckpointStore::start_delta_maintenance_worker(&store).unwrap();
+    // Runs are published while writers append, so the worker merges
+    // concurrently; writes go on until the reserve refuses them.
+    let writing = std::sync::atomic::AtomicBool::new(true);
     let acked: Vec<Vec<(Vec<u8>, Vec<u8>)>> = std::thread::scope(|scope| {
+        let publisher = scope.spawn(|| {
+            while writing.load(std::sync::atomic::Ordering::Relaxed) {
+                let _ = store.publish_delta();
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+        });
         let handles: Vec<_> = (0..8)
             .map(|t| {
                 let store = &store;
@@ -450,7 +459,7 @@ fn concurrent_appends_and_maintenance_keep_the_reserve_and_a_reclaim_fits() {
                     let mut acked = Vec::new();
                     let mut refusals = 0;
                     for n in 0..200_000u32 {
-                        let key = format!("t{t}-{:05}", n % 3_000).into_bytes();
+                        let key = format!("t{t}-{:05}", n % 600).into_bytes();
                         let value = format!("{t}:{n}").repeat(4).into_bytes();
                         match store.put(&key, &value) {
                             Ok(()) => acked.push((key, value)),
@@ -467,7 +476,10 @@ fn concurrent_appends_and_maintenance_keep_the_reserve_and_a_reclaim_fits() {
                 })
             })
             .collect();
-        handles.into_iter().map(|h| h.join().unwrap()).collect()
+        let acked = handles.into_iter().map(|h| h.join().unwrap()).collect();
+        writing.store(false, std::sync::atomic::Ordering::Relaxed);
+        publisher.join().unwrap();
+        acked
     });
     let status_worker = worker.stop();
     assert!(

@@ -24,15 +24,32 @@ fn expected(i: u32) -> Option<Vec<u8>> {
 // Three rounds of churn with published runs, then the final round.
 fn churn(path: &Path) {
     let store = CheckpointStore::open_managed_with_deltas(path).unwrap();
+    // Batches of 100 keep the fixture fast (one sync each); the contents
+    // are the same as single writes.
     for round in 0..4 {
-        for i in 0..KEYS {
-            let key = format!("k{i:05}");
-            if round == 3 && i % 4 == 0 {
-                store.delete(key.as_bytes()).unwrap();
-            } else {
-                let value = format!("v{round}-{i}").repeat(8);
-                store.put(key.as_bytes(), value.as_bytes()).unwrap();
-            }
+        for start in (0..KEYS).step_by(100) {
+            let keys: Vec<_> = (start..start + 100).map(|i| format!("k{i:05}")).collect();
+            let values: Vec<_> = (start..start + 100)
+                .map(|i| format!("v{round}-{i}").repeat(8))
+                .collect();
+            let ops: Vec<_> = keys
+                .iter()
+                .zip(&values)
+                .enumerate()
+                .map(|(n, (key, value))| {
+                    if round == 3 && (start + n as u32) % 4 == 0 {
+                        crate::BatchOperation::Delete {
+                            key: key.as_bytes(),
+                        }
+                    } else {
+                        crate::BatchOperation::Put {
+                            key: key.as_bytes(),
+                            value: value.as_bytes(),
+                        }
+                    }
+                })
+                .collect();
+            store.write_batch(&ops).unwrap();
         }
         if round < 3 {
             store.publish_delta().unwrap();

@@ -87,7 +87,11 @@ struct Marker {
 const STAGE_OWNER: &str = "reclaim.owner";
 
 fn hex(id: &LogId) -> String {
-    id.iter().map(|b| format!("{b:02x}")).collect()
+    use std::fmt::Write as _;
+    id.iter().fold(String::with_capacity(32), |mut text, byte| {
+        let _ = write!(text, "{byte:02x}");
+        text
+    })
 }
 
 fn unhex(text: &str) -> io::Result<LogId> {
