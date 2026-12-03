@@ -125,10 +125,12 @@ def stop_server(container, kill=False):
                 event[key] = int(val) if val.isdigit() else val
             timeline.append(event)
     TIMELINES.append(timeline)
+    SERVER_NOTES.extend(line for line in logs.splitlines() if "reclaim" in line)
     return int(code), stats or {"no_stats_log_tail": logs.splitlines()[-5:]}
 
 
 TIMELINES = []
+SERVER_NOTES = []
 
 
 def correlate(slow, timeline):
@@ -362,6 +364,7 @@ def main():
     report["verify"]["mismatches"] = len(mismatches)
     report["cgroup_after_verify"] = cgroup_snapshot(container)
     report["stop_exit_after_verify"], report["stats_after_verify"] = stop_server(container)
+    report["server_reclaim_notes"] = SERVER_NOTES
     print(json.dumps(report, indent=1))
     if mismatches or report["verify"]["errors"]:
         sys.exit(1)

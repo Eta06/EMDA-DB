@@ -1818,13 +1818,16 @@ impl Project {
                 eprintln!("economy reclaim outcome unknown: {error}");
                 Err(Failure::OutcomeUnknown)
             }
-            Err(ReclaimError::NotStarted(error)) => Err(match error.kind() {
-                io::ErrorKind::WouldBlock => Failure::Busy,
-                io::ErrorKind::StorageFull => Failure::Limit,
-                io::ErrorKind::InvalidInput => Failure::InvalidRequest,
-                io::ErrorKind::Unsupported => Failure::InvalidOperation,
-                io::ErrorKind::TimedOut => Failure::Timeout,
-                _ => io_failure(&error),
+            Err(ReclaimError::NotStarted(error)) => Err({
+                eprintln!("economy reclaim not started: {error}");
+                match error.kind() {
+                    io::ErrorKind::WouldBlock => Failure::Busy,
+                    io::ErrorKind::StorageFull => Failure::Limit,
+                    io::ErrorKind::InvalidInput => Failure::InvalidRequest,
+                    io::ErrorKind::Unsupported => Failure::InvalidOperation,
+                    io::ErrorKind::TimedOut => Failure::Timeout,
+                    _ => io_failure(&error),
+                }
             }),
         }
     }
