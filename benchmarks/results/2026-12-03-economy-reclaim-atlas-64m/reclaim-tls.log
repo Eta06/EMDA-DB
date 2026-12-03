@@ -1,4 +1,4 @@
-python=3.15.0rc2 OpenSSL 3.5.8 25 Aug 2026 kernel=6.12.118+deb13-amd64 date=2026-12-03T03:31:40+01:00 server=5a7131b169c9a296
+python=3.15.0rc2 OpenSSL 3.5.8 25 Aug 2026 kernel=6.12.118+deb13-amd64 date=2026-12-03T04:29:14+01:00 server=536b6f8574ae8add
 === reclaim quota=268435456 grant=0
 {
  "label": "economy KV prototype acceptance (not SQL/Harbor)",
@@ -7,156 +7,54 @@ python=3.15.0rc2 OpenSSL 3.5.8 25 Aug 2026 kernel=6.12.118+deb13-amd64 date=2026
  "server_env": [],
  "keys": 300000,
  "quota": 268435456,
- "binary_sha256": "5a7131b169c9a2961f3d5e1e93daa214cfbf897a4c413e72cb6e92c16053b998",
+ "binary_sha256": "536b6f8574ae8addaeb21763ab63d2bc4c6dd5042ccaabde707cd2848678c99e",
  "grow": {
-  "seconds": 58.52,
-  "ops_per_s": 5126,
-  "p50_ms": 2.862242,
-  "p99_ms": 6.878711,
-  "max_ms": 54.27218,
+  "seconds": 52.75,
+  "ops_per_s": 5688,
+  "p50_ms": 2.601135,
+  "p99_ms": 6.486974,
+  "max_ms": 48.92823,
   "errors": {},
-  "anon_peak_mib": 24.8,
+  "anon_peak_mib": 25.1,
   "fairness": {
    "client_seconds_min_med_max": [
-    58.21,
-    58.4,
-    58.52
+    52.48,
+    52.64,
+    52.74
    ],
    "client_p99_ms_min_med_max": [
-    6.8,
-    6.9,
-    7.1
+    6.4,
+    6.5,
+    6.6
    ],
-   "p999_ms": 24.760316
+   "p999_ms": 20.014615
   },
-  "slow_requests": 23,
-  "slowest": [
-   {
-    "end_unix_ms": 1796265120716,
-    "ms": 54.3,
-    "server_events": []
-   },
-   {
-    "end_unix_ms": 1796265125299,
-    "ms": 53.3,
-    "server_events": []
-   },
-   {
-    "end_unix_ms": 1796265120715,
-    "ms": 53.1,
-    "server_events": []
-   },
-   {
-    "end_unix_ms": 1796265125299,
-    "ms": 53.1,
-    "server_events": []
-   },
-   {
-    "end_unix_ms": 1796265125298,
-    "ms": 52.7,
-    "server_events": []
-   },
-   {
-    "end_unix_ms": 1796265120713,
-    "ms": 52.3,
-    "server_events": []
-   },
-   {
-    "end_unix_ms": 1796265125296,
-    "ms": 52.2,
-    "server_events": []
-   },
-   {
-    "end_unix_ms": 1796265125297,
-    "ms": 52.1,
-    "server_events": []
-   },
-   {
-    "end_unix_ms": 1796265120714,
-    "ms": 52.0,
-    "server_events": []
-   },
-   {
-    "end_unix_ms": 1796265120714,
-    "ms": 52.0,
-    "server_events": []
-   }
-  ]
+  "slow_requests": 0,
+  "slowest": []
  },
  "churn": {
-  "seconds": 57.87,
-  "ops_per_s": 5184,
-  "p50_ms": 2.873846,
-  "p99_ms": 6.243894,
-  "max_ms": 137.034698,
+  "seconds": 54.8,
+  "ops_per_s": 5475,
+  "p50_ms": 2.729279,
+  "p99_ms": 5.981402,
+  "max_ms": 48.683546,
   "errors": {},
-  "anon_peak_mib": 33.2,
+  "anon_peak_mib": 31.1,
   "fairness": {
    "client_seconds_min_med_max": [
-    57.57,
-    57.71,
-    57.87
+    54.57,
+    54.72,
+    54.79
    ],
    "client_p99_ms_min_med_max": [
-    6.2,
-    6.3,
-    6.3
+    5.9,
+    6.0,
+    6.1
    ],
-   "p999_ms": 24.009509
+   "p999_ms": 18.820155
   },
-  "slow_requests": 31,
-  "slowest": [
-   {
-    "end_unix_ms": 1796265216245,
-    "ms": 137.0,
-    "server_events": []
-   },
-   {
-    "end_unix_ms": 1796265216244,
-    "ms": 135.3,
-    "server_events": []
-   },
-   {
-    "end_unix_ms": 1796265216245,
-    "ms": 135.0,
-    "server_events": []
-   },
-   {
-    "end_unix_ms": 1796265216245,
-    "ms": 134.6,
-    "server_events": []
-   },
-   {
-    "end_unix_ms": 1796265216244,
-    "ms": 134.6,
-    "server_events": []
-   },
-   {
-    "end_unix_ms": 1796265216243,
-    "ms": 134.5,
-    "server_events": []
-   },
-   {
-    "end_unix_ms": 1796265216245,
-    "ms": 134.5,
-    "server_events": []
-   },
-   {
-    "end_unix_ms": 1796265216244,
-    "ms": 134.0,
-    "server_events": []
-   },
-   {
-    "end_unix_ms": 1796265216242,
-    "ms": 133.8,
-    "server_events": []
-   },
-   {
-    "end_unix_ms": 1796265216242,
-    "ms": 133.7,
-    "server_events": []
-   }
-  ]
+  "slow_requests": 0,
+  "slowest": []
  },
  "sql_refused": "ServerError:invalid_operation",
  "usage": {
@@ -164,47 +62,55 @@ python=3.15.0rc2 OpenSSL 3.5.8 25 Aug 2026 kernel=6.12.118+deb13-amd64 date=2026
   "used_bytes": 71119985
  },
  "reclaim": {
-  "seconds": 1.4,
+  "seconds": 2.44,
   "result": {
-   "error": "ServerError:internal"
+   "folded_runs": 4,
+   "live_keys": 240000,
+   "new_bound_bytes": 30065664,
+   "new_bytes": 30000305,
+   "old_bytes": 60779485
   },
-  "disk_peak_bytes": 78139327,
+  "disk_peak_bytes": 90780417,
   "entries_seen": [
-   "data"
+   "data",
+   "data.emda-reclaim",
+   "data.emda-reclaim-tmp",
+   "data.reclaim",
+   "data.reclaim-stage"
   ],
   "usage_after": {
    "limit_bytes": 268435456,
-   "used_bytes": 60779485
+   "used_bytes": 30000305
   },
   "cgroup_after": {
    "max_bytes": "67108864",
    "swap_max": "0",
    "peak_mib": 64.0,
-   "anon_mib": 39.55859375,
-   "file_mib": 23.07421875,
+   "anon_mib": 37.65625,
+   "file_mib": 25.47265625,
    "oom": 0,
    "oom_kill": 0,
-   "max_events": 1033
+   "max_events": 2720
   }
  },
  "cgroup_before_stop": {
   "max_bytes": "67108864",
   "swap_max": "0",
   "peak_mib": 64.0,
-  "anon_mib": 39.55859375,
-  "file_mib": 23.07421875,
+  "anon_mib": 37.65625,
+  "file_mib": 25.47265625,
   "oom": 0,
   "oom_kill": 0,
-  "max_events": 1033
+  "max_events": 2720
  },
  "stop_exit": 0,
  "stats_before_stop": [
   {
    "group_commit": true,
-   "group_syncs": 87178,
-   "grouped_records": 599964,
-   "largest_group": 15,
-   "single_commits": 36,
+   "group_syncs": 0,
+   "grouped_records": 0,
+   "largest_group": 0,
+   "single_commits": 0,
    "refused": 0,
    "queue_waits": 0,
    "queue_rejections": 0,
@@ -220,25 +126,25 @@ python=3.15.0rc2 OpenSSL 3.5.8 25 Aug 2026 kernel=6.12.118+deb13-amd64 date=2026
  ],
  "timeline_events": 0,
  "verify": {
-  "seconds": 47.09,
-  "ops_per_s": 6371,
-  "p50_ms": 2.16656,
-  "p99_ms": 7.626022,
-  "max_ms": 21.074226,
+  "seconds": 40.69,
+  "ops_per_s": 7374,
+  "p50_ms": 1.895924,
+  "p99_ms": 6.328312,
+  "max_ms": 17.275707,
   "errors": {},
-  "anon_peak_mib": 10.5,
+  "anon_peak_mib": 9.4,
   "fairness": {
    "client_seconds_min_med_max": [
-    46.83,
-    47.02,
-    47.07
+    40.37,
+    40.64,
+    40.68
    ],
    "client_p99_ms_min_med_max": [
-    7.5,
-    7.6,
-    7.9
+    6.2,
+    6.3,
+    6.5
    ],
-   "p999_ms": 10.777795
+   "p999_ms": 8.647882
   },
   "slow_requests": 0,
   "slowest": [],
@@ -247,9 +153,9 @@ python=3.15.0rc2 OpenSSL 3.5.8 25 Aug 2026 kernel=6.12.118+deb13-amd64 date=2026
  "cgroup_after_verify": {
   "max_bytes": "67108864",
   "swap_max": "0",
-  "peak_mib": 47.07421875,
-  "anon_mib": 10.359375,
-  "file_mib": 34.89453125,
+  "peak_mib": 14.1796875,
+  "anon_mib": 9.1875,
+  "file_mib": 3.16015625,
   "oom": 0,
   "oom_kill": 0,
   "max_events": 0
@@ -274,7 +180,8 @@ python=3.15.0rc2 OpenSSL 3.5.8 25 Aug 2026 kernel=6.12.118+deb13-amd64 date=2026
    "longest_fold_ms": 0,
    "worker_errors": 0
   }
- ]
+ ],
+ "server_reclaim_notes": []
 }
 === reclaim quota=80000000 grant=33554432
 {
@@ -284,153 +191,102 @@ python=3.15.0rc2 OpenSSL 3.5.8 25 Aug 2026 kernel=6.12.118+deb13-amd64 date=2026
  "server_env": [],
  "keys": 300000,
  "quota": 80000000,
- "binary_sha256": "5a7131b169c9a2961f3d5e1e93daa214cfbf897a4c413e72cb6e92c16053b998",
+ "binary_sha256": "536b6f8574ae8addaeb21763ab63d2bc4c6dd5042ccaabde707cd2848678c99e",
  "grow": {
-  "seconds": 54.35,
-  "ops_per_s": 5520,
-  "p50_ms": 2.698833,
-  "p99_ms": 6.093308,
-  "max_ms": 60.780736,
+  "seconds": 50.4,
+  "ops_per_s": 5952,
+  "p50_ms": 2.51868,
+  "p99_ms": 5.459801,
+  "max_ms": 39.114514,
   "errors": {},
-  "anon_peak_mib": 24.9,
+  "anon_peak_mib": 27.2,
   "fairness": {
    "client_seconds_min_med_max": [
-    54.12,
-    54.25,
-    54.34
+    50.26,
+    50.34,
+    50.4
    ],
    "client_p99_ms_min_med_max": [
-    6.0,
-    6.1,
-    6.2
+    5.4,
+    5.5,
+    5.5
    ],
-   "p999_ms": 21.322849
+   "p999_ms": 18.909867
   },
-  "slow_requests": 11,
-  "slowest": [
-   {
-    "end_unix_ms": 1796265302966,
-    "ms": 60.8,
-    "server_events": []
-   },
-   {
-    "end_unix_ms": 1796265302964,
-    "ms": 59.6,
-    "server_events": []
-   },
-   {
-    "end_unix_ms": 1796265302963,
-    "ms": 59.0,
-    "server_events": []
-   },
-   {
-    "end_unix_ms": 1796265302963,
-    "ms": 58.8,
-    "server_events": []
-   },
-   {
-    "end_unix_ms": 1796265302962,
-    "ms": 58.2,
-    "server_events": []
-   },
-   {
-    "end_unix_ms": 1796265302960,
-    "ms": 58.1,
-    "server_events": []
-   },
-   {
-    "end_unix_ms": 1796265302963,
-    "ms": 57.8,
-    "server_events": []
-   },
-   {
-    "end_unix_ms": 1796265302960,
-    "ms": 56.8,
-    "server_events": []
-   },
-   {
-    "end_unix_ms": 1796265302962,
-    "ms": 56.7,
-    "server_events": []
-   },
-   {
-    "end_unix_ms": 1796265302967,
-    "ms": 51.3,
-    "server_events": []
-   }
-  ]
+  "slow_requests": 0,
+  "slowest": []
  },
  "churn": {
-  "seconds": 58.59,
-  "ops_per_s": 5120,
-  "p50_ms": 2.893754,
-  "p99_ms": 6.511903,
-  "max_ms": 144.893994,
+  "seconds": 50.47,
+  "ops_per_s": 5944,
+  "p50_ms": 2.518068,
+  "p99_ms": 5.444603,
+  "max_ms": 132.668967,
   "errors": {},
-  "anon_peak_mib": 31.2,
+  "anon_peak_mib": 33.3,
   "fairness": {
    "client_seconds_min_med_max": [
-    58.23,
-    58.49,
-    58.58
+    50.14,
+    50.34,
+    50.46
    ],
    "client_p99_ms_min_med_max": [
-    6.4,
-    6.5,
-    6.6
+    5.3,
+    5.5,
+    5.5
    ],
-   "p999_ms": 24.848504
+   "p999_ms": 21.282388
   },
-  "slow_requests": 34,
+  "slow_requests": 16,
   "slowest": [
    {
-    "end_unix_ms": 1796265382277,
-    "ms": 144.9,
+    "end_unix_ms": 1796268809637,
+    "ms": 132.7,
     "server_events": []
    },
    {
-    "end_unix_ms": 1796265382276,
-    "ms": 144.1,
+    "end_unix_ms": 1796268809637,
+    "ms": 132.5,
     "server_events": []
    },
    {
-    "end_unix_ms": 1796265382276,
-    "ms": 143.6,
+    "end_unix_ms": 1796268809635,
+    "ms": 132.3,
     "server_events": []
    },
    {
-    "end_unix_ms": 1796265382274,
-    "ms": 143.2,
+    "end_unix_ms": 1796268809636,
+    "ms": 132.2,
     "server_events": []
    },
    {
-    "end_unix_ms": 1796265382273,
-    "ms": 142.5,
+    "end_unix_ms": 1796268809636,
+    "ms": 132.0,
     "server_events": []
    },
    {
-    "end_unix_ms": 1796265382275,
-    "ms": 142.4,
+    "end_unix_ms": 1796268809636,
+    "ms": 131.9,
     "server_events": []
    },
    {
-    "end_unix_ms": 1796265382274,
-    "ms": 142.4,
+    "end_unix_ms": 1796268809635,
+    "ms": 131.4,
     "server_events": []
    },
    {
-    "end_unix_ms": 1796265382275,
-    "ms": 142.1,
+    "end_unix_ms": 1796268809634,
+    "ms": 131.2,
     "server_events": []
    },
    {
-    "end_unix_ms": 1796265382274,
-    "ms": 142.1,
+    "end_unix_ms": 1796268809634,
+    "ms": 131.0,
     "server_events": []
    },
    {
-    "end_unix_ms": 1796265382275,
-    "ms": 141.9,
+    "end_unix_ms": 1796268809635,
+    "ms": 130.9,
     "server_events": []
    }
   ]
@@ -441,47 +297,55 @@ python=3.15.0rc2 OpenSSL 3.5.8 25 Aug 2026 kernel=6.12.118+deb13-amd64 date=2026
   "used_bytes": 71119985
  },
  "reclaim": {
-  "seconds": 1.69,
+  "seconds": 7.4,
   "result": {
-   "error": "ServerError:internal"
+   "folded_runs": 4,
+   "live_keys": 240000,
+   "new_bound_bytes": 30065664,
+   "new_bytes": 30000305,
+   "old_bytes": 60779456
   },
-  "disk_peak_bytes": 78139150,
+  "disk_peak_bytes": 90780106,
   "entries_seen": [
-   "data"
+   "data",
+   "data.emda-reclaim",
+   "data.emda-reclaim-tmp",
+   "data.reclaim",
+   "data.reclaim-stage"
   ],
   "usage_after": {
    "limit_bytes": 80000000,
-   "used_bytes": 60779485
+   "used_bytes": 30000305
   },
   "cgroup_after": {
    "max_bytes": "67108864",
    "swap_max": "0",
    "peak_mib": 64.0,
-   "anon_mib": 38.34765625,
-   "file_mib": 24.7890625,
+   "anon_mib": 35.31640625,
+   "file_mib": 27.73046875,
    "oom": 0,
    "oom_kill": 0,
-   "max_events": 929
+   "max_events": 2849
   }
  },
  "cgroup_before_stop": {
   "max_bytes": "67108864",
   "swap_max": "0",
   "peak_mib": 64.0,
-  "anon_mib": 38.34765625,
-  "file_mib": 24.7890625,
+  "anon_mib": 35.31640625,
+  "file_mib": 27.73046875,
   "oom": 0,
   "oom_kill": 0,
-  "max_events": 929
+  "max_events": 2849
  },
  "stop_exit": 0,
  "stats_before_stop": [
   {
    "group_commit": true,
-   "group_syncs": 88022,
-   "grouped_records": 599964,
-   "largest_group": 14,
-   "single_commits": 36,
+   "group_syncs": 0,
+   "grouped_records": 0,
+   "largest_group": 0,
+   "single_commits": 0,
    "refused": 0,
    "queue_waits": 0,
    "queue_rejections": 0,
@@ -497,25 +361,25 @@ python=3.15.0rc2 OpenSSL 3.5.8 25 Aug 2026 kernel=6.12.118+deb13-amd64 date=2026
  ],
  "timeline_events": 0,
  "verify": {
-  "seconds": 46.29,
-  "ops_per_s": 6480,
-  "p50_ms": 2.136844,
-  "p99_ms": 7.424088,
-  "max_ms": 20.899023,
+  "seconds": 42.24,
+  "ops_per_s": 7103,
+  "p50_ms": 1.96254,
+  "p99_ms": 6.629847,
+  "max_ms": 17.436055,
   "errors": {},
-  "anon_peak_mib": 10.5,
+  "anon_peak_mib": 9.4,
   "fairness": {
    "client_seconds_min_med_max": [
-    45.88,
-    46.22,
-    46.29
+    41.92,
+    42.18,
+    42.23
    ],
    "client_p99_ms_min_med_max": [
-    7.3,
-    7.4,
-    7.7
+    6.5,
+    6.6,
+    6.8
    ],
-   "p999_ms": 10.37011
+   "p999_ms": 9.138437
   },
   "slow_requests": 0,
   "slowest": [],
@@ -524,9 +388,9 @@ python=3.15.0rc2 OpenSSL 3.5.8 25 Aug 2026 kernel=6.12.118+deb13-amd64 date=2026
  "cgroup_after_verify": {
   "max_bytes": "67108864",
   "swap_max": "0",
-  "peak_mib": 45.30078125,
-  "anon_mib": 10.2890625,
-  "file_mib": 33.18359375,
+  "peak_mib": 11.65234375,
+  "anon_mib": 9.171875,
+  "file_mib": 0.8984375,
   "oom": 0,
   "oom_kill": 0,
   "max_events": 0
@@ -551,6 +415,7 @@ python=3.15.0rc2 OpenSSL 3.5.8 25 Aug 2026 kernel=6.12.118+deb13-amd64 date=2026
    "longest_fold_ms": 0,
    "worker_errors": 0
   }
- ]
+ ],
+ "server_reclaim_notes": []
 }
-done 2026-12-03T03:37:15+01:00
+done 2026-12-03T04:34:23+01:00
