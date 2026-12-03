@@ -333,19 +333,13 @@ impl CheckpointStore {
                 return refuse(request, error);
             }
         };
-        let fold_part = match self.fold_part_of(&state) {
-            Ok(part) => part,
-            Err(error) => {
-                let request = pending.pop_front().expect("pending is not empty");
-                return refuse(request, error);
-            }
-        };
+        let fold_files = self.fold_files_of(&state);
         use super::super::delta_quota::{LiveChange, LiveSize};
         let mut growth = LiveChange::default();
         let lookup = self.reserve_lookup();
-        // The put each key last contributed in this group, released when
-        // the key is written again.
-        let mut last_put: std::collections::HashMap<Vec<u8>, LiveSize> =
+        // Each key's last write in this group: its put contribution, or
+        // `None` for a tombstone. A later write of the key replaces it.
+        let mut last_write: std::collections::HashMap<Vec<u8>, Option<LiveSize>> =
             std::collections::HashMap::new();
         let mut admitted: Vec<Admitted> = Vec::new();
         let mut new_keys: HashSet<Vec<u8>> = HashSet::new();
@@ -396,9 +390,17 @@ impl CheckpointStore {
                 } else {
                     LiveSize::default()
                 };
-                let released = match last_put.get(&request.key) {
+                let prior = match last_write.get(&request.key) {
+                    Some(previous) => Some(previous.is_none()),
+                    None => state
+                        .view
+                        .overlay
+                        .get(&request.key[..])
+                        .map(Option::is_none),
+                };
+                let released = match last_write.get(&request.key) {
                     // Written earlier in this group: that version is replaced.
-                    Some(previous) => *previous,
+                    Some(previous) => previous.unwrap_or_default(),
                     None if lookup => match state.view.location(&request.key) {
                         Ok(Some(old)) => LiveSize::put(request.key.len(), old.length()),
                         _ => LiveSize::default(),
@@ -408,8 +410,18 @@ impl CheckpointStore {
                         _ => LiveSize::default(),
                     },
                 };
-                let grown = growth.then(LiveChange { added, released });
-                self.admit_delta_append(next, grown, fold_part).ok()?;
+                let grown = growth
+                    .then(LiveChange {
+                        added,
+                        released,
+                        ..LiveChange::default()
+                    })
+                    .then(LiveChange::tombstone(
+                        request.operation == Operation::Delete,
+                        &request.key,
+                        prior,
+                    ));
+                self.admit_delta_append(next, grown, fold_files).ok()?;
                 if let Some(budget) = &budget {
                     budget.check_log(next).ok()?;
                 }
@@ -423,7 +435,10 @@ impl CheckpointStore {
                     if new_key {
                         new_keys.insert(request.key.clone());
                     }
-                    last_put.insert(request.key.clone(), added);
+                    last_write.insert(
+                        request.key.clone(),
+                        (request.operation == Operation::Put).then_some(added),
+                    );
                     admitted.push(Admitted { request, new_key });
                 }
                 None if admitted.is_empty() => {
@@ -480,7 +495,7 @@ impl CheckpointStore {
         // record is refused; the others are admitted again without it.
         let now = Instant::now();
         let after_budget = || -> io::Result<()> {
-            self.admit_delta_append(end, growth, fold_part)?;
+            self.admit_delta_append(end, growth, fold_files)?;
             if let Some(budget) = &budget {
                 budget.admit_log(end)?;
             }

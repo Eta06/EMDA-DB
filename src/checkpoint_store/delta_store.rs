@@ -732,8 +732,8 @@ impl CheckpointStore {
             .sum();
         let blocks = data / delta_blocks::TARGET_BLOCK as u64 + 1;
         let bound = delta_blocks::HEADER_BYTES as u64 + 40 + data + blocks * (2 + 1024 + 48);
-        let fold_part = self.fold_part_of(state)?;
-        let _quota = self.reserve_delta_quota(bound, (ReserveUse::Run, fold_part))?;
+        let fold_files = self.fold_files_of(state);
+        let _quota = self.reserve_delta_quota(bound, (ReserveUse::Run, fold_files))?;
         self.log.verify_witness()?;
         let mut hasher = match state.prefix_hash.take() {
             Some(prefix) if prefix.boundary == start && prefix.log_id == Some(log_id) => {
@@ -792,6 +792,7 @@ impl CheckpointStore {
         )?;
         Arc::make_mut(&mut state.view.deltas).push(Arc::new(run.0));
         state.view.overlay = Arc::new(Default::default());
+        self.reset_overlay_tombstones();
         state.view.tail_bytes = 0;
         state.view.tail_operations = 0;
         state.overlay_key_bytes = 0;
@@ -1088,8 +1089,8 @@ impl CheckpointStore {
                 .map(|run| run.file_bytes)
                 .sum();
             self.admit_maintenance(inputs.len(), output)?;
-            let fold_part = self.fold_part_of(&state)?;
-            let quota = self.reserve_delta_quota(output, (ReserveUse::Run, fold_part))?;
+            let fold_files = self.fold_files_of(&state);
+            let quota = self.reserve_delta_quota(output, (ReserveUse::Run, fold_files))?;
             let captured: Vec<DeltaRef> = chain.runs[range].to_vec();
             let first = captured.first().expect("selected runs");
             let last = captured.last().expect("selected runs");

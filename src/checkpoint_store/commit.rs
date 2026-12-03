@@ -217,7 +217,12 @@ impl CheckpointStore {
         // fold part for the current runs.
         use super::delta_quota::{LiveChange, LiveSize};
         let growth = match mutation {
-            Mutation::Single(operation, key, value) => LiveChange {
+            Mutation::Single(operation, key, value) => LiveChange::tombstone(
+                operation == Operation::Delete,
+                key,
+                state.view.overlay.get(key).map(Option::is_none),
+            )
+            .then(LiveChange {
                 added: if operation == Operation::Put {
                     LiveSize::put(key.len(), value.len())
                 } else {
@@ -236,7 +241,8 @@ impl CheckpointStore {
                         _ => LiveSize::default(),
                     }
                 },
-            },
+                ..LiveChange::default()
+            }),
             // Conservative for batches: nothing is released.
             Mutation::Batch(batch) => LiveChange {
                 added: batch
@@ -248,10 +254,24 @@ impl CheckpointStore {
                     })
                     .fold(LiveSize::default(), LiveSize::add),
                 released: LiveSize::default(),
+                // Conservative: every delete may add an overlay tombstone.
+                tombstones_added: batch
+                    .operations()
+                    .iter()
+                    .filter_map(|child| {
+                        let (operation, key, _) = child.fields();
+                        (operation == Operation::Delete).then_some(LiveSize {
+                            keys: 1,
+                            key_bytes: key.len() as u64,
+                            record_bytes: 0,
+                        })
+                    })
+                    .fold(LiveSize::default(), LiveSize::add),
+                tombstones_removed: LiveSize::default(),
             },
         };
-        let fold_part = if self.delta_mode {
-            self.fold_part_of(&state)?
+        let fold_files = if self.delta_mode {
+            self.fold_files_of(&state)
         } else {
             0
         };
@@ -297,7 +317,7 @@ impl CheckpointStore {
         }
         crate::cancellation::check(cancellation)?;
         // Delta mode: the byte quota over the log and every store file.
-        self.admit_delta_append(next_log, growth, fold_part)?;
+        self.admit_delta_append(next_log, growth, fold_files)?;
         if let Some(budget) = self.disk_budget()? {
             match reservation.take() {
                 Some(reserved) => budget.admit_log_reserved(next_log, reserved)?,

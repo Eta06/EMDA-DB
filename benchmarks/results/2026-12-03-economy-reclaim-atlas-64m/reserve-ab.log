@@ -1,0 +1,1354 @@
+python=3.15.0rc2 OpenSSL 3.5.8 25 Aug 2026 kernel=6.12.118+deb13-amd64 date=2026-12-03T09:15:16+01:00 server=52f4758a63e51497
+=== reserve quota=100000000 variant=baseline
+{
+ "label": "economy KV prototype acceptance (not SQL/Harbor)",
+ "clients": 16,
+ "group_commit": true,
+ "server_env": [],
+ "keys": 300000,
+ "quota": 100000000,
+ "binary_sha256": "52f4758a63e51497b3a146ddd8e5fce257f5daced9dfe6f2adfa735c4a37cff7",
+ "grow": {
+  "seconds": 52.76,
+  "ops_per_s": 5686,
+  "p50_ms": 2.62441,
+  "p99_ms": 5.83946,
+  "max_ms": 38.842375,
+  "errors": {},
+  "anon_peak_mib": 9.7,
+  "fairness": {
+   "client_seconds_min_med_max": [
+    52.37,
+    52.61,
+    52.74
+   ],
+   "client_p99_ms_min_med_max": [
+    5.7,
+    5.9,
+    6.0
+   ],
+   "p999_ms": 24.504787
+  },
+  "slow_requests": 0,
+  "slowest": []
+ },
+ "churn": {
+  "seconds": 222.71,
+  "ops_per_s": 1347,
+  "p50_ms": 2.860138,
+  "p99_ms": 17.57869,
+  "max_ms": 43.912975,
+  "errors": {
+   "ServerError:limit": 232222
+  },
+  "anon_peak_mib": 10.6,
+  "fairness": {
+   "client_seconds_min_med_max": [
+    220.34,
+    222.48,
+    222.7
+   ],
+   "client_p99_ms_min_med_max": [
+    16.7,
+    17.6,
+    17.9
+   ],
+   "p999_ms": 27.186986
+  },
+  "slow_requests": 0,
+  "slowest": []
+ },
+ "refused_keys_before_reclaim": 232222,
+ "sql_refused": "ServerError:invalid_operation",
+ "usage": {
+  "limit_bytes": 100000000,
+  "used_bytes": 45048414
+ },
+ "reclaim": {
+  "seconds": 3.14,
+  "result": {
+   "folded_runs": 4,
+   "live_keys": 286440,
+   "new_bound_bytes": 35870664,
+   "new_bytes": 35805305,
+   "old_bytes": 42788708
+  },
+  "disk_peak_bytes": 78594640,
+  "entries_seen": [
+   "data",
+   "data.emda-reclaim",
+   "data.emda-reclaim-tmp",
+   "data.reclaim",
+   "data.reclaim-stage"
+  ],
+  "usage_after": {
+   "limit_bytes": 100000000,
+   "used_bytes": 35805305
+  },
+  "cgroup_after": {
+   "max_bytes": "67108864",
+   "swap_max": "0",
+   "peak_mib": 64.0,
+   "anon_mib": 19.7421875,
+   "file_mib": 24.40234375,
+   "oom": 0,
+   "oom_kill": 0,
+   "max_events": 725
+  }
+ },
+ "rewrite": {
+  "seconds": 612.02,
+  "ops_per_s": 379,
+  "p50_ms": 0.863712,
+  "p99_ms": 2.236312,
+  "max_ms": 91.556452,
+  "errors": {
+   "ServerError:limit": 150302
+  },
+  "anon_peak_mib": 38.8,
+  "fairness": {
+   "client_seconds_min_med_max": [
+    612.02,
+    612.02,
+    612.02
+   ],
+   "client_p99_ms_min_med_max": [
+    2.2,
+    2.2,
+    2.2
+   ],
+   "p999_ms": 4.16601
+  },
+  "slow_requests": 1,
+  "slowest": [
+   {
+    "end_unix_ms": 1796286018361,
+    "ms": 91.6
+   }
+  ],
+  "refused_again": 150302
+ },
+ "cgroup_before_stop": {
+  "max_bytes": "67108864",
+  "swap_max": "0",
+  "peak_mib": 64.0,
+  "anon_mib": 38.72265625,
+  "file_mib": 23.25390625,
+  "oom": 0,
+  "oom_kill": 0,
+  "max_events": 739
+ },
+ "stop_exit": 0,
+ "stats_before_stop": [
+  {
+   "group_commit": true,
+   "group_syncs": 81916,
+   "grouped_records": 81916,
+   "largest_group": 1,
+   "single_commits": 150306,
+   "refused": 0,
+   "queue_waits": 0,
+   "queue_rejections": 0,
+   "failed_groups": 0,
+   "capacity_waits": 0,
+   "capacity_rejections": 0,
+   "merges": 1,
+   "folds": 0,
+   "longest_step_ms": 59,
+   "longest_fold_ms": 0,
+   "worker_errors": 0,
+   "reclaim_reserve_bytes": 54298849
+  }
+ ],
+ "timeline_events": 0,
+ "verify": {
+  "seconds": 43.99,
+  "ops_per_s": 6820,
+  "p50_ms": 2.036181,
+  "p99_ms": 6.9926,
+  "max_ms": 17.590016,
+  "errors": {},
+  "anon_peak_mib": 11.8,
+  "fairness": {
+   "client_seconds_min_med_max": [
+    43.56,
+    43.94,
+    43.99
+   ],
+   "client_p99_ms_min_med_max": [
+    6.8,
+    7.0,
+    7.2
+   ],
+   "p999_ms": 9.747569
+  },
+  "slow_requests": 0,
+  "slowest": [],
+  "mismatches": 0,
+  "unknown_keys": 0,
+  "not_intended_final": 150302
+ },
+ "write_outcomes": {
+  "acknowledged": 449698,
+  "refused": 382524,
+  "unknown": 0
+ },
+ "cgroup_after_verify": {
+  "max_bytes": "67108864",
+  "swap_max": "0",
+  "peak_mib": 33.08984375,
+  "anon_mib": 11.70703125,
+  "file_mib": 19.25,
+  "oom": 0,
+  "oom_kill": 0,
+  "max_events": 0
+ },
+ "stop_exit_after_verify": 0,
+ "stats_after_verify": [
+  {
+   "group_commit": true,
+   "group_syncs": 0,
+   "grouped_records": 0,
+   "largest_group": 0,
+   "single_commits": 0,
+   "refused": 0,
+   "queue_waits": 0,
+   "queue_rejections": 0,
+   "failed_groups": 0,
+   "capacity_waits": 0,
+   "capacity_rejections": 0,
+   "merges": 0,
+   "folds": 0,
+   "longest_step_ms": 0,
+   "longest_fold_ms": 0,
+   "worker_errors": 0,
+   "reclaim_reserve_bytes": 46106849
+  }
+ ],
+ "server_reclaim_notes": [
+  "ECONOMY_STATS {\"group_commit\":true,\"group_syncs\":81916,\"grouped_records\":81916,\"largest_group\":1,\"single_commits\":150306,\"refused\":0,\"queue_waits\":0,\"queue_rejections\":0,\"failed_groups\":0,\"capacity_waits\":0,\"capacity_rejections\":0,\"merges\":1,\"folds\":0,\"longest_step_ms\":59,\"longest_fold_ms\":0,\"worker_errors\":0,\"reclaim_reserve_bytes\":54298849}",
+  "ECONOMY_STATS {\"group_commit\":true,\"group_syncs\":0,\"grouped_records\":0,\"largest_group\":0,\"single_commits\":0,\"refused\":0,\"queue_waits\":0,\"queue_rejections\":0,\"failed_groups\":0,\"capacity_waits\":0,\"capacity_rejections\":0,\"merges\":0,\"folds\":0,\"longest_step_ms\":0,\"longest_fold_ms\":0,\"worker_errors\":0,\"reclaim_reserve_bytes\":46106849}"
+ ]
+}
+=== reserve quota=100000000 variant=fold
+{
+ "label": "economy KV prototype acceptance (not SQL/Harbor)",
+ "clients": 16,
+ "group_commit": true,
+ "server_env": [
+  "EMDA_PROBE_RESERVE_FOLD_BOUND=1"
+ ],
+ "keys": 300000,
+ "quota": 100000000,
+ "binary_sha256": "52f4758a63e51497b3a146ddd8e5fce257f5daced9dfe6f2adfa735c4a37cff7",
+ "grow": {
+  "seconds": 52.69,
+  "ops_per_s": 5693,
+  "p50_ms": 2.62884,
+  "p99_ms": 5.712645,
+  "max_ms": 40.937498,
+  "errors": {},
+  "anon_peak_mib": 10.0,
+  "fairness": {
+   "client_seconds_min_med_max": [
+    52.43,
+    52.53,
+    52.69
+   ],
+   "client_p99_ms_min_med_max": [
+    5.6,
+    5.7,
+    5.8
+   ],
+   "p999_ms": 20.452438
+  },
+  "slow_requests": 0,
+  "slowest": []
+ },
+ "churn": {
+  "seconds": 219.79,
+  "ops_per_s": 1365,
+  "p50_ms": 2.7764,
+  "p99_ms": 18.276839,
+  "max_ms": 36.504135,
+  "errors": {
+   "ServerError:limit": 230598
+  },
+  "anon_peak_mib": 10.2,
+  "fairness": {
+   "client_seconds_min_med_max": [
+    216.94,
+    219.43,
+    219.79
+   ],
+   "client_p99_ms_min_med_max": [
+    17.7,
+    18.3,
+    18.9
+   ],
+   "p999_ms": 27.548142
+  },
+  "slow_requests": 0,
+  "slowest": []
+ },
+ "refused_keys_before_reclaim": 230598,
+ "sql_refused": "ServerError:invalid_operation",
+ "usage": {
+  "limit_bytes": 100000000,
+  "used_bytes": 45183838
+ },
+ "reclaim": {
+  "seconds": 1.88,
+  "result": {
+   "folded_runs": 4,
+   "live_keys": 286120,
+   "new_bound_bytes": 35830664,
+   "new_bytes": 35765305,
+   "old_bytes": 42924190
+  },
+  "disk_peak_bytes": 78689840,
+  "entries_seen": [
+   "data",
+   "data.emda-reclaim",
+   "data.reclaim",
+   "data.reclaim-stage"
+  ],
+  "usage_after": {
+   "limit_bytes": 100000000,
+   "used_bytes": 35765305
+  },
+  "cgroup_after": {
+   "max_bytes": "67108864",
+   "swap_max": "0",
+   "peak_mib": 64.0,
+   "anon_mib": 16.6640625,
+   "file_mib": 27.6640625,
+   "oom": 0,
+   "oom_kill": 0,
+   "max_events": 721
+  }
+ },
+ "rewrite": {
+  "seconds": 518.84,
+  "ops_per_s": 444,
+  "p50_ms": 0.428906,
+  "p99_ms": 1.786738,
+  "max_ms": 70.654241,
+  "errors": {
+   "ServerError:limit": 144867
+  },
+  "anon_peak_mib": 40.2,
+  "fairness": {
+   "client_seconds_min_med_max": [
+    518.84,
+    518.84,
+    518.84
+   ],
+   "client_p99_ms_min_med_max": [
+    1.8,
+    1.8,
+    1.8
+   ],
+   "p999_ms": 3.503743
+  },
+  "slow_requests": 1,
+  "slowest": [
+   {
+    "end_unix_ms": 1796286952884,
+    "ms": 70.7
+   }
+  ],
+  "refused_again": 144867
+ },
+ "cgroup_before_stop": {
+  "max_bytes": "67108864",
+  "swap_max": "0",
+  "peak_mib": 64.0,
+  "anon_mib": 38.4609375,
+  "file_mib": 22.73046875,
+  "oom": 0,
+  "oom_kill": 0,
+  "max_events": 740
+ },
+ "stop_exit": 0,
+ "stats_before_stop": [
+  {
+   "group_commit": true,
+   "group_syncs": 85726,
+   "grouped_records": 85726,
+   "largest_group": 1,
+   "single_commits": 144872,
+   "refused": 0,
+   "queue_waits": 0,
+   "queue_rejections": 0,
+   "failed_groups": 0,
+   "capacity_waits": 0,
+   "capacity_rejections": 0,
+   "merges": 1,
+   "folds": 0,
+   "longest_step_ms": 45,
+   "longest_fold_ms": 0,
+   "worker_errors": 0,
+   "reclaim_reserve_bytes": 54690026
+  }
+ ],
+ "timeline_events": 0,
+ "verify": {
+  "seconds": 40.77,
+  "ops_per_s": 7359,
+  "p50_ms": 1.902298,
+  "p99_ms": 6.280743,
+  "max_ms": 15.848455,
+  "errors": {},
+  "anon_peak_mib": 10.6,
+  "fairness": {
+   "client_seconds_min_med_max": [
+    40.51,
+    40.68,
+    40.76
+   ],
+   "client_p99_ms_min_med_max": [
+    6.2,
+    6.3,
+    6.4
+   ],
+   "p999_ms": 8.660979
+  },
+  "slow_requests": 0,
+  "slowest": [],
+  "mismatches": 0,
+  "unknown_keys": 0,
+  "not_intended_final": 144867
+ },
+ "write_outcomes": {
+  "acknowledged": 455133,
+  "refused": 375465,
+  "unknown": 0
+ },
+ "cgroup_after_verify": {
+  "max_bytes": "67108864",
+  "swap_max": "0",
+  "peak_mib": 32.953125,
+  "anon_mib": 10.4453125,
+  "file_mib": 20.49609375,
+  "oom": 0,
+  "oom_kill": 0,
+  "max_events": 0
+ },
+ "stop_exit_after_verify": 0,
+ "stats_after_verify": [
+  {
+   "group_commit": true,
+   "group_syncs": 0,
+   "grouped_records": 0,
+   "largest_group": 0,
+   "single_commits": 0,
+   "refused": 0,
+   "queue_waits": 0,
+   "queue_rejections": 0,
+   "failed_groups": 0,
+   "capacity_waits": 0,
+   "capacity_rejections": 0,
+   "merges": 0,
+   "folds": 0,
+   "longest_step_ms": 0,
+   "longest_fold_ms": 0,
+   "worker_errors": 0,
+   "reclaim_reserve_bytes": 42074346
+  }
+ ],
+ "server_reclaim_notes": [
+  "ECONOMY_STATS {\"group_commit\":true,\"group_syncs\":85726,\"grouped_records\":85726,\"largest_group\":1,\"single_commits\":144872,\"refused\":0,\"queue_waits\":0,\"queue_rejections\":0,\"failed_groups\":0,\"capacity_waits\":0,\"capacity_rejections\":0,\"merges\":1,\"folds\":0,\"longest_step_ms\":45,\"longest_fold_ms\":0,\"worker_errors\":0,\"reclaim_reserve_bytes\":54690026}",
+  "ECONOMY_STATS {\"group_commit\":true,\"group_syncs\":0,\"grouped_records\":0,\"largest_group\":0,\"single_commits\":0,\"refused\":0,\"queue_waits\":0,\"queue_rejections\":0,\"failed_groups\":0,\"capacity_waits\":0,\"capacity_rejections\":0,\"merges\":0,\"folds\":0,\"longest_step_ms\":0,\"longest_fold_ms\":0,\"worker_errors\":0,\"reclaim_reserve_bytes\":42074346}"
+ ]
+}
+=== reserve quota=100000000 variant=fold-lookup
+{
+ "label": "economy KV prototype acceptance (not SQL/Harbor)",
+ "clients": 16,
+ "group_commit": true,
+ "server_env": [
+  "EMDA_PROBE_RESERVE_FOLD_BOUND=1",
+  "EMDA_PROBE_RESERVE_LOOKUP=1"
+ ],
+ "keys": 300000,
+ "quota": 100000000,
+ "binary_sha256": "52f4758a63e51497b3a146ddd8e5fce257f5daced9dfe6f2adfa735c4a37cff7",
+ "grow": {
+  "seconds": 58.75,
+  "ops_per_s": 5107,
+  "p50_ms": 2.983102,
+  "p99_ms": 6.35761,
+  "max_ms": 45.859851,
+  "errors": {},
+  "anon_peak_mib": 14.1,
+  "fairness": {
+   "client_seconds_min_med_max": [
+    58.63,
+    58.68,
+    58.74
+   ],
+   "client_p99_ms_min_med_max": [
+    6.2,
+    6.4,
+    6.5
+   ],
+   "p999_ms": 16.252836
+  },
+  "slow_requests": 0,
+  "slowest": []
+ },
+ "churn": {
+  "seconds": 151.53,
+  "ops_per_s": 1980,
+  "p50_ms": 3.453796,
+  "p99_ms": 25.805498,
+  "max_ms": 44.720824,
+  "errors": {
+   "ServerError:limit": 108480
+  },
+  "anon_peak_mib": 16.4,
+  "fairness": {
+   "client_seconds_min_med_max": [
+    150.93,
+    151.33,
+    151.53
+   ],
+   "client_p99_ms_min_med_max": [
+    24.8,
+    25.8,
+    26.6
+   ],
+   "p999_ms": 35.19448
+  },
+  "slow_requests": 0,
+  "slowest": []
+ },
+ "refused_keys_before_reclaim": 108480,
+ "sql_refused": "ServerError:invalid_operation",
+ "usage": {
+  "limit_bytes": 100000000,
+  "used_bytes": 58720331
+ },
+ "reclaim": {
+  "seconds": 0.66,
+  "result": {
+   "error": "ServerError:invalid_request"
+  },
+  "disk_peak_bytes": 66129643,
+  "entries_seen": [
+   "data"
+  ],
+  "usage_after": {
+   "limit_bytes": 100000000,
+   "used_bytes": 58720331
+  },
+  "cgroup_after": {
+   "max_bytes": "67108864",
+   "swap_max": "0",
+   "peak_mib": 64.00390625,
+   "anon_mib": 10.15625,
+   "file_mib": 46.62890625,
+   "oom": 0,
+   "oom_kill": 0,
+   "max_events": 190
+  }
+ },
+ "rewrite": {
+  "seconds": 375.34,
+  "ops_per_s": 289,
+  "p50_ms": 0.775324,
+  "p99_ms": 1.466438,
+  "max_ms": 6.749663,
+  "errors": {
+   "ServerError:limit": 108480
+  },
+  "anon_peak_mib": 29.0,
+  "fairness": {
+   "client_seconds_min_med_max": [
+    375.34,
+    375.34,
+    375.34
+   ],
+   "client_p99_ms_min_med_max": [
+    1.5,
+    1.5,
+    1.5
+   ],
+   "p999_ms": 2.201826
+  },
+  "slow_requests": 0,
+  "slowest": [],
+  "refused_again": 108480
+ },
+ "cgroup_before_stop": {
+  "max_bytes": "67108864",
+  "swap_max": "0",
+  "peak_mib": 64.00390625,
+  "anon_mib": 28.99609375,
+  "file_mib": 32.62890625,
+  "oom": 0,
+  "oom_kill": 0,
+  "max_events": 197
+ },
+ "stop_exit": 0,
+ "stats_before_stop": [
+  {
+   "group_commit": true,
+   "group_syncs": 63242,
+   "grouped_records": 491491,
+   "largest_group": 15,
+   "single_commits": 216989,
+   "refused": 0,
+   "queue_waits": 0,
+   "queue_rejections": 0,
+   "failed_groups": 0,
+   "capacity_waits": 0,
+   "capacity_rejections": 0,
+   "merges": 0,
+   "folds": 0,
+   "longest_step_ms": 0,
+   "longest_fold_ms": 0,
+   "worker_errors": 1,
+   "reclaim_reserve_bytes": 42890084
+  }
+ ],
+ "timeline_events": 0,
+ "verify": {
+  "seconds": 44.99,
+  "ops_per_s": 6668,
+  "p50_ms": 2.062992,
+  "p99_ms": 7.376215,
+  "max_ms": 26.102141,
+  "errors": {},
+  "anon_peak_mib": 5.8,
+  "fairness": {
+   "client_seconds_min_med_max": [
+    44.59,
+    44.89,
+    44.99
+   ],
+   "client_p99_ms_min_med_max": [
+    7.2,
+    7.4,
+    7.5
+   ],
+   "p999_ms": 11.177103
+  },
+  "slow_requests": 0,
+  "slowest": [],
+  "mismatches": 0,
+  "unknown_keys": 0,
+  "not_intended_final": 108480
+ },
+ "write_outcomes": {
+  "acknowledged": 491520,
+  "refused": 216960,
+  "unknown": 0
+ },
+ "cgroup_after_verify": {
+  "max_bytes": "67108864",
+  "swap_max": "0",
+  "peak_mib": 31.328125,
+  "anon_mib": 5.66796875,
+  "file_mib": 23.38671875,
+  "oom": 0,
+  "oom_kill": 0,
+  "max_events": 0
+ },
+ "stop_exit_after_verify": 0,
+ "stats_after_verify": [
+  {
+   "group_commit": true,
+   "group_syncs": 0,
+   "grouped_records": 0,
+   "largest_group": 0,
+   "single_commits": 0,
+   "refused": 0,
+   "queue_waits": 0,
+   "queue_rejections": 0,
+   "failed_groups": 0,
+   "capacity_waits": 0,
+   "capacity_rejections": 0,
+   "merges": 0,
+   "folds": 0,
+   "longest_step_ms": 0,
+   "longest_fold_ms": 0,
+   "worker_errors": 1,
+   "reclaim_reserve_bytes": 42890084
+  }
+ ],
+ "server_reclaim_notes": [
+  "economy reclaim not started: checkpoint exceeds configured file size limit",
+  "ECONOMY_STATS {\"group_commit\":true,\"group_syncs\":63242,\"grouped_records\":491491,\"largest_group\":15,\"single_commits\":216989,\"refused\":0,\"queue_waits\":0,\"queue_rejections\":0,\"failed_groups\":0,\"capacity_waits\":0,\"capacity_rejections\":0,\"merges\":0,\"folds\":0,\"longest_step_ms\":0,\"longest_fold_ms\":0,\"worker_errors\":1,\"reclaim_reserve_bytes\":42890084}",
+  "ECONOMY_STATS {\"group_commit\":true,\"group_syncs\":0,\"grouped_records\":0,\"largest_group\":0,\"single_commits\":0,\"refused\":0,\"queue_waits\":0,\"queue_rejections\":0,\"failed_groups\":0,\"capacity_waits\":0,\"capacity_rejections\":0,\"merges\":0,\"folds\":0,\"longest_step_ms\":0,\"longest_fold_ms\":0,\"worker_errors\":1,\"reclaim_reserve_bytes\":42890084}"
+ ]
+}
+=== reserve quota=134217728 variant=baseline
+{
+ "label": "economy KV prototype acceptance (not SQL/Harbor)",
+ "clients": 16,
+ "group_commit": true,
+ "server_env": [],
+ "keys": 300000,
+ "quota": 134217728,
+ "binary_sha256": "52f4758a63e51497b3a146ddd8e5fce257f5daced9dfe6f2adfa735c4a37cff7",
+ "grow": {
+  "seconds": 53.28,
+  "ops_per_s": 5630,
+  "p50_ms": 2.681298,
+  "p99_ms": 5.435305,
+  "max_ms": 44.11,
+  "errors": {},
+  "anon_peak_mib": 11.6,
+  "fairness": {
+   "client_seconds_min_med_max": [
+    53.1,
+    53.18,
+    53.28
+   ],
+   "client_p99_ms_min_med_max": [
+    5.4,
+    5.4,
+    5.5
+   ],
+   "p999_ms": 17.587271
+  },
+  "slow_requests": 0,
+  "slowest": []
+ },
+ "churn": {
+  "seconds": 131.13,
+  "ops_per_s": 2288,
+  "p50_ms": 2.793121,
+  "p99_ms": 24.754198,
+  "max_ms": 48.685722,
+  "errors": {
+   "ServerError:limit": 92096
+  },
+  "anon_peak_mib": 11.1,
+  "fairness": {
+   "client_seconds_min_med_max": [
+    129.82,
+    130.62,
+    131.13
+   ],
+   "client_p99_ms_min_med_max": [
+    22.7,
+    24.8,
+    25.8
+   ],
+   "p999_ms": 35.503236
+  },
+  "slow_requests": 0,
+  "slowest": []
+ },
+ "refused_keys_before_reclaim": 92096,
+ "sql_refused": "ServerError:invalid_operation",
+ "usage": {
+  "limit_bytes": 134217728,
+  "used_bytes": 60564621
+ },
+ "reclaim": {
+  "seconds": 1.93,
+  "result": {
+   "folded_runs": 4,
+   "live_keys": 258420,
+   "new_bound_bytes": 32368164,
+   "new_bytes": 32302805,
+   "old_bytes": 53687260
+  },
+  "disk_peak_bytes": 85990410,
+  "entries_seen": [
+   "data",
+   "data.emda-reclaim",
+   "data.reclaim",
+   "data.reclaim-stage"
+  ],
+  "usage_after": {
+   "limit_bytes": 134217728,
+   "used_bytes": 32302805
+  },
+  "cgroup_after": {
+   "max_bytes": "67108864",
+   "swap_max": "0",
+   "peak_mib": 64.0078125,
+   "anon_mib": 18.54296875,
+   "file_mib": 30.81640625,
+   "oom": 0,
+   "oom_kill": 0,
+   "max_events": 696
+  }
+ },
+ "rewrite": {
+  "seconds": 103.76,
+  "ops_per_s": 888,
+  "p50_ms": 1.051069,
+  "p99_ms": 2.409897,
+  "max_ms": 58.580055,
+  "errors": {},
+  "anon_peak_mib": 20.5,
+  "fairness": {
+   "client_seconds_min_med_max": [
+    103.76,
+    103.76,
+    103.76
+   ],
+   "client_p99_ms_min_med_max": [
+    2.4,
+    2.4,
+    2.4
+   ],
+   "p999_ms": 3.907749
+  },
+  "slow_requests": 1,
+  "slowest": [
+   {
+    "end_unix_ms": 1796288340128,
+    "ms": 58.6
+   }
+  ],
+  "refused_again": 0
+ },
+ "cgroup_before_stop": {
+  "max_bytes": "67108864",
+  "swap_max": "0",
+  "peak_mib": 64.0078125,
+  "anon_mib": 20.49609375,
+  "file_mib": 40.4296875,
+  "oom": 0,
+  "oom_kill": 0,
+  "max_events": 696
+ },
+ "stop_exit": 0,
+ "stats_before_stop": [
+  {
+   "group_commit": true,
+   "group_syncs": 92091,
+   "grouped_records": 92091,
+   "largest_group": 1,
+   "single_commits": 5,
+   "refused": 0,
+   "queue_waits": 0,
+   "queue_rejections": 0,
+   "failed_groups": 0,
+   "capacity_waits": 0,
+   "capacity_rejections": 0,
+   "merges": 1,
+   "folds": 0,
+   "longest_step_ms": 41,
+   "longest_fold_ms": 0,
+   "worker_errors": 0,
+   "reclaim_reserve_bytes": 51483375
+  }
+ ],
+ "timeline_events": 0,
+ "verify": {
+  "seconds": 43.53,
+  "ops_per_s": 6892,
+  "p50_ms": 2.01253,
+  "p99_ms": 6.872631,
+  "max_ms": 21.63631,
+  "errors": {},
+  "anon_peak_mib": 10.5,
+  "fairness": {
+   "client_seconds_min_med_max": [
+    43.04,
+    43.41,
+    43.52
+   ],
+   "client_p99_ms_min_med_max": [
+    6.8,
+    6.9,
+    7.0
+   ],
+   "p999_ms": 9.527644
+  },
+  "slow_requests": 0,
+  "slowest": [],
+  "mismatches": 0,
+  "unknown_keys": 0,
+  "not_intended_final": 0
+ },
+ "write_outcomes": {
+  "acknowledged": 600000,
+  "refused": 92096,
+  "unknown": 0
+ },
+ "cgroup_after_verify": {
+  "max_bytes": "67108864",
+  "swap_max": "0",
+  "peak_mib": 12.33203125,
+  "anon_mib": 10.27734375,
+  "file_mib": 0.0,
+  "oom": 0,
+  "oom_kill": 0,
+  "max_events": 0
+ },
+ "stop_exit_after_verify": 0,
+ "stats_after_verify": [
+  {
+   "group_commit": true,
+   "group_syncs": 0,
+   "grouped_records": 0,
+   "largest_group": 0,
+   "single_commits": 0,
+   "refused": 0,
+   "queue_waits": 0,
+   "queue_rejections": 0,
+   "failed_groups": 0,
+   "capacity_waits": 0,
+   "capacity_rejections": 0,
+   "merges": 0,
+   "folds": 0,
+   "longest_step_ms": 0,
+   "longest_fold_ms": 0,
+   "worker_errors": 0,
+   "reclaim_reserve_bytes": 41243375
+  }
+ ],
+ "server_reclaim_notes": [
+  "ECONOMY_STATS {\"group_commit\":true,\"group_syncs\":92091,\"grouped_records\":92091,\"largest_group\":1,\"single_commits\":5,\"refused\":0,\"queue_waits\":0,\"queue_rejections\":0,\"failed_groups\":0,\"capacity_waits\":0,\"capacity_rejections\":0,\"merges\":1,\"folds\":0,\"longest_step_ms\":41,\"longest_fold_ms\":0,\"worker_errors\":0,\"reclaim_reserve_bytes\":51483375}",
+  "ECONOMY_STATS {\"group_commit\":true,\"group_syncs\":0,\"grouped_records\":0,\"largest_group\":0,\"single_commits\":0,\"refused\":0,\"queue_waits\":0,\"queue_rejections\":0,\"failed_groups\":0,\"capacity_waits\":0,\"capacity_rejections\":0,\"merges\":0,\"folds\":0,\"longest_step_ms\":0,\"longest_fold_ms\":0,\"worker_errors\":0,\"reclaim_reserve_bytes\":41243375}"
+ ]
+}
+=== reserve quota=134217728 variant=fold
+{
+ "label": "economy KV prototype acceptance (not SQL/Harbor)",
+ "clients": 16,
+ "group_commit": true,
+ "server_env": [
+  "EMDA_PROBE_RESERVE_FOLD_BOUND=1"
+ ],
+ "keys": 300000,
+ "quota": 134217728,
+ "binary_sha256": "52f4758a63e51497b3a146ddd8e5fce257f5daced9dfe6f2adfa735c4a37cff7",
+ "grow": {
+  "seconds": 49.98,
+  "ops_per_s": 6002,
+  "p50_ms": 2.514064,
+  "p99_ms": 5.092081,
+  "max_ms": 51.449374,
+  "errors": {},
+  "anon_peak_mib": 9.6,
+  "fairness": {
+   "client_seconds_min_med_max": [
+    49.66,
+    49.83,
+    49.98
+   ],
+   "client_p99_ms_min_med_max": [
+    5.0,
+    5.1,
+    5.2
+   ],
+   "p999_ms": 16.100101
+  },
+  "slow_requests": 2,
+  "slowest": [
+   {
+    "end_unix_ms": 1796288522190,
+    "ms": 51.4,
+    "server_events": []
+   },
+   {
+    "end_unix_ms": 1796288522189,
+    "ms": 50.2,
+    "server_events": []
+   }
+  ]
+ },
+ "churn": {
+  "seconds": 111.97,
+  "ops_per_s": 2679,
+  "p50_ms": 2.568547,
+  "p99_ms": 11.722507,
+  "max_ms": 37.102201,
+  "errors": {
+   "ServerError:limit": 85842
+  },
+  "anon_peak_mib": 17.1,
+  "fairness": {
+   "client_seconds_min_med_max": [
+    111.25,
+    111.84,
+    111.97
+   ],
+   "client_p99_ms_min_med_max": [
+    10.7,
+    11.9,
+    13.9
+   ],
+   "p999_ms": 28.00593
+  },
+  "slow_requests": 0,
+  "slowest": []
+ },
+ "refused_keys_before_reclaim": 85842,
+ "sql_refused": "ServerError:invalid_operation",
+ "usage": {
+  "limit_bytes": 134217728,
+  "used_bytes": 61567530
+ },
+ "reclaim": {
+  "seconds": 2.27,
+  "result": {
+   "folded_runs": 5,
+   "live_keys": 257170,
+   "new_bound_bytes": 32211914,
+   "new_bytes": 32146555,
+   "old_bytes": 54112698
+  },
+  "disk_peak_bytes": 86259880,
+  "entries_seen": [
+   "data",
+   "data.emda-reclaim",
+   "data.emda-reclaim-tmp",
+   "data.reclaim",
+   "data.reclaim-stage"
+  ],
+  "usage_after": {
+   "limit_bytes": 134217728,
+   "used_bytes": 32146555
+  },
+  "cgroup_after": {
+   "max_bytes": "67108864",
+   "swap_max": "0",
+   "peak_mib": 64.0,
+   "anon_mib": 24.98828125,
+   "file_mib": 20.5703125,
+   "oom": 0,
+   "oom_kill": 0,
+   "max_events": 1474
+  }
+ },
+ "rewrite": {
+  "seconds": 104.05,
+  "ops_per_s": 825,
+  "p50_ms": 1.135892,
+  "p99_ms": 2.526757,
+  "max_ms": 80.59564,
+  "errors": {},
+  "anon_peak_mib": 27.6,
+  "fairness": {
+   "client_seconds_min_med_max": [
+    104.04,
+    104.04,
+    104.04
+   ],
+   "client_p99_ms_min_med_max": [
+    2.5,
+    2.5,
+    2.5
+   ],
+   "p999_ms": 4.781948
+  },
+  "slow_requests": 2,
+  "slowest": [
+   {
+    "end_unix_ms": 1796288739592,
+    "ms": 80.6
+   },
+   {
+    "end_unix_ms": 1796288657725,
+    "ms": 77.0
+   }
+  ],
+  "refused_again": 0
+ },
+ "cgroup_before_stop": {
+  "max_bytes": "67108864",
+  "swap_max": "0",
+  "peak_mib": 64.0,
+  "anon_mib": 25.85546875,
+  "file_mib": 35.5390625,
+  "oom": 0,
+  "oom_kill": 0,
+  "max_events": 1491
+ },
+ "stop_exit": 0,
+ "stats_before_stop": [
+  {
+   "group_commit": true,
+   "group_syncs": 85837,
+   "grouped_records": 85837,
+   "largest_group": 1,
+   "single_commits": 5,
+   "refused": 0,
+   "queue_waits": 0,
+   "queue_rejections": 0,
+   "failed_groups": 0,
+   "capacity_waits": 0,
+   "capacity_rejections": 0,
+   "merges": 1,
+   "folds": 0,
+   "longest_step_ms": 36,
+   "longest_fold_ms": 0,
+   "worker_errors": 0,
+   "reclaim_reserve_bytes": 50245432
+  }
+ ],
+ "timeline_events": 0,
+ "verify": {
+  "seconds": 42.82,
+  "ops_per_s": 7006,
+  "p50_ms": 1.983443,
+  "p99_ms": 6.81723,
+  "max_ms": 16.263642,
+  "errors": {},
+  "anon_peak_mib": 9.7,
+  "fairness": {
+   "client_seconds_min_med_max": [
+    42.53,
+    42.75,
+    42.81
+   ],
+   "client_p99_ms_min_med_max": [
+    6.7,
+    6.8,
+    7.0
+   ],
+   "p999_ms": 9.658545
+  },
+  "slow_requests": 0,
+  "slowest": [],
+  "mismatches": 0,
+  "unknown_keys": 0,
+  "not_intended_final": 0
+ },
+ "write_outcomes": {
+  "acknowledged": 600000,
+  "refused": 85842,
+  "unknown": 0
+ },
+ "cgroup_after_verify": {
+  "max_bytes": "67108864",
+  "swap_max": "0",
+  "peak_mib": 15.93359375,
+  "anon_mib": 9.6171875,
+  "file_mib": 4.25,
+  "oom": 0,
+  "oom_kill": 0,
+  "max_events": 0
+ },
+ "stop_exit_after_verify": 0,
+ "stats_after_verify": [
+  {
+   "group_commit": true,
+   "group_syncs": 0,
+   "grouped_records": 0,
+   "largest_group": 0,
+   "single_commits": 0,
+   "refused": 0,
+   "queue_waits": 0,
+   "queue_rejections": 0,
+   "failed_groups": 0,
+   "capacity_waits": 0,
+   "capacity_rejections": 0,
+   "merges": 0,
+   "folds": 0,
+   "longest_step_ms": 0,
+   "longest_fold_ms": 0,
+   "worker_errors": 0,
+   "reclaim_reserve_bytes": 37629752
+  }
+ ],
+ "server_reclaim_notes": [
+  "ECONOMY_STATS {\"group_commit\":true,\"group_syncs\":85837,\"grouped_records\":85837,\"largest_group\":1,\"single_commits\":5,\"refused\":0,\"queue_waits\":0,\"queue_rejections\":0,\"failed_groups\":0,\"capacity_waits\":0,\"capacity_rejections\":0,\"merges\":1,\"folds\":0,\"longest_step_ms\":36,\"longest_fold_ms\":0,\"worker_errors\":0,\"reclaim_reserve_bytes\":50245432}",
+  "ECONOMY_STATS {\"group_commit\":true,\"group_syncs\":0,\"grouped_records\":0,\"largest_group\":0,\"single_commits\":0,\"refused\":0,\"queue_waits\":0,\"queue_rejections\":0,\"failed_groups\":0,\"capacity_waits\":0,\"capacity_rejections\":0,\"merges\":0,\"folds\":0,\"longest_step_ms\":0,\"longest_fold_ms\":0,\"worker_errors\":0,\"reclaim_reserve_bytes\":37629752}"
+ ]
+}
+=== reserve quota=134217728 variant=fold-lookup
+{
+ "label": "economy KV prototype acceptance (not SQL/Harbor)",
+ "clients": 16,
+ "group_commit": true,
+ "server_env": [
+  "EMDA_PROBE_RESERVE_FOLD_BOUND=1",
+  "EMDA_PROBE_RESERVE_LOOKUP=1"
+ ],
+ "keys": 300000,
+ "quota": 134217728,
+ "binary_sha256": "52f4758a63e51497b3a146ddd8e5fce257f5daced9dfe6f2adfa735c4a37cff7",
+ "grow": {
+  "seconds": 58.92,
+  "ops_per_s": 5092,
+  "p50_ms": 3.022911,
+  "p99_ms": 5.494292,
+  "max_ms": 49.547544,
+  "errors": {},
+  "anon_peak_mib": 11.0,
+  "fairness": {
+   "client_seconds_min_med_max": [
+    58.79,
+    58.86,
+    58.91
+   ],
+   "client_p99_ms_min_med_max": [
+    5.4,
+    5.5,
+    5.6
+   ],
+   "p999_ms": 15.094326
+  },
+  "slow_requests": 0,
+  "slowest": []
+ },
+ "churn": {
+  "seconds": 65.26,
+  "ops_per_s": 4597,
+  "p50_ms": 3.329002,
+  "p99_ms": 6.486169,
+  "max_ms": 47.742151,
+  "errors": {},
+  "anon_peak_mib": 16.0,
+  "fairness": {
+   "client_seconds_min_med_max": [
+    65.2,
+    65.22,
+    65.25
+   ],
+   "client_p99_ms_min_med_max": [
+    6.4,
+    6.5,
+    6.6
+   ],
+   "p999_ms": 13.413727
+  },
+  "slow_requests": 0,
+  "slowest": []
+ },
+ "refused_keys_before_reclaim": 0,
+ "sql_refused": "ServerError:invalid_operation",
+ "usage": {
+  "limit_bytes": 134217728,
+  "used_bytes": 71119985
+ },
+ "reclaim": {
+  "seconds": 0.58,
+  "result": {
+   "error": "ServerError:invalid_request"
+  },
+  "disk_peak_bytes": 78063151,
+  "entries_seen": [
+   "data"
+  ],
+  "usage_after": {
+   "limit_bytes": 134217728,
+   "used_bytes": 71119985
+  },
+  "cgroup_after": {
+   "max_bytes": "67108864",
+   "swap_max": "0",
+   "peak_mib": 64.0,
+   "anon_mib": 13.984375,
+   "file_mib": 41.9140625,
+   "oom": 0,
+   "oom_kill": 0,
+   "max_events": 338
+  }
+ },
+ "cgroup_before_stop": {
+  "max_bytes": "67108864",
+  "swap_max": "0",
+  "peak_mib": 64.0,
+  "anon_mib": 13.984375,
+  "file_mib": 41.9140625,
+  "oom": 0,
+  "oom_kill": 0,
+  "max_events": 338
+ },
+ "stop_exit": 0,
+ "stats_before_stop": [
+  {
+   "group_commit": true,
+   "group_syncs": 77025,
+   "grouped_records": 599964,
+   "largest_group": 15,
+   "single_commits": 36,
+   "refused": 0,
+   "queue_waits": 0,
+   "queue_rejections": 0,
+   "failed_groups": 0,
+   "capacity_waits": 0,
+   "capacity_rejections": 0,
+   "merges": 0,
+   "folds": 0,
+   "longest_step_ms": 0,
+   "longest_fold_ms": 0,
+   "worker_errors": 0,
+   "reclaim_reserve_bytes": 38592868
+  }
+ ],
+ "timeline_events": 0,
+ "verify": {
+  "seconds": 43.22,
+  "ops_per_s": 6942,
+  "p50_ms": 1.997038,
+  "p99_ms": 6.905556,
+  "max_ms": 18.791426,
+  "errors": {},
+  "anon_peak_mib": 5.2,
+  "fairness": {
+   "client_seconds_min_med_max": [
+    43.02,
+    43.14,
+    43.21
+   ],
+   "client_p99_ms_min_med_max": [
+    6.7,
+    6.9,
+    7.0
+   ],
+   "p999_ms": 9.67802
+  },
+  "slow_requests": 0,
+  "slowest": [],
+  "mismatches": 0,
+  "unknown_keys": 0,
+  "not_intended_final": 0
+ },
+ "write_outcomes": {
+  "acknowledged": 600000,
+  "refused": 0,
+  "unknown": 0
+ },
+ "cgroup_after_verify": {
+  "max_bytes": "67108864",
+  "swap_max": "0",
+  "peak_mib": 35.5859375,
+  "anon_mib": 5.02734375,
+  "file_mib": 25.921875,
+  "oom": 0,
+  "oom_kill": 0,
+  "max_events": 0
+ },
+ "stop_exit_after_verify": 0,
+ "stats_after_verify": [
+  {
+   "group_commit": true,
+   "group_syncs": 0,
+   "grouped_records": 0,
+   "largest_group": 0,
+   "single_commits": 0,
+   "refused": 0,
+   "queue_waits": 0,
+   "queue_rejections": 0,
+   "failed_groups": 0,
+   "capacity_waits": 0,
+   "capacity_rejections": 0,
+   "merges": 0,
+   "folds": 0,
+   "longest_step_ms": 0,
+   "longest_fold_ms": 0,
+   "worker_errors": 0,
+   "reclaim_reserve_bytes": 38592868
+  }
+ ],
+ "server_reclaim_notes": [
+  "economy reclaim not started: checkpoint exceeds configured file size limit",
+  "ECONOMY_STATS {\"group_commit\":true,\"group_syncs\":77025,\"grouped_records\":599964,\"largest_group\":15,\"single_commits\":36,\"refused\":0,\"queue_waits\":0,\"queue_rejections\":0,\"failed_groups\":0,\"capacity_waits\":0,\"capacity_rejections\":0,\"merges\":0,\"folds\":0,\"longest_step_ms\":0,\"longest_fold_ms\":0,\"worker_errors\":0,\"reclaim_reserve_bytes\":38592868}",
+  "ECONOMY_STATS {\"group_commit\":true,\"group_syncs\":0,\"grouped_records\":0,\"largest_group\":0,\"single_commits\":0,\"refused\":0,\"queue_waits\":0,\"queue_rejections\":0,\"failed_groups\":0,\"capacity_waits\":0,\"capacity_rejections\":0,\"merges\":0,\"folds\":0,\"longest_step_ms\":0,\"longest_fold_ms\":0,\"worker_errors\":0,\"reclaim_reserve_bytes\":38592868}"
+ ]
+}
+done 2026-12-03T10:09:23+01:00

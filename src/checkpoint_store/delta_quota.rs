@@ -73,6 +73,11 @@ impl LiveSize {
 pub(crate) struct LiveChange {
     pub(crate) added: LiveSize,
     pub(crate) released: LiveSize,
+    /// Overlay tombstones it creates or replaces (keys and key bytes). A
+    /// tombstone in the overlay can hide a base or run key that a fold of
+    /// the base and runs still writes, so the fold bound counts them.
+    pub(crate) tombstones_added: LiveSize,
+    pub(crate) tombstones_removed: LiveSize,
 }
 
 impl LiveChange {
@@ -80,10 +85,40 @@ impl LiveChange {
         bound.add(self.added).less(self.released)
     }
 
+    pub(crate) fn apply_tombstones(self, hidden: LiveSize) -> LiveSize {
+        hidden
+            .add(self.tombstones_added)
+            .less(self.tombstones_removed)
+    }
+
     pub(crate) fn then(self, next: Self) -> Self {
         Self {
             added: self.added.add(next.added),
             released: self.released.add(next.released),
+            tombstones_added: self.tombstones_added.add(next.tombstones_added),
+            tombstones_removed: self.tombstones_removed.add(next.tombstones_removed),
+        }
+    }
+
+    /// The tombstone change of writing `key` (delete or put) over `prior`,
+    /// the key's state in the overlay or earlier in the same group:
+    /// `Some(true)` a tombstone, `Some(false)` a put, `None` absent.
+    pub(crate) fn tombstone(delete: bool, key: &[u8], prior: Option<bool>) -> Self {
+        let one = LiveSize {
+            keys: 1,
+            key_bytes: key.len() as u64,
+            record_bytes: 0,
+        };
+        match (delete, prior) {
+            (true, Some(true)) | (false, None | Some(false)) => Self::default(),
+            (true, _) => Self {
+                tombstones_added: one,
+                ..Self::default()
+            },
+            (false, Some(true)) => Self {
+                tombstones_removed: one,
+                ..Self::default()
+            },
         }
     }
 }
@@ -115,20 +150,40 @@ pub(crate) struct QuotaState {
     // Experimental candidates (see `set_delta_reclaim_reserve_options`).
     fold_bound: bool,
     lookup: bool,
+    // Tombstones in the overlay (keys and key bytes), reset when the
+    // overlay is published as a run.
+    hidden: LiveSize,
 }
 
 impl QuotaState {
     // Bytes kept free for the next reclaim: its new generation, plus what a
     // fold reserves first when runs exist (`fold_part`, the base and run
     // files a fold would replace). Only a reclaim may use them.
-    fn reserve_bytes(&self, change: LiveChange, fold_part: u64) -> u64 {
+    fn reserve_bytes(&self, change: LiveChange, fold_files: u64) -> u64 {
         if !self.reserve || self.reclaiming {
             return 0;
         }
         change
             .apply(self.bound)
             .generation_bytes()
-            .saturating_add(fold_part)
+            .saturating_add(self.fold_part(fold_files, change))
+    }
+
+    // What a fold of the current runs reserves and may write: the base and
+    // run files it replaces (`fold_files`, zero without runs), or with the
+    // experimental `fold_bound` the exact checkpoint length for every key
+    // it can write when smaller: the live bound plus overlay tombstones.
+    fn fold_part(&self, fold_files: u64, change: LiveChange) -> u64 {
+        if fold_files == 0 || !(self.reserve && self.fold_bound) {
+            return fold_files;
+        }
+        let live = change.apply(self.bound);
+        let hidden = change.apply_tombstones(self.hidden);
+        crate::checkpoint::file_bytes(
+            live.keys.saturating_add(hidden.keys),
+            live.key_bytes.saturating_add(hidden.key_bytes),
+        )
+        .map_or(fold_files, |bound| bound.min(fold_files))
     }
 }
 
@@ -223,7 +278,7 @@ impl CheckpointStore {
         let log_bytes = self.log.len()?;
         // Taken before the quota lock: it reads the state and the quota
         // itself. Writers lock state then quota, never the reverse.
-        let fold_part = self.fold_reserve_part()?;
+        let fold_files = self.fold_files_of(&*self.read()?);
         let quota = self
             .delta_capacity
             .quota
@@ -234,7 +289,7 @@ impl CheckpointStore {
             log_bytes,
             file_bytes: quota.files,
             reserved_bytes: quota.reserved,
-            reclaim_reserve_bytes: quota.reserve_bytes(LiveChange::default(), fold_part),
+            reclaim_reserve_bytes: quota.reserve_bytes(LiveChange::default(), fold_files),
             live_keys_bound: quota.bound.keys,
             live_key_bytes_bound: quota.bound.key_bytes,
             live_record_bytes_bound: quota.bound.record_bytes,
@@ -266,13 +321,13 @@ impl CheckpointStore {
     }
 
     /// Admits an append that grows the log to `next_log` bytes and the live
-    /// bound by `growth`; `fold_part` is `fold_reserve_part` for the current
+    /// bound by `growth`; `fold_files` is `fold_files_of` for the current
     /// runs. The caller holds the writer gate and appends nothing on refusal.
     pub(super) fn admit_delta_append(
         &self,
         next_log: u64,
         growth: LiveChange,
-        fold_part: u64,
+        fold_files: u64,
     ) -> io::Result<()> {
         if !self.delta_mode {
             return Ok(());
@@ -285,7 +340,7 @@ impl CheckpointStore {
         let Some(limit) = quota.limit else {
             return Ok(());
         };
-        let reserve = quota.reserve_bytes(growth, fold_part);
+        let reserve = quota.reserve_bytes(growth, fold_files);
         let used = next_log
             .saturating_add(quota.files)
             .saturating_add(quota.reserved)
@@ -306,6 +361,7 @@ impl CheckpointStore {
         }
         if let Ok(mut quota) = self.delta_capacity.quota.lock() {
             quota.bound = growth.apply(quota.bound);
+            quota.hidden = growth.apply_tombstones(quota.hidden);
             // Only additions carry across a fold; dropping releases there
             // only overestimates.
             quota.growth = quota.growth.add(growth.added);
@@ -337,15 +393,26 @@ impl CheckpointStore {
 
     /// What a fold of the current runs reserves first: the base and run
     /// files it replaces, or zero without runs.
+    #[cfg(test)]
     pub(super) fn fold_part_of(&self, state: &super::State) -> io::Result<u64> {
-        let Some(selected) = &state.selection else {
-            return Ok(0);
-        };
-        let Some(chain) = &selected.deltas else {
-            return Ok(0);
+        Ok(self.fold_output_bound(self.fold_files_of(state)))
+    }
+
+    /// The base and run files a fold of the current runs replaces, or zero
+    /// without runs.
+    pub(super) fn fold_files_of(&self, state: &super::State) -> u64 {
+        let Some(chain) = state.selection.as_ref().and_then(|s| s.deltas.as_ref()) else {
+            return 0;
         };
         let runs: u64 = chain.runs.iter().map(|run| run.file_bytes).sum();
-        Ok(self.fold_output_bound(state.view.base.file_bytes().saturating_add(runs)))
+        state.view.base.file_bytes().saturating_add(runs)
+    }
+
+    /// The overlay is now empty (published as a run).
+    pub(super) fn reset_overlay_tombstones(&self) {
+        if let Ok(mut quota) = self.delta_capacity.quota.lock() {
+            quota.hidden = LiveSize::default();
+        }
     }
 
     /// The bound a fold reserves and its writer may not exceed: the base and
@@ -354,14 +421,12 @@ impl CheckpointStore {
     /// bytes when that is smaller. A fold writes one entry per live key of
     /// the base and folded runs, and the live bound counts each of them.
     pub(super) fn fold_output_bound(&self, base_and_runs: u64) -> u64 {
-        let Ok(quota) = self.delta_capacity.quota.lock() else {
-            return base_and_runs;
-        };
-        if !(quota.reserve && quota.fold_bound) {
-            return base_and_runs;
-        }
-        crate::checkpoint::file_bytes(quota.bound.keys, quota.bound.key_bytes)
-            .map_or(base_and_runs, |bound| bound.min(base_and_runs))
+        self.delta_capacity
+            .quota
+            .lock()
+            .map_or(base_and_runs, |quota| {
+                quota.fold_part(base_and_runs, LiveChange::default())
+            })
     }
 
     /// Whether puts release the previous version found by an index lookup
@@ -393,11 +458,6 @@ impl CheckpointStore {
         Ok(())
     }
 
-    fn fold_reserve_part(&self) -> io::Result<u64> {
-        let state = self.read()?;
-        self.fold_part_of(&state)
-    }
-
     /// Experimental, opt-in: keeps room for the next reclaim in the quota.
     /// Appends and ordinary maintenance are refused when the log, every
     /// store file, reservations in flight and the reserve would exceed the
@@ -418,6 +478,18 @@ impl CheckpointStore {
         } else {
             LiveSize::default()
         };
+        let hidden = state
+            .view
+            .overlay
+            .iter()
+            .filter(|(_, location)| location.is_none())
+            .fold(LiveSize::default(), |hidden, (key, _)| {
+                hidden.add(LiveSize {
+                    keys: 1,
+                    key_bytes: key.len() as u64,
+                    record_bytes: 0,
+                })
+            });
         let mut quota = self
             .delta_capacity
             .quota
@@ -425,6 +497,7 @@ impl CheckpointStore {
             .map_err(|_| io::Error::other("delta quota poisoned"))?;
         quota.reserve = enabled;
         quota.bound = bound;
+        quota.hidden = hidden;
         Ok(())
     }
 
@@ -447,7 +520,7 @@ impl CheckpointStore {
     pub(super) fn reserve_delta_quota(
         &self,
         bytes: u64,
-        (usage, fold_part): (ReserveUse, u64),
+        (usage, fold_files): (ReserveUse, u64),
     ) -> io::Result<QuotaReservation<'_>> {
         if self.delta_mode {
             let log = self.log.len()?;
@@ -461,7 +534,7 @@ impl CheckpointStore {
                 // the fold part it was kept for, so it is not counted twice.
                 let reserve = match usage {
                     ReserveUse::Run => {
-                        quota.reserve_bytes(LiveChange::default(), fold_part + bytes)
+                        quota.reserve_bytes(LiveChange::default(), fold_files + bytes)
                     }
                     ReserveUse::Fold => quota.reserve_bytes(LiveChange::default(), 0),
                 };

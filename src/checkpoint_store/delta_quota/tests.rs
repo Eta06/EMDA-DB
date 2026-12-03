@@ -779,3 +779,36 @@ fn grouped_writes_of_one_key_with_tombstones_keep_the_bound() {
         .map_err(|(_, e)| e)
         .unwrap();
 }
+
+// With lookup releases, overlay tombstones hide base keys that a fold of
+// the base and runs still writes: the fold bound must count them.
+#[test]
+fn overlay_tombstones_of_base_keys_stay_within_the_fold_bound() {
+    let root = tempfile::tempdir().unwrap();
+    let path = managed(root.path());
+    let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+    for i in 0..600u32 {
+        store.put(format!("t{i:04}").as_bytes(), &[1; 50]).unwrap();
+    }
+    store.publish_delta().unwrap();
+    store.fold_deltas_into_base().unwrap();
+    // A run to fold, then deletes of base keys left in the overlay.
+    for i in 0..10u32 {
+        store.put(format!("n{i:04}").as_bytes(), &[2; 50]).unwrap();
+    }
+    store.publish_delta().unwrap();
+    store.set_delta_quota(Some(u64::MAX / 4)).unwrap();
+    store.set_delta_reclaim_reserve(true).unwrap();
+    store.set_delta_reclaim_reserve_options(true, true).unwrap();
+    for i in 0..500u32 {
+        store.delete(format!("t{i:04}").as_bytes()).unwrap();
+    }
+    let bound = store.fold_part_of(&store.read().unwrap()).unwrap();
+    store.fold_deltas_into_base().unwrap();
+    let written = store.read().unwrap().view.base.file_bytes();
+    assert!(
+        written <= bound,
+        "fold wrote {written} above its bound {bound}"
+    );
+    assert_bound_covers(&store, "after fold");
+}
