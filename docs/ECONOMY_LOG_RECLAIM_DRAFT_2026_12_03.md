@@ -1,7 +1,8 @@
 # Economy data log reclaim — design draft (2026-12-03)
 
 Status: draft for decision. No code for disk format or ownership handoff is
-written; the probes cited below are tests in the economy worktree.
+written; the probes cited below are tests and an example in the economy
+worktree.
 
 ## Problem
 
@@ -119,9 +120,83 @@ registry or an equivalent.
 4. **Quota accounting extension** for the sibling and pinned bytes. This is
    needed in either phase.
 
-## Measurements to take before code
+## Measured: fold + compact_to on a 300k churn fixture (Atlas, 64 MiB)
 
-- Time and peak RSS of fold + compact for a 300k-key, 71 MB economy store
-  inside 64 MiB (the compaction streams; confirm).
-- Live-size estimate accuracy versus actual compacted log bytes.
-- Headroom needed versus quota, so the trigger threshold can be set.
+Fixture: the TLS acceptance workload after 300k distinct keys were written,
+then one churn pass (80% updated, 20% deleted) with group commit, 16
+clients. Each phase ran in its own `--memory=64m --memory-swap=64m
+--cpus=2` container (`examples/economy_reclaim_probe.rs`). The compacted
+copy was a disposable sibling: no exchange, no new format. Log:
+`benchmarks/results/2026-12-03-economy-reclaim-atlas-64m/fifo64-reclaim.log`
+(sizes, times and memory reproduce the first run in `fifo-reclaim.log`,
+whose key counts were invalid because the probe omitted the server's `K`
+key prefix).
+
+| Phase | Time | Disk (bytes) | Peak RSS (VmHWM) | cgroup peak / anon / file MiB | OOM |
+|---|---|---|---|---|---|
+| Source as served | — | log 53,760,028 + files 17,359,957 = **71,119,985** | — | — | — |
+| Open delta store (4 runs) | 1.25–1.42 s | — | 6.0 MiB | 9.6 / 3.6 / 0.0 | 0 |
+| Fold (4 runs → base of 242,036 keys) | 0.55–0.58 s | peak 78,139,150 (+7.0 MB new base); after **60,779,485** (log unchanged) | 6.2 MiB | 11.3 / 3.6 / 6.7 | 0 |
+| compact_to sibling | 0.76–2.95 s | copy log 23,040,028 + checkpoint 6,960,136 = **30,000,164** (0.494 of source) | 10.2–10.5 MiB | 38.3 / 1.6 / 28.6 | 0 |
+| Reopen copy by checkpoint + digest | 54–55 ms | — | 2.6 MiB | 7.7 / 0.3 / 0.0 | 0 |
+| Verify every key of the copy | 0.16–0.45 s | — | 9.4–9.6 MiB | 7.8 / 7.1 / 0.0 | 0 |
+| Verify source afterwards | 0.26–0.70 s | — | 10.6–11.9 MiB | ≤ 10.0 | 0 |
+
+Every check matched exactly, on the source before and after and on the
+copy: 240,000 live keys with their values, 60,000 deleted keys absent, and
+a full scan returned exactly the 240,000 live keys.
+
+- **Concurrent disk/quota need.** The fold peaks at 78.1 MB. The compact
+  needs source + copy = **90.8 MB** at once. The in-process sampler saw only
+  60.8 MB because `compact_to` stages the copy under another name before
+  publishing it. 90.8 MB is therefore a lower bound from the final sizes,
+  not a sampled peak. Old + new together are 1.28× the served usage. Once
+  the old generation is removed, usage falls from 71.1 MB to 30.0 MB (−58%).
+- **RAM.** Compaction streams: peak RSS ≈ 10 MiB. The 38 MiB cgroup peak
+  is page cache (file 28.6 MiB, anon 1.6 MiB), which the kernel can
+  reclaim under the limit. Reopening the copy for verification takes
+  55 ms and 2.6 MiB RSS. Checking every key adds about 7 MiB of anon
+  (block cache) and stays under 12 MiB. Phase 1 fits easily inside the
+  64 MiB worker.
+
+## Progress when the quota cannot hold the copy
+
+Reclaim needs room for the new generation (about the live size: 30 MB
+here) while the old one still exists. If `limit − used` is smaller than
+that, there are three ways forward. None of them drops data or skips
+verification:
+
+1. **Reserve reclaim headroom up front (recommended).** Admission keeps
+   `used + reclaim_reserve ≤ limit`, where `reclaim_reserve` is an upper
+   bound for the new generation: base + runs + overlay index bytes plus
+   live record bytes, tracked by the store and not guessed. Appends are
+   refused earlier, so a full project can always reclaim within its own
+   limit. Cost: the writable share of the quota shrinks by about the live
+   size (30 of 268 MB here). Writes resume after reclaim.
+2. **Operator grant.** Report the exact shortfall ("needs N more bytes
+   once") and let the operator raise the limit temporarily, as the full
+   quota test shows (+29.7 KB on the small fixture). This works today but
+   is manual.
+3. **Range-partitioned reclaim.** Copy and exchange one key range at a
+   time, so the extra space is bounded by the largest range, not the
+   whole live set. This needs a new disk format (the long-term leveled or
+   partitioned base) and is out of scope for phase 1.
+
+A tombstone-only cleanup or a fold never helps on its own: both add bytes
+(see the full-quota test).
+
+## Constraints kept
+
+- **Torn tail:** a log whose last record is partly written (a
+  crash mid-append) is refused at reopen with InvalidData or
+  UnexpectedEof, exactly as on the ordinary single-record path; the group
+  commit fault tests confirm it. Reclaim must not hide this: it starts
+  only from a store that opened cleanly. Repairing a torn tail stays an
+  explicit, separate operator action.
+- **Correlations, not causes:** latency spikes during maintenance line up
+  in time with merge steps and slow group fsyncs. That is a measured
+  correlation, not a proven cause.
+- **Allocator:** `MALLOC_ARENA_MAX=2` is approved only as an optional
+  startup environment variable for an isolated Linux/glibc economy worker.
+  There is no `mallopt` call, no default and no global setting in the
+  shared server.
