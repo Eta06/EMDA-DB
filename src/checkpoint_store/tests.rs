@@ -262,6 +262,7 @@ mod detailed_document_fault_tests;
 mod direct_admission;
 mod document_faults;
 mod group_commit_faults;
+mod inline_values;
 mod log_retention;
 #[cfg(target_os = "linux")]
 mod metadata_faults;

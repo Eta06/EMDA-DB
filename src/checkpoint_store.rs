@@ -1869,6 +1869,7 @@ impl CheckpointStore {
                 tracker,
                 verified_log,
                 pending_tail: None,
+                inline_values: false,
             },
         )
     }

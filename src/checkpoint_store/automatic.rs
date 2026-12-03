@@ -636,6 +636,7 @@ impl CheckpointStore {
                 verified_log,
                 tracker: None,
                 pending_tail: None,
+                inline_values: false,
             },
             |emit| {
                 state.view.visit_entries(None, None, |key, location| {

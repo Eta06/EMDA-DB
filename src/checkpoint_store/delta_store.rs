@@ -570,17 +570,17 @@ pub(super) fn visit_live(
         })?;
         return Ok(count);
     }
-    fold_entries(base, runs, emit).map(|stats| stats.count)
+    fold_entries(base, runs, |key, location, _| emit(key, location)).map(|stats| stats.count)
 }
 
 fn fold_entries(
     base: &crate::checkpoint_view::CheckpointView,
     runs: &[&BlockRun],
-    mut emit: impl FnMut(&[u8], ValueLocation) -> io::Result<()>,
+    mut emit: impl FnMut(&[u8], ValueLocation, Option<&[u8]>) -> io::Result<()>,
 ) -> io::Result<FoldStats> {
     let mut changes = delta_blocks::merge(runs)?.peekable();
     let mut stats = FoldStats::default();
-    base.visit_entries(None, None, |key, location| {
+    base.visit_entries_inline(None, None, |key, location, inline| {
         stats.base_live += 1;
         loop {
             match changes.peek() {
@@ -588,7 +588,7 @@ fn fold_entries(
                     let (next, change) = changes.next().expect("peeked")?;
                     stats.touched_new += 1;
                     if let Some(change) = change {
-                        emit(&next, change)?;
+                        emit(&next, change, None)?;
                         stats.count += 1;
                     }
                 }
@@ -596,13 +596,15 @@ fn fold_entries(
                 _ => break,
             }
         }
-        let chosen = if matches!(changes.peek(), Some(Ok((next, _))) if next[..] == *key) {
-            changes.next().expect("peeked")?.1
+        // A run's newer version replaces the base entry and its inline value.
+        let (chosen, inline) = if matches!(changes.peek(), Some(Ok((next, _))) if next[..] == *key)
+        {
+            (changes.next().expect("peeked")?.1, None)
         } else {
-            Some(location)
+            (Some(location), inline)
         };
         if let Some(chosen) = chosen {
-            emit(key, chosen)?;
+            emit(key, chosen, inline)?;
             stats.count += 1;
         }
         Ok(std::ops::ControlFlow::Continue(()))
@@ -611,7 +613,7 @@ fn fold_entries(
         let (key, change) = change?;
         stats.touched_new += 1;
         if let Some(change) = change {
-            emit(&key, change)?;
+            emit(&key, change, None)?;
             stats.count += 1;
         }
     }
@@ -1315,7 +1317,8 @@ impl CheckpointStore {
                     super::delta_quota::overlay_puts(&state.view.overlay),
                     // Only the experimental bound limits the writer; the
                     // ordinary reservation keeps the view limits.
-                    (output_bound < base_bytes.saturating_add(runs_bytes)).then_some(output_bound),
+                    (self.fold_may_grow() || output_bound < base_bytes.saturating_add(runs_bytes))
+                        .then_some(output_bound),
                 ),
             )
         };
@@ -1335,7 +1338,8 @@ impl CheckpointStore {
             ));
         }
         let mut folded_live = LiveSize::default();
-        let stats = fold_entries(&base_view, &refs, |key, location| {
+        let inline = self.delta_inline_values();
+        let stats = fold_entries(&base_view, &refs, |key, location, _| {
             folded_live = folded_live.add(LiveSize::put(key.len(), location.length()));
             Ok(())
         })?;
@@ -1343,12 +1347,17 @@ impl CheckpointStore {
             .max(stats.base_live + stats.touched_new)
             .try_into()
             .map_err(|_| io::Error::other("checkpoint peak does not fit this platform"))?;
-        let digest = crate::checkpoint::create_streaming_tracked(
+        let digest = crate::checkpoint::create_streaming_tracked_inline(
             &self.log,
             stats.count,
             peak,
             &claim.path,
-            |emit| fold_entries(&base_view, &refs, |key, location| emit(key, location)).map(drop),
+            |emit| {
+                fold_entries(&base_view, &refs, |key, location, value| {
+                    emit(key, location, value)
+                })
+                .map(drop)
+            },
             crate::directory::sync_existing,
             crate::checkpoint::StreamingOptions {
                 limits: Some(crate::checkpoint_view::CheckpointViewLimits {
@@ -1361,6 +1370,7 @@ impl CheckpointStore {
                 tracker: None,
                 verified_log: crate::checkpoint::VerifiedLog::prefix_from_replay(boundary, hasher),
                 pending_tail: None,
+                inline_values: inline,
             },
         )?;
         // Open it as a reopen would, under the same limits.

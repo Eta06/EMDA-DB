@@ -573,8 +573,15 @@ impl CheckpointStore {
             }
             hook(ReclaimPoint::Folded)?;
             let old_bytes = self.log.len()? + super::delta_quota::file_bytes(&self.path, true)?;
-            let (live_keys, log_bytes, key_bytes) = self.live_record_bytes()?;
+            let (live_keys, log_bytes, key_bytes, small_bytes) = self.live_record_bytes()?;
+            // An inline checkpoint also holds every small value.
+            let inline = if self.delta_inline_values() {
+                small_bytes
+            } else {
+                0
+            };
             let checkpoint = crate::checkpoint::file_bytes(live_keys, key_bytes)
+                .and_then(|bytes| bytes.checked_add(inline))
                 .ok_or_else(|| io::Error::other("reclaim checkpoint size overflow"))?;
             let new_log = log_bytes + LOG_HEADER_SIZE as u64;
             let new_bound_bytes = new_log + checkpoint + METADATA_BYTES;
@@ -632,8 +639,9 @@ impl CheckpointStore {
     }
 
     // Exact compacted log record bytes: one put record per live key.
-    fn live_record_bytes(&self) -> io::Result<(u64, u64, u64)> {
-        let (mut count, mut bytes, mut key_bytes) = (0_u64, 0_u64, 0_u64);
+    fn live_record_bytes(&self) -> io::Result<(u64, u64, u64, u64)> {
+        let threshold = crate::checkpoint::inline_threshold();
+        let (mut count, mut bytes, mut key_bytes, mut small) = (0_u64, 0_u64, 0_u64, 0_u64);
         let mut after: Option<Vec<u8>> = None;
         loop {
             let page = self.scan(after.as_deref(), None, 1024)?;
@@ -642,10 +650,13 @@ impl CheckpointStore {
                 count += 1;
                 key_bytes += key.len() as u64;
                 bytes += (HEADER_SIZE + key.len() + value.len() + CHECKSUM_SIZE) as u64;
+                if value.len() <= threshold {
+                    small += value.len() as u64;
+                }
             }
             after = Some(last.0.clone());
         }
-        Ok((count, bytes, key_bytes))
+        Ok((count, bytes, key_bytes, small))
     }
 }
 

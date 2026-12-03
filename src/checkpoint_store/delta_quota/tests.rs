@@ -665,7 +665,13 @@ fn assert_bound_covers(store: &CheckpointStore, context: &str) {
 // runs and folds, checked after every step for each candidate.
 #[test]
 fn every_candidate_bound_covers_live_data_through_writes_runs_and_folds() {
-    for (fold_bound, lookup) in [(false, false), (true, false), (false, true), (true, true)] {
+    for (fold_bound, lookup, inline) in [
+        (false, false, false),
+        (true, false, false),
+        (false, true, false),
+        (true, true, false),
+        (true, true, true),
+    ] {
         let root = tempfile::tempdir().unwrap();
         let path = managed(root.path());
         let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
@@ -674,6 +680,7 @@ fn every_candidate_bound_covers_live_data_through_writes_runs_and_folds() {
         store
             .set_delta_reclaim_reserve_options(fold_bound, lookup)
             .unwrap();
+        store.set_delta_inline_values(inline).unwrap();
         let mut seed = 0x9e37_79b9_u64;
         let mut next = || {
             seed ^= seed << 13;
@@ -719,13 +726,16 @@ fn every_candidate_bound_covers_live_data_through_writes_runs_and_folds() {
                 );
             }
             if step % 50 == 0 {
-                assert_bound_covers(&store, &format!("{fold_bound}/{lookup} step {step}"));
+                assert_bound_covers(
+                    &store,
+                    &format!("{fold_bound}/{lookup}/{inline} step {step}"),
+                );
             }
         }
-        assert_bound_covers(&store, &format!("{fold_bound}/{lookup} end"));
+        assert_bound_covers(&store, &format!("{fold_bound}/{lookup}/{inline} end"));
         let quota = status(&store);
         eprintln!(
-            "candidate fold_bound={fold_bound} lookup={lookup}: bound {} keys / {} record bytes, exact {:?}, reserve {}",
+            "candidate fold_bound={fold_bound} lookup={lookup} inline={inline}: bound {} keys / {} record bytes, exact {:?}, reserve {}",
             quota.live_keys_bound,
             quota.live_record_bytes_bound,
             exact_live(&store),

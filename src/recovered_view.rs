@@ -550,12 +550,17 @@ impl RecoveredCheckpointView {
         mut admit: impl FnMut(usize) -> io::Result<()>,
     ) -> io::Result<Option<Vec<u8>>> {
         record::validate_key(key)?;
-        self.location(key)?
-            .map(|location| {
-                admit(location.length())?;
-                self.base.log.read(location)
-            })
-            .transpose()
+        // The overlay and runs hold locations only; a base entry may carry
+        // its value inline.
+        if let Some(location) = self.suffix_location(key)? {
+            return location
+                .map(|location| {
+                    admit(location.length())?;
+                    self.base.log.read(location)
+                })
+                .transpose();
+        }
+        self.base.get_admitted(key, admit)
     }
 
     pub(crate) fn location(&self, key: &[u8]) -> io::Result<Option<ValueLocation>> {
@@ -630,11 +635,15 @@ impl RecoveredCheckpointView {
     pub(crate) fn get_many(&self, keys: &[&[u8]]) -> io::Result<Vec<Option<Vec<u8>>>> {
         let mut size = 0_usize;
         let mut locations = Vec::with_capacity(keys.len());
+        let mut inline = Vec::with_capacity(keys.len());
         let mut lookup = self.base.lookup();
         for key in keys {
-            let location = match self.suffix_location(key)? {
-                Some(location) => location,
-                None => lookup.location(key)?,
+            let (location, value) = match self.suffix_location(key)? {
+                Some(location) => (location, None),
+                None => match lookup.entry(key)? {
+                    Some((location, value)) => (Some(location), value),
+                    None => (None, None),
+                },
             };
             size = size
                 .checked_add(key.len() + location.map_or(0, |entry| entry.length()))
@@ -642,10 +651,18 @@ impl RecoveredCheckpointView {
                 .ok_or_else(|| {
                     io::Error::new(io::ErrorKind::InvalidInput, "bulk read exceeds 32 MiB")
                 })?;
-            locations.push(location);
+            // Inline values need no log read.
+            locations.push(if value.is_some() { None } else { location });
+            inline.push(value);
         }
         drop(lookup);
-        self.base.log.read_many_locations(&locations)
+        let mut values = self.base.log.read_many_locations(&locations)?;
+        for (value, inline) in values.iter_mut().zip(inline) {
+            if inline.is_some() {
+                *value = inline;
+            }
+        }
+        Ok(values)
     }
 
     /// Scans recovered keys in bytewise order with exclusive optional bounds.

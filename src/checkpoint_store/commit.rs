@@ -263,7 +263,7 @@ impl CheckpointStore {
                         (operation == Operation::Delete).then_some(LiveSize {
                             keys: 1,
                             key_bytes: key.len() as u64,
-                            record_bytes: 0,
+                            ..LiveSize::default()
                         })
                     })
                     .fold(LiveSize::default(), LiveSize::add),

@@ -76,6 +76,9 @@ pub(crate) struct Capacity {
     pub(crate) quota: Mutex<super::delta_quota::QuotaState>,
     /// The experimental group commit for independent point writes.
     pub(crate) group: super::commit::group::Group,
+    /// Experimental: folds and reclaims write `EMDAIDX2` with small values
+    /// inline in the base checkpoint.
+    pub(crate) inline_values: std::sync::atomic::AtomicBool,
 }
 
 impl Capacity {

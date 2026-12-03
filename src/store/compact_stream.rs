@@ -61,6 +61,9 @@ pub(crate) struct CheckpointCopyOptions {
     /// Where the copy is staged before publication; the destination's
     /// parent when unset. Economy reclaim stages in its own owned directory.
     pub(crate) stage_parent: Option<std::path::PathBuf>,
+    /// Experimental: write the compacted checkpoint as `EMDAIDX2` with small
+    /// values inline (economy reclaim).
+    pub(crate) inline_values: bool,
 }
 
 impl CheckpointCopyOptions {
@@ -245,6 +248,7 @@ fn compact_checkpoint_copy(
             limits: options.checkpoint_limits,
             tracker: None,
             pending_tail: None,
+            inline_values: options.inline_values,
         },
         |emit| {
             target.visit_records(0, Some(boundary), |key, location| {

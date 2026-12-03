@@ -17,6 +17,25 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use crate::{encrypted_log_io::EncryptedLogIo, log_io::LogIo};
 
 const MAGIC: &[u8; 8] = b"EMDAIDX1";
+/// Experimental format with small values stored inline in their entries
+/// (economy profile, opt-in). Older readers refuse it as an unknown version.
+const MAGIC_INLINE: &[u8; 8] = b"EMDAIDX2";
+/// In `EMDAIDX2`, set in an entry's value length when its value bytes follow
+/// the entry's fixed fields. Value lengths are at most 16 MiB, so the bit is
+/// never part of a length.
+pub(crate) const INLINE_FLAG: u32 = 1 << 31;
+/// Values of at most this many bytes are stored inline when a writer opts
+/// in. Experimental `EMDA_PROBE_INLINE_VALUE_BYTES` (0 to 1,024) changes it.
+pub(crate) fn inline_threshold() -> usize {
+    static THRESHOLD: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
+    *THRESHOLD.get_or_init(|| {
+        std::env::var("EMDA_PROBE_INLINE_VALUE_BYTES")
+            .ok()
+            .and_then(|value| value.parse().ok())
+            .filter(|bytes| *bytes <= 1024)
+            .unwrap_or(64)
+    })
+}
 const HEADER_BYTES: u64 = 68;
 const DIGEST_BYTES: u64 = 32;
 pub(crate) const ENTRY_FIXED_BYTES: u64 = 18;
@@ -94,6 +113,10 @@ pub(crate) struct StreamingOptions<'a> {
     pub(crate) tracker: Option<&'a crate::publication_outcome::Tracker>,
     pub(crate) verified_log: VerifiedLog,
     pub(crate) pending_tail: Option<PendingTail<'a>>,
+    /// Experimental: write `EMDAIDX2` with values up to `inline_threshold`
+    /// inline. Every inline value is checked against the log before
+    /// publication.
+    pub(crate) inline_values: bool,
 }
 
 /// A complete replayed tail to adopt only after staged checkpoint verification.
@@ -226,6 +249,7 @@ pub(crate) fn create_streaming_with_sync(
             tracker: None,
             verified_log: VerifiedLog::from_replay(length, hash_log_prefix(log, length)?),
             pending_tail: None,
+            inline_values: false,
         },
     )
 }
@@ -235,7 +259,29 @@ pub(crate) fn create_streaming_tracked(
     count: u64,
     peak: usize,
     destination: &Path,
-    entries: impl FnMut(&mut dyn FnMut(&[u8], ValueLocation) -> io::Result<()>) -> io::Result<()>,
+    mut entries: impl FnMut(&mut dyn FnMut(&[u8], ValueLocation) -> io::Result<()>) -> io::Result<()>,
+    sync_parent: impl FnOnce(&Path) -> io::Result<()>,
+    options: StreamingOptions<'_>,
+) -> io::Result<[u8; 32]> {
+    create_streaming_tracked_inline(
+        log,
+        count,
+        peak,
+        destination,
+        |emit: &mut InlineEmit<'_>| entries(&mut |key, location| emit(key, location, None)),
+        sync_parent,
+        options,
+    )
+}
+
+/// Like `create_streaming_tracked`, with value bytes the caller already
+/// holds for inline entries (used when `options.inline_values` is set).
+pub(crate) fn create_streaming_tracked_inline(
+    log: &Log,
+    count: u64,
+    peak: usize,
+    destination: &Path,
+    entries: impl FnMut(&mut InlineEmit<'_>) -> io::Result<()>,
     sync_parent: impl FnOnce(&Path) -> io::Result<()>,
     options: StreamingOptions<'_>,
 ) -> io::Result<[u8; 32]> {
@@ -263,7 +309,7 @@ pub(crate) fn create_streaming_with_hooks(
     count: u64,
     peak: usize,
     target: (&Path, VerifiedLog),
-    entries: impl FnMut(&mut dyn FnMut(&[u8], ValueLocation) -> io::Result<()>) -> io::Result<()>,
+    mut entries: impl FnMut(&mut dyn FnMut(&[u8], ValueLocation) -> io::Result<()>) -> io::Result<()>,
     sync_parent: impl FnOnce(&Path) -> io::Result<()>,
     before_publish: impl FnOnce() -> io::Result<()>,
 ) -> io::Result<[u8; 32]> {
@@ -281,9 +327,10 @@ pub(crate) fn create_streaming_with_hooks(
                 tracker: None,
                 verified_log,
                 pending_tail: None,
+                inline_values: false,
             },
         ),
-        entries,
+        |emit: &mut InlineEmit<'_>| entries(&mut |key, location| emit(key, location, None)),
         sync_parent,
         before_publish,
     )
@@ -297,7 +344,7 @@ pub(crate) fn create_streaming_in_private_stage(
     peak: usize,
     directory: &Path,
     options: StreamingOptions<'_>,
-    entries: impl FnMut(&mut dyn FnMut(&[u8], ValueLocation) -> io::Result<()>) -> io::Result<()>,
+    mut entries: impl FnMut(&mut dyn FnMut(&[u8], ValueLocation) -> io::Result<()>) -> io::Result<()>,
 ) -> io::Result<[u8; 32]> {
     let destination = directory.join(crate::store::COMPACTED_CHECKPOINT_FILE);
     create_streaming_in_directory(
@@ -305,7 +352,7 @@ pub(crate) fn create_streaming_in_private_stage(
         count,
         peak,
         (&destination, directory, options),
-        entries,
+        |emit: &mut InlineEmit<'_>| entries(&mut |key, location| emit(key, location, None)),
         |parent| File::open(parent)?.sync_all(),
         || Ok(()),
     )
@@ -322,16 +369,71 @@ pub(crate) fn require_available_destination(destination: &Path) -> io::Result<()
     }
 }
 
+/// Emits one checkpoint entry: key, location and, when known, the value
+/// bytes for an inline entry.
+pub(crate) type InlineEmit<'a> =
+    dyn FnMut(&[u8], ValueLocation, Option<&[u8]>) -> io::Result<()> + 'a;
+
+/// Matches inline values with the log in bounded batches, each read in
+/// log order. A value that differs from the log record at its location is
+/// an error; there is no fallback.
+pub(crate) struct InlineAudit<'a> {
+    log: &'a Log,
+    batch: Vec<(ValueLocation, Vec<u8>)>,
+    pub(crate) checked: u64,
+}
+
+const INLINE_AUDIT_BATCH: usize = 4096;
+
+impl<'a> InlineAudit<'a> {
+    pub(crate) fn new(log: &'a Log) -> Self {
+        Self {
+            log,
+            batch: Vec::new(),
+            checked: 0,
+        }
+    }
+
+    pub(crate) fn push(&mut self, location: ValueLocation, bytes: &[u8]) -> io::Result<()> {
+        self.batch.push((location, bytes.to_vec()));
+        if self.batch.len() >= INLINE_AUDIT_BATCH {
+            self.flush()?;
+        }
+        Ok(())
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        self.batch
+            .sort_unstable_by_key(|(location, _)| location.offset);
+        for (location, inline) in self.batch.drain(..) {
+            if self.log.read(location)? != inline {
+                return Err(record::invalid_data(
+                    "inline checkpoint value does not match the log",
+                ));
+            }
+            self.checked += 1;
+        }
+        Ok(())
+    }
+
+    pub(crate) fn finish(mut self) -> io::Result<u64> {
+        self.flush()?;
+        Ok(self.checked)
+    }
+}
+
 fn create_streaming_in_directory(
     log: &Log,
     count: u64,
     peak: usize,
     paths: (&Path, &Path, StreamingOptions<'_>),
-    mut entries: impl FnMut(&mut dyn FnMut(&[u8], ValueLocation) -> io::Result<()>) -> io::Result<()>,
+    mut entries: impl FnMut(&mut InlineEmit<'_>) -> io::Result<()>,
     sync_parent: impl FnOnce(&Path) -> io::Result<()>,
     before_publish: impl FnOnce() -> io::Result<()>,
 ) -> io::Result<[u8; 32]> {
     let (destination, parent, options) = paths;
+    let inline_values = options.inline_values;
+    let threshold = inline_threshold();
     if log.is_legacy() {
         return Err(io::Error::new(
             io::ErrorKind::Unsupported,
@@ -375,7 +477,8 @@ fn create_streaming_in_directory(
     {
         let mut out = BufWriter::new(&mut temp);
         let mut digest = Sha256::new();
-        write_checked(&mut out, &mut digest, MAGIC)?;
+        let magic = if inline_values { MAGIC_INLINE } else { MAGIC };
+        write_checked(&mut out, &mut digest, magic)?;
         write_checked(&mut out, &mut digest, &prefix.to_le_bytes())?;
         write_checked(&mut out, &mut digest, &count.to_le_bytes())?;
         write_checked(&mut out, &mut digest, &peak.to_le_bytes())?;
@@ -385,7 +488,7 @@ fn create_streaming_in_directory(
         let mut seen = 0_u64;
         let mut blocks = 0_usize;
         let mut block_bytes = 0_usize;
-        entries(&mut |key, location| {
+        entries(&mut |key, location, known| {
             record::validate_key(key)?;
             if !previous.is_empty() && previous.as_slice() >= key {
                 return Err(record::invalid_data(
@@ -394,7 +497,29 @@ fn create_streaming_in_directory(
             }
             previous.clear();
             previous.extend_from_slice(key);
-            let entry_bytes = key.len() + ENTRY_FIXED_BYTES as usize;
+            // Inline bytes come from the caller (an inline base entry) or
+            // the log; either way they must match the entry's checksum, and
+            // they are compared with the log again before publication.
+            let inline = if inline_values && location.length() <= threshold {
+                let bytes = match known {
+                    Some(bytes) => {
+                        if bytes.len() != location.length()
+                            || crate::record::crc32_ieee(bytes) != location.checksum
+                        {
+                            return Err(record::invalid_data(
+                                "inline value does not match its location",
+                            ));
+                        }
+                        bytes.to_vec()
+                    }
+                    None => log.read(location)?,
+                };
+                Some(bytes)
+            } else {
+                None
+            };
+            let entry_bytes =
+                key.len() + ENTRY_FIXED_BYTES as usize + inline.as_ref().map_or(0, Vec::len);
             checkpoint_bytes = checkpoint_bytes
                 .checked_add(entry_bytes as u64)
                 .ok_or_else(|| io::Error::other("checkpoint size overflow"))?;
@@ -418,12 +543,18 @@ fn create_streaming_in_directory(
                 .map_err(|_| io::Error::other("index key too long"))?
                 .to_le_bytes();
             let value_len = u32::try_from(location.length())
-                .map_err(|_| io::Error::other("index value too large"))?;
+                .map_err(|_| io::Error::other("index value too large"))?
+                | if inline.is_some() { INLINE_FLAG } else { 0 };
             let mut tail = [0_u8; 16];
             tail[..8].copy_from_slice(&location.offset.to_le_bytes());
             tail[8..12].copy_from_slice(&value_len.to_le_bytes());
             tail[12..].copy_from_slice(&location.checksum.to_le_bytes());
-            for part in [&key_len[..], key, &tail[..]] {
+            for part in [
+                &key_len[..],
+                key,
+                &tail[..],
+                inline.as_deref().unwrap_or(&[]),
+            ] {
                 write_checked(&mut out, &mut digest, part)?;
             }
             seen = seen
@@ -440,7 +571,9 @@ fn create_streaming_in_directory(
     }
     temp.sync_all()?;
     // Readback compares the digest of the entire payload with the writer's
-    // digest, including the declared count and every serialized entry.
+    // digest, including the declared count and every serialized entry, and
+    // independently matches every inline value with the log.
+    let mut audit = InlineAudit::new(log);
     let (verified, _) = visit_file(
         &temp,
         log,
@@ -448,8 +581,12 @@ fn create_streaming_in_directory(
         None,
         &checkpoint_digest,
         Some(limits.max_file_bytes),
-        |_, _, _, _, _| Ok(()),
+        |_, _, _, _, location, inline| match inline {
+            Some(bytes) => audit.push(location, bytes),
+            None => Ok(()),
+        },
     )?;
+    audit.finish()?;
     if verified.prefix != prefix || verified.peak as u64 != peak || verified.count != count {
         return Err(record::invalid_data(
             "streamed checkpoint verification mismatch",
@@ -521,7 +658,7 @@ pub(crate) fn create_with_hooks(
         None,
         &checkpoint_digest,
         None,
-        |_, _, key, _, location| {
+        |_, _, key, _, location, _| {
             entries_match &= expected.next().is_some_and(|(live_key, live_location)| {
                 live_key.as_ref() == key && *live_location == location
             });
@@ -618,7 +755,7 @@ pub(crate) fn create_encrypted(
         prefix,
         &digest,
         IndexAdmission::default(),
-        |_, _, key, _, location| {
+        |_, _, key, _, location, _| {
             if expected.next().is_none_or(|(live_key, live_location)| {
                 live_key.as_ref() != key || *live_location != location
             }) {
@@ -663,7 +800,7 @@ pub(crate) fn load_encrypted(
             max_live_keys,
             ..Default::default()
         },
-        |_, _, key, _, location| {
+        |_, _, key, _, location, _| {
             index.insert(LiveKey::from(key), location);
             Ok(())
         },
@@ -778,7 +915,7 @@ pub(crate) fn verify_published_rebuild(
             max_view_blocks: Some(limits.max_blocks),
             ..IndexAdmission::default()
         },
-        |_, _, key, _, _| {
+        |_, _, key, _, _, _| {
             let size = ENTRY_FIXED_BYTES as usize + key.len();
             if size > block_room {
                 blocks_left = blocks_left.checked_sub(1).ok_or_else(block_limit_error)?;
@@ -814,7 +951,7 @@ fn load_file(
         max_live_keys,
         trusted_digest,
         None,
-        |_, _, key, _, location| {
+        |_, _, key, _, location, _| {
             index.insert(LiveKey::from(key), location);
             Ok(())
         },
@@ -836,7 +973,7 @@ pub(crate) fn visit_file(
     max_live_keys: Option<usize>,
     trusted_digest: &[u8; 32],
     max_file_bytes: Option<u64>,
-    visit: impl FnMut(u64, &[u8; 2], &[u8], &[u8; 16], ValueLocation) -> io::Result<()>,
+    visit: impl FnMut(u64, &[u8; 2], &[u8], &[u8; 16], ValueLocation, Option<&[u8]>) -> io::Result<()>,
 ) -> io::Result<(VerifiedCheckpoint, Sha256)> {
     let verified = visit_index_file(
         file,
@@ -1033,7 +1170,7 @@ pub(crate) fn visit_index_file(
     witness_boundary: u64,
     trusted_digest: &[u8; 32],
     admission: IndexAdmission<'_>,
-    visit: impl FnMut(u64, &[u8; 2], &[u8], &[u8; 16], ValueLocation) -> io::Result<()>,
+    visit: impl FnMut(u64, &[u8; 2], &[u8], &[u8; 16], ValueLocation, Option<&[u8]>) -> io::Result<()>,
 ) -> io::Result<VerifiedCheckpoint> {
     let length = file.metadata()?.len();
     visit_index_reader(
@@ -1054,7 +1191,14 @@ fn visit_index_reader(
     witness_boundary: u64,
     trusted_digest: &[u8; 32],
     admission: IndexAdmission<'_>,
-    mut visit: impl FnMut(u64, &[u8; 2], &[u8], &[u8; 16], ValueLocation) -> io::Result<()>,
+    mut visit: impl FnMut(
+        u64,
+        &[u8; 2],
+        &[u8],
+        &[u8; 16],
+        ValueLocation,
+        Option<&[u8]>,
+    ) -> io::Result<()>,
 ) -> io::Result<VerifiedCheckpoint> {
     if admission.max_file_bytes.is_some_and(|max| length > max) {
         return Err(io::Error::new(
@@ -1093,9 +1237,11 @@ fn visit_index_reader(
     let mut digest = Sha256::new();
     let mut header = [0_u8; HEADER_BYTES as usize];
     read_checked(&mut reader, &mut digest, &mut header)?;
-    if &header[..8] != MAGIC {
-        return Err(record::invalid_data("unknown index checkpoint version"));
-    }
+    let inline_allowed = match &header[..8] {
+        magic if magic == MAGIC => false,
+        magic if magic == MAGIC_INLINE => true,
+        _ => return Err(record::invalid_data("unknown index checkpoint version")),
+    };
     let prefix = u64::from_le_bytes(header[8..16].try_into().expect("eight bytes"));
     let count = u64::from_le_bytes(header[16..24].try_into().expect("eight bytes"));
     let peak = u64::from_le_bytes(header[24..32].try_into().expect("eight bytes"));
@@ -1143,6 +1289,8 @@ fn visit_index_reader(
     let mut keys = [[0_u8; record::MAX_KEY]; 2];
     let [mut previous, mut current] = keys.each_mut();
     let mut previous_len = 0;
+    let mut key_bytes = 0_u64;
+    let mut inline = Vec::new();
     for _ in 0..count {
         let entry_start = consumed;
         let mut key_len = [0_u8; 2];
@@ -1164,7 +1312,14 @@ fn visit_index_reader(
         let mut tail = [0_u8; 16];
         read_checked(&mut reader, &mut digest, &mut tail)?;
         let offset = u64::from_le_bytes(tail[..8].try_into().expect("eight bytes"));
-        let value_len = u32::from_le_bytes(tail[8..12].try_into().expect("four bytes")) as usize;
+        let raw_len = u32::from_le_bytes(tail[8..12].try_into().expect("four bytes"));
+        let is_inline = raw_len & INLINE_FLAG != 0;
+        if is_inline && !inline_allowed {
+            return Err(record::invalid_data(
+                "inline value in an EMDAIDX1 checkpoint",
+            ));
+        }
+        let value_len = (raw_len & !INLINE_FLAG) as usize;
         let checksum = u32::from_le_bytes(tail[12..].try_into().expect("four bytes"));
         if value_len > record::MAX_VALUE
             || offset < crate::witness::LOG_HEADER_SIZE as u64
@@ -1181,12 +1336,28 @@ fn visit_index_reader(
                 "checkpoint keys are not strictly ordered",
             ));
         }
+        if is_inline {
+            consumed = consumed
+                .checked_add(value_len as u64)
+                .filter(|consumed| *consumed <= payload_len)
+                .ok_or_else(|| record::invalid_data("checkpoint entry exceeds file"))?;
+            inline.resize(value_len, 0);
+            read_checked(&mut reader, &mut digest, &mut inline)?;
+            // A damaged inline value is an error, never a fallback to the log.
+            if crate::record::crc32_ieee(&inline) != checksum {
+                return Err(record::invalid_data(
+                    "checkpoint inline value checksum mismatch",
+                ));
+            }
+        }
+        key_bytes += key_len as u64;
         visit(
             entry_start,
             &key_len_bytes,
             key,
             &tail,
             ValueLocation::new(offset, value_len, checksum),
+            is_inline.then_some(&inline[..]),
         )?;
         previous_len = key_len;
         std::mem::swap(&mut previous, &mut current);
@@ -1203,8 +1374,7 @@ fn visit_index_reader(
         prefix,
         peak,
         log_digest: expected_log_digest,
-        // Each verified entry occupies 18 fixed bytes plus its key.
-        key_bytes: payload_len - HEADER_BYTES - count * ENTRY_FIXED_BYTES,
+        key_bytes,
         file_bytes: length,
         count,
     })
@@ -1268,6 +1438,7 @@ mod tests {
                         hash_log_prefix(&log, length).unwrap(),
                     ),
                     pending_tail: None,
+                    inline_values: false,
                 },
             )
             .unwrap_err();
@@ -1293,6 +1464,7 @@ mod tests {
                     hash_log_prefix(&log, length).unwrap(),
                 ),
                 pending_tail: None,
+                inline_values: false,
             },
         )
         .unwrap();
@@ -1358,7 +1530,7 @@ mod tests {
             boundary,
             &digest,
             IndexAdmission::default(),
-            |_, _, key, _, _| {
+            |_, _, key, _, _, _| {
                 if seen == 0 {
                     let mut nested = 0;
                     visit_index_file(
@@ -1367,7 +1539,7 @@ mod tests {
                         boundary,
                         &digest,
                         IndexAdmission::default(),
-                        |_, _, key, _, _| {
+                        |_, _, key, _, _, _| {
                             assert_eq!(key, keys[nested]);
                             nested += 1;
                             Ok(())
@@ -1447,7 +1619,7 @@ mod tests {
             None,
             &base_digest,
             None,
-            |_, _, _, _, _| Ok(()),
+            |_, _, _, _, _, _| Ok(()),
         )
         .unwrap();
         let suffix_digest = log
@@ -1476,6 +1648,7 @@ mod tests {
                 limits: None,
                 tracker: None,
                 pending_tail: None,
+                inline_values: false,
             },
         )
         .unwrap_err();

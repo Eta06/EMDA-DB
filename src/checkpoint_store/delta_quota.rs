@@ -24,6 +24,9 @@ pub(crate) struct LiveSize {
     pub(crate) key_bytes: u64,
     /// Compacted log record bytes: header, key, value and checksum.
     pub(crate) record_bytes: u64,
+    /// Bytes of values small enough to be stored inline in an `EMDAIDX2`
+    /// checkpoint (`checkpoint::inline_threshold`).
+    pub(crate) small_value_bytes: u64,
 }
 
 impl LiveSize {
@@ -33,6 +36,11 @@ impl LiveSize {
             key_bytes: key as u64,
             record_bytes: (crate::record::HEADER_SIZE + key + value + crate::record::CHECKSUM_SIZE)
                 as u64,
+            small_value_bytes: if value <= crate::checkpoint::inline_threshold() {
+                value as u64
+            } else {
+                0
+            },
         }
     }
 
@@ -41,6 +49,9 @@ impl LiveSize {
             keys: self.keys.saturating_add(other.keys),
             key_bytes: self.key_bytes.saturating_add(other.key_bytes),
             record_bytes: self.record_bytes.saturating_add(other.record_bytes),
+            small_value_bytes: self
+                .small_value_bytes
+                .saturating_add(other.small_value_bytes),
         }
     }
 
@@ -54,13 +65,18 @@ impl LiveSize {
             keys: self.keys.saturating_sub(earlier.keys),
             key_bytes: self.key_bytes.saturating_sub(earlier.key_bytes),
             record_bytes: self.record_bytes.saturating_sub(earlier.record_bytes),
+            small_value_bytes: self
+                .small_value_bytes
+                .saturating_sub(earlier.small_value_bytes),
         }
     }
 
-    /// The exact upper bound of a compacted generation holding this data.
-    pub(crate) fn generation_bytes(self) -> u64 {
+    /// The exact upper bound of a compacted generation holding this data,
+    /// with small values also inline in its checkpoint when `inline`.
+    pub(crate) fn generation_bytes(self, inline: bool) -> u64 {
         crate::checkpoint::file_bytes(self.keys, self.key_bytes)
             .unwrap_or(u64::MAX)
+            .saturating_add(if inline { self.small_value_bytes } else { 0 })
             .saturating_add(self.record_bytes)
             .saturating_add(crate::witness::LOG_HEADER_SIZE as u64)
             .saturating_add(RECLAIM_METADATA_BYTES)
@@ -107,7 +123,7 @@ impl LiveChange {
         let one = LiveSize {
             keys: 1,
             key_bytes: key.len() as u64,
-            record_bytes: 0,
+            ..LiveSize::default()
         };
         match (delete, prior) {
             (true, Some(true)) | (false, None | Some(false)) => Self::default(),
@@ -153,6 +169,8 @@ pub(crate) struct QuotaState {
     // Tombstones in the overlay (keys and key bytes), reset when the
     // overlay is published as a run.
     hidden: LiveSize,
+    // Folds and reclaims write `EMDAIDX2` with small values inline.
+    inline: bool,
 }
 
 impl QuotaState {
@@ -165,7 +183,7 @@ impl QuotaState {
         }
         change
             .apply(self.bound)
-            .generation_bytes()
+            .generation_bytes(self.inline)
             .saturating_add(self.fold_part(fold_files, change))
     }
 
@@ -174,11 +192,24 @@ impl QuotaState {
     // experimental `fold_bound` the exact checkpoint length for every key
     // it can write when smaller: the live bound plus overlay tombstones.
     fn fold_part(&self, fold_files: u64, change: LiveChange) -> u64 {
+        let live = change.apply(self.bound);
+        let hidden = change.apply_tombstones(self.hidden);
+        if self.inline && self.reserve && fold_files != 0 {
+            // An inline fold can write more than the files it replaces (runs
+            // hold no values): every key it can write, each hidden one with
+            // at most an inline-sized value.
+            let threshold = crate::checkpoint::inline_threshold() as u64;
+            return crate::checkpoint::file_bytes(
+                live.keys.saturating_add(hidden.keys),
+                live.key_bytes.saturating_add(hidden.key_bytes),
+            )
+            .unwrap_or(u64::MAX)
+            .saturating_add(live.small_value_bytes)
+            .saturating_add(hidden.keys.saturating_mul(threshold));
+        }
         if fold_files == 0 || !(self.reserve && self.fold_bound) {
             return fold_files;
         }
-        let live = change.apply(self.bound);
-        let hidden = change.apply_tombstones(self.hidden);
         crate::checkpoint::file_bytes(
             live.keys.saturating_add(hidden.keys),
             live.key_bytes.saturating_add(hidden.key_bytes),
@@ -438,6 +469,75 @@ impl CheckpointStore {
             .is_ok_and(|quota| quota.reserve && quota.lookup)
     }
 
+    /// Experimental, opt-in: folds and reclaims write their new base as
+    /// `EMDAIDX2`, with values of at most 64 bytes (`inline_threshold`)
+    /// inline, so a point read of such a value needs no log read. Every
+    /// inline value is matched with the log before publication. Older
+    /// binaries refuse `EMDAIDX2`; turning this off and folding or
+    /// reclaiming writes `EMDAIDX1` again.
+    #[doc(hidden)]
+    pub fn set_delta_inline_values(&self, enabled: bool) -> io::Result<()> {
+        if !self.delta_mode {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "inline values need open_managed_with_deltas",
+            ));
+        }
+        let mut quota = self
+            .delta_capacity
+            .quota
+            .lock()
+            .map_err(|_| io::Error::other("delta quota poisoned"))?;
+        // The reserve's live bound is what bounds an inline fold's output.
+        if enabled && !quota.reserve {
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "inline values need the reclaim reserve",
+            ));
+        }
+        quota.inline = enabled;
+        self.delta_capacity
+            .inline_values
+            .store(enabled, std::sync::atomic::Ordering::Release);
+        Ok(())
+    }
+
+    /// Whether a fold's output may exceed the base and run files it replaces.
+    pub(super) fn fold_may_grow(&self) -> bool {
+        self.delta_capacity
+            .quota
+            .lock()
+            .is_ok_and(|quota| quota.inline && quota.reserve)
+    }
+
+    /// Experimental: independently matches every inline value of the
+    /// current base checkpoint with the log record at its location (the same
+    /// proof a writer makes before publishing), returning how many were
+    /// checked. A mismatch is an error.
+    #[doc(hidden)]
+    pub fn audit_delta_inline_values(&self) -> io::Result<u64> {
+        let state = self.read()?;
+        let mut audit = crate::checkpoint::InlineAudit::new(&self.log);
+        state
+            .view
+            .base
+            .visit_entries_inline(None, None, |_, location, inline| {
+                if let Some(bytes) = inline {
+                    audit.push(location, bytes)?;
+                }
+                Ok(std::ops::ControlFlow::Continue(()))
+            })?;
+        audit.finish()
+    }
+
+    pub(super) fn delta_inline_values(&self) -> bool {
+        self.delta_mode
+            && self
+                .delta_capacity
+                .inline_values
+                .load(std::sync::atomic::Ordering::Acquire)
+    }
+
     /// Experimental candidates for the reclaim reserve, for A/B runs:
     /// `fold_bound` bounds a fold's reservation and output by the live
     /// bound; `lookup` releases a replaced or deleted version found in the
@@ -487,7 +587,7 @@ impl CheckpointStore {
                 hidden.add(LiveSize {
                     keys: 1,
                     key_bytes: key.len() as u64,
-                    record_bytes: 0,
+                    ..LiveSize::default()
                 })
             });
         let mut quota = self

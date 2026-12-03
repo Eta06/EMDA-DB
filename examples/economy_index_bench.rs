@@ -142,7 +142,7 @@ enum Engine {
     Sqlite(rusqlite::Connection),
 }
 
-fn open_economy(dir: &Path) -> R<Engine> {
+fn open_economy(dir: &Path, inline: bool) -> R<Engine> {
     let store = std::sync::Arc::new(CheckpointStore::open_managed_with_deltas(
         dir.join("store"),
     )?);
@@ -150,6 +150,7 @@ fn open_economy(dir: &Path) -> R<Engine> {
     store.set_delta_group_commit(true)?;
     store.set_delta_reclaim_reserve(true)?;
     store.set_delta_reclaim_reserve_options(true, true)?;
+    store.set_delta_inline_values(inline)?;
     let worker = CheckpointStore::start_delta_maintenance_worker(&store)?;
     Ok(Engine::Economy(store, worker))
 }
@@ -165,7 +166,8 @@ impl Engine {
             "delta" => Engine::Checkpoint(CheckpointStore::open_managed_with_deltas(
                 dir.join("store"),
             )?),
-            "economy" => open_economy(dir)?,
+            "economy" => open_economy(dir, false)?,
+            "economy-inline" => open_economy(dir, true)?,
             "sqlite" => {
                 let c = rusqlite::Connection::open(dir.join("kv.sqlite"))?;
                 c.pragma_update(None, "journal_mode", "WAL")?;
@@ -311,7 +313,7 @@ fn prepare(kind: &str, dir: &Path, keys: usize) -> R<()> {
                 .collect();
             store.write_batch(&ops)?;
         }
-        if kind == "checkpoint" || kind == "economy" {
+        if kind == "checkpoint" || kind.starts_with("economy") {
             let digest = store.checkpoint_to(dir.join("initial.checkpoint"))?;
             drop(store);
             let cs =
@@ -921,6 +923,36 @@ fn verify_with(kind: &str, dir: &Path, keys: usize, workloads: &[&str]) -> R<()>
     Ok(())
 }
 
+/// Reclaims an economy store into a compacted generation (inline values
+/// when the engine is economy-inline), measuring the maintenance cost.
+fn reclaim(kind: &str, dir: &Path) -> R<()> {
+    let Engine::Economy(store, worker) = Engine::open(kind, dir)? else {
+        return Err("reclaim needs an economy engine".into());
+    };
+    worker.stop();
+    let store = std::sync::Arc::into_inner(store).ok_or("store still shared")?;
+    let (r0, w0) = io();
+    let start = Instant::now();
+    let previous = dir.join("store.reclaim");
+    let (store, report) = store
+        .reclaim_delta(&previous, 0)
+        .map_err(|(_, error)| error)?;
+    let seconds = start.elapsed().as_secs_f64();
+    let (r1, w1) = io();
+    drop(store);
+    println!(
+        "phase=reclaim engine={kind} seconds={seconds:.2} old_bytes={} new_bytes={} live_keys={} disk_read_mib={:.1} disk_write_mib={:.1} rss_mib={:.1} peak_mib={:.1}",
+        report.old_bytes,
+        report.new_bytes,
+        report.live_keys,
+        (r1 - r0) as f64 / 1048576.0,
+        (w1 - w0) as f64 / 1048576.0,
+        rss_mib(),
+        peak_mib()
+    );
+    Ok(())
+}
+
 fn main() -> R<()> {
     let a: Vec<String> = std::env::args().collect();
     if a.len() != 5 {
@@ -943,6 +975,7 @@ fn main() -> R<()> {
         name @ ("write-same" | "write-distinct" | "maint") => write(kind, dir, keys, name),
         "verify-maint" => verify_with(kind, dir, keys, &["maint"]),
         "verify" => verify(kind, dir, keys, true),
+        "reclaim" => reclaim(kind, dir),
         "verify-grown" => verify(kind, dir, keys, false),
         "scan" => scan(kind, dir, keys),
         _ => Err("unknown phase".into()),

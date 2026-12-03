@@ -1,0 +1,272 @@
+//! Experimental inline values (`EMDAIDX2`) in delta-mode base checkpoints.
+use super::*;
+use crate::BatchOperation;
+
+// A delta-mode store over the v2 fixture ("base" = "acknowledged").
+fn delta_fixture() -> (tempfile::TempDir, PathBuf) {
+    let (dir, path, checkpoint, digest) = fixture();
+    retry_lock(|| CheckpointStore::open(&path, &checkpoint, &digest))
+        .unwrap()
+        .rollover_managed(path.join("managed.emda-cp"))
+        .unwrap();
+    (dir, path)
+}
+
+fn open(path: &Path, inline: bool) -> CheckpointStore {
+    let store = retry_lock(|| CheckpointStore::open_managed_with_deltas(path)).unwrap();
+    store.set_delta_quota(Some(u64::MAX / 4)).unwrap();
+    store.set_delta_reclaim_reserve(true).unwrap();
+    store.set_delta_reclaim_reserve_options(true, true).unwrap();
+    store.set_delta_inline_values(inline).unwrap();
+    store
+}
+
+// Values on both sides of the 64-byte threshold, including empty.
+fn value(n: u32) -> Vec<u8> {
+    let len = [0, 1, 63, 64, 65, 300][n as usize % 6];
+    (0..len).map(|i| (n as usize + i) as u8).collect()
+}
+
+fn key(n: u32) -> Vec<u8> {
+    format!("inline-{n:05}").into_bytes()
+}
+
+fn write(store: &CheckpointStore, range: std::ops::Range<u32>) {
+    let keys: Vec<_> = range.clone().map(key).collect();
+    let values: Vec<_> = range.map(value).collect();
+    let ops: Vec<_> = keys
+        .iter()
+        .zip(&values)
+        .map(|(key, value)| BatchOperation::Put { key, value })
+        .collect();
+    store.write_batch(&ops).unwrap();
+}
+
+fn base_path(store: &CheckpointStore) -> PathBuf {
+    store
+        .read()
+        .unwrap()
+        .selection
+        .as_ref()
+        .unwrap()
+        .checkpoint
+        .clone()
+}
+
+fn magic(path: &Path) -> Vec<u8> {
+    fs::read(path).unwrap()[..8].to_vec()
+}
+
+fn check(store: &CheckpointStore, range: std::ops::Range<u32>) {
+    for n in range.clone() {
+        assert_eq!(store.get(&key(n)).unwrap(), Some(value(n)), "{n}");
+    }
+    let keys: Vec<_> = range.clone().map(key).collect();
+    let refs: Vec<&[u8]> = keys.iter().map(Vec::as_slice).collect();
+    let values = store.get_many(&refs).unwrap();
+    for (n, got) in range.zip(values) {
+        assert_eq!(got, Some(value(n)), "get_many {n}");
+    }
+    assert_eq!(
+        store.get(b"base").unwrap().as_deref(),
+        Some(&b"acknowledged"[..])
+    );
+}
+
+// Folded into an inline base: reads are served from the verified block,
+// every small value is inline and matches the log, and large ones are not.
+fn folded_inline(path: &Path) -> CheckpointStore {
+    let store = open(path, true);
+    write(&store, 0..120);
+    store.publish_delta().unwrap();
+    write(&store, 120..240);
+    store.publish_delta().unwrap();
+    store.fold_deltas_into_base().unwrap();
+    assert_eq!(store.delta_runs().unwrap(), 0);
+    store
+}
+
+#[test]
+fn folds_write_emdaidx2_and_reads_return_inline_values() {
+    let (_dir, path) = delta_fixture();
+    let store = folded_inline(&path);
+    assert_eq!(magic(&base_path(&store)), b"EMDAIDX2");
+    check(&store, 0..240);
+    // 0, 1, 63 and 64-byte values (4 of every 6) and the 12-byte base value.
+    assert_eq!(store.audit_delta_inline_values().unwrap(), 240 / 6 * 4 + 1);
+    let scanned = store.scan(None, None, 1024).unwrap();
+    assert_eq!(scanned.len(), 241);
+    for (key_bytes, value_bytes) in &scanned {
+        if key_bytes.as_slice() != b"base" {
+            let n: u32 = std::str::from_utf8(&key_bytes[7..])
+                .unwrap()
+                .parse()
+                .unwrap();
+            assert_eq!(value_bytes, &value(n));
+        }
+    }
+    drop(store);
+    // Any reader opens it, inline or not; turning the writer off does not
+    // change how an existing inline base is read.
+    let reopened = open(&path, false);
+    assert_eq!(magic(&base_path(&reopened)), b"EMDAIDX2");
+    check(&reopened, 0..240);
+}
+
+#[test]
+fn newer_versions_shadow_inline_values_and_snapshots_keep_theirs() {
+    let (_dir, path) = delta_fixture();
+    let store = folded_inline(&path);
+    let snapshot = store.snapshot().unwrap();
+    store.put(&key(2), b"newer").unwrap();
+    store.delete(&key(3)).unwrap();
+    assert_eq!(store.get(&key(2)).unwrap().as_deref(), Some(&b"newer"[..]));
+    assert_eq!(store.get(&key(3)).unwrap(), None);
+    assert_eq!(snapshot.get(&key(2)).unwrap(), Some(value(2)));
+    assert_eq!(snapshot.get(&key(3)).unwrap(), Some(value(3)));
+    drop(snapshot);
+    // A run over the inline base, then reopened.
+    store.publish_delta().unwrap();
+    assert_eq!(store.get(&key(2)).unwrap().as_deref(), Some(&b"newer"[..]));
+    drop(store);
+    let reopened = open(&path, true);
+    assert_eq!(
+        reopened.get(&key(2)).unwrap().as_deref(),
+        Some(&b"newer"[..])
+    );
+    assert_eq!(reopened.get(&key(3)).unwrap(), None);
+    // A read set over an inline base value detects a later change.
+    let conflict = reopened.transaction_with_read_set(|tx| {
+        assert_eq!(tx.get(&key(4))?, Some(value(4)));
+        reopened.put(&key(4), b"changed")?;
+        tx.put(b"other", b"x")
+    });
+    assert!(
+        conflict.is_err(),
+        "the read of an inline value is validated"
+    );
+}
+
+// Semantics: an inline value is served from its verified checkpoint block,
+// so damage done to the log afterwards under an open handle is not seen by
+// that read (a value read from the log is checked and fails). Reopening
+// verifies the whole log prefix and refuses the damaged log.
+#[test]
+fn inline_reads_do_not_see_later_log_damage_but_reopen_refuses_it() {
+    let (_dir, path) = delta_fixture();
+    let store = folded_inline(&path);
+    let inline_key = key(3); // 63 bytes
+    let large_key = key(5); // 300 bytes
+    let inline_at = store
+        .read()
+        .unwrap()
+        .view
+        .location(&inline_key)
+        .unwrap()
+        .unwrap();
+    let large_at = store
+        .read()
+        .unwrap()
+        .view
+        .location(&large_key)
+        .unwrap()
+        .unwrap();
+    let log = fs::OpenOptions::new()
+        .write(true)
+        .open(path.join("records.log"))
+        .unwrap();
+    for location in [inline_at, large_at] {
+        std::os::unix::fs::FileExt::write_all_at(&log, &[0xff], location.offset).unwrap();
+    }
+    log.sync_all().unwrap();
+    assert_eq!(store.get(&inline_key).unwrap(), Some(value(3)));
+    assert!(
+        store.get(&large_key).is_err(),
+        "a log read checks the value"
+    );
+    drop(store);
+    assert!(CheckpointStore::open_managed_with_deltas(&path).is_err());
+}
+
+#[test]
+fn damaged_inline_bytes_fail_the_open_with_no_fallback() {
+    let (_dir, path) = delta_fixture();
+    let store = folded_inline(&path);
+    let base = base_path(&store);
+    drop(store);
+    let mut bytes = fs::read(&base).unwrap();
+    // The 64-byte value of key 2 is stored inline right after its entry.
+    let needle = key(2);
+    let at = bytes
+        .windows(needle.len())
+        .position(|window| window == needle.as_slice())
+        .unwrap();
+    bytes[at + needle.len() + 16 + 10] ^= 0x01;
+    fs::write(&base, &bytes).unwrap();
+    assert!(CheckpointStore::open_managed_with_deltas(&path).is_err());
+}
+
+#[test]
+fn the_audit_rejects_inline_bytes_that_differ_from_the_log() {
+    let (_dir, path) = delta_fixture();
+    let store = folded_inline(&path);
+    let location = store
+        .read()
+        .unwrap()
+        .view
+        .location(&key(2))
+        .unwrap()
+        .unwrap();
+    let mut audit = crate::checkpoint::InlineAudit::new(&store.log);
+    audit.push(location, &value(2)).unwrap();
+    assert_eq!(audit.finish().unwrap(), 1);
+    let mut wrong = value(2);
+    wrong[0] ^= 1;
+    let mut audit = crate::checkpoint::InlineAudit::new(&store.log);
+    audit.push(location, &wrong).unwrap();
+    assert!(audit.finish().is_err());
+}
+
+#[test]
+fn reclaim_writes_emdaidx2_when_on_and_emdaidx1_when_off_even_without_runs() {
+    let (_dir, path) = delta_fixture();
+    let previous = path.with_file_name("store.reclaim");
+    // Inline on: the reclaimed base is EMDAIDX2 and matches the log.
+    let store = folded_inline(&path);
+    let (store, _) = store
+        .reclaim_delta(&previous, 0)
+        .map_err(|(_, e)| e)
+        .unwrap();
+    store.set_delta_quota(Some(u64::MAX / 4)).unwrap();
+    store.set_delta_reclaim_reserve(true).unwrap();
+    store.set_delta_inline_values(true).unwrap();
+    assert_eq!(magic(&base_path(&store)), b"EMDAIDX2");
+    assert!(store.audit_delta_inline_values().unwrap() > 0);
+    check(&store, 0..240);
+    // Inline off, no runs: a reclaim writes EMDAIDX1 and a v1 selection,
+    // which a binary without inline support opens.
+    store.set_delta_inline_values(false).unwrap();
+    assert_eq!(store.delta_runs().unwrap(), 0);
+    let (store, _) = store
+        .reclaim_delta(&previous, 0)
+        .map_err(|(_, e)| e)
+        .unwrap();
+    assert_eq!(magic(&base_path(&store)), b"EMDAIDX1");
+    assert_eq!(
+        &fs::read(path.join("checkpoint.selection")).unwrap()[..8],
+        b"EMDASEL1"
+    );
+    check(&store, 0..240);
+    drop(store);
+    check(&open(&path, false), 0..240);
+}
+
+#[test]
+fn inline_values_need_the_reclaim_reserve() {
+    let (_dir, path) = delta_fixture();
+    let store = retry_lock(|| CheckpointStore::open_managed_with_deltas(&path)).unwrap();
+    assert_eq!(
+        store.set_delta_inline_values(true).unwrap_err().kind(),
+        io::ErrorKind::Unsupported
+    );
+}

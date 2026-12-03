@@ -96,6 +96,10 @@ pub struct ProjectConfig {
     /// Economy only (default on): keeps room in the quota for the next
     /// reclaim, refusing writes early so a reclaim always fits.
     economy_reclaim_reserve: Option<bool>,
+    /// Economy only, experimental (default off): folds and reclaims store
+    /// values of up to 64 bytes inline in the base checkpoint (`EMDAIDX2`),
+    /// so point reads of them need no log read. Needs the reclaim reserve.
+    economy_inline_values: Option<bool>,
     #[serde(default)]
     credentials: Vec<CredentialConfig>,
 }
@@ -553,6 +557,7 @@ struct ProjectStorage {
     economy_group_commit: bool,
     economy_reclaim_max_grant_bytes: Option<u64>,
     economy_reclaim_reserve: bool,
+    economy_inline_values: bool,
     store_key: Option<zeroize::Zeroizing<[u8; 32]>>,
     #[cfg(feature = "packed-sql")]
     packed_sql: Option<PackedSql>,
@@ -1190,8 +1195,12 @@ impl ProjectStorage {
         }
     }
 
-    fn economy_options(&self) -> (bool, bool) {
-        (self.economy_group_commit, self.economy_reclaim_reserve)
+    fn economy_options(&self) -> (bool, bool, bool) {
+        (
+            self.economy_group_commit,
+            self.economy_reclaim_reserve,
+            self.economy_inline_values,
+        )
     }
 
     // After reclaim or its recovery, the data directory may be another
@@ -1338,8 +1347,11 @@ impl Config {
                 || !(1..=1_000_000).contains(&spec.max_live_keys_per_store)
                 || ((spec.economy_group_commit.is_some()
                     || spec.economy_reclaim_max_grant_bytes.is_some()
-                    || spec.economy_reclaim_reserve.is_some())
+                    || spec.economy_reclaim_reserve.is_some()
+                    || spec.economy_inline_values.is_some())
                     && spec.economy_data_bytes.is_none())
+                || (spec.economy_inline_values == Some(true)
+                    && spec.economy_reclaim_reserve == Some(false))
                 || spec.economy_data_bytes.is_some_and(|bytes| {
                     // Economy data has no encryption, shards or packed SQL.
                     bytes < 1024 * 1024 || spec.store_key_file.is_some() || spec.kv_shard.is_some()
@@ -1401,6 +1413,7 @@ impl Config {
                     .economy_data_bytes
                     .map(|_| spec.economy_reclaim_max_grant_bytes.unwrap_or(0)),
                 economy_reclaim_reserve: spec.economy_reclaim_reserve.unwrap_or(true),
+                economy_inline_values: spec.economy_inline_values.unwrap_or(false),
                 store_key: spec
                     .store_key_file
                     .as_deref()
@@ -2271,7 +2284,11 @@ fn execute_economy_kv(
 
 /// Opens a prepared economy data store (see `prepare-economy-data`) with its
 /// byte quota and maintenance worker. Plain project data is never converted.
-fn open_economy_data(path: &Path, quota: u64, options: (bool, bool)) -> io::Result<EconomyData> {
+fn open_economy_data(
+    path: &Path,
+    quota: u64,
+    options: (bool, bool, bool),
+) -> io::Result<EconomyData> {
     // An interrupted reclaim is resolved first; when it cannot prove which
     // generation is current the project stays closed and nothing is removed.
     // A new economy project starts with an empty data directory. Only a
@@ -2303,7 +2320,7 @@ fn open_economy_data(path: &Path, quota: u64, options: (bool, bool)) -> io::Resu
 fn start_economy_data(
     store: CheckpointStore,
     quota: u64,
-    (group_commit, reserve): (bool, bool),
+    (group_commit, reserve, inline): (bool, bool, bool),
 ) -> io::Result<EconomyData> {
     let store = Arc::new(store);
     store.set_delta_quota(Some(quota))?;
@@ -2318,6 +2335,7 @@ fn start_economy_data(
             probe("EMDA_PROBE_RESERVE_LOOKUP"),
         )?;
     }
+    store.set_delta_inline_values(inline)?;
     let worker = CheckpointStore::start_delta_maintenance_worker(&store)?;
     Ok(EconomyData {
         worker: Some(worker),
@@ -2585,6 +2603,7 @@ mod tests {
             economy_group_commit: None,
             economy_reclaim_max_grant_bytes: None,
             economy_reclaim_reserve: None,
+            economy_inline_values: None,
             credentials: vec![credential(secret)],
         };
         let config = Config {
@@ -2675,6 +2694,7 @@ mod tests {
             economy_group_commit: None,
             economy_reclaim_max_grant_bytes: grant,
             economy_reclaim_reserve: None,
+            economy_inline_values: None,
             credentials: vec![
                 credential("owner", n + 1, "admin", false),
                 credential("dataset", n + 2, "admin", true),
@@ -2922,6 +2942,7 @@ mod tests {
             economy_group_commit: true,
             economy_reclaim_max_grant_bytes: Some(64 << 20),
             economy_reclaim_reserve: false,
+            economy_inline_values: false,
             store_key: None,
             #[cfg(feature = "packed-sql")]
             packed_sql: None,
@@ -3129,6 +3150,7 @@ mod tests {
             economy_group_commit: None,
             economy_reclaim_max_grant_bytes: None,
             economy_reclaim_reserve: None,
+            economy_inline_values: None,
             credentials: vec![credential(secret)],
         };
         let config = |projects| Config {
@@ -3337,6 +3359,7 @@ mod tests {
             economy_group_commit: false,
             economy_reclaim_max_grant_bytes: None,
             economy_reclaim_reserve: false,
+            economy_inline_values: false,
             store_key: None,
             #[cfg(feature = "packed-sql")]
             packed_sql: None,

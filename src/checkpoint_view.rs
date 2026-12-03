@@ -708,8 +708,9 @@ impl CheckpointView {
                 max_view_blocks: Some(limits.max_blocks),
                 read_budget: read_budget.as_ref(),
             },
-            |offset, key_len, key, tail, _| {
-                let size = key_len.len() + key.len() + tail.len();
+            |offset, key_len, key, tail, _, inline| {
+                let inline = inline.unwrap_or(&[]);
+                let size = key_len.len() + key.len() + tail.len() + inline.len();
                 if current
                     .as_ref()
                     .is_some_and(|block| block.length + size > target)
@@ -766,6 +767,7 @@ impl CheckpointView {
                 block.digest.update(key_len);
                 block.digest.update(key);
                 block.digest.update(tail);
+                block.digest.update(inline);
                 block.length += size;
                 block.entries += 1;
                 keys += 1;
@@ -940,7 +942,7 @@ impl CheckpointView {
                 recovery_scan: scan,
                 ..Default::default()
             },
-            |_, _, key, _, _| {
+            |_, _, key, _, _, _| {
                 count += 1;
                 visit_entry(key);
                 Ok(())
@@ -1009,10 +1011,15 @@ impl CheckpointView {
         mut admit: impl FnMut(usize) -> io::Result<()>,
     ) -> io::Result<Option<Vec<u8>>> {
         record::validate_key(key)?;
-        self.location(key)?
-            .map(|location| {
+        self.lookup()
+            .entry(key)?
+            .map(|(location, inline)| {
                 admit(location.length())?;
-                self.log.read(location)
+                // An inline value was verified with its block; no log read.
+                match inline {
+                    Some(value) => Ok(value),
+                    None => self.log.read(location),
+                }
             })
             .transpose()
     }
@@ -1098,6 +1105,37 @@ impl CheckpointView {
             Ok(ControlFlow::Continue(()))
         })?;
         Ok(result)
+    }
+
+    /// Visit verified checkpoint entries with their inline values, if any
+    /// (`EMDAIDX2`), without reading values from the log. Bounds are
+    /// exclusive, as for `visit_entries`.
+    pub(crate) fn visit_entries_inline(
+        &self,
+        after: Option<&[u8]>,
+        before: Option<&[u8]>,
+        mut visit: impl FnMut(&[u8], ValueLocation, Option<&[u8]>) -> io::Result<ControlFlow<()>>,
+    ) -> io::Result<()> {
+        let mut lookup = self.lookup();
+        let start = match after {
+            Some(key) => lookup.preceding_block(key)?.unwrap_or(0),
+            None => 0,
+        };
+        for position in start..self.index.blocks.len() {
+            let mut cursor = BlockCursor::new(lookup.block(position)?, self.prefix);
+            while let Some((key, location, inline)) = cursor.next_entry()? {
+                if after.is_some_and(|bound| key <= bound) {
+                    continue;
+                }
+                if before.is_some_and(|bound| key >= bound) {
+                    return Ok(());
+                }
+                if visit(key, location, inline)?.is_break() {
+                    return Ok(());
+                }
+            }
+        }
+        Ok(())
     }
 
     /// Visit verified checkpoint entries without reading their values.
@@ -1251,6 +1289,29 @@ impl CheckpointLookup<'_> {
         Ok(low.checked_sub(1))
     }
 
+    /// The key's location and, for an inline entry, a copy of its value.
+    pub(crate) fn entry(
+        &mut self,
+        key: &[u8],
+    ) -> io::Result<Option<(ValueLocation, Option<Vec<u8>>)>> {
+        let Some(position) = self.preceding_block(key)? else {
+            return Ok(None);
+        };
+        let view = self.view;
+        let landmarks = view.index.landmarks(position);
+        let mut cursor = BlockCursor::at_key(self.block(position)?, view.prefix, landmarks, key)?;
+        while let Some((candidate, location, inline)) = cursor.next_entry()? {
+            match candidate.cmp(key) {
+                std::cmp::Ordering::Equal => {
+                    return Ok(Some((location, inline.map(<[u8]>::to_vec))));
+                }
+                std::cmp::Ordering::Greater => return Ok(None),
+                std::cmp::Ordering::Less => {}
+            }
+        }
+        Ok(None)
+    }
+
     pub(crate) fn location(&mut self, key: &[u8]) -> io::Result<Option<ValueLocation>> {
         let Some(position) = self.preceding_block(key)? else {
             return Ok(None);
@@ -1329,6 +1390,9 @@ impl CheckpointViewPointSession<'_> {
     }
 }
 
+/// A block entry: key, value location and the inline value, if stored.
+type BlockEntry<'a> = (&'a [u8], ValueLocation, Option<&'a [u8]>);
+
 #[derive(Clone)]
 struct BlockCursor<'a> {
     bytes: &'a [u8],
@@ -1373,6 +1437,15 @@ impl<'a> BlockCursor<'a> {
 
     #[inline(always)]
     fn next(&mut self) -> io::Result<Option<(&'a [u8], ValueLocation)>> {
+        Ok(self.next_entry()?.map(|(key, location, _)| (key, location)))
+    }
+
+    /// The next entry with its inline value, if the entry stores one. Blocks
+    /// are verified against the directory built from a verified file, where
+    /// inline values occur only in `EMDAIDX2`; each inline value is checked
+    /// against its checksum again, and a mismatch is an error.
+    #[inline(always)]
+    fn next_entry(&mut self) -> io::Result<Option<BlockEntry<'a>>> {
         let remaining = self.bytes.len() - self.offset;
         if remaining == 0 {
             return Ok(None);
@@ -1394,7 +1467,9 @@ impl<'a> BlockCursor<'a> {
         let key = &self.bytes[key_header_end..key_end];
         let tail = &self.bytes[key_end..end];
         let offset = u64::from_le_bytes(tail[..8].try_into().expect("eight bytes"));
-        let length = u32::from_le_bytes(tail[8..12].try_into().expect("four bytes")) as usize;
+        let raw_length = u32::from_le_bytes(tail[8..12].try_into().expect("four bytes"));
+        let is_inline = raw_length & checkpoint::INLINE_FLAG != 0;
+        let length = (raw_length & !checkpoint::INLINE_FLAG) as usize;
         let checksum = u32::from_le_bytes(tail[12..16].try_into().expect("four bytes"));
         if length > record::MAX_VALUE
             || offset < crate::witness::LOG_HEADER_SIZE as u64
@@ -1406,8 +1481,29 @@ impl<'a> BlockCursor<'a> {
                 "checkpoint block location outside log prefix",
             ));
         }
+        let mut end = end;
+        let inline = if is_inline {
+            let value_end = end + length;
+            if value_end > self.bytes.len() {
+                return Err(record::invalid_data("truncated checkpoint block"));
+            }
+            let value = &self.bytes[end..value_end];
+            if crate::record::crc32_ieee(value) != checksum {
+                return Err(record::invalid_data(
+                    "checkpoint inline value checksum mismatch",
+                ));
+            }
+            end = value_end;
+            Some(value)
+        } else {
+            None
+        };
         self.offset = end;
-        Ok(Some((key, ValueLocation::new(offset, length, checksum))))
+        Ok(Some((
+            key,
+            ValueLocation::new(offset, length, checksum),
+            inline,
+        )))
     }
 }
 

@@ -183,6 +183,7 @@ impl CheckpointStore {
             |log, view, count, (destination, mut options)| {
                 options.checkpoint_limits = Some(self.checkpoint_view_limits);
                 options.stage_parent = stage_parent.map(Path::to_path_buf);
+                options.inline_values = self.delta_inline_values();
                 crate::store::compact_checkpoint_with_hooks(
                     log,
                     view,

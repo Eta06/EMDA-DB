@@ -1066,6 +1066,7 @@ impl CheckpointStore {
                 verified_log,
                 limits: Some(output_limits),
                 pending_tail,
+                inline_values: false,
             },
         )?;
         drop(spill);
