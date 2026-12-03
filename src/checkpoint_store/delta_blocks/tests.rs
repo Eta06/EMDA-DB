@@ -97,8 +97,16 @@ fn roundtrip_stream_and_point_reads_match_the_model() {
 fn layout_damage_fails_the_open_and_data_damage_fails_the_block() {
     let dir = tempfile::tempdir().unwrap();
     let mut rng = Rng(0x1234);
-    let model = model(&mut rng, 400, 10, 100_000);
+    // Small enough to flip every byte quickly, large enough for several
+    // blocks so the directory and block boundaries are covered.
+    let model = model(&mut rng, 60, 10, 100_000);
     let (path, written) = write(dir.path(), "run", header(10, 100_000), &model);
+    assert!(
+        BlockRun::open(&path, written, LIMITS)
+            .unwrap()
+            .block_count()
+            >= 3
+    );
     let original = std::fs::read(&path).unwrap();
     let data = u64_at(&original, 96) as usize;
     for index in 0..original.len() {

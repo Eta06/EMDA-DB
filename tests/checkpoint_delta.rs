@@ -39,7 +39,9 @@ fn managed(root: &Path, count: u64) -> (std::path::PathBuf, Model) {
 }
 
 fn check(store: &CheckpointStore, model: &Model, probes: &[Vec<u8>]) {
-    for (key, value) in model {
+    // Point reads through the base, runs and overlay for every 16th key; the
+    // full ordered scan below compares every key and value exactly.
+    for (key, value) in model.iter().step_by(16) {
         assert_eq!(store.get(key).unwrap().as_ref(), Some(value), "{key:?}");
     }
     for probe in probes {

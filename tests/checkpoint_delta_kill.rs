@@ -113,21 +113,39 @@ fn killed_writers_keep_every_acknowledged_write() {
             .unwrap_or_else(|error| panic!("round {round}: reopen failed: {error}"));
         // Measured before the per-key checks below, which are not open cost.
         let open_time = opened.elapsed();
+        // One ordered scan holds the whole store: every acknowledged key with
+        // its value, plus at most the one batch that was in flight, and no
+        // other key at all.
+        let mut stored = std::collections::HashMap::new();
+        let mut after: Option<Vec<u8>> = None;
+        loop {
+            let page = store.scan(after.as_deref(), None, 1024).unwrap();
+            let Some(last) = page.last() else { break };
+            after = Some(last.0.clone());
+            stored.extend(page);
+        }
         for n in 0..acknowledged {
             assert_eq!(
-                store.get(&key(n)).unwrap(),
-                Some(value(n)),
+                stored.get(&key(n)),
+                Some(&value(n)),
                 "round {round} key {n}"
             );
         }
         let mut present = acknowledged;
-        while store.get(&key(present)).unwrap().is_some() {
+        while stored.contains_key(&key(present)) {
             present += 1;
         }
         assert!(present - acknowledged <= BATCH, "round {round}");
-        for n in present..present + 2 * BATCH {
-            assert!(
-                store.get(&key(n)).unwrap().is_none(),
+        assert_eq!(
+            stored.len() as u64,
+            present,
+            "round {round}: unexpected keys"
+        );
+        // Point reads agree with the scan at the boundary.
+        for n in acknowledged.saturating_sub(BATCH)..present + 2 * BATCH {
+            assert_eq!(
+                store.get(&key(n)).unwrap(),
+                (n < present).then(|| value(n)),
                 "round {round} key {n}"
             );
         }

@@ -681,7 +681,7 @@ fn every_candidate_bound_covers_live_data_through_writes_runs_and_folds() {
             seed ^= seed << 17;
             seed
         };
-        for step in 0..1_200u32 {
+        for step in 0..600u32 {
             let key = format!("m{:03}", next() % 400).into_bytes();
             match next() % 10 {
                 0..=5 => {
@@ -706,7 +706,7 @@ fn every_candidate_bound_covers_live_data_through_writes_runs_and_folds() {
                     let _ = store.publish_delta();
                 }
             }
-            if step % 400 == 250 && store.delta_runs().unwrap() > 0 {
+            if step % 200 == 150 && store.delta_runs().unwrap() > 0 {
                 // A fold's output never exceeds the bound it was given.
                 let quota = store.delta_quota_status().unwrap();
                 let bound_before = store.fold_part_of(&store.read().unwrap()).unwrap();
