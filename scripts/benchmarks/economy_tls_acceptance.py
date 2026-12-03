@@ -57,6 +57,8 @@ def cgroup_snapshot(container_id):
 
 
 SLOW_MS = 50
+# An action returning SKIP did nothing; it is not counted or timed.
+SKIP = object()
 
 
 class AnonSampler:
@@ -217,7 +219,8 @@ def drive(make_client, worker, keys_per_client, action):
                 session, used = client.open_session(), 0
             start = time.perf_counter_ns()
             try:
-                action(session, i)
+                if action(session, i) is SKIP:
+                    continue
             except Exception as error:  # recorded, never retried
                 name = type(error).__name__ + ":" + str(getattr(error, "code", ""))
                 errors[name] = errors.get(name, 0) + 1
