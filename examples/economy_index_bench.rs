@@ -131,8 +131,31 @@ fn summary(mut d: Vec<f64>) -> String {
 enum Engine {
     Store(Store),
     Checkpoint(CheckpointStore),
+    /// The economy profile as the server opens it: delta mode with the
+    /// reclaim reserve (fold bound and lookups), group commit and the
+    /// maintenance worker.
+    Economy(
+        std::sync::Arc<CheckpointStore>,
+        #[allow(dead_code)] // Kept to run maintenance while open.
+        database_engine::DeltaMaintenanceWorker,
+    ),
     Sqlite(rusqlite::Connection),
 }
+
+fn open_economy(dir: &Path) -> R<Engine> {
+    let store = std::sync::Arc::new(CheckpointStore::open_managed_with_deltas(
+        dir.join("store"),
+    )?);
+    store.set_delta_quota(Some(ECONOMY_QUOTA))?;
+    store.set_delta_group_commit(true)?;
+    store.set_delta_reclaim_reserve(true)?;
+    store.set_delta_reclaim_reserve_options(true, true)?;
+    let worker = CheckpointStore::start_delta_maintenance_worker(&store)?;
+    Ok(Engine::Economy(store, worker))
+}
+
+/// A quota large enough that no write in these workloads is refused.
+const ECONOMY_QUOTA: u64 = 4 << 30;
 
 impl Engine {
     fn open(kind: &str, dir: &Path) -> R<Self> {
@@ -142,6 +165,7 @@ impl Engine {
             "delta" => Engine::Checkpoint(CheckpointStore::open_managed_with_deltas(
                 dir.join("store"),
             )?),
+            "economy" => open_economy(dir)?,
             "sqlite" => {
                 let c = rusqlite::Connection::open(dir.join("kv.sqlite"))?;
                 c.pragma_update(None, "journal_mode", "WAL")?;
@@ -155,6 +179,7 @@ impl Engine {
         Ok(match self {
             Engine::Store(s) => s.get(k)?,
             Engine::Checkpoint(s) => s.get(k)?,
+            Engine::Economy(s, _) => s.get(k)?,
             Engine::Sqlite(c) => {
                 let mut st = c.prepare_cached("SELECT v FROM kv WHERE k = ?1")?;
                 let mut rows = st.query([k])?;
@@ -169,6 +194,7 @@ impl Engine {
         match self {
             Engine::Store(s) => s.put(k, v)?,
             Engine::Checkpoint(s) => s.put(k, v)?,
+            Engine::Economy(s, _) => s.put(k, v)?,
             Engine::Sqlite(c) => {
                 c.prepare_cached("INSERT OR REPLACE INTO kv (k, v) VALUES (?1, ?2)")?
                     .execute(rusqlite::params![k, v])?;
@@ -180,6 +206,7 @@ impl Engine {
         match self {
             Engine::Store(s) => s.delete(k)?,
             Engine::Checkpoint(s) => s.delete(k)?,
+            Engine::Economy(s, _) => s.delete(k)?,
             Engine::Sqlite(c) => {
                 c.prepare_cached("DELETE FROM kv WHERE k = ?1")?
                     .execute([k])?;
@@ -188,8 +215,13 @@ impl Engine {
         Ok(())
     }
     fn cache(&self) -> String {
-        match self {
-            Engine::Checkpoint(s) => match s.checkpoint_memory_status() {
+        let status = match self {
+            Engine::Checkpoint(s) => Some(s.checkpoint_memory_status()),
+            Engine::Economy(s, _) => Some(s.checkpoint_memory_status()),
+            _ => None,
+        };
+        match status {
+            Some(status) => match status {
                 Ok(m) => format!(
                     "blocks={} directory_kib={:.0} cache_hits={} cache_misses={} cached_mib={:.1} requested_block_bytes={} effective_block_bytes={}",
                     m.blocks,
@@ -202,7 +234,7 @@ impl Engine {
                 ),
                 Err(e) => format!("status_error={e}"),
             },
-            _ => String::new(),
+            None => String::new(),
         }
     }
     fn scan_all(&self) -> R<usize> {
@@ -216,6 +248,11 @@ impl Engine {
                     .map(|e| e.0)
                     .collect(),
                 Engine::Checkpoint(s) => s
+                    .scan(after.as_deref(), None, 1024)?
+                    .into_iter()
+                    .map(|e| e.0)
+                    .collect(),
+                Engine::Economy(s, _) => s
                     .scan(after.as_deref(), None, 1024)?
                     .into_iter()
                     .map(|e| e.0)
@@ -238,6 +275,7 @@ impl Engine {
     fn overlay_keys(&self) -> Option<usize> {
         match self {
             Engine::Checkpoint(s) => s.overlay_keys().ok(),
+            Engine::Economy(s, _) => s.overlay_keys().ok(),
             _ => None,
         }
     }
@@ -273,13 +311,15 @@ fn prepare(kind: &str, dir: &Path, keys: usize) -> R<()> {
                 .collect();
             store.write_batch(&ops)?;
         }
-        if kind == "checkpoint" {
+        if kind == "checkpoint" || kind == "economy" {
             let digest = store.checkpoint_to(dir.join("initial.checkpoint"))?;
             drop(store);
             let cs =
                 CheckpointStore::open(dir.join("store"), dir.join("initial.checkpoint"), &digest)?;
             cs.rollover_managed(dir.join("managed.checkpoint"))?;
-            cs.enable_automatic_checkpoints()?;
+            if kind == "checkpoint" {
+                cs.enable_automatic_checkpoints()?;
+            }
         }
     }
     println!(
@@ -711,7 +751,12 @@ fn read(kind: &str, dir: &Path, keys: usize) -> R<()> {
         if pass == "evicted" {
             evict(dir)?;
             // Also empty the engine's verified-block cache.
-            if let Engine::Checkpoint(s) = &engine {
+            let store = match &engine {
+                Engine::Checkpoint(s) => Some(s),
+                Engine::Economy(s, _) => Some(&**s),
+                _ => None,
+            };
+            if let Some(s) = store {
                 let limit = s.checkpoint_memory_status()?.block_cache.limit_bytes;
                 s.set_checkpoint_block_cache_limit(0)?;
                 s.set_checkpoint_block_cache_limit(limit)?;
