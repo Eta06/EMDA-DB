@@ -44,6 +44,10 @@ holds anything else is refused and left untouched, never converted.
  "economy_data_bytes":268435456,"credentials":[...]}
 ```
 
+The worker's TLS certificate must be a server certificate
+(`basicConstraints=critical,CA:FALSE`); the ingress rejects a CA certificate
+used as a server certificate, and every request then fails as `unavailable`.
+
 Set `"economy": true` in the router's project configuration so it manages
 `emda-server-economy@<project>.service`:
 
