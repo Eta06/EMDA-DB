@@ -273,7 +273,8 @@ impl CredentialScope {
             | Operation::Sql { .. }
             | Operation::SqlRead { .. }
             | Operation::ProjectStatus
-            | Operation::ProjectUsage => None,
+            | Operation::ProjectUsage
+            | Operation::EconomyReclaim { .. } => None,
         };
         Self::permits(access, required)
     }
@@ -546,7 +547,6 @@ struct ProjectStorage {
     kv_writes: Option<crate::kv_freeze::Gate>,
     economy_data_bytes: Option<u64>,
     economy_group_commit: bool,
-    #[cfg_attr(not(test), allow(dead_code))]
     economy_reclaim_max_grant_bytes: Option<u64>,
     store_key: Option<zeroize::Zeroizing<[u8; 32]>>,
     #[cfg(feature = "packed-sql")]
@@ -669,6 +669,23 @@ enum StoreKind {
 
 /// A delta-mode data store and its maintenance worker. The worker is
 /// declared first so it stops and joins before the store is dropped.
+/// A reclaim that did not start (nothing staged; the project is served
+/// again) or whose outcome is uncertain (recovery decides on reopen).
+#[derive(Debug)]
+enum ReclaimError {
+    NotStarted(io::Error),
+    Uncertain(io::Error),
+}
+
+impl ReclaimError {
+    #[cfg(test)]
+    fn kind(&self) -> io::ErrorKind {
+        match self {
+            Self::NotStarted(error) | Self::Uncertain(error) => error.kind(),
+        }
+    }
+}
+
 struct EconomyData {
     worker: Option<DeltaMaintenanceWorker>,
     store: Arc<CheckpointStore>,
@@ -1037,9 +1054,6 @@ impl ProjectStorage {
         None
     }
 
-    // The operator trigger (protocol request or local control) awaits a
-    // decision; until then only tests call this.
-    #[cfg_attr(not(test), allow(dead_code))]
     /// Experimental, operator-triggered: reclaims this project's economy
     /// data into a compacted generation. New requests to this project get
     /// the retryable `Busy` meanwhile; other projects are unaffected.
@@ -1049,51 +1063,59 @@ impl ProjectStorage {
         &self,
         grant: u64,
         drain: Duration,
-    ) -> io::Result<database_engine::DeltaReclaimReport> {
+    ) -> Result<database_engine::DeltaReclaimReport, ReclaimError> {
+        self.reclaim_economy_data_inner(grant, drain)
+    }
+
+    fn reclaim_economy_data_inner(
+        &self,
+        grant: u64,
+        drain: Duration,
+    ) -> Result<database_engine::DeltaReclaimReport, ReclaimError> {
+        use ReclaimError::{NotStarted, Uncertain};
         let (Some(quota), Some(max_grant)) = (
             self.economy_data_bytes,
             self.economy_reclaim_max_grant_bytes,
         ) else {
-            return Err(io::Error::new(
+            return Err(NotStarted(io::Error::new(
                 io::ErrorKind::Unsupported,
                 "reclaim is not enabled for this project",
-            ));
+            )));
         };
         if grant > max_grant {
-            return Err(io::Error::new(
+            return Err(NotStarted(io::Error::new(
                 io::ErrorKind::InvalidInput,
                 "reclaim grant exceeds the configured maximum",
-            ));
+            )));
         }
         // Close admission: from here new requests see Busy.
         let mut state = self.state.lock();
         let stores = match std::mem::replace(&mut state.lifecycle, Lifecycle::Transitioning) {
-            Lifecycle::Open(stores) => Some(stores),
-            closed @ Lifecycle::Closed { .. } => {
-                state.lifecycle = closed;
-                drop(state);
-                return Err(io::Error::new(
-                    io::ErrorKind::NotConnected,
-                    "economy data is not open; reclaim an open project",
-                ));
-            }
-            Lifecycle::Transitioning => {
-                state.lifecycle = Lifecycle::Transitioning;
-                return Err(io::Error::new(io::ErrorKind::WouldBlock, "project is busy"));
+            Lifecycle::Open(stores) => stores,
+            other => {
+                let busy = matches!(other, Lifecycle::Transitioning);
+                state.lifecycle = other;
+                return Err(NotStarted(if busy {
+                    io::Error::new(io::ErrorKind::WouldBlock, "project is busy")
+                } else {
+                    io::Error::new(
+                        io::ErrorKind::NotConnected,
+                        "economy data is not open; reclaim an open project",
+                    )
+                }));
             }
         };
         drop(state);
         let transition = Transition::new(&self.state);
-        let stores = stores.expect("open stores");
         // Drain leases (in-flight requests) with a deadline.
         let until = Instant::now() + drain;
         while Arc::strong_count(&stores) > 1 {
             if Instant::now() >= until {
                 transition.finish(Lifecycle::Open(stores));
-                return Err(io::Error::new(
+                return Err(NotStarted(io::Error::new(
                     io::ErrorKind::WouldBlock,
                     "requests did not drain before the reclaim deadline; nothing was staged",
-                ));
+                )));
             }
             std::thread::sleep(Duration::from_millis(5));
         }
@@ -1102,8 +1124,7 @@ impl ProjectStorage {
             unreachable!("economy_data_bytes implies economy stores")
         };
         let path = self.directory.join("data");
-        let store = economy.into_store()?;
-        let reopen = |store: CheckpointStore| {
+        let open = |store: CheckpointStore| {
             start_economy_data(store, quota, self.economy_group_commit).map(|economy| {
                 Lifecycle::Open(Arc::new(ProjectStores {
                     kind: StoreKind::Economy(economy),
@@ -1111,18 +1132,30 @@ impl ProjectStorage {
                 }))
             })
         };
+        // The worker is stopped and joined before the store is taken.
+        let store = match economy.into_store() {
+            Ok(store) => store,
+            Err(error) => return Err(NotStarted(error)),
+        };
         match store.reclaim_delta(&self.directory.join("data.reclaim"), grant) {
-            Ok((store, report)) => {
-                transition.finish(reopen(store)?);
-                Ok(report)
-            }
-            Err((Some(store), error)) => {
-                transition.finish(reopen(*store)?);
-                Err(error)
-            }
+            Ok((store, report)) => match open(store) {
+                Ok(lifecycle) => {
+                    transition.finish(lifecycle);
+                    Ok(report)
+                }
+                // Reclaimed, but not serving: reopening will retry.
+                Err(error) => Err(Uncertain(error)),
+            },
+            Err((Some(store), error)) => match open(*store) {
+                Ok(lifecycle) => {
+                    transition.finish(lifecycle);
+                    Err(NotStarted(error))
+                }
+                Err(reopen) => Err(Uncertain(reopen)),
+            },
             Err((None, error)) => {
-                // Recovery decides which generation is current; when it
-                // cannot prove it, the project stays closed.
+                // Staging had begun: recovery decides which generation is
+                // current; when it cannot prove it, the project stays closed.
                 match open_economy_data(&path, quota, self.economy_group_commit) {
                     Ok(economy) => transition.finish(Lifecycle::Open(Arc::new(ProjectStores {
                         kind: StoreKind::Economy(economy),
@@ -1136,7 +1169,7 @@ impl ProjectStorage {
                         transition.finish(Lifecycle::Closed { retry_at: None });
                     }
                 }
-                Err(error)
+                Err(Uncertain(error))
             }
         }
     }
@@ -1740,14 +1773,60 @@ impl Project {
         self.storage.reap_idle(now)
     }
 
-    /// See `ProjectStorage::reclaim_economy_data`.
-    #[allow(dead_code)]
-    pub fn reclaim_economy_data(
-        &self,
-        grant: u64,
-        drain: Duration,
-    ) -> io::Result<database_engine::DeltaReclaimReport> {
-        self.storage.reclaim_economy_data(grant, drain)
+    /// Operator-triggered reclaim (see `ProjectStorage::reclaim_economy_data`).
+    /// One reclaim runs at a time in this server. Requests holding the
+    /// stores are drained until the request deadline; once staging has
+    /// begun the reclaim runs to completion even if the client leaves, and
+    /// an uncertain result is reported as outcome unknown.
+    fn economy_reclaim(&self, grant: u64, deadline: Instant) -> Result<Value, Failure> {
+        static ACTIVE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+        let Some(max_grant) = self
+            .storage
+            .economy_data_bytes
+            .and(self.storage.economy_reclaim_max_grant_bytes)
+        else {
+            return Err(Failure::InvalidOperation);
+        };
+        if grant > max_grant {
+            return Err(Failure::Limit);
+        }
+        if ACTIVE
+            .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+            .is_err()
+        {
+            return Err(Failure::Busy);
+        }
+        struct Release;
+        impl Drop for Release {
+            fn drop(&mut self) {
+                ACTIVE.store(false, Ordering::Release);
+            }
+        }
+        let _release = Release;
+        // Open the project if it is closed; the lease is released at once.
+        drop(self.storage.lease(deadline)?);
+        let drain = deadline.saturating_duration_since(Instant::now());
+        match self.storage.reclaim_economy_data(grant, drain) {
+            Ok(report) => Ok(json!({
+                "old_bytes": report.old_bytes,
+                "new_bound_bytes": report.new_bound_bytes,
+                "new_bytes": report.new_bytes,
+                "live_keys": report.live_keys,
+                "folded_runs": report.folded_runs,
+            })),
+            Err(ReclaimError::Uncertain(error)) => {
+                eprintln!("economy reclaim outcome unknown: {error}");
+                Err(Failure::OutcomeUnknown)
+            }
+            Err(ReclaimError::NotStarted(error)) => Err(match error.kind() {
+                io::ErrorKind::WouldBlock => Failure::Busy,
+                io::ErrorKind::StorageFull => Failure::Limit,
+                io::ErrorKind::InvalidInput => Failure::InvalidRequest,
+                io::ErrorKind::Unsupported => Failure::InvalidOperation,
+                io::ErrorKind::TimedOut => Failure::Timeout,
+                _ => io_failure(&error),
+            }),
+        }
     }
 
     /// See `ProjectStorage::close_economy_data`.
@@ -1768,6 +1847,16 @@ impl Project {
         }
         if is_status {
             return Ok(self.status());
+        }
+        if let Operation::EconomyReclaim { grant_bytes } = request.operation {
+            // Existing admin authentication; dataset-scoped keys are refused.
+            if role != Role::Admin || credential.scope.is_some() {
+                return Err(Failure::Forbidden);
+            }
+            if request.kv_layout.is_some() {
+                return Err(Failure::InvalidRequest);
+            }
+            return self.economy_reclaim(grant_bytes, deadline);
         }
         if is_usage && request.kv_layout.is_some() {
             return Err(Failure::InvalidRequest);
@@ -1841,7 +1930,8 @@ impl Project {
             Operation::Sql { .. }
             | Operation::SqlRead { .. }
             | Operation::ProjectStatus
-            | Operation::ProjectUsage => {
+            | Operation::ProjectUsage
+            | Operation::EconomyReclaim { .. } => {
                 unreachable!("handled before data access")
             }
         };
@@ -2179,7 +2269,6 @@ fn start_economy_data(
 
 impl EconomyData {
     /// Stops and joins the worker and returns the sole store handle.
-    #[cfg_attr(not(test), allow(dead_code))]
     fn into_store(mut self) -> io::Result<CheckpointStore> {
         if let Some(worker) = self.worker.take() {
             worker.stop();
@@ -2270,7 +2359,8 @@ fn execute_document(tx: &mut DocumentTransaction<'_, '_>, op: Operation) -> io::
         | Operation::Sql { .. }
         | Operation::SqlRead { .. }
         | Operation::ProjectStatus
-        | Operation::ProjectUsage => {
+        | Operation::ProjectUsage
+        | Operation::EconomyReclaim { .. } => {
             unreachable!("handled before data access")
         }
     })
@@ -2476,6 +2566,208 @@ mod tests {
         );
     }
 
+    #[test]
+    fn economy_reclaim_request_is_admin_only_bounded_single_and_leaves_others_serving() {
+        let directory = tempfile::tempdir().unwrap();
+        fs::set_permissions(directory.path(), fs::Permissions::from_mode(0o700)).unwrap();
+        for id in ["eco", "unapproved"] {
+            let project = directory.path().join(id);
+            create_private_directory(&project).unwrap();
+            for name in ["data", "sql"] {
+                create_private_directory(&project.join(name)).unwrap();
+            }
+            prepare_economy_data(&[project.join("data").into_os_string()]).unwrap();
+        }
+        let credential = |id: &str, secret: u8, role: &str, scoped: bool| {
+            let mut value = json!({
+                "id": id,
+                "token_sha256": protocol::hex(&Sha256::digest([secret; 32])),
+                "role": role,
+                "expires_unix_seconds": u64::MAX,
+            });
+            if scoped {
+                value["scope"] = json!({"kv_prefixes": {"k": "write"}});
+            }
+            serde_json::from_value::<CredentialConfig>(value).unwrap()
+        };
+        let project = |id: &str, n: u8, economy: bool, grant: Option<u64>| ProjectConfig {
+            id: id.into(),
+            max_in_flight: 4,
+            request_rate: None,
+            measure_request_cpu: false,
+            idle_timeout_ms: None,
+            wake_weight: 1,
+            data_log_bytes: 4096,
+            sql_log_bytes: 4096,
+            max_volume_bytes: None,
+            luks2_volume_uuid: None,
+            store_key_file: None,
+            #[cfg(feature = "packed-sql")]
+            packed_sql: None,
+            max_live_keys_per_store: 128,
+            kv_shard: None,
+            economy_data_bytes: economy.then_some(64 << 20),
+            economy_group_commit: false,
+            economy_reclaim_max_grant_bytes: grant,
+            credentials: vec![
+                credential("owner", n + 1, "admin", false),
+                credential("dataset", n + 2, "admin", true),
+                credential("writer", n + 3, "write", false),
+            ],
+        };
+        let config = Config {
+            bind: "127.0.0.1:0".parse().unwrap(),
+            data_root: directory.path().to_owned(),
+            tls_cert: PathBuf::new(),
+            tls_key: PathBuf::new(),
+            require_hybrid_kex: true,
+            max_connections: 8,
+            max_concurrent_wakes: 2,
+            max_queued_wakes: 0,
+            max_total_wake_weight: None,
+            timeout_ms: 10_000,
+            credentials_file: None,
+            credentials_poll_ms: None,
+            projects: vec![
+                project("eco", 0, true, Some(1 << 20)),
+                project("unapproved", 10, true, None),
+                project("beta", 20, false, None),
+            ],
+        };
+        for id in ["beta"] {
+            let project = directory.path().join(id);
+            create_private_directory(&project).unwrap();
+        }
+        let hosted = config.open_projects(false).unwrap();
+        let projects = &hosted.projects;
+        let request = |id: &str, who: &str, secret: u8, operation: Operation| Request {
+            version: protocol::VERSION,
+            project: id.into(),
+            credential: who.into(),
+            token: protocol::hex(&[secret; 32]),
+            kv_layout: None,
+            operation,
+        };
+        let deadline = || Instant::now() + Duration::from_secs(10);
+        let reclaim = |grant_bytes| Operation::EconomyReclaim { grant_bytes };
+        let owner = |id: &str| match id {
+            "eco" => 1,
+            "unapproved" => 11,
+            _ => 21,
+        };
+        let put = |id: &str, key: String, value: String| {
+            projects[id]
+                .execute(
+                    request(
+                        id,
+                        "owner",
+                        owner(id),
+                        Operation::KvPut {
+                            key,
+                            value_hex: value,
+                        },
+                    ),
+                    deadline(),
+                )
+                .unwrap();
+        };
+        for round in 0..3 {
+            for i in 0..200 {
+                put("eco", format!("k{i}"), format!("{round:02x}").repeat(32));
+            }
+        }
+        let eco = &projects["eco"];
+        assert_eq!(
+            eco.execute(request("eco", "writer", 3, reclaim(0)), deadline()),
+            Err(Failure::Forbidden)
+        );
+        assert_eq!(
+            eco.execute(request("eco", "dataset", 2, reclaim(0)), deadline()),
+            Err(Failure::Forbidden)
+        );
+        assert_eq!(
+            eco.execute(request("eco", "nobody", 9, reclaim(0)), deadline()),
+            Err(Failure::Unauthorized)
+        );
+        assert_eq!(
+            projects["unapproved"]
+                .execute(request("unapproved", "owner", 11, reclaim(0)), deadline()),
+            Err(Failure::InvalidOperation)
+        );
+        assert_eq!(
+            projects["beta"].execute(request("beta", "owner", 21, reclaim(0)), deadline()),
+            Err(Failure::InvalidOperation)
+        );
+        assert_eq!(
+            eco.execute(
+                request("eco", "owner", 1, reclaim((1 << 20) + 1)),
+                deadline()
+            ),
+            Err(Failure::Limit)
+        );
+        // One reclaim at a time; the other project keeps serving meanwhile.
+        let lease = eco.storage.lease(deadline()).unwrap();
+        let report = std::thread::scope(|scope| {
+            let first =
+                scope.spawn(|| eco.execute(request("eco", "owner", 1, reclaim(0)), deadline()));
+            let until = Instant::now() + Duration::from_secs(10);
+            while !matches!(eco.storage.state.lock().lifecycle, Lifecycle::Transitioning) {
+                assert!(Instant::now() < until);
+                std::thread::yield_now();
+            }
+            assert_eq!(
+                eco.execute(request("eco", "owner", 1, reclaim(0)), deadline()),
+                Err(Failure::Busy)
+            );
+            assert_eq!(
+                eco.execute(
+                    request("eco", "owner", 1, Operation::KvGet { key: "k1".into() }),
+                    deadline()
+                ),
+                Err(Failure::Busy)
+            );
+            put("unapproved", "other".into(), "01".into());
+            drop(lease);
+            first.join().unwrap()
+        })
+        .unwrap();
+        assert!(
+            report["new_bytes"].as_u64() < report["old_bytes"].as_u64(),
+            "{report}"
+        );
+        assert_eq!(report["live_keys"], json!(200));
+        for i in 0..200 {
+            assert_eq!(
+                eco.execute(
+                    request(
+                        "eco",
+                        "owner",
+                        1,
+                        Operation::KvGet {
+                            key: format!("k{i}")
+                        }
+                    ),
+                    deadline()
+                ),
+                Ok(json!("02".repeat(32)))
+            );
+        }
+        // A request deadline that passes while a lease is held: nothing is
+        // staged and the project is served again.
+        let lease = eco.storage.lease(deadline()).unwrap();
+        assert_eq!(
+            eco.execute(
+                request("eco", "owner", 1, reclaim(0)),
+                Instant::now() + Duration::from_millis(100)
+            ),
+            Err(Failure::Busy)
+        );
+        drop(lease);
+        assert!(!directory.path().join("eco/data.reclaim").exists());
+        assert!(!directory.path().join("eco/data.reclaim-stage").exists());
+        put("eco", "after".into(), "05".into());
+    }
+
     fn wait_for_wake_queue(scheduler: &WakeScheduler, len: usize, deadline: Instant) {
         while scheduler.state.lock().queued.len() != len {
             assert!(Instant::now() < deadline, "wake did not enter the queue");
@@ -2638,7 +2930,7 @@ mod tests {
         let error = a
             .reclaim_economy_data(0, Duration::from_millis(100))
             .unwrap_err();
-        assert_eq!(error.kind(), io::ErrorKind::WouldBlock, "{error}");
+        assert_eq!(error.kind(), io::ErrorKind::WouldBlock, "{error:?}");
         assert!(!a.directory.join("data.reclaim").exists());
         assert!(matches!(a.state.lock().lifecycle, Lifecycle::Open(_)));
         // Drained in time: while waiting, this project answers Busy and the
@@ -2710,9 +3002,11 @@ mod tests {
         fs::write(
             &marker,
             format!(
-                "EMDARCL1\nsource={}\nprevious={}\nold={}\nnew={}\n",
+                "EMDARCL1\nsource={}\nprevious={}\nstage={}\nnonce={}\nold={}\nnew={}\n",
                 data.display(),
                 sibling.display(),
+                data.with_file_name("data.reclaim-stage").display(),
+                "33".repeat(16),
                 "11".repeat(16),
                 "22".repeat(16)
             ),

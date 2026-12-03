@@ -236,6 +236,8 @@ def main():
     parser.add_argument("--keys", type=int, default=200_000)
     parser.add_argument("--quota", type=int, default=512 << 20)
     parser.add_argument("--group-commit", action="store_true")
+    parser.add_argument("--reclaim-grant", type=int, default=None,
+                        help="after churn, reclaim economy data with this grant (bytes)")
     parser.add_argument("--server-env", action="append", default=[],
                         help="KEY=VALUE passed to the server container")
     args = parser.parse_args()
@@ -267,6 +269,8 @@ def main():
                       "sql_log_bytes": 1 << 20, "max_live_keys_per_store": 16384,
                       "economy_data_bytes": args.quota,
                       "economy_group_commit": args.group_commit,
+                      **({"economy_reclaim_max_grant_bytes": max(args.reclaim_grant, 1)}
+                         if args.reclaim_grant is not None else {}),
                       "credentials": [{"id": "owner", "role": "admin",
                                        "expires_unix_seconds": 4102444800,
                                        "token_sha256": hashlib.sha256(bytes.fromhex(token)).hexdigest()}]}],
@@ -299,6 +303,46 @@ def main():
     except Exception as error:
         report["sql_refused"] = type(error).__name__ + ":" + str(getattr(error, "code", ""))
     report["usage"] = make_client().project_usage().get("economy_data")
+    if args.reclaim_grant is not None:
+        project_dir = root / "projects" / "bench"
+        stop_sampling = threading.Event()
+        peak = {"bytes": 0, "entries": set()}
+
+        def sample():
+            # Everything reclaim can write next to the store: the store, the
+            # sibling, its own stage, the marker and any other stage.
+            while not stop_sampling.is_set():
+                total = 0
+                for entry in project_dir.iterdir():
+                    if entry.name == "sql":
+                        continue
+                    try:
+                        total += sum(p.stat().st_size for p in entry.rglob("*") if p.is_file()) \
+                            if entry.is_dir() else entry.stat().st_size
+                        peak["entries"].add(entry.name)
+                    except OSError:
+                        pass
+                peak["bytes"] = max(peak["bytes"], total)
+                stop_sampling.wait(0.005)
+
+        sampler = threading.Thread(target=sample, daemon=True)
+        sampler.start()
+        began = time.monotonic()
+        try:
+            result = make_client().request({"op": "economy_reclaim",
+                                             "grant_bytes": args.reclaim_grant})
+        except Exception as error:  # recorded, never retried
+            result = {"error": type(error).__name__ + ":" + str(getattr(error, "code", ""))}
+        stop_sampling.set()
+        sampler.join()
+        report["reclaim"] = {
+            "seconds": round(time.monotonic() - began, 2),
+            "result": result,
+            "disk_peak_bytes": peak["bytes"],
+            "entries_seen": sorted(peak["entries"]),
+            "usage_after": make_client().project_usage().get("economy_data"),
+            "cgroup_after": cgroup_snapshot(container),
+        }
     report["cgroup_before_stop"] = cgroup_snapshot(container)
     report["stop_exit"], report["stats_before_stop"] = stop_server(container)
     for name in ("grow", "churn"):

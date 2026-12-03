@@ -139,6 +139,8 @@ fn an_unprovable_generation_is_refused_and_nothing_is_removed() {
     Marker {
         source: path.clone(),
         previous: previous.clone(),
+        stage: stage_path(&path).unwrap(),
+        nonce: [3; 16],
         old: [1; 16],
         new: Some([2; 16]),
     }
@@ -217,4 +219,197 @@ fn sigkill_at_every_reclaim_point_recovers_one_exact_generation() {
         None, RolledBack, RolledBack, RolledBack, Completed, Completed, Completed, Completed,
     ];
     assert_eq!(outcomes.iter().map(|o| o.1).collect::<Vec<_>>(), expected);
+}
+
+fn refusal_shortfall(error: &io::Error) -> u64 {
+    assert_eq!(error.kind(), io::ErrorKind::StorageFull, "{error}");
+    error
+        .to_string()
+        .rsplit_once("short by ")
+        .unwrap()
+        .1
+        .parse()
+        .unwrap()
+}
+
+fn refused(result: ReclaimResult) -> (CheckpointStore, io::Error) {
+    match result {
+        Err((Some(store), error)) => (*store, error),
+        Err((None, error)) => panic!("staged before refusing: {error}"),
+        Ok(_) => panic!("reclaim was admitted"),
+    }
+}
+
+#[test]
+fn the_exact_bound_is_admitted_and_one_byte_less_is_refused_before_staging() {
+    let root = tempfile::tempdir().unwrap();
+    let path = managed(root.path());
+    churn(&path);
+    let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+    store.fold_deltas_into_base().unwrap();
+    let limit = used(&store);
+    store.set_delta_quota(Some(limit)).unwrap();
+    let previous = path.with_file_name("data.reclaim");
+    let (store, error) = refused(store.reclaim_delta(&previous, 0));
+    let short = refusal_shortfall(&error);
+    let (store, error) = refused(store.reclaim_delta(&previous, short - 1));
+    assert_eq!(refusal_shortfall(&error), 1);
+    for path in [
+        &previous,
+        &stage_path(&path).unwrap(),
+        &marker_path(&path).unwrap(),
+    ] {
+        assert!(!path.exists(), "{}", path.display());
+    }
+    let (store, report) = store
+        .reclaim_delta(&previous, short)
+        .map_err(|(_, e)| e)
+        .unwrap();
+    assert_eq!(report.old_bytes + report.new_bound_bytes, limit + short);
+    check(&store);
+}
+
+#[test]
+fn unowned_stages_are_counted_and_never_touched() {
+    let root = tempfile::tempdir().unwrap();
+    let path = managed(root.path());
+    churn(&path);
+    let foreign = path.with_file_name(".emda-stage-v1-d-ABCDEFGHIJKLMNOP.data");
+    fs::create_dir(&foreign).unwrap();
+    fs::write(foreign.join("payload"), vec![7_u8; 50_000]).unwrap();
+    let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+    store.fold_deltas_into_base().unwrap();
+    store.set_delta_quota(Some(used(&store))).unwrap();
+    let previous = path.with_file_name("data.reclaim");
+    let (store, error) = refused(store.reclaim_delta(&previous, 0));
+    assert!(
+        error.to_string().contains("unowned stages 50000"),
+        "{error}"
+    );
+    let short = refusal_shortfall(&error);
+    store
+        .reclaim_delta(&previous, short)
+        .map_err(|(_, e)| e)
+        .unwrap();
+    assert_eq!(fs::read(foreign.join("payload")).unwrap().len(), 50_000);
+}
+
+#[test]
+fn a_stage_without_this_reclaims_owner_is_refused_and_kept() {
+    let root = tempfile::tempdir().unwrap();
+    let path = managed(root.path());
+    churn(&path);
+    let stage = stage_path(&path).unwrap();
+    fs::create_dir(&stage).unwrap();
+    fs::write(stage.join("someone-elses"), b"data").unwrap();
+    let log = fs::read(path.join("records.log")).unwrap();
+    let old = crate::witness::parse_header(log[..LOG_HEADER_SIZE].try_into().unwrap()).unwrap();
+    Marker {
+        source: path.clone(),
+        previous: path.with_file_name("data.reclaim"),
+        stage: stage.clone(),
+        nonce: [9; 16],
+        old,
+        new: None,
+    }
+    .write()
+    .unwrap();
+    let error = recover_delta_reclaim(&path).unwrap_err();
+    assert!(error.to_string().contains("not owned"), "{error}");
+    assert!(stage.join("someone-elses").exists());
+    assert!(marker_path(&path).unwrap().exists());
+}
+
+// SIGKILL while the copy is being written into the owned stage: recovery
+// removes exactly that stage and keeps the store.
+#[test]
+fn sigkill_while_the_copy_is_staged_removes_only_the_owned_stage() {
+    const CHILD: &str = "EMDA_RECLAIM_STAGE_KILL_CHILD";
+    if let Ok(path) = std::env::var(CHILD) {
+        let path = PathBuf::from(path);
+        let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+        let stage = stage_path(&path).unwrap();
+        let previous = path.with_file_name("data.reclaim");
+        let _ = store.reclaim_delta_with(&previous, 0, |point| {
+            if point == ReclaimPoint::MarkerBegun {
+                let stage = stage.clone();
+                std::thread::spawn(move || {
+                    loop {
+                        let staged =
+                            fs::read_dir(&stage)
+                                .into_iter()
+                                .flatten()
+                                .flatten()
+                                .any(|e| {
+                                    fs::metadata(e.path().join("records.log"))
+                                        .is_ok_and(|m| m.len() > 64 * 1024)
+                                });
+                        if staged {
+                            let _ = std::process::Command::new("kill")
+                                .args(["-KILL", &std::process::id().to_string()])
+                                .status();
+                        }
+                        std::thread::sleep(std::time::Duration::from_micros(200));
+                    }
+                });
+            }
+            Ok(())
+        });
+        std::process::exit(3);
+    }
+    let root = tempfile::tempdir().unwrap();
+    let path = managed(root.path());
+    {
+        let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+        for start in (0..40_000u32).step_by(1_000) {
+            let keys: Vec<_> = (start..start + 1_000)
+                .map(|i| format!("big{i:06}").into_bytes())
+                .collect();
+            let value = vec![5_u8; 400];
+            let ops: Vec<_> = keys
+                .iter()
+                .map(|key| crate::BatchOperation::Put { key, value: &value })
+                .collect();
+            store.write_batch(&ops).unwrap();
+        }
+        for i in 0..KEYS {
+            store
+                .put(
+                    format!("k{i:05}").as_bytes(),
+                    expected(i).as_deref().unwrap_or(b"x"),
+                )
+                .unwrap();
+            if expected(i).is_none() {
+                store.delete(format!("k{i:05}").as_bytes()).unwrap();
+            }
+        }
+    }
+    let status = std::process::Command::new(std::env::current_exe().unwrap())
+        .args([
+            "--exact",
+            "checkpoint_store::delta_reclaim::tests::sigkill_while_the_copy_is_staged_removes_only_the_owned_stage",
+            "--test-threads=1",
+        ])
+        .env(CHILD, &path)
+        .stdout(std::process::Stdio::null())
+        .stderr(std::process::Stdio::null())
+        .status()
+        .unwrap();
+    assert!(!status.success() && status.code() != Some(3), "{status:?}");
+    let stage = stage_path(&path).unwrap();
+    let staged: u64 = crate::staging::tree_bytes(&stage).unwrap();
+    assert!(
+        staged > 64 * 1024,
+        "killed while staging, {staged} bytes staged"
+    );
+    assert_eq!(
+        crate::test_support::retry_lock(|| recover_delta_reclaim(&path)).unwrap(),
+        ReclaimRecovery::RolledBack
+    );
+    assert!(!stage.exists() && !marker_path(&path).unwrap().exists());
+    assert!(!path.with_file_name("data.reclaim").exists());
+    let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+    check(&store);
+    assert_eq!(store.get(b"big039999").unwrap().unwrap(), vec![5_u8; 400]);
+    eprintln!("stage kill: {staged} bytes staged before SIGKILL, rolled back");
 }

@@ -79,9 +79,14 @@ pub enum ReclaimRecovery {
 struct Marker {
     source: PathBuf,
     previous: PathBuf,
+    /// The reclaim's own staging directory and the nonce in its owner file.
+    stage: PathBuf,
+    nonce: LogId,
     old: LogId,
     new: Option<LogId>,
 }
+
+const STAGE_OWNER: &str = "reclaim.owner";
 
 fn hex(id: &LogId) -> String {
     id.iter().map(|b| format!("{b:02x}")).collect()
@@ -97,6 +102,17 @@ fn unhex(text: &str) -> io::Result<LogId> {
         *byte = u8::from_str_radix(&text[2 * i..2 * i + 2], 16).map_err(|_| invalid())?;
     }
     Ok(id)
+}
+
+fn nonce() -> LogId {
+    let mut id = [0_u8; 16];
+    let seed = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| d.as_nanos());
+    let mixed = seed ^ (u128::from(std::process::id()) << 64);
+    id.copy_from_slice(&mixed.to_le_bytes());
+    // Not secret: it only distinguishes this reclaim's stage from others.
+    id
 }
 
 /// The marker path for a store directory: `<parent>/<name>.emda-reclaim`.
@@ -117,9 +133,11 @@ fn parent(path: &Path) -> io::Result<&Path> {
 impl Marker {
     fn encode(&self) -> String {
         format!(
-            "{MARKER_MAGIC}\nsource={}\nprevious={}\nold={}\nnew={}\n",
+            "{MARKER_MAGIC}\nsource={}\nprevious={}\nstage={}\nnonce={}\nold={}\nnew={}\n",
             self.source.display(),
             self.previous.display(),
+            self.stage.display(),
+            hex(&self.nonce),
             hex(&self.old),
             self.new.as_ref().map_or_else(|| "-".to_owned(), hex)
         )
@@ -140,17 +158,24 @@ impl Marker {
         };
         let source = PathBuf::from(field("source")?);
         let previous = PathBuf::from(field("previous")?);
+        let stage = PathBuf::from(field("stage")?);
+        let nonce = unhex(&field("nonce")?)?;
         let old = unhex(&field("old")?)?;
         let new = match field("new")?.as_str() {
             "-" => None,
             text => Some(unhex(text)?),
         };
-        if !source.is_absolute() || previous.parent() != source.parent() {
+        if !source.is_absolute()
+            || previous.parent() != source.parent()
+            || stage.parent() != source.parent()
+        {
             return Err(invalid());
         }
         Ok(Self {
             source,
             previous,
+            stage,
+            nonce,
             old,
             new,
         })
@@ -208,6 +233,74 @@ fn log_id(directory: &Path) -> Option<LogId> {
     crate::witness::parse_header(&header).ok()
 }
 
+/// The reclaim stage directory for a store: `<parent>/<name>.reclaim-stage`.
+pub(crate) fn stage_path(source: &Path) -> io::Result<PathBuf> {
+    let mut name = source
+        .file_name()
+        .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidInput, "store path has no name"))?
+        .to_os_string();
+    name.push(".reclaim-stage");
+    Ok(source.with_file_name(name))
+}
+
+// Created only after the begin marker naming it is durable, then owned by
+// the nonce file written durably before any copy is staged inside it.
+fn create_stage(marker: &Marker) -> io::Result<()> {
+    use std::os::unix::fs::DirBuilderExt;
+    fs::DirBuilder::new().mode(0o700).create(&marker.stage)?;
+    crate::directory::sync_existing(parent(&marker.stage)?)?;
+    let temporary = marker.stage.join("reclaim.owner.tmp");
+    let mut file = fs::File::create(&temporary)?;
+    file.write_all(hex(&marker.nonce).as_bytes())?;
+    file.sync_all()?;
+    drop(file);
+    fs::rename(&temporary, marker.stage.join(STAGE_OWNER))?;
+    crate::directory::sync_existing(&marker.stage)
+}
+
+/// Whether the stage named by `marker` may be removed: absent, owned by its
+/// nonce, or empty apart from an unfinished owner file. Anything else is
+/// foreign or unidentified and is never touched.
+fn stage_is_removable(marker: &Marker) -> io::Result<bool> {
+    let entries = match fs::read_dir(&marker.stage) {
+        Ok(entries) => entries,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(true),
+        Err(error) => return Err(error),
+    };
+    let names: Vec<_> = entries
+        .map(|entry| entry.map(|e| e.file_name()))
+        .collect::<io::Result<_>>()?;
+    if names.iter().all(|name| name == "reclaim.owner.tmp") {
+        return Ok(true);
+    }
+    let mut owner = String::new();
+    match fs::File::open(marker.stage.join(STAGE_OWNER)) {
+        Ok(file) => {
+            file.take(64).read_to_string(&mut owner)?;
+        }
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(error) => return Err(error),
+    }
+    Ok(owner == hex(&marker.nonce))
+}
+
+/// Bytes of staging entries (`.emda-stage-*`) in the store's parent that
+/// this reclaim does not own. They are counted, never removed.
+fn foreign_stage_bytes(source: &Path) -> io::Result<u64> {
+    let mut total = 0_u64;
+    for entry in fs::read_dir(parent(source)?)? {
+        let entry = entry?;
+        if entry
+            .file_name()
+            .to_string_lossy()
+            .starts_with(".emda-stage-")
+        {
+            total = total.saturating_add(crate::staging::tree_bytes(&entry.path())?);
+        }
+    }
+    Ok(total)
+}
+
 fn remove_generation(directory: &Path) -> io::Result<()> {
     match fs::remove_dir_all(directory) {
         Ok(()) => {}
@@ -252,6 +345,7 @@ fn delta_directory_is_owned(path: &Path) -> io::Result<()> {
 /// opened. See the module notes.
 #[doc(hidden)]
 pub fn recover_delta_reclaim(source: &Path) -> io::Result<ReclaimRecovery> {
+    let source = &fs::canonicalize(source)?;
     let Some(marker) = Marker::read(source)? else {
         return Ok(ReclaimRecovery::None);
     };
@@ -260,6 +354,9 @@ pub fn recover_delta_reclaim(source: &Path) -> io::Result<ReclaimRecovery> {
             "economy reclaim cannot prove which generation is current ({detail}); nothing was removed"
         ))
     };
+    if !stage_is_removable(&marker)? {
+        return Err(unproven("the reclaim stage is not owned by this reclaim"));
+    }
     let current = log_id(source);
     let other = log_id(&marker.previous);
     if current == Some(marker.old) {
@@ -276,6 +373,7 @@ pub fn recover_delta_reclaim(source: &Path) -> io::Result<ReclaimRecovery> {
                 return Err(unproven("the sibling holds an unknown log"));
             }
         }
+        remove_generation(&marker.stage)?;
         remove_generation(&marker.previous)?;
         marker.remove()?;
         return Ok(ReclaimRecovery::RolledBack);
@@ -289,6 +387,7 @@ pub fn recover_delta_reclaim(source: &Path) -> io::Result<ReclaimRecovery> {
             }
             crate::directory::sync_existing(parent(source)?)?;
             drop(CheckpointStore::open_managed_with_deltas(source)?);
+            remove_generation(&marker.stage)?;
             remove_generation(&marker.previous)?;
             marker.remove()?;
             Ok(ReclaimRecovery::Completed)
@@ -368,7 +467,7 @@ impl CheckpointStore {
             previous,
             limits,
             (&mut exchange_hook, crate::directory::sync_existing),
-            delta_directory_is_owned,
+            (delta_directory_is_owned, Some(&marker.stage)),
             None,
         );
         let candidate = match exchanged {
@@ -390,6 +489,7 @@ impl CheckpointStore {
             hook(ReclaimPoint::RemovalStarted)?;
             remove_generation(previous)?;
             hook(ReclaimPoint::Removed)?;
+            remove_generation(&marker.stage)?;
             marker.remove()?;
             let (log, files) = (
                 store.log.len()?,
@@ -425,7 +525,10 @@ impl CheckpointStore {
                 "reclaim needs an atomic directory exchange (Linux or macOS APFS)",
             ));
         }
-        if previous.exists() || marker_path(&self.path)?.exists() {
+        if previous.exists()
+            || marker_path(&self.path)?.exists()
+            || stage_path(&self.path)?.exists()
+        {
             return Err(io::Error::new(
                 io::ErrorKind::AlreadyExists,
                 "a reclaim sibling or marker already exists; recover it first",
@@ -463,13 +566,17 @@ impl CheckpointStore {
                 .ok_or_else(|| io::Error::other("reclaim checkpoint size overflow"))?;
             let new_log = log_bytes + LOG_HEADER_SIZE as u64;
             let new_bound_bytes = new_log + checkpoint + METADATA_BYTES;
-            let needed = old_bytes.saturating_add(new_bound_bytes);
+            // Leftover stages this reclaim does not own still occupy space.
+            let foreign = foreign_stage_bytes(&self.path)?;
+            let needed = old_bytes
+                .saturating_add(new_bound_bytes)
+                .saturating_add(foreign);
             if let Some(available) = granted {
                 if needed > available {
                     return Err(io::Error::new(
                         io::ErrorKind::StorageFull,
                         format!(
-                            "economy reclaim needs {needed} bytes at once (old {old_bytes} + new at most {new_bound_bytes}); quota and grant allow {available}, short by {}",
+                            "economy reclaim needs {needed} bytes at once (old {old_bytes} + new at most {new_bound_bytes} + unowned stages {foreign}); quota and grant allow {available}, short by {}",
                             needed - available
                         ),
                     ));
@@ -480,10 +587,19 @@ impl CheckpointStore {
             let marker = Marker {
                 source: self.path.clone(),
                 previous: previous.to_path_buf(),
+                stage: stage_path(&self.path)?,
+                nonce: crate::checkpoint_store::delta_reclaim::nonce(),
                 old,
                 new: None,
             };
+            // The marker names the stage before it exists; on failure here
+            // nothing was staged, so both are removed again.
             marker.write()?;
+            if let Err(error) = create_stage(&marker) {
+                let _ = remove_generation(&marker.stage);
+                let _ = marker.remove();
+                return Err(error);
+            }
             hook(ReclaimPoint::MarkerBegun)?;
             Ok((
                 DeltaReclaimReport {

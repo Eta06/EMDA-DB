@@ -58,6 +58,9 @@ pub(crate) struct CheckpointCopyOptions {
     pub(crate) checkpoint_limits: Option<CheckpointViewLimits>,
     pub(crate) source_value_read_bytes: Option<u64>,
     pub(crate) target_log_bytes: Option<u64>,
+    /// Where the copy is staged before publication; the destination's
+    /// parent when unset. Economy reclaim stages in its own owned directory.
+    pub(crate) stage_parent: Option<std::path::PathBuf>,
 }
 
 impl CheckpointCopyOptions {
@@ -193,7 +196,9 @@ fn compact_checkpoint_copy(
     reads: &mut crate::store::source_read_budget::SourceReadBudget,
 ) -> io::Result<[u8; 32]> {
     let (destination, mut options) = target_path;
-    let parent = backup::parent_directory(destination)?;
+    let destination_parent = backup::parent_directory(destination)?;
+    let stage_parent = options.stage_parent.take();
+    let parent = stage_parent.as_deref().unwrap_or(destination_parent);
     let mut staging = crate::staging::Stage::directory(parent)?;
     let target = Store::open(staging.path())?;
     let copied = copy_live(source, view, &target.log, &mut options, reads);
@@ -258,7 +263,10 @@ fn compact_checkpoint_copy(
     File::open(staging.path())?.sync_all()?;
     before_publish()?;
     staging.publish(destination)?;
-    sync_parent(parent).map_err(|error| {
+    if parent != destination_parent {
+        crate::directory::sync_existing(parent)?;
+    }
+    sync_parent(destination_parent).map_err(|error| {
         io::Error::new(
             error.kind(),
             format!("compacted store may exist but directory synchronization failed: {error}"),

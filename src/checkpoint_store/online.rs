@@ -1100,6 +1100,7 @@ impl OnlineCheckpointStore {
             checkpoint_limits: Some(current.checkpoint_view_limits),
             source_value_read_bytes: options.copy_limits.max_source_log_read_bytes,
             target_log_bytes: options.copy_limits.max_target_log_bytes,
+            stage_parent: None,
         };
         // Admit the initial pass over the captured log prefix before reading
         // it or reserving disk space. Live value reads during the copy are

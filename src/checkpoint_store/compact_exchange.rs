@@ -115,7 +115,7 @@ impl CheckpointStore {
                 previous,
                 limits,
                 (hook, sync_parent),
-                source_directory_is_owned,
+                (source_directory_is_owned, None),
                 Some(tracker),
             )
         })
@@ -131,7 +131,7 @@ impl CheckpointStore {
             previous,
             CheckpointCompactionLimits::default(),
             (hook, sync_parent),
-            source_directory_is_owned,
+            (source_directory_is_owned, None),
             None,
         )
     }
@@ -146,7 +146,7 @@ impl CheckpointStore {
             impl FnMut(ExchangePoint) -> io::Result<()>,
             impl FnOnce(&Path) -> io::Result<()>,
         ),
-        owned: fn(&Path) -> io::Result<()>,
+        (owned, stage_parent): (fn(&Path) -> io::Result<()>, Option<&Path>),
         tracker: Option<&crate::publication_outcome::HandoffTracker>,
     ) -> io::Result<(Self, [u8; 32])> {
         // The blocking handoff does not carry or account for the budget.
@@ -179,6 +179,7 @@ impl CheckpointStore {
             limits,
             |log, view, count, (destination, mut options)| {
                 options.checkpoint_limits = Some(self.checkpoint_view_limits);
+                options.stage_parent = stage_parent.map(Path::to_path_buf);
                 crate::store::compact_checkpoint_with_hooks(
                     log,
                     view,

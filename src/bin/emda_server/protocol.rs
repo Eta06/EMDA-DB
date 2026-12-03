@@ -21,6 +21,13 @@ pub struct Request {
 pub enum Operation {
     ProjectStatus,
     ProjectUsage,
+    /// Experimental, admin only, approved economy projects only: reclaims
+    /// economy data into a compacted generation. The server chooses every
+    /// path; `grant_bytes` is temporary extra quota within the configured
+    /// maximum.
+    EconomyReclaim {
+        grant_bytes: u64,
+    },
     KvGet {
         key: String,
     },
