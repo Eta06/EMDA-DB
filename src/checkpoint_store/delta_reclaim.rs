@@ -226,11 +226,12 @@ impl Marker {
 
 /// The log id of a generation, or `None` when its log is missing or its
 /// header cannot be read (a partly removed or partly built directory).
+///
+/// Both versioned headers (the separate witness and the metadata witness)
+/// are read by the log's own identity check; a legacy log has no id.
 fn log_id(directory: &Path) -> Option<LogId> {
-    let mut header = [0_u8; LOG_HEADER_SIZE];
-    let mut file = fs::File::open(directory.join("records.log")).ok()?;
-    file.read_exact(&mut header).ok()?;
-    crate::witness::parse_header(&header).ok()
+    let file = fs::File::open(directory.join("records.log")).ok()?;
+    crate::log::log_identity(&file).ok()?.0
 }
 
 /// The reclaim stage directory for a store: `<parent>/<name>.reclaim-stage`.

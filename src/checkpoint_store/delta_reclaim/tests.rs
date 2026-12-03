@@ -302,8 +302,7 @@ fn a_stage_without_this_reclaims_owner_is_refused_and_kept() {
     let stage = stage_path(&path).unwrap();
     fs::create_dir(&stage).unwrap();
     fs::write(stage.join("someone-elses"), b"data").unwrap();
-    let log = fs::read(path.join("records.log")).unwrap();
-    let old = crate::witness::parse_header(log[..LOG_HEADER_SIZE].try_into().unwrap()).unwrap();
+    let old = log_id(&path).unwrap();
     Marker {
         source: path.clone(),
         previous: path.with_file_name("data.reclaim"),

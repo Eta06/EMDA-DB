@@ -2152,7 +2152,7 @@ fn add_recovery_key_bytes(current: usize, additional: usize, max: usize) -> io::
 pub(crate) const WITNESSED_IDENTITY_READ_BYTES: u64 =
     (witness::LOG_MAGIC.len() + LOG_HEADER_SIZE) as u64;
 
-fn log_identity(file: &dyn LogIo) -> io::Result<(Option<LogId>, bool)> {
+pub(crate) fn log_identity(file: &dyn LogIo) -> io::Result<(Option<LogId>, bool)> {
     if file.len()? < witness::LOG_MAGIC.len() as u64 {
         return Ok((None, false));
     }
