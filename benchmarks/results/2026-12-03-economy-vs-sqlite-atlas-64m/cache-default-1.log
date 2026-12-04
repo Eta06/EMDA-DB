@@ -1,0 +1,52 @@
+start 2026-12-04T02:22:36+01:00 cache=8388608 bench=0bfb05cb3dd58084
+phase=prepare engine=economy keys=1000000 seconds=9.55 rss_mib=180.5 peak_mib=181.5
+phase=read engine=economy keys=1000000 open_s=0.292 open_disk_read_mib=0.0 rss_before_open_mib=2.8 rss_after_open_mib=12.0 rss_after_reads_mib=12.4 peak_mib=12.4 after_cold_open[p10_us=3.74 p25_us=32.38 p50_us=35.40 p75_us=38.41 p90_us=41.27 p99_us=68.13 max_us=11129.7 mean_us=33.00 disk_read_kib_per_get=0.0 blocks=1039 directory_kib=288 cache_hits=4961 cache_misses=16078 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768] evicted[p10_us=39.56 p25_us=124.96 p50_us=160.47 p75_us=191.06 p90_us=235.28 p99_us=404.18 max_us=2525.7 mean_us=157.22 disk_read_kib_per_get=5.5 blocks=1039 directory_kib=288 cache_hits=9889 cache_misses=31150 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768] warm[p10_us=37.98 p25_us=107.34 p50_us=167.38 p75_us=197.43 p90_us=235.51 p99_us=464.81 max_us=5719.7 mean_us=154.47 disk_read_kib_per_get=3.5 blocks=1039 directory_kib=288 cache_hits=14847 cache_misses=46192 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768]
+exit=0
+cgroup after=read peak_mib=64 anon_mib=0 file_mib=54  io=[254:0 rbytes=183857152 wbytes=0 rios=33020 wios=1 dbytes=0 dios=0 ]
+phase=write-same engine=economy keys=1000000 ops=20000 seconds=18.32 ops_per_s=1092 p10_us=721.30 p25_us=785.77 p50_us=881.64 p75_us=995.55 p90_us=1115.53 p99_us=1722.45 max_us=4489.8 mean_us=915.29 rollovers=0 app_mib=1.53 disk_write_mib=80.0 write_amp=52.4 disk_read_mib=0.0 rss_mib=12.6 peak_mib=12.6 blocks=1039 directory_kib=288 cache_hits=183 cache_misses=1856 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768
+exit=0
+cgroup after=write-same peak_mib=64 anon_mib=0 file_mib=53  io=[254:0 rbytes=277753856 wbytes=83841024 rios=35126 wios=20478 dbytes=0 dios=0 ]
+phase=write-distinct engine=economy keys=1000000 ops=100000 seconds=93.91 ops_per_s=1065 p10_us=747.29 p25_us=812.03 p50_us=895.08 p75_us=1001.74 p90_us=1130.91 p99_us=1692.11 max_us=418154.0 mean_us=938.42 rollovers=6 app_mib=6.41 disk_write_mib=405.4 write_amp=63.2 disk_read_mib=96.8 rss_mib=16.5 peak_mib=18.1 blocks=1039 directory_kib=288 cache_hits=23352 cache_misses=72650 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768
+exit=0
+cgroup after=write-distinct peak_mib=64 anon_mib=0 file_mib=45  io=[254:0 rbytes=477532160 wbytes=509001728 rios=37991 wios=122643 dbytes=0 dios=0 ]
+phase=scan engine=economy keys=1000000 scanned=981060 seconds=353.48 keys_per_s=2775 disk_read_mib=3779.5 rss_mib=13.1 peak_mib=13.1 blocks=1039 directory_kib=288 cache_hits=959 cache_misses=2078 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768
+exit=0
+cgroup after=scan peak_mib=64 anon_mib=0 file_mib=53  io=[254:0 rbytes=4551155712 wbytes=509009920 rios=984510 wios=122646 dbytes=0 dios=0 ]
+phase=verify engine=economy keys=1000000 open_s=1.016 rss_after_open_mib=16.1 verify_s=53.2 present=981060 deleted=18940 rss_mib=16.2 peak_mib=16.2 result=exact
+exit=0
+cgroup after=verify peak_mib=64 anon_mib=0 file_mib=50  io=[254:0 rbytes=4885630976 wbytes=509018112 rios=1011811 wios=122649 dbytes=0 dios=0 ]
+phase=read engine=economy keys=1000000 open_s=0.926 open_disk_read_mib=95.1 rss_before_open_mib=2.8 rss_after_open_mib=13.0 rss_after_reads_mib=13.4 peak_mib=13.4 after_cold_open[p10_us=40.69 p25_us=261.99 p50_us=314.82 p75_us=360.92 p90_us=416.36 p99_us=903.91 max_us=16435.1 mean_us=310.97 disk_read_kib_per_get=3.5 blocks=1039 directory_kib=288 cache_hits=4442 cache_misses=14661 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768] evicted[p10_us=52.01 p25_us=253.74 p50_us=308.56 p75_us=377.89 p90_us=665.33 p99_us=1563.79 max_us=19173.0 mean_us=377.59 disk_read_kib_per_get=6.7 blocks=1039 directory_kib=288 cache_hits=8854 cache_misses=28313 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768] warm[p10_us=49.61 p25_us=262.54 p50_us=319.35 p75_us=375.61 p90_us=488.08 p99_us=2461.37 max_us=55800.9 mean_us=372.61 disk_read_kib_per_get=4.1 blocks=1039 directory_kib=288 cache_hits=13295 cache_misses=41936 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768]
+exit=0
+cgroup after=read peak_mib=64 anon_mib=0 file_mib=53  io=[254:0 rbytes=5278883840 wbytes=509026304 rios=1067510 wios=122652 dbytes=0 dios=0 ]
+phase=scan engine=economy keys=1000000 scanned=981060 seconds=326.18 keys_per_s=3008 disk_read_mib=3869.2 rss_mib=13.1 peak_mib=13.1 blocks=1039 directory_kib=288 cache_hits=959 cache_misses=2078 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768
+exit=0
+cgroup after=scan peak_mib=64 anon_mib=0 file_mib=53  io=[254:0 rbytes=9447038976 wbytes=509034496 rios=2037564 wios=122655 dbytes=0 dios=0 ]
+175	/root/emda-economy-lab/cf-8388608-1000000
+done 2026-12-04T02:37:24+01:00
+start 2026-12-04T02:37:24+01:00 cache=1048576 bench=0bfb05cb3dd58084
+phase=prepare engine=economy keys=1000000 seconds=9.32 rss_mib=180.5 peak_mib=181.9
+phase=read engine=economy keys=1000000 open_s=0.323 open_disk_read_mib=0.0 rss_before_open_mib=2.8 rss_after_open_mib=12.0 rss_after_reads_mib=11.2 peak_mib=12.0 after_cold_open[p10_us=30.92 p25_us=31.89 p50_us=33.47 p75_us=36.21 p90_us=38.82 p99_us=65.58 max_us=12243.7 mean_us=37.34 disk_read_kib_per_get=0.0 blocks=1039 directory_kib=288 cache_hits=665 cache_misses=20374 cached_mib=1.0 requested_block_bytes=32768 effective_block_bytes=32768] evicted[p10_us=46.12 p25_us=162.90 p50_us=200.30 p75_us=240.73 p90_us=298.37 p99_us=478.04 max_us=4535.6 mean_us=196.55 disk_read_kib_per_get=5.4 blocks=1039 directory_kib=288 cache_hits=1328 cache_misses=39711 cached_mib=1.0 requested_block_bytes=32768 effective_block_bytes=32768] warm[p10_us=42.12 p25_us=71.21 p50_us=172.21 p75_us=199.01 p90_us=232.85 p99_us=341.03 max_us=2789.5 mean_us=156.56 disk_read_kib_per_get=3.5 blocks=1039 directory_kib=288 cache_hits=1991 cache_misses=59048 cached_mib=1.0 requested_block_bytes=32768 effective_block_bytes=32768]
+exit=0
+cgroup after=read peak_mib=64 anon_mib=0 file_mib=55  io=[254:0 rbytes=183214080 wbytes=0 rios=32799 wios=1 dbytes=0 dios=0 ]
+phase=write-same engine=economy keys=1000000 ops=20000 seconds=16.08 ops_per_s=1244 p10_us=666.28 p25_us=709.60 p50_us=772.40 p75_us=856.71 p90_us=958.55 p99_us=1328.92 max_us=8704.1 mean_us=803.36 rollovers=0 app_mib=1.53 disk_write_mib=80.0 write_amp=52.4 disk_read_mib=0.0 rss_mib=11.7 peak_mib=12.4 blocks=1039 directory_kib=288 cache_hits=12 cache_misses=2027 cached_mib=1.0 requested_block_bytes=32768 effective_block_bytes=32768
+exit=0
+cgroup after=write-same peak_mib=64 anon_mib=0 file_mib=54  io=[254:0 rbytes=277352448 wbytes=83791872 rios=34805 wios=20461 dbytes=0 dios=0 ]
+phase=write-distinct engine=economy keys=1000000 ops=100000 seconds=99.72 ops_per_s=1003 p10_us=787.80 p25_us=856.53 p50_us=952.10 p75_us=1070.93 p90_us=1220.58 p99_us=1790.75 max_us=241460.0 mean_us=996.44 rollovers=6 app_mib=6.41 disk_write_mib=405.4 write_amp=63.2 disk_read_mib=97.2 rss_mib=13.9 peak_mib=14.4 blocks=1039 directory_kib=288 cache_hits=2957 cache_misses=93045 cached_mib=1.0 requested_block_bytes=32768 effective_block_bytes=32768
+exit=0
+cgroup after=write-distinct peak_mib=64 anon_mib=0 file_mib=49  io=[254:0 rbytes=478060544 wbytes=509046784 rios=37472 wios=122658 dbytes=0 dios=0 ]
+phase=scan engine=economy keys=1000000 scanned=981060 seconds=330.98 keys_per_s=2964 disk_read_mib=4028.7 rss_mib=6.1 peak_mib=12.9 blocks=1039 directory_kib=288 cache_hits=959 cache_misses=2078 cached_mib=1.0 requested_block_bytes=32768 effective_block_bytes=32768
+exit=0
+cgroup after=scan peak_mib=64 anon_mib=0 file_mib=60  io=[254:0 rbytes=4813549568 wbytes=509054976 rios=975591 wios=122661 dbytes=0 dios=0 ]
+phase=verify engine=economy keys=1000000 open_s=0.938 rss_after_open_mib=16.1 verify_s=43.7 present=981060 deleted=18940 rss_mib=9.2 peak_mib=16.0 result=exact
+exit=0
+cgroup after=verify peak_mib=64 anon_mib=0 file_mib=57  io=[254:0 rbytes=5030543360 wbytes=509063168 rios=981076 wios=122664 dbytes=0 dios=0 ]
+phase=read engine=economy keys=1000000 open_s=0.929 open_disk_read_mib=91.9 rss_before_open_mib=2.8 rss_after_open_mib=12.9 rss_after_reads_mib=6.3 peak_mib=12.9 after_cold_open[p10_us=41.24 p25_us=224.37 p50_us=300.19 p75_us=354.58 p90_us=429.21 p99_us=1965.68 max_us=24175.6 mean_us=314.20 disk_read_kib_per_get=3.5 blocks=1039 directory_kib=288 cache_hits=595 cache_misses=18508 cached_mib=1.0 requested_block_bytes=32768 effective_block_bytes=32768] evicted[p10_us=48.51 p25_us=247.76 p50_us=303.10 p75_us=356.06 p90_us=547.22 p99_us=1253.57 max_us=22476.6 mean_us=332.72 disk_read_kib_per_get=5.8 blocks=1039 directory_kib=288 cache_hits=1188 cache_misses=35979 cached_mib=1.0 requested_block_bytes=32768 effective_block_bytes=32768] warm[p10_us=43.97 p25_us=202.63 p50_us=286.94 p75_us=331.88 p90_us=394.02 p99_us=871.96 max_us=21601.1 mean_us=279.15 disk_read_kib_per_get=3.8 blocks=1039 directory_kib=288 cache_hits=1782 cache_misses=53449 cached_mib=1.0 requested_block_bytes=32768 effective_block_bytes=32768]
+exit=0
+cgroup after=read peak_mib=64 anon_mib=0 file_mib=60  io=[254:0 rbytes=5394198528 wbytes=509071360 rios=1032617 wios=122667 dbytes=0 dios=0 ]
+phase=scan engine=economy keys=1000000 scanned=981060 seconds=316.64 keys_per_s=3098 disk_read_mib=3876.6 rss_mib=6.0 peak_mib=12.9 blocks=1039 directory_kib=288 cache_hits=959 cache_misses=2078 cached_mib=1.0 requested_block_bytes=32768 effective_block_bytes=32768
+exit=0
+cgroup after=scan peak_mib=64 anon_mib=0 file_mib=60  io=[254:0 rbytes=9568419840 wbytes=509079552 rios=1997782 wios=122670 dbytes=0 dios=0 ]
+175	/root/emda-economy-lab/cf-1048576-1000000
+done 2026-12-04T02:51:32+01:00
+start 2026-12-04T02:51:32+01:00 cache=1048576 bench=0bfb05cb3dd58084
+STOPPED after two runs (deadline)
