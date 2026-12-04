@@ -4,6 +4,62 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-04
+
+### Added
+
+- An experimental economy profile for checkpoint stores, for servers with
+  64 MiB per worker. Recent changes go to on-disk delta runs. A background
+  worker merges and folds them into the base, and one byte quota covers all
+  of the store's files. Durable independent writes share group commits.
+  Operators can reclaim the log into a compacted generation, with a reserve
+  kept in the quota for that.
+- Economy KV data in the TLS server, for Harbor free-tier projects. It comes
+  with a 64 MiB systemd worker unit, an admin reclaim request, and index
+  cache and worker I/O diagnostics in usage reports. [Harbor acceptance](https://github.com/Eta06/EMDA-DB/blob/v0.5.0/benchmarks/results/2026-12-03-economy-kv-harbor-atlas-64m/harbor-acceptance.log)
+- Economy stores read base checkpoints in the `EMDAIDX2` format as well as
+  `EMDAIDX1`. Stores written by earlier main builds with inline values on
+  keep opening.
+
+### Changed
+
+- Skip delta run block reads for absent keys with in-memory key filters.
+  Full record verification with random keys dropped from 77-82 s to 44 s at
+  1M keys in 64 MiB. [Measurement](https://github.com/Eta06/EMDA-DB/blob/v0.5.0/benchmarks/results/2026-12-03-economy-vs-sqlite-atlas-64m/bloom-run.md)
+
+### Fixed
+
+- Admit a delta run before hashing the log prefix, so that a refused
+  publication does not hash the whole prefix again.
+- Keep the verified-block cache limit across a delta reclaim.
+- Stop and join the economy maintenance worker at server shutdown.
+- Refresh the usage directory identity after an economy reclaim.
+
+### Limitations
+
+- The economy profile is experimental and trails SQLite in 64 MiB (Atlas, 1M
+  keys, SQLite WAL with `synchronous=FULL`):
+  - EMDA leads full record verification with random keys: 44 s against
+    171-180 s.
+  - SQLite leads point reads after writes: ~300 us against 17-24 us p50.
+  - SQLite leads single-writer durable writes: about 1,000-1,240/s against
+    2,000-2,480/s.
+  - SQLite leads RSS: 12-18 MiB against 6.4-9.8 MiB.
+  - Ordered full scans run at about 3,000 keys/s.
+  [Comparison](https://github.com/Eta06/EMDA-DB/blob/v0.5.0/benchmarks/results/2026-12-03-economy-vs-sqlite-atlas-64m/bloom-run.md) · [Read diagnosis](https://github.com/Eta06/EMDA-DB/blob/v0.5.0/benchmarks/results/2026-12-03-economy-vs-sqlite-atlas-64m/read-diagnosis.md)
+- These experimental diagnostics are not supported features and are not
+  measured gains:
+  - the inline value writer (`economy_inline_values`, off by default);
+  - the Linux open-time verification probes `EMDA_PROBE_VERIFY_NOREUSE` and
+    `EMDA_PROBE_VERIFY_DIRECT`.
+  With 64-byte values in 32 KiB blocks, inline values were a net loss in
+  64 MiB. NOREUSE had no measurable effect. O_DIRECT reopened about 20%
+  faster with the same reads. [Inline](https://github.com/Eta06/EMDA-DB/blob/v0.5.0/benchmarks/results/2026-12-03-economy-vs-sqlite-atlas-64m/inline-ab.md) · [NOREUSE](https://github.com/Eta06/EMDA-DB/blob/v0.5.0/benchmarks/results/2026-12-03-economy-vs-sqlite-atlas-64m/noreuse-ab.md) · [O_DIRECT](https://github.com/Eta06/EMDA-DB/blob/v0.5.0/benchmarks/results/2026-12-03-economy-vs-sqlite-atlas-64m/direct-ab.md)
+- The experimental Linux `Store::open_preallocated` mode still cannot
+  recover every interrupted boundary. A commit boundary that reached disk
+  before its log can make the open refuse the store, even when the
+  previously acknowledged prefix is intact.
+
 ## [0.4.1] - 2026-11-30
 
 ### Added
