@@ -1,0 +1,28 @@
+== economy block=32768
+phase=write-distinct engine=economy keys=1000000 ops=100000 seconds=102.04 ops_per_s=980 p50_us=974.
+open_s=1.708 open_disk_read_mib=103.7 after_cold_open[p50_us=625.83 evicted[p50_us=649.00 warm[p50_us=569.04 
+commit.state lookup                calls=      2 slow>=30us=      2 MiB=     0.0 total_ms=       1
+delta-run lookup                   calls=   8170 slow>=30us=   4648 MiB=    32.1 total_ms=     841
+libc.so.6 lookup                   calls=      2 slow>=30us=      1 MiB=     0.0 total_ms=       0
+managed.checkpoint lookup          calls=  46108 slow>=30us=  22614 MiB=  1342.3 total_ms=    2981
+records.log lookup                 calls=  58871 slow>=30us=  53913 MiB=     3.7 total_ms=   25697
+records.log verify                 calls=   1674 slow>=30us=   1625 MiB=   104.6 total_ms=     317
+run-000001 lookup                  calls=    768 slow>=30us=    274 MiB=     5.9 total_ms=      24
+run-000002 lookup                  calls=    768 slow>=30us=    298 MiB=     5.9 total_ms=      24
+== economy block=4096
+phase=write-distinct engine=economy keys=1000000 ops=100000 seconds=97.75 ops_per_s=1023 p50_us=912.
+open_s=2.556 open_disk_read_mib=137.6 after_cold_open[p50_us=557.05 evicted[p50_us=585.80 warm[p50_us=575.25 
+commit.state lookup                calls=      2 slow>=30us=      2 MiB=     0.0 total_ms=       3
+delta-run lookup                   calls=   8170 slow>=30us=   4475 MiB=    32.1 total_ms=     830
+libc.so.6 lookup                   calls=      2 slow>=30us=      2 MiB=     0.0 total_ms=       0
+managed.checkpoint lookup          calls=  53587 slow>=30us=  33251 MiB=   224.8 total_ms=   10573
+records.log lookup                 calls=  58871 slow>=30us=  52533 MiB=     3.7 total_ms=   21764
+records.log verify                 calls=   1674 slow>=30us=   1661 MiB=   104.6 total_ms=     487
+run-000001 lookup                  calls=    768 slow>=30us=    400 MiB=     5.9 total_ms=      25
+run-000002 lookup                  calls=    768 slow>=30us=    234 MiB=     5.9 total_ms=      22
+== sqlite block=0
+phase=write-distinct engine=sqlite keys=1000000 ops=100000 seconds=46.26 ops_per_s=2162 p50_us=359.0
+open_s=0.004 open_disk_read_mib=0.0 after_cold_open[p50_us=475.82 evicted[p50_us=670.12 warm[p50_us=500.08 
+kv.sqlite lookup                   calls=  97359 slow>=30us=  63475 MiB=   380.3 total_ms=   23825
+libc.so.6 lookup                   calls=      2 slow>=30us=      1 MiB=     0.0 total_ms=       0
+ALLDONE

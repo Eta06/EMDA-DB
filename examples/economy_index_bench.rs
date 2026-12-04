@@ -120,9 +120,14 @@ fn io() -> (u64, u64) {
 fn summary(mut d: Vec<f64>) -> String {
     d.sort_by(f64::total_cmp);
     let at = |q: f64| d[((d.len() - 1) as f64 * q).round() as usize];
+    let mean = d.iter().sum::<f64>() / d.len() as f64;
     format!(
-        "p50_us={:.2} p99_us={:.2} max_us={:.1}",
+        "p10_us={:.2} p25_us={:.2} p50_us={:.2} p75_us={:.2} p90_us={:.2} p99_us={:.2} max_us={:.1} mean_us={mean:.2}",
+        at(0.1),
+        at(0.25),
         at(0.5),
+        at(0.75),
+        at(0.9),
         at(0.99),
         d[d.len() - 1]
     )
@@ -151,6 +156,14 @@ fn open_economy(dir: &Path, inline: bool) -> R<Engine> {
     store.set_delta_reclaim_reserve(true)?;
     store.set_delta_reclaim_reserve_options(true, true)?;
     store.set_delta_inline_values(inline)?;
+    // Diagnostic: the verified-block cache limit (default 8 MiB), to see
+    // how much of the cgroup's memory it should leave to the page cache.
+    if let Some(limit) = std::env::var("EMDA_BENCH_BLOCK_CACHE_BYTES")
+        .ok()
+        .and_then(|value| value.parse().ok())
+    {
+        store.set_checkpoint_block_cache_limit(limit)?;
+    }
     let worker = CheckpointStore::start_delta_maintenance_worker(&store)?;
     Ok(Engine::Economy(store, worker))
 }
