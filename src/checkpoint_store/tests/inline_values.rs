@@ -270,3 +270,36 @@ fn inline_values_need_the_reclaim_reserve() {
         io::ErrorKind::Unsupported
     );
 }
+
+// The block cache limit set on a delta-mode store survives a fold (a new
+// base) and a reclaim (a new store); a reopen starts at the default and the
+// server sets it again.
+#[test]
+fn the_block_cache_limit_survives_folds_and_reclaims() {
+    let (_dir, path) = delta_fixture();
+    let limit = 1 << 20;
+    let store = open(&path, false);
+    store.set_checkpoint_block_cache_limit(limit).unwrap();
+    write(&store, 0..120);
+    store.publish_delta().unwrap();
+    store.fold_deltas_into_base().unwrap();
+    assert_eq!(store.delta_runs().unwrap(), 0);
+    let status = |store: &CheckpointStore| {
+        store
+            .checkpoint_memory_status()
+            .unwrap()
+            .block_cache
+            .limit_bytes
+    };
+    assert_eq!(status(&store), limit, "after a fold");
+    check(&store, 0..120);
+    let (store, _) = store
+        .reclaim_delta(&path.with_file_name("store.reclaim"), 0)
+        .map_err(|(_, e)| e)
+        .unwrap();
+    assert_eq!(status(&store), limit, "after a reclaim");
+    check(&store, 0..120);
+    drop(store);
+    let reopened = open(&path, false);
+    assert_ne!(status(&reopened), limit, "a reopen starts at the default");
+}

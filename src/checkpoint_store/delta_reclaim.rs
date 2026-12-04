@@ -427,6 +427,10 @@ impl CheckpointStore {
         grant: u64,
         mut hook: impl FnMut(ReclaimPoint) -> io::Result<()>,
     ) -> ReclaimResult {
+        // The new store keeps this store's verified-block cache limit.
+        let block_cache_limit = self
+            .block_cache_limit
+            .load(std::sync::atomic::Ordering::Acquire);
         // The sibling by its resolved parent, as the store path is resolved.
         let resolved = previous
             .parent()
@@ -494,6 +498,7 @@ impl CheckpointStore {
             }
             // Verify the new generation before the old one is removed.
             let store = CheckpointStore::open_managed_with_deltas(&source)?;
+            store.set_checkpoint_block_cache_limit(block_cache_limit)?;
             hook(ReclaimPoint::Verified)?;
             let _ = fs::remove_file(previous.join("records.log"));
             hook(ReclaimPoint::RemovalStarted)?;
