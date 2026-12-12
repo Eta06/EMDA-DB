@@ -4,10 +4,7 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 ## [Unreleased]
 
-- Harbor blocks maintenance on stale snapshots and checks wake and reclaim
-  replies before recording completion. Lens keeps actions tied to the
-  original lookup, flags SQL results from previous inputs and distinguishes
-  unconfirmed collection creation from a refusal.
+### Added
 
 - Ordinary projects can configure `max_live_key_bytes_per_store` for the
   data and SQL stores. Both default to 8 MiB. Recovery also enforces this
@@ -15,42 +12,47 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
   `max_live_key_bytes_per_shard` with the same default and range.
   Rust callers constructing `ReshardOptions` literals must add
   `max_live_key_bytes_per_shard: 8 << 20` to retain prior behavior.
-
-- Graceful shutdown joins the idle monitor before closing economy stores.
-  This fixes a race where the server could exit while an idle close was
-  still waiting for a maintenance worker.
-
 - Economy projects can lower the verified checkpoint block cache with
   `economy_block_cache_bytes`. Zero disables it. The default remains 8 MiB.
-
-- Economy point reads verify the entire delta block without allocating a
-  key per entry. Full checkpoint maintenance uses a reusable buffer and
-  leaves the point cache available for queries. Inline checkpoints validate
-  value lengths before allocation and account for payloads in block planning.
-
-- Harbor ingress holds each project's in-flight slot until the TLS reply
-  finishes or fails, including replies to failed forwards. Idle sessions
-  release their project slot before waiting for another frame.
-
-- Lens requires conditional KV edits. Python and Node clients can create
-  keys if absent and replace or delete values if their bytes still match.
-  Conditional edits require both read and write permission. A scoped
-  `write_only` grant still allows ordinary puts and deletes.
-  Upgrade workers and Harbor ingress first. Confirmations never retry writes automatically.
-- Python validates KV replies with bounded hex conversion. Python and
-  Node close the session on malformed KV values. Rust, Python and Node
-  sessions retire on `invalid_request` and `unsupported_version` to avoid
-  sending later writes on a connection the peer may have closed.
-- Exact checkpoint block boundaries skip redundant directory probes.
-  Ordered checkpoint, recovered view, store and snapshot scans reuse verified
-  inline base values when available. As with point reads, a later change to
-  the log copy requires a separate audit or reopen to detect. Inline writes
-  remain off by default.
 - Single-log encrypted restore accepts `--new-witness v2` to start a
   fresh plaintext log identity on a protected destination volume.
   This enables recovery of a Linux V3 economy backup on macOS.
 - Linux economy reclaim can prefetch scattered small values in a bounded
   queue. The copy still verifies values in key order.
+
+### Changed
+
+- Economy point reads verify the entire delta block without allocating a
+  key per entry. Full checkpoint maintenance uses a reusable buffer and
+  leaves the point cache available for queries. Inline checkpoints validate
+  value lengths before allocation and account for payloads in block planning.
+- Lens requires conditional KV edits. Python and Node clients can create
+  keys if absent and replace or delete values if their bytes still match.
+  Conditional edits require both read and write permission. A scoped
+  `write_only` grant still allows ordinary puts and deletes.
+  Upgrade workers and Harbor ingress first. Confirmations never retry writes automatically.
+- Exact checkpoint block boundaries skip redundant directory probes.
+  Ordered checkpoint, recovered view, store and snapshot scans reuse verified
+  inline base values when available. As with point reads, a later change to
+  the log copy requires a separate audit or reopen to detect. Inline writes
+  remain off by default.
+
+### Fixed
+
+- Harbor blocks maintenance on stale snapshots and checks wake and reclaim
+  replies before recording completion. Lens keeps actions tied to the
+  original lookup, flags SQL results from previous inputs and distinguishes
+  unconfirmed collection creation from a refusal.
+- Graceful shutdown joins the idle monitor before closing economy stores.
+  This fixes a race where the server could exit while an idle close was
+  still waiting for a maintenance worker.
+- Harbor ingress holds each project's in-flight slot until the TLS reply
+  finishes or fails, including replies to failed forwards. Idle sessions
+  release their project slot before waiting for another frame.
+- Python validates KV replies with bounded hex conversion. Python and
+  Node close the session on malformed KV values. Rust, Python and Node
+  sessions retire on `invalid_request` and `unsupported_version` to avoid
+  sending later writes on a connection the peer may have closed.
 
 ## [0.7.0] - 2026-12-12
 

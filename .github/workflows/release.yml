@@ -31,6 +31,8 @@ jobs:
         run: rustup toolchain install ${{ matrix.toolchain }} --profile minimal --component rustfmt --component clippy
       - name: Validate release notes
         run: python3 scripts/release_notes.py --tag "$GITHUB_REF_NAME" --output "$RUNNER_TEMP/release-notes.md"
+      - name: Check release metadata against Cargo.toml
+        run: python3 scripts/check_versions.py
       - name: Test release validation
         run: python3 -m unittest discover -s scripts/tests -v
       - name: Check formatting
