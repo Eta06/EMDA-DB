@@ -1,3 +1,4 @@
+import { Coast, EmptyArt } from "./art.jsx";
 import { Alert, Button, CloseButton, Dropdown, Kbd, Label, SearchField, Tabs } from "@heroui/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
@@ -95,9 +96,10 @@ function Feedback({ feedback, onDismiss }) {
   );
 }
 
-function Empty({ title, children, action }) {
+function Empty({ search, title, children, action }) {
   return (
     <div className="empty">
+      <EmptyArt search={search} />
       <h2>{title}</h2>
       <p>{children}</p>
       {action}
@@ -216,6 +218,7 @@ function App() {
   } else if (visible.length === 0) {
     content = (
       <Empty
+        search
         title="No matching projects"
         action={<Button variant="outline" onPress={resetFilters}>Reset filters</Button>}
       >
@@ -257,6 +260,7 @@ function App() {
 
       <main id="main-content">
         <div className="page-title">
+          <Coast />
           <h1>Projects</h1>
           <p id="summary">{summarize(active, mode)}</p>
         </div>

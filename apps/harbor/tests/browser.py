@@ -45,9 +45,15 @@ def exercise(browser, width, scheme, screenshots):
 
     rows = page.locator("[data-project-id]")
     assert rows.count() == 5 and rows.first.get_attribute("data-project-id") == "free-catalog-kv"
+    assert rows.locator(".project-art").count() == 5
+    assert page.locator(".coast").is_visible()
+    if width <= 400:
+        assert page.locator(".coast").evaluate("el => !el.getAnimations({subtree:true}).length")
     page.keyboard.press("/")
     search = page.locator("#project-search")
     assert search.evaluate("e => e === document.activeElement")
+    search.fill("no-such-project")
+    page.locator(".empty-art").wait_for()
     search.fill("sandbox")
     assert rows.count() == 1 and "staging-sandbox" in rows.inner_text()
     page.keyboard.press("Escape")
@@ -120,6 +126,10 @@ def exercise(browser, width, scheme, screenshots):
     page.locator("#clear-imported-btn").click()
     page.locator("#empty-import-btn").wait_for()
     assert rows.count() == 0
+    page.locator(".empty-art").wait_for()
+    if screenshots:
+        page.wait_for_timeout(500)
+        page.screenshot(path=screenshots / f"empty-{scheme}-{width}.png", full_page=True)
     picker.set_input_files(APP / "examples/multi-project-snapshot.json")
     page.locator('[data-project-id="alpha"]').wait_for()
     page.reload()

@@ -13,6 +13,10 @@ export function HarborMark() {
 }
 
 const ICONS = {
+  Overview: "M2 2h5v5H2zM10 2h4v5h-4zM2 10h5v4H2zM10 10h4v4h-4z",
+  Storage: "M2.5 4a5.5 2 0 1 0 11 0 5.5 2 0 1 0-11 0v8c0 3 11 3 11 0V4M2.5 8c0 3 11 3 11 0",
+  Compute: "M3 3h10v10H3zM6 6h4v4H6zM6 1v2m4-2v2M6 13v2m4-2v2M1 6h2m-2 4h2m10-4h2m-2 4h2",
+  JSON: "M6 2H5Q4 2 4 4v2Q4 8 2 8q2 0 2 2v2q0 2 2 2m4-12h1q1 0 1 2v2q0 2 2 2-2 0-2 2v2q0 2-2 2",
   import: "M8 2.5v7.25M4.9 6.9 8 10l3.1-3.1M2.75 12.75h10.5",
   chevronDown: "m4.5 6.25 3.5 3.5 3.5-3.5",
   up: "m4 9.75 4-4 4 4",

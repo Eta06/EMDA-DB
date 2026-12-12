@@ -441,7 +441,7 @@ main {
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 96px 20px;
+  padding: clamp(32px, 6vh, 72px) 20px;
   border-top: 1px solid var(--border);
   text-align: center;
 }
@@ -813,4 +813,60 @@ main {
     animation: none !important;
     transition: none !important;
   }
+}
+
+/* The skyline sits in unused heading space, outside the tab and search hit areas. */
+.coast, .empty-art {
+  color: var(--mark);
+  pointer-events: none;
+}
+.page-title { position: relative; }
+.coast {
+  --cliff: #354582;
+  --foam: #f5f8ff;
+  --sun: #ffcf83;
+  width: min(31%, 360px);
+  position: absolute;
+  right: 0;
+  bottom: -15px;
+}
+.moon-cut { display: none; }
+[data-theme="dark"] .moon-cut { display: block; }
+[data-theme="dark"] .coast {
+  --cliff: #677ad6;
+  --sun: #ffe1a1;
+  --foam: #c7d4ff;
+}
+.empty-art { width: 168px; margin-bottom: 18px; }
+
+.project-identity { display: flex; gap: 12px; align-items: center; }
+.project-art { width: 32px; flex: none; color: var(--mark); transition: transform .24s var(--ease); }
+.project-art[data-kind="volume"] { color: #088376; }
+.project-art[data-kind="log"] { color: #8051cc; }
+[data-theme="dark"] .project-art[data-kind="volume"] { color: #5ed9bf; }
+[data-theme="dark"] .project-art[data-kind="log"] { color: #b499ff; }
+.detail-title .project-art { width: 36px; }
+.detail-tabs .tabs__tab { gap: 7px; }
+@media (min-width: 700px) {
+  .page-title p { max-width: 67%; }
+}
+@media (max-width: 699px) {
+  .coast { width: 42%; top: -12px; bottom: auto; max-width: 160px; }
+  .page-title p { margin-top: 12px; }
+  .project-identity { gap: 8px; }
+  .project-art { width: 24px; }
+}
+@media (max-width: 479px) {
+  .detail-tabs .tabs__tab svg { display: none; }
+  .cell-usage-label { white-space: normal; }
+}
+@media (max-width: 359px) {
+  .cell-project .project-name { white-space: normal; overflow-wrap: anywhere; }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .skiff { animation: drift 5s ease-in-out infinite alternate; }
+  .beam { animation: beacon 4s ease-in-out infinite alternate; }
+  .projects .table__row:hover .project-art { transform: translateY(-2px); }
+  @keyframes drift { to { transform: translate(3px, -2px); } }
+  @keyframes beacon { from { opacity: .16; } to { opacity: .9; } }
 }

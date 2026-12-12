@@ -1,3 +1,4 @@
+import { ProjectArt } from "./art.jsx";
 import { Button, CloseButton, Drawer, Tabs } from "@heroui/react";
 import { useRef } from "react";
 import {
@@ -290,7 +291,10 @@ export function ProjectDetail({ records, project, page, onClose, onPage, onSelec
                   )}
                 </div>
                 <div className="detail-title" key={record.project} data-direction={direction}>
-                  <Drawer.Heading>{record.project}</Drawer.Heading>
+                  <div className="project-identity">
+                    <ProjectArt analysis={record.analysis} />
+                    <Drawer.Heading>{record.project}</Drawer.Heading>
+                  </div>
                   <p className="detail-meta">
                     <Status status={record.analysis.status} label={record.analysis.statusLabel} />
                     <span>{record.analysis.profile}</span>
@@ -303,6 +307,7 @@ export function ProjectDetail({ records, project, page, onClose, onPage, onSelec
                   <Tabs.List aria-label="Project details">
                     {Object.keys(PAGES).map((name) => (
                       <Tabs.Tab key={name} id={name}>
+                        <Icon name={name} />
                         {name}
                         <Tabs.Indicator />
                       </Tabs.Tab>

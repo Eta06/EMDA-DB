@@ -1,3 +1,4 @@
+import { ProjectArt } from "./art.jsx";
 import { Table } from "@heroui/react";
 import { formatBytes, formatPercent, headroom } from "./model.js";
 import { Status, UsageMeter, useMedia } from "./parts.jsx";
@@ -24,14 +25,17 @@ function CellContent({ column, layout, record }) {
   switch (column) {
     case "project":
       return (
-        <div className="cell-project">
-          <span className="project-name" title={project}>{project}</span>
-          {layout === "medium" && <span className="cell-note">{analysis.profile}</span>}
-          {layout === "narrow" && (
-            <span className="cell-note">
-              <Status status={analysis.status} label={analysis.statusLabel} />
-            </span>
-          )}
+        <div className="project-identity">
+          <ProjectArt analysis={analysis} />
+          <div className="cell-project">
+            <span className="project-name" title={project}>{project}</span>
+            {layout === "medium" && <span className="cell-note">{analysis.profile}</span>}
+            {layout === "narrow" && (
+              <span className="cell-note">
+                <Status status={analysis.status} label={analysis.statusLabel} />
+              </span>
+            )}
+          </div>
         </div>
       );
     case "status":
