@@ -5,6 +5,17 @@ harness check. This is an acceptance of the source snapshots below under this
 workload. **It does not cover the current HEAD and it is not a production
 acceptance.**
 
+## Sharing an admitted wake
+
+At `73846813` the [same drill](shared-wake/report.json) started from a
+clean [source snapshot](shared-wake/source.sha256) that remained unchanged.
+All nine simultaneous reads (three each of SQL, KV and documents) succeeded
+after idle shutdown, graceful restart and SIGKILL restart. Burst durations
+were 27, 33 and 31 ms respectively. All 77,468 writes in the write phase
+were acknowledged with zero refusals or unknowns. Peak server memory was
+50.16 MiB. No mismatches or OOM events occurred. Reclaim remains blocking.
+The 100 ms wake-sharing cap can still expire with a larger dataset.
+
 ## Bounded transaction admission follow-up
 
 The [queued run](queued/report.json) used a clean source snapshot of

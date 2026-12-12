@@ -7,14 +7,16 @@
 
 [![CI](https://github.com/Eta06/EMDA-DB/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Eta06/EMDA-DB/actions/workflows/ci.yml)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
-[![Version 0.5.0, experimental](https://img.shields.io/badge/version-0.5.0%20experimental-orange.svg)](https://github.com/Eta06/EMDA-DB/releases/tag/v0.5.0)
+[![Version 0.6.1, experimental](https://img.shields.io/badge/version-0.6.1%20experimental-orange.svg)](https://github.com/Eta06/EMDA-DB/releases/tag/v0.6.1)
 [![MSRV 1.85](https://img.shields.io/badge/rust-1.85%2B-informational.svg)](Cargo.toml)
 
 EMDA-DB is a Rust database for **macOS and Linux**, available as an embedded
 library or a standalone network service. Its transactional engine supports
 ordered byte keys, indexed JSON documents, and a documented SQL subset.
 
-**Experimental 0.6.1 source.** Build on macOS or Linux. See the
+**Experimental development branch for 0.7.0.** The latest release is
+[0.6.1](https://github.com/Eta06/EMDA-DB/releases/tag/v0.6.1). Economy SQL,
+Lens editing and live Harbor controls require the **development build.** Build on macOS or Linux. See the
 [Linux x86_64 package guide](docs/LINUX_RELEASE.md) for the binary archive
 and checksums, and the [upgrade drill](docs/UPGRADE_DRILL.md) for migration
 from 0.5.0 and recovery of an economy project.
@@ -30,7 +32,8 @@ Economy projects reject native at-rest encryption. See the
 for a mixed document and KV workload, including concurrent wake behavior.
 
 **[Lens for macOS](apps/lens/README.md)** saves connection profiles and
-browses KV entries over TLS. Text edits and deletes require confirmation.
+browses KV entries, edits JSON documents and runs parameterized SQL over
+TLS. Writes require confirmation.
 Concurrent writes can overwrite each other. Read a key again after an
 uncertain result. After checking the Swift and Python
 requirements, use `./apps/lens/run.sh` or build a local, relocatable

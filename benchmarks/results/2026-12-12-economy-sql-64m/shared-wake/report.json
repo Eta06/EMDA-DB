@@ -1,0 +1,1665 @@
+{
+ "git_commit": "73846813e3d1d286a02a12b981463632abd1b3b9",
+ "modified_in_source": [],
+ "modified_file_sha256": {},
+ "harness_sha256": "89814a7cf2ae8049eb6bd25a88d15709059f6fb8d9ba353dbf4c438008834024",
+ "harness_base_sha256": "758cb237b8e198e78fde0eb8d4752ecd507cf5c13cbc1217b384fcffd397bd83",
+ "source_tree_sha256": "d62c03519a8ce9640bbdcf9c3f5891835977b9528d6addb51e07669b8f794a39",
+ "label": "economy_sql + economy_documents + KV acceptance, 64 MiB, no swap",
+ "status": "pass",
+ "records": 12000,
+ "rounds": 2,
+ "sql_rows": {
+  "items": 128,
+  "customers": 32,
+  "orders": 256,
+  "big": 600
+ },
+ "client_workers": {
+  "kv_document": 4,
+  "sql_writer": 1,
+  "sql_reader": 1
+ },
+ "kernel": "6.12.118+deb13-amd64",
+ "cpus_host": 8,
+ "limits": {
+  "memory": "64m",
+  "memory_swap": "64m",
+  "cpus": 2,
+  "MALLOC_ARENA_MAX": "2"
+ },
+ "build": {
+  "seconds": 164.2,
+  "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
+  "profile": "release"
+ },
+ "binary_sha256": "bf3366a065108956df5a3e387274316bf6f985b09a169af1e12e4b1e1c110c24",
+ "server_project": {
+  "id": "free",
+  "max_in_flight": 16,
+  "idle_timeout_ms": 2000,
+  "max_live_keys_per_store": 2048,
+  "data_log_bytes": 262144,
+  "sql_log_bytes": 65536,
+  "economy_data_bytes": 67108864,
+  "economy_documents": true,
+  "economy_sql": true
+ },
+ "credential_scopes": {
+  "tenant": {
+   "role": "write",
+   "sql_tables": {
+    "orders": "write"
+   },
+   "sql_row_filters": {
+    "orders": {
+     "column": "tenant",
+     "equals": "red",
+     "allow_writes": true
+    }
+   }
+  },
+  "sql-reader": {
+   "role": "read",
+   "sql_tables": {
+    "customers": "read",
+    "orders": "read"
+   }
+  },
+  "doc-reader": {
+   "role": "read",
+   "document_collections": {
+    "items": "read"
+   }
+  },
+  "kv-writer": {
+   "role": "write",
+   "kv_prefixes": {
+    "r000": "write"
+   }
+  }
+ },
+ "servers": [
+  {
+   "stop": "graceful",
+   "exit_code": 0,
+   "oom_killed_flag": "false",
+   "cgroup": {
+    "oom": 0,
+    "oom_kill": 0,
+    "max_events": 0,
+    "memory_max_mib": 64.0,
+    "swap_max_mib": 0.0,
+    "memory_peak_mib": 50.16,
+    "anon_now_mib": 4.93,
+    "file_now_mib": 9.39,
+    "sampled_peak_anon_mib": 6.06,
+    "sampled_peak_file_mib": 42.15,
+    "sampled_peak_current_mib": 49.68,
+    "sampled_peak_disk_mib": 34.22,
+    "delta_runs_seen": 5,
+    "bases_seen": 1
+   },
+   "economy_stats": [
+    {
+     "group_commit": true,
+     "group_syncs": 0,
+     "grouped_records": 0,
+     "largest_group": 0,
+     "single_commits": 0,
+     "refused": 0,
+     "queue_waits": 0,
+     "queue_rejections": 0,
+     "failed_groups": 0,
+     "capacity_waits": 0,
+     "capacity_rejections": 0,
+     "merges": 0,
+     "folds": 0,
+     "longest_step_ms": 0,
+     "longest_fold_ms": 0,
+     "worker_errors": 0,
+     "reclaim_reserve_bytes": 9892737
+    },
+    {
+     "group_commit": true,
+     "group_syncs": 0,
+     "grouped_records": 0,
+     "largest_group": 0,
+     "single_commits": 0,
+     "refused": 0,
+     "queue_waits": 0,
+     "queue_rejections": 0,
+     "failed_groups": 0,
+     "capacity_waits": 0,
+     "capacity_rejections": 0,
+     "merges": 0,
+     "folds": 0,
+     "longest_step_ms": 0,
+     "longest_fold_ms": 0,
+     "worker_errors": 0,
+     "reclaim_reserve_bytes": 9892737
+    }
+   ],
+   "maintenance": {
+    "Merged": 1,
+    "Folded": 0,
+    "Stale": 0
+   },
+   "maintenance_errors": 0,
+   "other_server_lines": [],
+   "malloc_arena_max_2": true
+  },
+  {
+   "stop": "SIGKILL",
+   "exit_code": 137,
+   "oom_killed_flag": "false",
+   "cgroup": {
+    "oom": 0,
+    "oom_kill": 0,
+    "max_events": 0,
+    "memory_max_mib": 64.0,
+    "swap_max_mib": 0.0,
+    "memory_peak_mib": 7.11,
+    "anon_now_mib": 2.29,
+    "file_now_mib": 0.01,
+    "sampled_peak_anon_mib": 2.32,
+    "sampled_peak_file_mib": 0.01,
+    "sampled_peak_current_mib": 3.15,
+    "sampled_peak_disk_mib": 9.38,
+    "delta_runs_seen": 0,
+    "bases_seen": 0
+   },
+   "economy_stats": [],
+   "maintenance": {
+    "Merged": 0,
+    "Folded": 0,
+    "Stale": 0
+   },
+   "maintenance_errors": 0,
+   "other_server_lines": [],
+   "malloc_arena_max_2": true
+  },
+  {
+   "stop": "graceful",
+   "exit_code": 0,
+   "oom_killed_flag": "false",
+   "cgroup": {
+    "oom": 0,
+    "oom_kill": 0,
+    "max_events": 0,
+    "memory_max_mib": 64.0,
+    "swap_max_mib": 0.0,
+    "memory_peak_mib": 5.17,
+    "anon_now_mib": 2.17,
+    "file_now_mib": 0.01,
+    "sampled_peak_anon_mib": 2.24,
+    "sampled_peak_file_mib": 0.01,
+    "sampled_peak_current_mib": 2.98,
+    "sampled_peak_disk_mib": 9.39,
+    "delta_runs_seen": 0,
+    "bases_seen": 0
+   },
+   "economy_stats": [
+    {
+     "group_commit": true,
+     "group_syncs": 1,
+     "grouped_records": 1,
+     "largest_group": 1,
+     "single_commits": 0,
+     "refused": 0,
+     "queue_waits": 0,
+     "queue_rejections": 0,
+     "failed_groups": 0,
+     "capacity_waits": 0,
+     "capacity_rejections": 0,
+     "merges": 0,
+     "folds": 0,
+     "longest_step_ms": 0,
+     "longest_fold_ms": 0,
+     "worker_errors": 0,
+     "reclaim_reserve_bytes": 9909848
+    }
+   ],
+   "maintenance": {
+    "Merged": 0,
+    "Folded": 0,
+    "Stale": 0
+   },
+   "maintenance_errors": 0,
+   "other_server_lines": [],
+   "malloc_arena_max_2": true
+  }
+ ],
+ "write": {
+  "phases": [
+   {
+    "label": "sql_load",
+    "seconds": 0.07,
+    "ops": 36,
+    "by_operation": {
+     "sql_insert_big": {
+      "n": 19,
+      "p50_ms": 1.62,
+      "p99_ms": 1.9,
+      "max_ms": 1.9
+     },
+     "sql_insert_customers": {
+      "n": 1,
+      "p50_ms": 6.01,
+      "p99_ms": 6.01,
+      "max_ms": 6.01
+     },
+     "sql_insert_items": {
+      "n": 8,
+      "p50_ms": 3.08,
+      "p99_ms": 3.56,
+      "max_ms": 3.56
+     },
+     "sql_insert_orders": {
+      "n": 8,
+      "p50_ms": 1.51,
+      "p99_ms": 1.61,
+      "max_ms": 1.61
+     }
+    },
+    "ops_per_s": 484,
+    "errors": {}
+   },
+   {
+    "label": "load",
+    "seconds": 19.11,
+    "ops": 24000,
+    "by_operation": {
+     "doc_insert": {
+      "n": 12000,
+      "p50_ms": 2.59,
+      "p99_ms": 7.85,
+      "max_ms": 446.37
+     },
+     "kv_put": {
+      "n": 12000,
+      "p50_ms": 3.35,
+      "p99_ms": 7.66,
+      "max_ms": 315.23
+     }
+    },
+    "ops_per_s": 1256,
+    "errors": {}
+   },
+   {
+    "label": "churn1",
+    "seconds": 21.37,
+    "ops": 24880,
+    "by_operation": {
+     "doc_replace": {
+      "n": 12000,
+      "p50_ms": 3.21,
+      "p99_ms": 7.2,
+      "max_ms": 45.23
+     },
+     "kv_put": {
+      "n": 12000,
+      "p50_ms": 3.68,
+      "p99_ms": 7.59,
+      "max_ms": 45.23
+     },
+     "sql_read_group_by": {
+      "n": 124,
+      "p50_ms": 1.6,
+      "p99_ms": 4.53,
+      "max_ms": 7.44
+     },
+     "sql_read_join": {
+      "n": 124,
+      "p50_ms": 1.83,
+      "p99_ms": 6.0,
+      "max_ms": 11.56
+     },
+     "sql_read_join_group_by": {
+      "n": 124,
+      "p50_ms": 1.8,
+      "p99_ms": 6.31,
+      "max_ms": 10.18
+     },
+     "sql_read_wide_order_by": {
+      "n": 124,
+      "p50_ms": 5.8,
+      "p99_ms": 12.04,
+      "max_ms": 12.37
+     },
+     "sql_update_items": {
+      "n": 128,
+      "p50_ms": 4.49,
+      "p99_ms": 7.08,
+      "max_ms": 8.64
+     },
+     "sql_update_orders": {
+      "n": 256,
+      "p50_ms": 3.78,
+      "p99_ms": 7.09,
+      "max_ms": 29.55
+     }
+    },
+    "ops_per_s": 1165,
+    "errors": {}
+   },
+   {
+    "label": "churn2",
+    "seconds": 22.34,
+    "ops": 24898,
+    "by_operation": {
+     "doc_replace": {
+      "n": 12000,
+      "p50_ms": 3.29,
+      "p99_ms": 8.98,
+      "max_ms": 43.64
+     },
+     "kv_put": {
+      "n": 12000,
+      "p50_ms": 3.8,
+      "p99_ms": 8.41,
+      "max_ms": 40.97
+     },
+     "sql_read_group_by": {
+      "n": 129,
+      "p50_ms": 1.81,
+      "p99_ms": 4.99,
+      "max_ms": 6.8
+     },
+     "sql_read_join": {
+      "n": 128,
+      "p50_ms": 2.06,
+      "p99_ms": 5.63,
+      "max_ms": 5.97
+     },
+     "sql_read_join_group_by": {
+      "n": 128,
+      "p50_ms": 2.01,
+      "p99_ms": 10.81,
+      "max_ms": 33.41
+     },
+     "sql_read_wide_order_by": {
+      "n": 129,
+      "p50_ms": 5.95,
+      "p99_ms": 17.45,
+      "max_ms": 20.38
+     },
+     "sql_update_items": {
+      "n": 128,
+      "p50_ms": 4.45,
+      "p99_ms": 10.38,
+      "max_ms": 12.56
+     },
+     "sql_update_orders": {
+      "n": 256,
+      "p50_ms": 4.37,
+      "p99_ms": 11.1,
+      "max_ms": 16.62
+     }
+    },
+    "ops_per_s": 1114,
+    "errors": {}
+   },
+   {
+    "label": "delete",
+    "seconds": 5.43,
+    "ops": 4664,
+    "by_operation": {
+     "doc_delete": {
+      "n": 2400,
+      "p50_ms": 3.97,
+      "p99_ms": 17.59,
+      "max_ms": 71.3
+     },
+     "doc_insert": {
+      "n": 480,
+      "p50_ms": 4.2,
+      "p99_ms": 17.84,
+      "max_ms": 66.88
+     },
+     "kv_delete": {
+      "n": 1715,
+      "p50_ms": 4.19,
+      "p99_ms": 13.46,
+      "max_ms": 54.05
+     },
+     "sql_delete_items": {
+      "n": 26,
+      "p50_ms": 4.07,
+      "p99_ms": 9.12,
+      "max_ms": 9.12
+     },
+     "sql_delete_orders": {
+      "n": 37,
+      "p50_ms": 4.27,
+      "p99_ms": 7.2,
+      "max_ms": 7.2
+     },
+     "sql_insert_items": {
+      "n": 6,
+      "p50_ms": 4.32,
+      "p99_ms": 5.09,
+      "max_ms": 5.09
+     }
+    },
+    "ops_per_s": 858,
+    "errors": {}
+   }
+  ],
+  "concurrent_reads_ok": {
+   "wide_order_by": 253,
+   "group_by": 253,
+   "join": 252,
+   "join_group_by": 252
+  },
+  "refusals": {
+   "result_over_64_rows": {
+    "code": "limit",
+    "ok": true
+   },
+   "sort_over_128_rows": {
+    "code": "limit",
+    "ok": true
+   },
+   "visited_over_512_rows": {
+    "code": "limit",
+    "ok": true
+   },
+   "join_visited_over_512": {
+    "code": "limit",
+    "ok": true
+   },
+   "groups_over_128": {
+    "code": "limit",
+    "ok": true
+   },
+   "response_over_frame": {
+    "code": "limit",
+    "ok": true
+   },
+   "insert_over_32_rows": {
+    "code": "limit",
+    "ok": true
+   },
+   "update_over_32_rows": {
+    "code": "limit",
+    "ok": true
+   },
+   "delete_over_32_rows": {
+    "code": "limit",
+    "ok": true
+   },
+   "text_over_512_bytes": {
+    "code": "limit",
+    "ok": true
+   },
+   "table_over_16_columns": {
+    "code": "limit",
+    "ok": true
+   },
+   "create_index": {
+    "code": "invalid_operation",
+    "ok": true
+   },
+   "drop_table": {
+    "code": "invalid_operation",
+    "ok": true
+   },
+   "duplicate_primary_key": {
+    "code": "invalid_operation",
+    "ok": true
+   },
+   "dml_through_sql_read": {
+    "code": "invalid_operation",
+    "ok": true
+   },
+   "reclaim_grant_1": {
+    "code": "limit",
+    "ok": true
+   }
+  },
+  "scoped": {
+   "tenant_sees_only_red": {
+    "code": "ACCEPTED",
+    "ok": true
+   },
+   "tenant_update": {
+    "code": "ACCEPTED",
+    "ok": true
+   },
+   "tenant_insert_other_tenant": {
+    "code": "forbidden",
+    "ok": true
+   },
+   "tenant_select_items": {
+    "code": "forbidden",
+    "ok": true
+   },
+   "tenant_join": {
+    "code": "forbidden",
+    "ok": true
+   },
+   "tenant_document_get": {
+    "code": "forbidden",
+    "ok": true
+   },
+   "tenant_kv_get": {
+    "code": "forbidden",
+    "ok": true
+   },
+   "sql_reader_join": {
+    "code": "ACCEPTED",
+    "ok": true
+   },
+   "sql_reader_items": {
+    "code": "forbidden",
+    "ok": true
+   },
+   "sql_reader_update": {
+    "code": "forbidden",
+    "ok": true
+   },
+   "sql_reader_document_get": {
+    "code": "forbidden",
+    "ok": true
+   },
+   "doc_reader_get": {
+    "code": "ACCEPTED",
+    "ok": true
+   },
+   "doc_reader_same_named_sql": {
+    "code": "forbidden",
+    "ok": true
+   },
+   "doc_reader_kv_get": {
+    "code": "forbidden",
+    "ok": true
+   },
+   "doc_reader_delete": {
+    "code": "forbidden",
+    "ok": true
+   },
+   "kv_writer_get": {
+    "code": "ACCEPTED",
+    "ok": true
+   },
+   "kv_writer_outside_prefix": {
+    "code": "forbidden",
+    "ok": true
+   },
+   "kv_writer_same_named_sql": {
+    "code": "forbidden",
+    "ok": true
+   },
+   "kv_writer_document_get": {
+    "code": "forbidden",
+    "ok": true
+   },
+   "kv_writer_reclaim": {
+    "code": "forbidden",
+    "ok": true
+   }
+  },
+  "verify": {
+   "label": "verify",
+   "seconds": 4.65,
+   "ops": 24000,
+   "by_operation": {
+    "doc_get": {
+     "n": 12000,
+     "p50_ms": 0.65,
+     "p99_ms": 2.05,
+     "max_ms": 7.73
+    },
+    "kv_get": {
+     "n": 12000,
+     "p50_ms": 0.68,
+     "p99_ms": 1.81,
+     "max_ms": 4.38
+    }
+   },
+   "ops_per_s": 5160,
+   "checked": 24000,
+   "mismatches": 0,
+   "examples": [],
+   "expected_deletes": 3635
+  },
+  "verify_sql": {
+   "label": "verify_sql",
+   "seconds": 0.28,
+   "ops": 1023,
+   "by_operation": {
+    "sql_count_customers": {
+     "n": 1,
+     "p50_ms": 0.41,
+     "p99_ms": 0.41,
+     "max_ms": 0.41
+    },
+    "sql_count_items": {
+     "n": 1,
+     "p50_ms": 0.72,
+     "p99_ms": 0.72,
+     "max_ms": 0.72
+    },
+    "sql_count_orders": {
+     "n": 1,
+     "p50_ms": 0.57,
+     "p99_ms": 0.57,
+     "max_ms": 0.57
+    },
+    "sql_group_by": {
+     "n": 1,
+     "p50_ms": 1.47,
+     "p99_ms": 1.47,
+     "max_ms": 1.47
+    },
+    "sql_join": {
+     "n": 1,
+     "p50_ms": 1.55,
+     "p99_ms": 1.55,
+     "max_ms": 1.55
+    },
+    "sql_join_group_by": {
+     "n": 1,
+     "p50_ms": 1.24,
+     "p99_ms": 1.24,
+     "max_ms": 1.24
+    },
+    "sql_point_big": {
+     "n": 600,
+     "p50_ms": 0.21,
+     "p99_ms": 0.39,
+     "max_ms": 0.73
+    },
+    "sql_point_customers": {
+     "n": 32,
+     "p50_ms": 0.2,
+     "p99_ms": 0.46,
+     "max_ms": 0.46
+    },
+    "sql_point_items": {
+     "n": 128,
+     "p50_ms": 0.28,
+     "p99_ms": 0.41,
+     "max_ms": 0.41
+    },
+    "sql_point_orders": {
+     "n": 256,
+     "p50_ms": 0.22,
+     "p99_ms": 0.35,
+     "max_ms": 0.41
+    },
+    "sql_wide_order_by": {
+     "n": 1,
+     "p50_ms": 3.96,
+     "p99_ms": 3.96,
+     "max_ms": 3.96
+    }
+   },
+   "ops_per_s": 3632,
+   "checked_rows": 1016,
+   "aggregate_queries_skipped": false,
+   "mismatches": 0,
+   "examples": [],
+   "expected_deletes": 57
+  },
+  "usage_before_reclaim": {
+   "diagnostics": {
+    "index_cache_bytes": 0,
+    "index_cache_hits": 0,
+    "index_cache_limit_bytes": 8388608,
+    "index_cache_misses": 0,
+    "worker_folds": 0,
+    "worker_merges": 1,
+    "worker_read_bytes": 0,
+    "worker_write_bytes": 950272
+   },
+   "limit_bytes": 67108864,
+   "used_bytes": 34958874
+  },
+  "write_outcomes": {
+   "acknowledged": 77468,
+   "refused": 0,
+   "unknown": 0
+  },
+  "errors": {},
+  "value_mismatches": []
+ },
+ "reclaim": {
+  "result": {
+   "folded_runs": 2,
+   "live_keys": 21333,
+   "new_bound_bytes": 9892737,
+   "new_bytes": 9827353,
+   "old_bytes": 34331313
+  },
+  "seconds": 0.379,
+  "reads_during": {
+   "doc:busy": 17,
+   "doc:ok": 9,
+   "kv:busy": 17,
+   "kv:ok": 9,
+   "sql:busy": 17,
+   "sql:ok": 9
+  },
+  "usage_after": {
+   "diagnostics": {
+    "index_cache_bytes": 788091,
+    "index_cache_hits": 30,
+    "index_cache_limit_bytes": 8388608,
+    "index_cache_misses": 25,
+    "worker_folds": 0,
+    "worker_merges": 0,
+    "worker_read_bytes": 0,
+    "worker_write_bytes": 0
+   },
+   "limit_bytes": 67108864,
+   "used_bytes": 9827353
+  },
+  "verify": {
+   "label": "verify",
+   "seconds": 4.18,
+   "ops": 24000,
+   "by_operation": {
+    "doc_get": {
+     "n": 12000,
+     "p50_ms": 0.57,
+     "p99_ms": 1.47,
+     "max_ms": 4.17
+    },
+    "kv_get": {
+     "n": 12000,
+     "p50_ms": 0.63,
+     "p99_ms": 1.75,
+     "max_ms": 7.19
+    }
+   },
+   "ops_per_s": 5746,
+   "checked": 24000,
+   "mismatches": 0,
+   "examples": [],
+   "expected_deletes": 3635
+  },
+  "verify_sql": {
+   "label": "verify_sql",
+   "seconds": 0.27,
+   "ops": 1023,
+   "by_operation": {
+    "sql_count_customers": {
+     "n": 1,
+     "p50_ms": 0.25,
+     "p99_ms": 0.25,
+     "max_ms": 0.25
+    },
+    "sql_count_items": {
+     "n": 1,
+     "p50_ms": 0.32,
+     "p99_ms": 0.32,
+     "max_ms": 0.32
+    },
+    "sql_count_orders": {
+     "n": 1,
+     "p50_ms": 0.2,
+     "p99_ms": 0.2,
+     "max_ms": 0.2
+    },
+    "sql_group_by": {
+     "n": 1,
+     "p50_ms": 0.82,
+     "p99_ms": 0.82,
+     "max_ms": 0.82
+    },
+    "sql_join": {
+     "n": 1,
+     "p50_ms": 0.8,
+     "p99_ms": 0.8,
+     "max_ms": 0.8
+    },
+    "sql_join_group_by": {
+     "n": 1,
+     "p50_ms": 0.6,
+     "p99_ms": 0.6,
+     "max_ms": 0.6
+    },
+    "sql_point_big": {
+     "n": 600,
+     "p50_ms": 0.21,
+     "p99_ms": 0.32,
+     "max_ms": 0.88
+    },
+    "sql_point_customers": {
+     "n": 32,
+     "p50_ms": 0.18,
+     "p99_ms": 0.46,
+     "max_ms": 0.46
+    },
+    "sql_point_items": {
+     "n": 128,
+     "p50_ms": 0.31,
+     "p99_ms": 0.83,
+     "max_ms": 1.17
+    },
+    "sql_point_orders": {
+     "n": 256,
+     "p50_ms": 0.19,
+     "p99_ms": 0.33,
+     "max_ms": 1.33
+    },
+    "sql_wide_order_by": {
+     "n": 1,
+     "p50_ms": 4.0,
+     "p99_ms": 4.0,
+     "max_ms": 4.0
+    }
+   },
+   "ops_per_s": 3826,
+   "checked_rows": 1016,
+   "aggregate_queries_skipped": false,
+   "mismatches": 0,
+   "examples": [],
+   "expected_deletes": 57
+  },
+  "write_outcomes": {
+   "acknowledged": 0,
+   "refused": 0,
+   "unknown": 0
+  },
+  "errors": {},
+  "value_mismatches": []
+ },
+ "idle": {
+  "storage_before_wake": "closed",
+  "wake": {
+   "seconds": 0.027,
+   "results": {
+    "doc:ok": 3,
+    "kv:ok": 3,
+    "sql:ok": 3
+   }
+  },
+  "verify": {
+   "label": "verify",
+   "seconds": 3.91,
+   "ops": 24000,
+   "by_operation": {
+    "doc_get": {
+     "n": 12000,
+     "p50_ms": 0.52,
+     "p99_ms": 1.38,
+     "max_ms": 4.5
+    },
+    "kv_get": {
+     "n": 12000,
+     "p50_ms": 0.62,
+     "p99_ms": 1.59,
+     "max_ms": 3.07
+    }
+   },
+   "ops_per_s": 6145,
+   "checked": 24000,
+   "mismatches": 0,
+   "examples": [],
+   "expected_deletes": 3635
+  },
+  "verify_sql": {
+   "label": "verify_sql",
+   "seconds": 0.23,
+   "ops": 1023,
+   "by_operation": {
+    "sql_count_customers": {
+     "n": 1,
+     "p50_ms": 0.17,
+     "p99_ms": 0.17,
+     "max_ms": 0.17
+    },
+    "sql_count_items": {
+     "n": 1,
+     "p50_ms": 0.18,
+     "p99_ms": 0.18,
+     "max_ms": 0.18
+    },
+    "sql_count_orders": {
+     "n": 1,
+     "p50_ms": 0.16,
+     "p99_ms": 0.16,
+     "max_ms": 0.16
+    },
+    "sql_group_by": {
+     "n": 1,
+     "p50_ms": 0.6,
+     "p99_ms": 0.6,
+     "max_ms": 0.6
+    },
+    "sql_join": {
+     "n": 1,
+     "p50_ms": 0.62,
+     "p99_ms": 0.62,
+     "max_ms": 0.62
+    },
+    "sql_join_group_by": {
+     "n": 1,
+     "p50_ms": 0.49,
+     "p99_ms": 0.49,
+     "max_ms": 0.49
+    },
+    "sql_point_big": {
+     "n": 600,
+     "p50_ms": 0.17,
+     "p99_ms": 0.35,
+     "max_ms": 0.9
+    },
+    "sql_point_customers": {
+     "n": 32,
+     "p50_ms": 0.14,
+     "p99_ms": 0.37,
+     "max_ms": 0.37
+    },
+    "sql_point_items": {
+     "n": 128,
+     "p50_ms": 0.27,
+     "p99_ms": 0.4,
+     "max_ms": 0.42
+    },
+    "sql_point_orders": {
+     "n": 256,
+     "p50_ms": 0.16,
+     "p99_ms": 0.26,
+     "max_ms": 1.04
+    },
+    "sql_wide_order_by": {
+     "n": 1,
+     "p50_ms": 2.43,
+     "p99_ms": 2.43,
+     "max_ms": 2.43
+    }
+   },
+   "ops_per_s": 4429,
+   "checked_rows": 1016,
+   "aggregate_queries_skipped": false,
+   "mismatches": 0,
+   "examples": [],
+   "expected_deletes": 57
+  },
+  "write_outcomes": {
+   "acknowledged": 0,
+   "refused": 0,
+   "unknown": 0
+  },
+  "errors": {},
+  "value_mismatches": []
+ },
+ "restart_graceful": {
+  "storage_before_wake": "closed",
+  "wake": {
+   "seconds": 0.033,
+   "results": {
+    "doc:ok": 3,
+    "kv:ok": 3,
+    "sql:ok": 3
+   }
+  },
+  "verify": {
+   "label": "verify",
+   "seconds": 3.81,
+   "ops": 24000,
+   "by_operation": {
+    "doc_get": {
+     "n": 12000,
+     "p50_ms": 0.5,
+     "p99_ms": 1.49,
+     "max_ms": 5.03
+    },
+    "kv_get": {
+     "n": 12000,
+     "p50_ms": 0.56,
+     "p99_ms": 1.61,
+     "max_ms": 4.15
+    }
+   },
+   "ops_per_s": 6292,
+   "checked": 24000,
+   "mismatches": 0,
+   "examples": [],
+   "expected_deletes": 3635
+  },
+  "verify_sql": {
+   "label": "verify_sql",
+   "seconds": 0.3,
+   "ops": 1023,
+   "by_operation": {
+    "sql_count_customers": {
+     "n": 1,
+     "p50_ms": 0.39,
+     "p99_ms": 0.39,
+     "max_ms": 0.39
+    },
+    "sql_count_items": {
+     "n": 1,
+     "p50_ms": 0.55,
+     "p99_ms": 0.55,
+     "max_ms": 0.55
+    },
+    "sql_count_orders": {
+     "n": 1,
+     "p50_ms": 0.47,
+     "p99_ms": 0.47,
+     "max_ms": 0.47
+    },
+    "sql_group_by": {
+     "n": 1,
+     "p50_ms": 1.33,
+     "p99_ms": 1.33,
+     "max_ms": 1.33
+    },
+    "sql_join": {
+     "n": 1,
+     "p50_ms": 1.04,
+     "p99_ms": 1.04,
+     "max_ms": 1.04
+    },
+    "sql_join_group_by": {
+     "n": 1,
+     "p50_ms": 0.76,
+     "p99_ms": 0.76,
+     "max_ms": 0.76
+    },
+    "sql_point_big": {
+     "n": 600,
+     "p50_ms": 0.25,
+     "p99_ms": 0.41,
+     "max_ms": 1.73
+    },
+    "sql_point_customers": {
+     "n": 32,
+     "p50_ms": 0.19,
+     "p99_ms": 0.47,
+     "max_ms": 0.47
+    },
+    "sql_point_items": {
+     "n": 128,
+     "p50_ms": 0.26,
+     "p99_ms": 0.41,
+     "max_ms": 0.46
+    },
+    "sql_point_orders": {
+     "n": 256,
+     "p50_ms": 0.22,
+     "p99_ms": 0.37,
+     "max_ms": 0.65
+    },
+    "sql_wide_order_by": {
+     "n": 1,
+     "p50_ms": 5.21,
+     "p99_ms": 5.21,
+     "max_ms": 5.21
+    }
+   },
+   "ops_per_s": 3358,
+   "checked_rows": 1016,
+   "aggregate_queries_skipped": false,
+   "mismatches": 0,
+   "examples": [],
+   "expected_deletes": 57
+  },
+  "writes": {
+   "label": "post_restart",
+   "seconds": 0.01,
+   "ops": 3,
+   "by_operation": {
+    "doc_insert": {
+     "n": 1,
+     "p50_ms": 9.58,
+     "p99_ms": 9.58,
+     "max_ms": 9.58
+    },
+    "kv_put": {
+     "n": 1,
+     "p50_ms": 1.33,
+     "p99_ms": 1.33,
+     "max_ms": 1.33
+    },
+    "sql_insert_items": {
+     "n": 1,
+     "p50_ms": 7.77,
+     "p99_ms": 7.77,
+     "max_ms": 7.77
+    }
+   },
+   "ops_per_s": 248,
+   "errors": {}
+  },
+  "scoped": {
+   "tenant_sees_only_red": {
+    "code": "ACCEPTED",
+    "ok": true
+   },
+   "tenant_update": {
+    "code": "ACCEPTED",
+    "ok": true
+   },
+   "tenant_insert_other_tenant": {
+    "code": "forbidden",
+    "ok": true
+   },
+   "tenant_select_items": {
+    "code": "forbidden",
+    "ok": true
+   },
+   "tenant_join": {
+    "code": "forbidden",
+    "ok": true
+   },
+   "tenant_document_get": {
+    "code": "forbidden",
+    "ok": true
+   },
+   "tenant_kv_get": {
+    "code": "forbidden",
+    "ok": true
+   },
+   "sql_reader_join": {
+    "code": "ACCEPTED",
+    "ok": true
+   },
+   "sql_reader_items": {
+    "code": "forbidden",
+    "ok": true
+   },
+   "sql_reader_update": {
+    "code": "forbidden",
+    "ok": true
+   },
+   "sql_reader_document_get": {
+    "code": "forbidden",
+    "ok": true
+   },
+   "doc_reader_get": {
+    "code": "ACCEPTED",
+    "ok": true
+   },
+   "doc_reader_same_named_sql": {
+    "code": "forbidden",
+    "ok": true
+   },
+   "doc_reader_kv_get": {
+    "code": "forbidden",
+    "ok": true
+   },
+   "doc_reader_delete": {
+    "code": "forbidden",
+    "ok": true
+   },
+   "kv_writer_get": {
+    "code": "ACCEPTED",
+    "ok": true
+   },
+   "kv_writer_outside_prefix": {
+    "code": "forbidden",
+    "ok": true
+   },
+   "kv_writer_same_named_sql": {
+    "code": "forbidden",
+    "ok": true
+   },
+   "kv_writer_document_get": {
+    "code": "forbidden",
+    "ok": true
+   },
+   "kv_writer_reclaim": {
+    "code": "forbidden",
+    "ok": true
+   }
+  },
+  "verify_after_write": {
+   "label": "verify",
+   "seconds": 4.19,
+   "ops": 24002,
+   "by_operation": {
+    "doc_get": {
+     "n": 12001,
+     "p50_ms": 0.59,
+     "p99_ms": 1.5,
+     "max_ms": 3.87
+    },
+    "kv_get": {
+     "n": 12001,
+     "p50_ms": 0.65,
+     "p99_ms": 1.7,
+     "max_ms": 3.59
+    }
+   },
+   "ops_per_s": 5724,
+   "checked": 24002,
+   "mismatches": 0,
+   "examples": [],
+   "expected_deletes": 3635
+  },
+  "verify_sql_after_write": {
+   "label": "verify_sql",
+   "seconds": 0.25,
+   "ops": 1024,
+   "by_operation": {
+    "sql_count_customers": {
+     "n": 1,
+     "p50_ms": 0.29,
+     "p99_ms": 0.29,
+     "max_ms": 0.29
+    },
+    "sql_count_items": {
+     "n": 1,
+     "p50_ms": 0.33,
+     "p99_ms": 0.33,
+     "max_ms": 0.33
+    },
+    "sql_count_orders": {
+     "n": 1,
+     "p50_ms": 0.24,
+     "p99_ms": 0.24,
+     "max_ms": 0.24
+    },
+    "sql_group_by": {
+     "n": 1,
+     "p50_ms": 0.93,
+     "p99_ms": 0.93,
+     "max_ms": 0.93
+    },
+    "sql_join": {
+     "n": 1,
+     "p50_ms": 0.69,
+     "p99_ms": 0.69,
+     "max_ms": 0.69
+    },
+    "sql_join_group_by": {
+     "n": 1,
+     "p50_ms": 0.58,
+     "p99_ms": 0.58,
+     "max_ms": 0.58
+    },
+    "sql_point_big": {
+     "n": 600,
+     "p50_ms": 0.17,
+     "p99_ms": 0.31,
+     "max_ms": 0.51
+    },
+    "sql_point_customers": {
+     "n": 32,
+     "p50_ms": 0.15,
+     "p99_ms": 0.53,
+     "max_ms": 0.53
+    },
+    "sql_point_items": {
+     "n": 129,
+     "p50_ms": 0.31,
+     "p99_ms": 0.51,
+     "max_ms": 0.52
+    },
+    "sql_point_orders": {
+     "n": 256,
+     "p50_ms": 0.2,
+     "p99_ms": 0.35,
+     "max_ms": 0.39
+    },
+    "sql_wide_order_by": {
+     "n": 1,
+     "p50_ms": 3.37,
+     "p99_ms": 3.37,
+     "max_ms": 3.37
+    }
+   },
+   "ops_per_s": 4167,
+   "checked_rows": 1017,
+   "aggregate_queries_skipped": false,
+   "mismatches": 0,
+   "examples": [],
+   "expected_deletes": 57
+  },
+  "write_outcomes": {
+   "acknowledged": 3,
+   "refused": 0,
+   "unknown": 0
+  },
+  "errors": {},
+  "value_mismatches": []
+ },
+ "restart_after_kill": {
+  "storage_before_wake": "closed",
+  "wake": {
+   "seconds": 0.031,
+   "results": {
+    "doc:ok": 3,
+    "kv:ok": 3,
+    "sql:ok": 3
+   }
+  },
+  "verify": {
+   "label": "verify",
+   "seconds": 4.28,
+   "ops": 24002,
+   "by_operation": {
+    "doc_get": {
+     "n": 12001,
+     "p50_ms": 0.63,
+     "p99_ms": 1.77,
+     "max_ms": 7.75
+    },
+    "kv_get": {
+     "n": 12001,
+     "p50_ms": 0.61,
+     "p99_ms": 1.64,
+     "max_ms": 5.84
+    }
+   },
+   "ops_per_s": 5611,
+   "checked": 24002,
+   "mismatches": 0,
+   "examples": [],
+   "expected_deletes": 3635
+  },
+  "verify_sql": {
+   "label": "verify_sql",
+   "seconds": 0.24,
+   "ops": 1024,
+   "by_operation": {
+    "sql_count_customers": {
+     "n": 1,
+     "p50_ms": 0.19,
+     "p99_ms": 0.19,
+     "max_ms": 0.19
+    },
+    "sql_count_items": {
+     "n": 1,
+     "p50_ms": 0.31,
+     "p99_ms": 0.31,
+     "max_ms": 0.31
+    },
+    "sql_count_orders": {
+     "n": 1,
+     "p50_ms": 0.22,
+     "p99_ms": 0.22,
+     "max_ms": 0.22
+    },
+    "sql_group_by": {
+     "n": 1,
+     "p50_ms": 1.03,
+     "p99_ms": 1.03,
+     "max_ms": 1.03
+    },
+    "sql_join": {
+     "n": 1,
+     "p50_ms": 0.91,
+     "p99_ms": 0.91,
+     "max_ms": 0.91
+    },
+    "sql_join_group_by": {
+     "n": 1,
+     "p50_ms": 0.72,
+     "p99_ms": 0.72,
+     "max_ms": 0.72
+    },
+    "sql_point_big": {
+     "n": 600,
+     "p50_ms": 0.16,
+     "p99_ms": 0.28,
+     "max_ms": 0.5
+    },
+    "sql_point_customers": {
+     "n": 32,
+     "p50_ms": 0.24,
+     "p99_ms": 0.54,
+     "max_ms": 0.54
+    },
+    "sql_point_items": {
+     "n": 129,
+     "p50_ms": 0.25,
+     "p99_ms": 0.4,
+     "max_ms": 0.78
+    },
+    "sql_point_orders": {
+     "n": 256,
+     "p50_ms": 0.23,
+     "p99_ms": 0.34,
+     "max_ms": 0.52
+    },
+    "sql_wide_order_by": {
+     "n": 1,
+     "p50_ms": 4.01,
+     "p99_ms": 4.01,
+     "max_ms": 4.01
+    }
+   },
+   "ops_per_s": 4295,
+   "checked_rows": 1017,
+   "aggregate_queries_skipped": false,
+   "mismatches": 0,
+   "examples": [],
+   "expected_deletes": 57
+  },
+  "writes": {
+   "label": "post_restart",
+   "seconds": 0.01,
+   "ops": 3,
+   "by_operation": {
+    "doc_insert": {
+     "n": 1,
+     "p50_ms": 8.33,
+     "p99_ms": 8.33,
+     "max_ms": 8.33
+    },
+    "kv_put": {
+     "n": 1,
+     "p50_ms": 3.41,
+     "p99_ms": 3.41,
+     "max_ms": 3.41
+    },
+    "sql_insert_items": {
+     "n": 1,
+     "p50_ms": 10.11,
+     "p99_ms": 10.11,
+     "max_ms": 10.11
+    }
+   },
+   "ops_per_s": 237,
+   "errors": {}
+  },
+  "scoped": {
+   "tenant_sees_only_red": {
+    "code": "ACCEPTED",
+    "ok": true
+   },
+   "tenant_update": {
+    "code": "ACCEPTED",
+    "ok": true
+   },
+   "tenant_insert_other_tenant": {
+    "code": "forbidden",
+    "ok": true
+   },
+   "tenant_select_items": {
+    "code": "forbidden",
+    "ok": true
+   },
+   "tenant_join": {
+    "code": "forbidden",
+    "ok": true
+   },
+   "tenant_document_get": {
+    "code": "forbidden",
+    "ok": true
+   },
+   "tenant_kv_get": {
+    "code": "forbidden",
+    "ok": true
+   },
+   "sql_reader_join": {
+    "code": "ACCEPTED",
+    "ok": true
+   },
+   "sql_reader_items": {
+    "code": "forbidden",
+    "ok": true
+   },
+   "sql_reader_update": {
+    "code": "forbidden",
+    "ok": true
+   },
+   "sql_reader_document_get": {
+    "code": "forbidden",
+    "ok": true
+   },
+   "doc_reader_get": {
+    "code": "ACCEPTED",
+    "ok": true
+   },
+   "doc_reader_same_named_sql": {
+    "code": "forbidden",
+    "ok": true
+   },
+   "doc_reader_kv_get": {
+    "code": "forbidden",
+    "ok": true
+   },
+   "doc_reader_delete": {
+    "code": "forbidden",
+    "ok": true
+   },
+   "kv_writer_get": {
+    "code": "ACCEPTED",
+    "ok": true
+   },
+   "kv_writer_outside_prefix": {
+    "code": "forbidden",
+    "ok": true
+   },
+   "kv_writer_same_named_sql": {
+    "code": "forbidden",
+    "ok": true
+   },
+   "kv_writer_document_get": {
+    "code": "forbidden",
+    "ok": true
+   },
+   "kv_writer_reclaim": {
+    "code": "forbidden",
+    "ok": true
+   }
+  },
+  "verify_after_write": {
+   "label": "verify",
+   "seconds": 4.1,
+   "ops": 24004,
+   "by_operation": {
+    "doc_get": {
+     "n": 12002,
+     "p50_ms": 0.56,
+     "p99_ms": 1.44,
+     "max_ms": 4.67
+    },
+    "kv_get": {
+     "n": 12002,
+     "p50_ms": 0.65,
+     "p99_ms": 1.64,
+     "max_ms": 3.12
+    }
+   },
+   "ops_per_s": 5850,
+   "checked": 24004,
+   "mismatches": 0,
+   "examples": [],
+   "expected_deletes": 3635
+  },
+  "verify_sql_after_write": {
+   "label": "verify_sql",
+   "seconds": 0.26,
+   "ops": 1025,
+   "by_operation": {
+    "sql_count_customers": {
+     "n": 1,
+     "p50_ms": 0.17,
+     "p99_ms": 0.17,
+     "max_ms": 0.17
+    },
+    "sql_count_items": {
+     "n": 1,
+     "p50_ms": 0.27,
+     "p99_ms": 0.27,
+     "max_ms": 0.27
+    },
+    "sql_count_orders": {
+     "n": 1,
+     "p50_ms": 0.19,
+     "p99_ms": 0.19,
+     "max_ms": 0.19
+    },
+    "sql_group_by": {
+     "n": 1,
+     "p50_ms": 0.72,
+     "p99_ms": 0.72,
+     "max_ms": 0.72
+    },
+    "sql_join": {
+     "n": 1,
+     "p50_ms": 0.71,
+     "p99_ms": 0.71,
+     "max_ms": 0.71
+    },
+    "sql_join_group_by": {
+     "n": 1,
+     "p50_ms": 0.58,
+     "p99_ms": 0.58,
+     "max_ms": 0.58
+    },
+    "sql_point_big": {
+     "n": 600,
+     "p50_ms": 0.21,
+     "p99_ms": 0.35,
+     "max_ms": 0.47
+    },
+    "sql_point_customers": {
+     "n": 32,
+     "p50_ms": 0.16,
+     "p99_ms": 0.98,
+     "max_ms": 0.98
+    },
+    "sql_point_items": {
+     "n": 130,
+     "p50_ms": 0.23,
+     "p99_ms": 0.36,
+     "max_ms": 0.37
+    },
+    "sql_point_orders": {
+     "n": 256,
+     "p50_ms": 0.17,
+     "p99_ms": 0.3,
+     "max_ms": 0.92
+    },
+    "sql_wide_order_by": {
+     "n": 1,
+     "p50_ms": 3.65,
+     "p99_ms": 3.65,
+     "max_ms": 3.65
+    }
+   },
+   "ops_per_s": 4019,
+   "checked_rows": 1018,
+   "aggregate_queries_skipped": false,
+   "mismatches": 0,
+   "examples": [],
+   "expected_deletes": 57
+  },
+  "write_outcomes": {
+   "acknowledged": 3,
+   "refused": 0,
+   "unknown": 0
+  },
+  "errors": {},
+  "value_mismatches": []
+ },
+ "sql_store_file_created": false,
+ "failures": [],
+ "images_pulled": [],
+ "cleanup": {
+  "containers_left": 0,
+  "lab": "removed"
+ },
+ "working_tree_changed_during_run": []
+}

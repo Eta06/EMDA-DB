@@ -1,6 +1,6 @@
 # Delivery plan from 0.5.0 to 1.0.0-rc.1
 
-The released baseline is 0.5.0. This is the delivery order for the
+The released baseline is 0.6.1. This is the delivery order for the
 [engineering roadmap](ROADMAP.md). An item remains open until its acceptance
 evidence is recorded. A version number does not establish production readiness.
 
@@ -34,11 +34,15 @@ reproduced. Use 0.6.1 for the corrected code. The
   Offline Chrome opened ordinary and economy TLS exports in both themes.
   Two exports from the same economy project showed 33.7 KiB before reclaim
   and 9.16 KiB after, with unavailable memory readings left unreported.
-- [ ] Run a clean install, 0.5 upgrade and restore, SDK compatibility tests,
+- [x] Run a clean install, 0.5 upgrade and restore, SDK compatibility tests,
   release workflow checks and a resource-limited Linux run. Record unsupported
   combinations and migration steps in the release notes.
-- [ ] Publish the release with reproducible artifacts, checksums and links
+- [x] Publish the release with reproducible artifacts, checksums and links
   to measured results. Record which operating systems were exercised.
+  The [Linux release job](https://github.com/Eta06/EMDA-DB/actions/runs/48977351496)
+  exercised the unpacked binary over TLS. The [published archive](https://github.com/Eta06/EMDA-DB/releases/tag/v0.6.1)
+  passed independent download and checksum verification. The upgrade drill ran
+  on macOS arm64. See the [Linux workload](../benchmarks/results/2026-12-12-economy-documents-recheck).
 
 ## 0.7.0 — connected operations
 
@@ -49,9 +53,11 @@ reproduced. Use 0.6.1 for the corrected code. The
   [TLS and browser tests](../scripts/tests/test_harbor_live.py) exercise
   wake, grant-zero reclaim and project binding. Ambiguous responses require
   manual inspection before further maintenance.
-- [ ] Provide Lens with bounded KV browsing and edits, document CRUD and a
+- [x] Provide Lens with bounded KV browsing and edits, document CRUD and a
   SQL workspace. Require explicit destructive actions. Preserve ambiguous
-  write outcomes instead of silently retrying.
+  write outcomes instead of silently retrying. [Lens checks](../apps/lens/test_app.sh)
+  include real TLS requests from the relocated bridge on both profiles.
+  Manual interaction with the packaged UI remains a separate check.
 - [x] Run SQL on both profiles with independent catalogs, data isolation,
   quota accounting, bounded result sizes and restart tests. Exercise the
   same API through SDKs. Compare query results against an independent oracle.
@@ -60,6 +66,9 @@ reproduced. Use 0.6.1 for the corrected code. The
   correctness. Concurrency and memory acceptance remain separate.
 - [ ] Prove resource limits under concurrent TLS traffic, recovery and
   sustained updates. Measure client delays during maintenance and idle cost.
+  [Mixed workload](../benchmarks/results/2026-12-12-economy-sql-64m)
+  and [worker suspension](../benchmarks/results/2026-12-12-harbor-auto-idle)
+  cover one project. Sustained update and maintenance latency work continues.
 
 ## 0.8.x — scale and operational readiness
 

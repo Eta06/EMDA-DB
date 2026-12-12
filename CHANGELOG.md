@@ -25,6 +25,18 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 - Project administrators can inspect the configured idle interval through
   `project_status` and use `project_wake` to open storage without a data query.
 
+- Lens now supports document CRUD and parameterized SQL. Review the full
+  statement and parameters before sending a write.
+- Harbor ingress accepts sequential requests per TLS session, authorizing
+  and routing each request independently.
+
+### Changed
+
+- Bound waits for economy SQL and document admission and concurrent opens.
+  Clients must still handle busy responses.
+- Reclaim sizes the compacted log from verified index entries. The copy
+  still checks values before publication.
+
 ## [0.6.1] - 2026-12-12
 
 The 0.6.0 publishing job was stopped before release. This patch includes

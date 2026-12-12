@@ -38,3 +38,23 @@ python3.15 scripts/benchmarks/economy_harbor_acceptance.py \
 This exercises one project on one host. The router and ingress stay alive.
 Only worker memory is counted. PID sampling cannot exclude a process shorter
 than the observation interval. There was no host failure or power interruption.
+
+## Opt-in client session follow-up
+
+[Session run](sessions.json) at `d68ae7cc`, same host, quota, key count,
+clients, idle interval and build options. Add `--sessions` to the command
+above. Only the bulk client phases negotiated sequential sessions. Ingress
+still connects to the worker on every request.
+
+| Phase | New connection per request (ops/s) | Session (ops/s) | Session p99 (ms) |
+| --- | ---: | ---: | ---: |
+| Growth | 446 | 469 | 70.3 |
+| Churn | 432 | 602 | 57.3 |
+| Verification | 333 | 915 | 50.8 |
+
+All 40,000 KV writes were acknowledged and verification found no mismatches.
+The worker exited in 5.191 s. All eight concurrent wake requests succeeded
+with one new process. Peak worker memory before idle was 12.00 MiB, with
+no OOM. These are individual runs on a shared host and different builds.
+Growth p99 increased from 62.1 ms. The figures do not establish a general
+latency improvement.
