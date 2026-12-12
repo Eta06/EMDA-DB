@@ -1,5 +1,6 @@
 """Single-worker, multi-project admission and idle drill in a disposable Linux lab."""
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
 import hashlib
 import json
 import os
@@ -96,10 +97,62 @@ def drive(phase):
         end = time.monotonic()
         closed()
         report["bursts"].append(dict(reads=reads, idle_seconds=round(time.monotonic()-end, 3)))
+    if os.getenv("PRESSURE") == "1":
+        if phase == "restart":
+            report["restored"] = [int(connect(i % 2).kv_get(f"burst/{i}")) for i in range(8)]
+            closed()
+        with ExitStack() as stack:
+            # Hold authenticated TLS sessions idle, with no active transaction.
+            parked = [stack.enter_context(connect(i).open_session()) for i in range(16)]
+            for session in parked:
+                check(session.project_status()["storage"] == "closed", "status woke storage")
+            neighbors = [stack.enter_context(connect(i).open_session()) for i in range(2, 24)]
+            for i, session in enumerate(neighbors, 2):
+                verify(i, session)
+            writers = [stack.enter_context(connect(i % 2).open_session()) for i in range(8)]
+            gate = threading.Barrier(30, timeout=10)
+            def burst(index):
+                noisy = index < 8
+                target = index % 2 if noisy else index - 6
+                session = writers[index] if noisy else neighbors[index - 8]
+                # Use independent keys on the two busy projects. Neighbors read their own data.
+                gate.wait()
+                durations = []
+                busy = 0
+                last = None
+                for step in range(512 if noisy else 128):
+                    start = time.monotonic_ns()
+                    try:
+                        if noisy:
+                            session.kv_put(f"burst/{index}", str(step).encode())
+                            last = step
+                        else:
+                            check(session.kv_get("items") == f"p{target}".encode(), "tenant mismatch")
+                    except ServerError as exc:
+                        if exc.code != "busy":
+                            raise
+                        busy += 1
+                        continue
+                    durations.append((time.monotonic_ns()-start)//1000)
+                check(bool(durations), "client starved")
+                if noisy:
+                    check(session.kv_get(f"burst/{index}") == str(last).encode(), "lost write")
+                durations.sort()
+                return dict(project=target, write=noisy, ok=len(durations), busy=busy,
+                            last_ack=last, p99_us=durations[(len(durations)*99-1)//100], max_us=durations[-1])
+            with ThreadPoolExecutor(30) as pool:
+                report["pressure"] = list(pool.map(burst, range(30)))
+            # Idle sessions expire between frames after at most one second.
+            # Observe EOF directly, without sending a new request on a stale socket.
+            for session in parked:
+                session._stream.settimeout(2)
+                check(session._stream.recv(1) == b"", "unexpected idle session data")
+            report["idle_eof"] = len(parked)
+        closed()
     print(json.dumps(report))
 
 
-def run(binary, folder):
+def run(binary, folder, pressure):
     from docker_lab import PY, ROOT, docker, sample, setup_emda
     server, _ = setup_emda(folder, "economy", binary)
     cfg = folder / "config"
@@ -122,7 +175,7 @@ def run(binary, folder):
         cid = docker("run", "-d", "--network=none", "--cpus=2", "--memory=64m",
                      "--memory-swap=64m", *server)
         try:
-            result = docker("run", "--rm", "--network", f"container:{cid}", "-e", "TRIAL_TOKENS",
+            result = docker("run", "--rm", "--network", f"container:{cid}", "-e", "TRIAL_TOKENS", "-e", f"PRESSURE={int(pressure)}",
                             "-v", f"{folder}/cert:/ca:ro", "-v", f"{ROOT}/sdk/python:/sdk:ro",
                             "-v", f"{Path(__file__).resolve()}:/drive.py:ro", "-e", "PYTHONPATH=/sdk",
                             PY, "python", "-B", "/drive.py", "client", phase,
@@ -136,6 +189,10 @@ def run(binary, folder):
             report[phase] = dict(result=json.loads(result), cgroup=sample_after)
         finally:
             docker("rm", "-fv", cid)
+    if pressure:
+        original = report["load"]["result"]["pressure"][:8]
+        if report["restart"]["result"]["restored"] != [item["last_ack"] for item in original]:
+            raise RuntimeError("restart lost an acknowledged value")
     print(json.dumps(report, indent=2))
 
 
@@ -144,4 +201,6 @@ if __name__ == "__main__":
         drive(sys.argv[2])
     else:
         with tempfile.TemporaryDirectory() as temporary:
-            run(Path(sys.argv[1]).resolve(strict=True), Path(temporary))
+            if sys.argv[2:] not in ([], ["--pressure"]):
+                raise SystemExit("expected server path and optional --pressure")
+            run(Path(sys.argv[1]).resolve(strict=True), Path(temporary), "--pressure" in sys.argv[2:])

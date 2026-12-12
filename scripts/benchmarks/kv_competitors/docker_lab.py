@@ -126,7 +126,8 @@ print(json.dumps(dict(benchmark=json.loads(buf.getvalue()), client_before=before
 """,
                         "run", "--engine", engine, "--disposable-target", "--keep-fixture",
                         "--clients", str(args.clients), "--rounds", str(args.rounds),
-                        "--ops-per-client", str(args.ops), "--preload-keys-per-client", "50",
+                        "--ops-per-client", str(args.ops), "--preload-keys-per-client", str(args.preload),
+                        *(["--hot-set"] if args.hot_set else []),
                         "--value-bytes", "64", *flags, env=env)
         report.update(json.loads(result))
         if cid:
@@ -147,6 +148,8 @@ if __name__ == "__main__":
     parser.add_argument("--clients", type=int, default=1)
     parser.add_argument("--rounds", type=int, default=1)
     parser.add_argument("--ops", type=int, default=200)
+    parser.add_argument("--preload", type=int, default=50)
+    parser.add_argument("--hot-set", action="store_true")
     opts = parser.parse_args()
     opts.binary = opts.binary.resolve(strict=True)
     opts.drivers = opts.drivers.resolve(strict=True)

@@ -413,6 +413,18 @@ class _MockEmdaSdk:
 # ---------------------------------------------------------------------------
 
 class WorkloadAndModelTests(unittest.TestCase):
+    def test_hot_set_keeps_the_operation_mix_and_shifts_hits(self):
+        options = dict(preload_keys_per_client=100, ops_per_client=3000,
+                       weights=OpWeights(get=70, insert=0, overwrite=30, delete=0), miss_ratio=0)
+        uniform = generate_workload(WorkloadSpec(**options))
+        hot = generate_workload(WorkloadSpec(hot_set=True, **options))
+        self.assertEqual(hot.op_counts, uniform.op_counts)
+        self.assertNotEqual(hot.digest_sha256, uniform.digest_sha256)
+        self.assertEqual(hot, generate_workload(hot.spec))
+        keys = {op.key for op in hot.clients[0].preload_ops[:10]}
+        hits = sum(op.key in keys for op in hot.clients[0].timed_ops)
+        self.assertTrue(2600 < hits < 2800, hits)
+
     def test_workload_is_deterministic_and_identical_across_calls(self) -> None:
         spec = WorkloadSpec(
             name="balanced",

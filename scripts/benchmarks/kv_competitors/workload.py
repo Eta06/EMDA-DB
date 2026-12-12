@@ -93,8 +93,11 @@ class WorkloadSpec:
     value_bytes: int = 128
     weights: OpWeights = OpWeights()
     miss_ratio: float = 0.2
+    hot_set: bool = False
 
     def __post_init__(self) -> None:
+        if not isinstance(self.hot_set, bool):
+            raise ValueError("hot_set must be boolean")
         if not isinstance(self.name, str) or not self.name:
             raise ValueError("workload name must be a non-empty string")
         if isinstance(self.seed, bool) or not isinstance(self.seed, int):
@@ -136,6 +139,7 @@ class WorkloadSpec:
             "value_bytes": self.value_bytes,
             "weights": self.weights.to_dict(),
             "miss_ratio": float(self.miss_ratio),
+            **({"hot_set": True} if self.hot_set else {}),
         }
 
 
@@ -246,6 +250,19 @@ def generate_workload(spec: WorkloadSpec) -> WorkloadPlan:
             live_keys.append(key)
             seq += 1
 
+        # Keep the operation stream and delete decisions independent of skew.
+        # Deleted slots are filled by the last live key, so the hot set evolves.
+        skew = SplitMix64(stream_seed ^ 0xBE54B96D)
+
+        def pick_live() -> str:
+            size = len(live_keys)
+            index = rng.randbelow(size)
+            if spec.hot_set and size >= 10:
+                boundary = size // 10
+                index = (skew.randbelow(boundary) if skew.randbelow(10) < 9
+                         else boundary + skew.randbelow(size - boundary))
+            return live_keys[index]
+
         timed_ops: List[Operation] = []
         for _ in range(spec.ops_per_client):
             chosen = _pick_op(rng, spec.weights)
@@ -260,7 +277,7 @@ def generate_workload(spec: WorkloadSpec) -> WorkloadPlan:
                 live_pos[key] = len(live_keys)
                 live_keys.append(key)
             elif chosen == "overwrite":
-                key = live_keys[rng.randbelow(len(live_keys))]
+                key = pick_live()
                 value = make_value(spec.seed, client_id, seq, "overwrite", key, spec.value_bytes)
                 op = Operation(seq=seq, client_id=client_id, op="overwrite", key=key, value=value)
             elif chosen == "delete":
@@ -282,7 +299,7 @@ def generate_workload(spec: WorkloadSpec) -> WorkloadPlan:
                         # A deterministic never-written key outside the allocated sequence.
                         key = f"c{client_id:04d}/missing_{rng.next_u64() & 0xFFFFFFFF:08x}"
                 else:
-                    key = live_keys[rng.randbelow(len(live_keys))]
+                    key = pick_live()
                 op = Operation(seq=seq, client_id=client_id, op="get", key=key, value=None)
 
             timed_ops.append(op)

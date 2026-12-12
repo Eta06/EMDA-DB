@@ -1,6 +1,6 @@
 # Delivery plan from 0.5.0 to 1.0.0-rc.1
 
-The released baseline is 0.6.1. This is the delivery order for the
+This is the delivery order for the
 [engineering roadmap](ROADMAP.md). An item remains open until its acceptance
 evidence is recorded. A version number does not establish production readiness.
 
@@ -75,16 +75,27 @@ reproduced. Use 0.6.1 for the corrected code. The
 
 ## 0.8.x — scale and operational readiness
 
+- [x] Record [operating procedures](OPERATIONS.md) for upgrade, recovery,
+  credentials, monitoring, escalation and rollback for both profiles.
+- [x] Transfer encrypted backups between macOS and Linux, test corrupt
+  members and incorrect keys, and reopen both profiles. The [reverse
+  restore](../benchmarks/results/2026-12-12-cross-host-restore) uses a
+  new V2 identity for economy on macOS.
+- [x] Reject stale KV edits in Lens on both profiles. Test four simultaneous
+  writers and stale expectations for create, update and delete.
+- [x] Measure [one million keys](../benchmarks/results/2026-12-12-scan-locality)
+  through reclaim and partial rewrites. Record the bounded read-ahead trial.
+- [x] Compare [small mixed KV workloads](../benchmarks/results/2026-12-12-kv-mixed)
+  with [concentrated reads and overwrites](../benchmarks/results/2026-12-12-kv-hot)
+  and measure [24 projects waking together](../benchmarks/results/2026-12-12-project-bursts).
 - [ ] Exercise large datasets, skew, deletions, repeated updates, compaction
   and sustained mixed traffic. Measure SQLite, PostgreSQL, Redis and MongoDB
   against comparable workloads. Pin builds and disclose durability, transport,
   dataset and cache state. Publish latency distributions, throughput, CPU,
   peak memory, disk traffic and correctness in the same reports.
 - [ ] Validate memory and worker admission at fleet scale including correlated
-  wakes, overload, stalled clients, shutdown and noisy neighbors. Test encrypted
-  backup, off-host restore and ownership transfer with failure injection.
-- [ ] Document upgrade, recovery, credential rotation, monitoring, operator
-  escalation and an explicit rollback path for every supported profile.
+  wakes, overload, stalled clients, shutdown and noisy neighbors. Test ownership
+  transfer with failure injection.
 
 ## 0.9.x — compatibility and fault qualification
 

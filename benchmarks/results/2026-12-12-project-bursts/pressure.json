@@ -1,0 +1,1193 @@
+{
+  "binary": "4aacddf4174834ba034610168341b8ff98c5c6150427bdefcb04c70aa3ca5b36",
+  "load": {
+    "result": {
+      "cross_project_denials": 24,
+      "bursts": [
+        {
+          "reads": [
+            [
+              "busy",
+              4.18
+            ],
+            [
+              "ok",
+              4.6
+            ],
+            [
+              "busy",
+              4.4
+            ],
+            [
+              "ok",
+              6.97
+            ],
+            [
+              "busy",
+              4.58
+            ],
+            [
+              "ok",
+              6.33
+            ],
+            [
+              "ok",
+              2.52
+            ],
+            [
+              "busy",
+              4.21
+            ],
+            [
+              "ok",
+              6.83
+            ],
+            [
+              "ok",
+              4.23
+            ],
+            [
+              "ok",
+              4.66
+            ],
+            [
+              "ok",
+              8.94
+            ],
+            [
+              "busy",
+              5.72
+            ],
+            [
+              "busy",
+              2.25
+            ],
+            [
+              "busy",
+              0.84
+            ],
+            [
+              "busy",
+              4.05
+            ],
+            [
+              "busy",
+              2.42
+            ],
+            [
+              "busy",
+              0.95
+            ],
+            [
+              "busy",
+              6.92
+            ],
+            [
+              "ok",
+              7.1
+            ],
+            [
+              "ok",
+              6.3
+            ],
+            [
+              "busy",
+              8.5
+            ],
+            [
+              "ok",
+              4.82
+            ],
+            [
+              "ok",
+              2.34
+            ]
+          ],
+          "idle_seconds": 0.518
+        },
+        {
+          "reads": [
+            [
+              "busy",
+              2.54
+            ],
+            [
+              "busy",
+              7.45
+            ],
+            [
+              "ok",
+              2.71
+            ],
+            [
+              "ok",
+              8.94
+            ],
+            [
+              "busy",
+              9.53
+            ],
+            [
+              "busy",
+              1.98
+            ],
+            [
+              "busy",
+              3.7
+            ],
+            [
+              "busy",
+              6.38
+            ],
+            [
+              "ok",
+              8.4
+            ],
+            [
+              "busy",
+              3.95
+            ],
+            [
+              "busy",
+              4.69
+            ],
+            [
+              "busy",
+              6.63
+            ],
+            [
+              "busy",
+              6.46
+            ],
+            [
+              "ok",
+              6.12
+            ],
+            [
+              "busy",
+              2.25
+            ],
+            [
+              "ok",
+              7.8
+            ],
+            [
+              "ok",
+              6.51
+            ],
+            [
+              "busy",
+              5.67
+            ],
+            [
+              "ok",
+              9.75
+            ],
+            [
+              "busy",
+              3.05
+            ],
+            [
+              "ok",
+              7.54
+            ],
+            [
+              "busy",
+              5.54
+            ],
+            [
+              "busy",
+              2.97
+            ],
+            [
+              "busy",
+              2.04
+            ]
+          ],
+          "idle_seconds": 0.621
+        },
+        {
+          "reads": [
+            [
+              "ok",
+              8.32
+            ],
+            [
+              "ok",
+              7.11
+            ],
+            [
+              "busy",
+              1.82
+            ],
+            [
+              "busy",
+              7.13
+            ],
+            [
+              "ok",
+              7.74
+            ],
+            [
+              "busy",
+              2.09
+            ],
+            [
+              "busy",
+              7.34
+            ],
+            [
+              "ok",
+              4.3
+            ],
+            [
+              "ok",
+              8.43
+            ],
+            [
+              "busy",
+              4.72
+            ],
+            [
+              "ok",
+              9.32
+            ],
+            [
+              "ok",
+              5.87
+            ],
+            [
+              "busy",
+              7.44
+            ],
+            [
+              "busy",
+              1.68
+            ],
+            [
+              "busy",
+              4.74
+            ],
+            [
+              "busy",
+              5.88
+            ],
+            [
+              "ok",
+              4.29
+            ],
+            [
+              "busy",
+              3.67
+            ],
+            [
+              "ok",
+              3.78
+            ],
+            [
+              "busy",
+              4.54
+            ],
+            [
+              "busy",
+              6.49
+            ],
+            [
+              "ok",
+              5.7
+            ],
+            [
+              "busy",
+              3.42
+            ],
+            [
+              "busy",
+              3.63
+            ]
+          ],
+          "idle_seconds": 0.649
+        }
+      ],
+      "pressure": [
+        {
+          "project": 0,
+          "write": true,
+          "ok": 512,
+          "busy": 0,
+          "last_ack": 511,
+          "p99_us": 11503,
+          "max_us": 16491
+        },
+        {
+          "project": 1,
+          "write": true,
+          "ok": 512,
+          "busy": 0,
+          "last_ack": 511,
+          "p99_us": 11322,
+          "max_us": 20464
+        },
+        {
+          "project": 0,
+          "write": true,
+          "ok": 512,
+          "busy": 0,
+          "last_ack": 511,
+          "p99_us": 10329,
+          "max_us": 16759
+        },
+        {
+          "project": 1,
+          "write": true,
+          "ok": 512,
+          "busy": 0,
+          "last_ack": 511,
+          "p99_us": 12080,
+          "max_us": 17393
+        },
+        {
+          "project": 0,
+          "write": true,
+          "ok": 512,
+          "busy": 0,
+          "last_ack": 511,
+          "p99_us": 12100,
+          "max_us": 19958
+        },
+        {
+          "project": 1,
+          "write": true,
+          "ok": 512,
+          "busy": 0,
+          "last_ack": 511,
+          "p99_us": 11140,
+          "max_us": 15330
+        },
+        {
+          "project": 0,
+          "write": true,
+          "ok": 512,
+          "busy": 0,
+          "last_ack": 511,
+          "p99_us": 11435,
+          "max_us": 24788
+        },
+        {
+          "project": 1,
+          "write": true,
+          "ok": 512,
+          "busy": 0,
+          "last_ack": 511,
+          "p99_us": 12558,
+          "max_us": 17521
+        },
+        {
+          "project": 2,
+          "write": false,
+          "ok": 128,
+          "busy": 0,
+          "last_ack": null,
+          "p99_us": 18311,
+          "max_us": 21192
+        },
+        {
+          "project": 3,
+          "write": false,
+          "ok": 128,
+          "busy": 0,
+          "last_ack": null,
+          "p99_us": 13418,
+          "max_us": 15507
+        },
+        {
+          "project": 4,
+          "write": false,
+          "ok": 128,
+          "busy": 0,
+          "last_ack": null,
+          "p99_us": 14539,
+          "max_us": 15007
+        },
+        {
+          "project": 5,
+          "write": false,
+          "ok": 128,
+          "busy": 0,
+          "last_ack": null,
+          "p99_us": 17219,
+          "max_us": 17270
+        },
+        {
+          "project": 6,
+          "write": false,
+          "ok": 128,
+          "busy": 0,
+          "last_ack": null,
+          "p99_us": 14170,
+          "max_us": 15629
+        },
+        {
+          "project": 7,
+          "write": false,
+          "ok": 128,
+          "busy": 0,
+          "last_ack": null,
+          "p99_us": 15797,
+          "max_us": 23552
+        },
+        {
+          "project": 8,
+          "write": false,
+          "ok": 128,
+          "busy": 0,
+          "last_ack": null,
+          "p99_us": 16662,
+          "max_us": 18363
+        },
+        {
+          "project": 9,
+          "write": false,
+          "ok": 128,
+          "busy": 0,
+          "last_ack": null,
+          "p99_us": 15241,
+          "max_us": 17093
+        },
+        {
+          "project": 10,
+          "write": false,
+          "ok": 128,
+          "busy": 0,
+          "last_ack": null,
+          "p99_us": 20122,
+          "max_us": 21390
+        },
+        {
+          "project": 11,
+          "write": false,
+          "ok": 128,
+          "busy": 0,
+          "last_ack": null,
+          "p99_us": 16293,
+          "max_us": 19403
+        },
+        {
+          "project": 12,
+          "write": false,
+          "ok": 128,
+          "busy": 0,
+          "last_ack": null,
+          "p99_us": 17907,
+          "max_us": 18213
+        },
+        {
+          "project": 13,
+          "write": false,
+          "ok": 128,
+          "busy": 0,
+          "last_ack": null,
+          "p99_us": 12956,
+          "max_us": 15123
+        },
+        {
+          "project": 14,
+          "write": false,
+          "ok": 128,
+          "busy": 0,
+          "last_ack": null,
+          "p99_us": 17651,
+          "max_us": 26273
+        },
+        {
+          "project": 15,
+          "write": false,
+          "ok": 128,
+          "busy": 0,
+          "last_ack": null,
+          "p99_us": 15022,
+          "max_us": 16970
+        },
+        {
+          "project": 16,
+          "write": false,
+          "ok": 128,
+          "busy": 0,
+          "last_ack": null,
+          "p99_us": 17904,
+          "max_us": 22039
+        },
+        {
+          "project": 17,
+          "write": false,
+          "ok": 128,
+          "busy": 0,
+          "last_ack": null,
+          "p99_us": 20008,
+          "max_us": 20289
+        },
+        {
+          "project": 18,
+          "write": false,
+          "ok": 128,
+          "busy": 0,
+          "last_ack": null,
+          "p99_us": 18352,
+          "max_us": 20243
+        },
+        {
+          "project": 19,
+          "write": false,
+          "ok": 128,
+          "busy": 0,
+          "last_ack": null,
+          "p99_us": 14776,
+          "max_us": 15603
+        },
+        {
+          "project": 20,
+          "write": false,
+          "ok": 128,
+          "busy": 0,
+          "last_ack": null,
+          "p99_us": 17427,
+          "max_us": 19638
+        },
+        {
+          "project": 21,
+          "write": false,
+          "ok": 128,
+          "busy": 0,
+          "last_ack": null,
+          "p99_us": 14260,
+          "max_us": 16429
+        },
+        {
+          "project": 22,
+          "write": false,
+          "ok": 128,
+          "busy": 0,
+          "last_ack": null,
+          "p99_us": 13599,
+          "max_us": 21080
+        },
+        {
+          "project": 23,
+          "write": false,
+          "ok": 128,
+          "busy": 0,
+          "last_ack": null,
+          "p99_us": 13779,
+          "max_us": 14365
+        }
+      ],
+      "idle_eof": 16
+    },
+    "cgroup": {
+      "cpu.stat": "usage_usec 2236770\nuser_usec 1656852\nsystem_usec 579918\nnice_usec 0\nnr_periods 56\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0",
+      "memory.peak": "9998336",
+      "memory.stat": "anon 2617344\nfile 520192\nkernel 847872\nkernel_stack 98304\npagetables 217088\nsec_pagetables 0\npercpu 3560\nsock 0\nvmalloc 16384\nshmem 520192\nzswap 0\nzswapped 0\nfile_mapped 0\nfile_dirty 0\nfile_writeback 0\nswapcached 0\nanon_thp 0\nfile_thp 0\nshmem_thp 0\ninactive_anon 0\nactive_anon 3137536\ninactive_file 0\nactive_file 0\nunevictable 0\nslab_reclaimable 122064\nslab_unreclaimable 365800\nslab 487864\nworkingset_refault_anon 0\nworkingset_refault_file 0\nworkingset_activate_anon 0\nworkingset_activate_file 0\nworkingset_restore_anon 0\nworkingset_restore_file 0\nworkingset_nodereclaim 0\npgdemote_kswapd 0\npgdemote_direct 0\npgdemote_khugepaged 0\npgpromote_success 0\npgscan 0\npgsteal 0\npgscan_kswapd 0\npgscan_direct 0\npgscan_khugepaged 0\npgsteal_kswapd 0\npgsteal_direct 0\npgsteal_khugepaged 0\npgfault 2973\npgmajfault 0\npgrefill 0\npgactivate 0\npgdeactivate 0\npglazyfree 0\npglazyfreed 0\nswpin_zero 0\nswpout_zero 0\nzswpin 0\nzswpout 0\nzswpwb 0\nthp_fault_alloc 3\nthp_collapse_alloc 0\nthp_swpout 0\nthp_swpout_fallback 0\nnuma_pages_migrated 0\nnuma_pte_updates 0\nnuma_hint_faults 0",
+      "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0",
+      "io.stat": ""
+    }
+  },
+  "restart": {
+    "result": {
+      "cross_project_denials": 24,
+      "bursts": [
+        {
+          "reads": [
+            [
+              "busy",
+              5.71
+            ],
+            [
+              "busy",
+              0.81
+            ],
+            [
+              "ok",
+              6.45
+            ],
+            [
+              "busy",
+              1.21
+            ],
+            [
+              "ok",
+              23.79
+            ],
+            [
+              "busy",
+              5.19
+            ],
+            [
+              "ok",
+              3.54
+            ],
+            [
+              "busy",
+              5.68
+            ],
+            [
+              "ok",
+              6.83
+            ],
+            [
+              "busy",
+              2.67
+            ],
+            [
+              "ok",
+              25.06
+            ],
+            [
+              "ok",
+              23.03
+            ],
+            [
+              "busy",
+              1.29
+            ],
+            [
+              "busy",
+              1.01
+            ],
+            [
+              "ok",
+              25.17
+            ],
+            [
+              "ok",
+              26.52
+            ],
+            [
+              "busy",
+              1.79
+            ],
+            [
+              "busy",
+              2.39
+            ],
+            [
+              "ok",
+              23.88
+            ],
+            [
+              "busy",
+              5.68
+            ],
+            [
+              "ok",
+              5.3
+            ],
+            [
+              "busy",
+              4.1
+            ],
+            [
+              "busy",
+              4.29
+            ],
+            [
+              "busy",
+              2.11
+            ]
+          ],
+          "idle_seconds": 0.547
+        },
+        {
+          "reads": [
+            [
+              "busy",
+              4.34
+            ],
+            [
+              "ok",
+              4.69
+            ],
+            [
+              "busy",
+              3.54
+            ],
+            [
+              "ok",
+              3.59
+            ],
+            [
+              "ok",
+              6.99
+            ],
+            [
+              "busy",
+              2.28
+            ],
+            [
+              "ok",
+              6.56
+            ],
+            [
+              "busy",
+              3.61
+            ],
+            [
+              "busy",
+              1.06
+            ],
+            [
+              "ok",
+              3.87
+            ],
+            [
+              "ok",
+              3.75
+            ],
+            [
+              "busy",
+              1.67
+            ],
+            [
+              "busy",
+              2.85
+            ],
+            [
+              "ok",
+              4.82
+            ],
+            [
+              "ok",
+              2.25
+            ],
+            [
+              "busy",
+              6.1
+            ],
+            [
+              "busy",
+              5.04
+            ],
+            [
+              "ok",
+              6.3
+            ],
+            [
+              "ok",
+              6.22
+            ],
+            [
+              "ok",
+              7.4
+            ],
+            [
+              "busy",
+              2.71
+            ],
+            [
+              "busy",
+              5.4
+            ],
+            [
+              "busy",
+              2.14
+            ],
+            [
+              "ok",
+              6.73
+            ]
+          ],
+          "idle_seconds": 0.604
+        },
+        {
+          "reads": [
+            [
+              "ok",
+              7.33
+            ],
+            [
+              "busy",
+              1.32
+            ],
+            [
+              "ok",
+              6.46
+            ],
+            [
+              "busy",
+              2.47
+            ],
+            [
+              "ok",
+              6.34
+            ],
+            [
+              "ok",
+              5.21
+            ],
+            [
+              "busy",
+              2.92
+            ],
+            [
+              "busy",
+              5.76
+            ],
+            [
+              "busy",
+              3.89
+            ],
+            [
+              "ok",
+              7.13
+            ],
+            [
+              "busy",
+              4.33
+            ],
+            [
+              "busy",
+              5.31
+            ],
+            [
+              "busy",
+              3.34
+            ],
+            [
+              "busy",
+              5.43
+            ],
+            [
+              "ok",
+              5.39
+            ],
+            [
+              "ok",
+              5.72
+            ],
+            [
+              "busy",
+              1.41
+            ],
+            [
+              "busy",
+              1.3
+            ],
+            [
+              "ok",
+              5.18
+            ],
+            [
+              "busy",
+              7.2
+            ],
+            [
+              "ok",
+              2.67
+            ],
+            [
+              "ok",
+              4.79
+            ],
+            [
+              "busy",
+              7.47
+            ],
+            [
+              "ok",
+              4.97
+            ]
+          ],
+          "idle_seconds": 0.578
+        }
+      ],
+      "restored": [
+        511,
+        511,
+        511,
+        511,
+        511,
+        511,
+        511,
+        511
+      ],
+      "pressure": [
+        {
+          "project": 0,
+          "write": true,
+          "ok": 512,
+          "busy": 0,
+          "last_ack": 511,
+          "p99_us": 9929,
+          "max_us": 15361
+        },
+        {
+          "project": 1,
+          "write": true,
+          "ok": 512,
+          "busy": 0,
+          "last_ack": 511,
+          "p99_us": 10247,
+          "max_us": 18557
+        },
+        {
+          "project": 0,
+          "write": true,
+          "ok": 512,
+          "busy": 0,
+          "last_ack": 511,
+          "p99_us": 10128,
+          "max_us": 14505
+        },
+        {
+          "project": 1,
+          "write": true,
+          "ok": 512,
+          "busy": 0,
+          "last_ack": 511,
+          "p99_us": 10883,
+          "max_us": 13032
+        },
+        {
+          "project": 0,
+          "write": true,
+          "ok": 512,
+          "busy": 0,
+          "last_ack": 511,
+          "p99_us": 10148,
+          "max_us": 12536
+        },
+        {
+          "project": 1,
+          "write": true,
+          "ok": 511,
+          "busy": 1,
+          "last_ack": 511,
+          "p99_us": 9683,
+          "max_us": 17841
+        },
+        {
+          "project": 0,
+          "write": true,
+          "ok": 512,
+          "busy": 0,
+          "last_ack": 511,
+          "p99_us": 10997,
+          "max_us": 17372
+        },
+        {
+          "project": 1,
+          "write": true,
+          "ok": 512,
+          "busy": 0,
+          "last_ack": 511,
+          "p99_us": 10095,
+          "max_us": 18950
+        },
+        {
+          "project": 2,
+          "write": false,
+          "ok": 128,
+          "busy": 0,
+          "last_ack": null,
+          "p99_us": 11951,
+          "max_us": 13223
+        },
+        {
+          "project": 3,
+          "write": false,
+          "ok": 128,
+          "busy": 0,
+          "last_ack": null,
+          "p99_us": 12673,
+          "max_us": 14553
+        },
+        {
+          "project": 4,
+          "write": false,
+          "ok": 128,
+          "busy": 0,
+          "last_ack": null,
+          "p99_us": 12291,
+          "max_us": 12640
+        },
+        {
+          "project": 5,
+          "write": false,
+          "ok": 128,
+          "busy": 0,
+          "last_ack": null,
+          "p99_us": 12813,
+          "max_us": 13270
+        },
+        {
+          "project": 6,
+          "write": false,
+          "ok": 128,
+          "busy": 0,
+          "last_ack": null,
+          "p99_us": 12009,
+          "max_us": 13090
+        },
+        {
+          "project": 7,
+          "write": false,
+          "ok": 128,
+          "busy": 0,
+          "last_ack": null,
+          "p99_us": 11744,
+          "max_us": 14327
+        },
+        {
+          "project": 8,
+          "write": false,
+          "ok": 128,
+          "busy": 0,
+          "last_ack": null,
+          "p99_us": 11830,
+          "max_us": 15943
+        },
+        {
+          "project": 9,
+          "write": false,
+          "ok": 128,
+          "busy": 0,
+          "last_ack": null,
+          "p99_us": 12248,
+          "max_us": 12652
+        },
+        {
+          "project": 10,
+          "write": false,
+          "ok": 128,
+          "busy": 0,
+          "last_ack": null,
+          "p99_us": 15686,
+          "max_us": 22668
+        },
+        {
+          "project": 11,
+          "write": false,
+          "ok": 128,
+          "busy": 0,
+          "last_ack": null,
+          "p99_us": 12249,
+          "max_us": 12655
+        },
+        {
+          "project": 12,
+          "write": false,
+          "ok": 128,
+          "busy": 0,
+          "last_ack": null,
+          "p99_us": 13945,
+          "max_us": 15081
+        },
+        {
+          "project": 13,
+          "write": false,
+          "ok": 128,
+          "busy": 0,
+          "last_ack": null,
+          "p99_us": 12693,
+          "max_us": 12894
+        },
+        {
+          "project": 14,
+          "write": false,
+          "ok": 128,
+          "busy": 0,
+          "last_ack": null,
+          "p99_us": 11660,
+          "max_us": 13734
+        },
+        {
+          "project": 15,
+          "write": false,
+          "ok": 128,
+          "busy": 0,
+          "last_ack": null,
+          "p99_us": 11797,
+          "max_us": 12772
+        },
+        {
+          "project": 16,
+          "write": false,
+          "ok": 128,
+          "busy": 0,
+          "last_ack": null,
+          "p99_us": 11733,
+          "max_us": 12240
+        },
+        {
+          "project": 17,
+          "write": false,
+          "ok": 128,
+          "busy": 0,
+          "last_ack": null,
+          "p99_us": 15712,
+          "max_us": 18538
+        },
+        {
+          "project": 18,
+          "write": false,
+          "ok": 128,
+          "busy": 0,
+          "last_ack": null,
+          "p99_us": 15415,
+          "max_us": 16300
+        },
+        {
+          "project": 19,
+          "write": false,
+          "ok": 128,
+          "busy": 0,
+          "last_ack": null,
+          "p99_us": 13390,
+          "max_us": 13488
+        },
+        {
+          "project": 20,
+          "write": false,
+          "ok": 128,
+          "busy": 0,
+          "last_ack": null,
+          "p99_us": 12168,
+          "max_us": 14894
+        },
+        {
+          "project": 21,
+          "write": false,
+          "ok": 128,
+          "busy": 0,
+          "last_ack": null,
+          "p99_us": 10214,
+          "max_us": 16467
+        },
+        {
+          "project": 22,
+          "write": false,
+          "ok": 128,
+          "busy": 0,
+          "last_ack": null,
+          "p99_us": 12849,
+          "max_us": 13797
+        },
+        {
+          "project": 23,
+          "write": false,
+          "ok": 128,
+          "busy": 0,
+          "last_ack": null,
+          "p99_us": 11609,
+          "max_us": 11646
+        }
+      ],
+      "idle_eof": 16
+    },
+    "cgroup": {
+      "cpu.stat": "usage_usec 2062223\nuser_usec 1595127\nsystem_usec 467095\nnice_usec 0\nnr_periods 54\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0",
+      "memory.peak": "9080832",
+      "memory.stat": "anon 2863104\nfile 126976\nkernel 667648\nkernel_stack 98304\npagetables 237568\nsec_pagetables 0\npercpu 3560\nsock 0\nvmalloc 16384\nshmem 126976\nzswap 0\nzswapped 0\nfile_mapped 0\nfile_dirty 0\nfile_writeback 0\nswapcached 0\nanon_thp 0\nfile_thp 0\nshmem_thp 0\ninactive_anon 0\nactive_anon 2990080\ninactive_file 0\nactive_file 0\nunevictable 0\nslab_reclaimable 80992\nslab_unreclaimable 204488\nslab 285480\nworkingset_refault_anon 0\nworkingset_refault_file 0\nworkingset_activate_anon 0\nworkingset_activate_file 0\nworkingset_restore_anon 0\nworkingset_restore_file 0\nworkingset_nodereclaim 0\npgdemote_kswapd 0\npgdemote_direct 0\npgdemote_khugepaged 0\npgpromote_success 0\npgscan 0\npgsteal 0\npgscan_kswapd 0\npgscan_direct 0\npgscan_khugepaged 0\npgsteal_kswapd 0\npgsteal_direct 0\npgsteal_khugepaged 0\npgfault 2940\npgmajfault 0\npgrefill 0\npgactivate 0\npgdeactivate 0\npglazyfree 0\npglazyfreed 0\nswpin_zero 0\nswpout_zero 0\nzswpin 0\nzswpout 0\nzswpwb 0\nthp_fault_alloc 2\nthp_collapse_alloc 0\nthp_swpout 0\nthp_swpout_fallback 0\nnuma_pages_migrated 0\nnuma_pte_updates 0\nnuma_hint_faults 0",
+      "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0",
+      "io.stat": ""
+    }
+  }
+}

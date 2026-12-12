@@ -4,6 +4,15 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 ## [Unreleased]
 
+- Lens requires conditional KV edits. Python and Node clients can create
+  keys if absent and replace or delete values if their bytes still match.
+  Upgrade the server first. Confirmations never retry writes automatically.
+- Single-log encrypted restore accepts `--new-witness v2` to start a
+  fresh plaintext log identity on a protected destination volume.
+  This enables recovery of a Linux V3 economy backup on macOS.
+- Linux economy reclaim can prefetch scattered small values in a bounded
+  queue. The copy still verifies values in key order.
+
 ## [0.7.0] - 2026-12-12
 
 Experimental release. Upgrade the server and SDKs together. Back up and

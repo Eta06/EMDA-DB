@@ -55,6 +55,7 @@ def _add_workload_args(parser: argparse.ArgumentParser) -> None:
         default=200,
         help="Timed operations executed per client",
     )
+    parser.add_argument("--hot-set", action="store_true", help="Direct 90%% of read hits and overwrites to the first 10%% of live slots")
     parser.add_argument("--value-bytes", type=int, default=128, help="Binary payload size in bytes")
     parser.add_argument(
         "--miss-ratio",
@@ -93,6 +94,7 @@ def _spec_from_args(args: argparse.Namespace) -> WorkloadSpec:
         value_bytes=args.value_bytes,
         weights=weights,
         miss_ratio=args.miss_ratio,
+        hot_set=args.hot_set,
     )
 
 

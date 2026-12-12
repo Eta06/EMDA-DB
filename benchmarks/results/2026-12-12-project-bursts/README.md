@@ -34,3 +34,22 @@ The worker's tiny dataset and the aggregate success count cannot establish
 fairness or limits for larger tenants. This is a short test of admission,
 isolation and idle behavior. To repeat on Linux with Docker and OpenSSL, run
 `python3 scripts/benchmarks/kv_competitors/fleet.py target/release/emda-server`.
+
+## Additional neighbor load on 0.7.0
+
+Repeat with `--pressure` on aad4bbdd. [Results](pressure.json) cover two
+busy projects (four writers each), 22 independent readers on 22 neighboring
+projects and 16 parked sessions. The first harness tried sending another
+status request after the one-second inter-frame timeout and got EOF. The
+final harness waits for EOF without sending anything on the parked sockets.
+All 16 closed in each phase. No failed operation was retried.
+
+| Phase | Reads accepted / busy | Writes accepted / busy | Worst reader p99 ms | Worker peak MiB |
+|---|---:|---:|---:|---:|
+| Before restart | 2816 / 0 | 4096 / 0 | 20.122 | 9.54 |
+| After restart | 2816 / 0 | 4095 / 1 | 15.712 | 8.66 |
+
+All eight writers' last acknowledged values survived the restart. All
+reader values matched. This is a short control with small projects and
+independent keys. It does not test a whole fleet of isolated workers,
+shutdown under sustained writes or hard scheduling fairness.

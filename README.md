@@ -14,7 +14,7 @@ EMDA-DB is a Rust database for **macOS and Linux**, available as an embedded
 library or a standalone network service. Its transactional engine supports
 ordered byte keys, indexed JSON documents, and a documented SQL subset.
 
-**Experimental 0.7.0 source.** The [release list](https://github.com/Eta06/EMDA-DB/releases)
+**Experimental development branch.** The [release list](https://github.com/Eta06/EMDA-DB/releases)
 identifies published builds. Use matching client and server versions for economy
 SQL, Lens editing and live Harbor controls. Build on macOS or Linux. See the
 [Linux x86_64 package guide](docs/LINUX_RELEASE.md) for the binary archive
@@ -39,7 +39,8 @@ transports and memory accounting differ across engines.
 **[Lens for macOS](apps/lens/README.md)** saves connection profiles and
 browses KV entries, edits JSON documents and runs parameterized SQL over
 TLS. Writes require confirmation.
-Concurrent writes can overwrite each other. Read a key again after an
+This branch requires conditional KV edits on the server. Lens in 0.7.0
+uses unconditional writes. Read a key again after an
 uncertain result. After checking the Swift and Python
 requirements, use `./apps/lens/run.sh` or build a local, relocatable
 `Lens.app` with `./apps/lens/package.sh`.
@@ -52,7 +53,8 @@ reclaim, run the [local operator process](apps/harbor/README.md#live-operator-mo
 with a project admin credential.
 
 See the [release plan through 1.0.0-rc.1](docs/RELEASE_PLAN.md) for the
-delivery order and acceptance criteria.
+delivery order and acceptance criteria. The [operations guide](docs/OPERATIONS.md)
+covers cutover, credential rotation and rollback.
 
 ## Quick start
 
