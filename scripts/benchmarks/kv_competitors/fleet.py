@@ -162,14 +162,15 @@ def drive(phase):
     print(json.dumps(report))
 
 
-def run(binary, folder, pressure, projects=24, pages=0):
+def run(binary, folder, pressure, projects=24, pages=0, queued=4):
     from docker_lab import PY, ROOT, docker, sample, setup_emda
     server, _ = setup_emda(folder, "economy", binary)
     cfg = folder / "config"
     obj = json.loads(cfg.read_text())
     project = obj["projects"][0]
     tokens = [secrets.token_hex(32) for _ in range(projects)]
-    obj.update(projects=[], max_connections=max(64, projects), max_concurrent_wakes=2, max_queued_wakes=4, max_total_wake_weight=2)
+    obj.update(projects=[], max_connections=max(64, projects), max_concurrent_wakes=2,
+               max_queued_wakes=queued, max_total_wake_weight=2)
     for i, token in enumerate(tokens):
         config = json.loads(json.dumps(project))
         config.update(id=f"t{i}", idle_timeout_ms=500, wake_weight=1+i%2)
@@ -180,7 +181,8 @@ def run(binary, folder, pressure, projects=24, pages=0):
         config["credentials"][0]["token_sha256"] = hashlib.sha256(bytes.fromhex(token)).hexdigest()
         obj["projects"].append(config)
     cfg.write_text(json.dumps(obj))
-    report = {"projects": projects, "pages_per_project": pages, "binary": hashlib.sha256(binary.read_bytes()).hexdigest()}
+    report = dict(projects=projects, max_queued_wakes=queued, pages_per_project=pages,
+                  binary=hashlib.sha256(binary.read_bytes()).hexdigest())
     for phase in ("load", "restart"):
         cid = docker("run", "-d", "--network=none", "--cpus=2", "--memory=64m",
                      "--memory-swap=64m", *server)
@@ -206,19 +208,28 @@ def run(binary, folder, pressure, projects=24, pages=0):
     print(json.dumps(report, indent=2))
 
 
+def parse_args(argv):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("binary", type=Path)
+    parser.add_argument("--pressure", action="store_true",
+                        help="stress the first 24 projects after all-project wake checks")
+    parser.add_argument("--queued-wakes", type=int, default=4)
+    parser.add_argument("--projects", type=int, default=24)
+    parser.add_argument("--pages", type=int, default=0,
+                        help="additional 64 KiB binary values per project")
+    args = parser.parse_args(argv)
+    if not 24 <= args.projects <= 128 or not 0 <= args.pages <= 16:
+        parser.error("expected 24–128 projects and 0–16 pages")
+    if not 0 <= args.queued_wakes <= 128:
+        parser.error("expected 0–128 queued wakes")
+    return args
+
+
 if __name__ == "__main__":
     if sys.argv[1:2] == ["client"]:
         drive(sys.argv[2])
     else:
-        parser = argparse.ArgumentParser(description=__doc__)
-        parser.add_argument("binary", type=Path)
-        parser.add_argument("--pressure", action="store_true",
-                            help="stress the first 24 projects after all-project wake checks")
-        parser.add_argument("--projects", type=int, default=24)
-        parser.add_argument("--pages", type=int, default=0,
-                            help="additional 64 KiB binary values per project")
-        args = parser.parse_args()
-        if not 24 <= args.projects <= 128 or not 0 <= args.pages <= 16:
-            parser.error("expected 24–128 projects and 0–16 pages")
+        args = parse_args(sys.argv[1:])
         with tempfile.TemporaryDirectory() as temporary:
-            run(args.binary.resolve(strict=True), Path(temporary), args.pressure, args.projects, args.pages)
+            run(args.binary.resolve(strict=True), Path(temporary), args.pressure, args.projects, args.pages,
+                args.queued_wakes)

@@ -3,6 +3,7 @@ from contextlib import redirect_stderr
 from io import StringIO
 import unittest
 
+from scripts.benchmarks.kv_competitors import fleet
 from scripts.benchmarks.kv_competitors.maintenance import parse_args
 
 
@@ -19,3 +20,20 @@ class MaintenanceArgsTest(unittest.TestCase):
             with self.subTest(flags=flags), redirect_stderr(StringIO()), self.assertRaises(SystemExit) as error:
                 parse_args(["server", *flags])
             self.assertEqual(error.exception.code, 2)
+
+
+class FleetArgsTest(unittest.TestCase):
+    def test_profiles_and_queue_bounds(self):
+        args = fleet.parse_args(["server"])
+        self.assertEqual((args.projects, args.pages, args.queued_wakes), (24, 0, 4))
+        args = fleet.parse_args(["server", "--pressure", "--projects", "128",
+                                 "--pages", "4", "--queued-wakes", "128"])
+        self.assertEqual((args.projects, args.pages, args.queued_wakes), (128, 4, 128))
+        self.assertTrue(args.pressure)
+        for flag, bad in [("--pages", [-1, 17]), ("--projects", [23, 129]),
+                          ("--queued-wakes", [-1, 129])]:
+            for value in bad:
+                with self.subTest(flag=flag, value=value), redirect_stderr(StringIO()):
+                    with self.assertRaises(SystemExit) as error:
+                        fleet.parse_args(["server", flag, str(value)])
+                    self.assertEqual(error.exception.code, 2)
