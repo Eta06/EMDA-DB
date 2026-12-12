@@ -174,6 +174,34 @@ not coincide. The SQLite row stays unchanged. Counters include file cache
 and Python's workload model, so they cannot establish database-only RSS.
 The report refuses OOM events and negative counter deltas on either side.
 
+### EMDA server runtime for Linux release binaries
+
+By default, `docker_lab.py` and `soak.py` use the pinned Debian server
+image (glibc 2.36) from earlier trials. For a public Linux binary that
+requires glibc 2.38, pass `--emda-runtime python` to run the server in the
+pinned client image (glibc 2.41). The binary still runs directly as
+`/server`. This setting leaves client and competitor images unchanged.
+Both choices are pinned by digest in `docker_lab.py`.
+
+For example, with a trusted unpacked Linux binary and the isolated
+[driver directory](../../../benchmarks/results/2026-12-12-kv-mixed) ready,
+run from the repository root on the disposable Docker host.
+
+```sh
+python3 scripts/benchmarks/kv_competitors/docker_lab.py ordinary \
+  --binary "$EMDA_SERVER" --drivers "$drivers" --emda-runtime python
+```
+
+For the mixed service trials below, use the same option on both profiles,
+for example `python3 "$script" "$EMDA_SERVER" economy --emda-runtime python`.
+Before an EMDA workload, the driver runs `/server --version` in a separate
+network-isolated container with the selected image. Failure stops the run
+without a fallback. The JSON records `server_runtime`, `server_runtime_image`
+(the pinned reference) and `server_version`. Use the same server runtime for
+matched ordinary and economy trials. The summary rejects different runtime
+names, image digests or version strings. It accepts legacy pairs only when
+both rows omit all three runtime fields.
+
 ### Large fixtures
 
 The driver regenerates the deterministic initial values during preload and

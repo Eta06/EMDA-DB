@@ -1,11 +1,14 @@
-from contextlib import redirect_stderr
+from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
+import json
+from pathlib import Path
+import tempfile
 import unittest
 from unittest.mock import Mock, patch
 
 from scripts.benchmarks.kv_competitors import docker_lab
 
-from scripts.benchmarks.kv_competitors.soak import operation, parse_args, summary
+from scripts.benchmarks.kv_competitors.soak import operation, parse_args, run, summary
 
 
 class SoakTest(unittest.TestCase):
@@ -20,13 +23,33 @@ class SoakTest(unittest.TestCase):
                 self.assertTrue(docker_lab.Path(scratch).is_dir())
             self.assertFalse(docker_lab.Path(scratch).exists())
 
+    def test_server_runtime_for_load_and_restart(self):
+        args = parse_args([__file__, "economy", "--emda-runtime", "python"])
+        responses = ["emda-server 0.8.0"] + ["cid", "{}", "", "0", ""] * 2
+        with tempfile.TemporaryDirectory() as tmp, redirect_stdout(StringIO()) as output, \
+                patch.object(docker_lab.subprocess, "run"), \
+                patch.object(docker_lab, "sample", return_value={"memory.events": "oom 0\noom_kill 0"}), \
+                patch.object(docker_lab, "docker", side_effect=responses) as docker:
+            run(args, Path(tmp))
+        report = json.loads(output.getvalue())
+        self.assertEqual(report["server_runtime"], "python")
+        self.assertEqual(report["server_runtime_image"], docker_lab.PY)
+        self.assertEqual(report["server_version"], "emda-server 0.8.0")
+        self.assertEqual(docker.call_args_list[0].args[-3:], (docker_lab.PY, "/server", "--version"))
+        for index in (1, 6):
+            server = docker.call_args_list[index].args
+            self.assertEqual(server[-3:], (docker_lab.PY, "/server", "/lab/config"))
+            self.assertIn("--memory=64m", server)
+            self.assertIn("MALLOC_ARENA_MAX=2", server)
+
     def test_container_limits(self):
         defaults = parse_args(["server", "economy"])
         self.assertEqual((defaults.memory_mib, defaults.arenas), (64, None))
+        self.assertEqual(defaults.emda_runtime, "debian")
         ordinary = parse_args(["server", "ordinary", "--memory-mib", "512", "--arenas", "2"])
         self.assertEqual((ordinary.memory_mib, ordinary.arenas), (512, 2))
         for flags in (["economy", "--arenas", "1"], ["ordinary", "--arenas", "0"],
-                      ["ordinary", "--memory-mib", "0"]):
+                      ["ordinary", "--memory-mib", "0"], ["ordinary", "--emda-runtime", "latest"]):
             with self.subTest(flags=flags), redirect_stderr(StringIO()), self.assertRaises(SystemExit):
                 parse_args(["server", *flags])
 

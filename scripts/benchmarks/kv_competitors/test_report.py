@@ -39,6 +39,32 @@ class ComparisonTest(unittest.TestCase):
                 with self.assertRaises(ValueError):
                     summarize(target)
 
+    def test_server_runtimes_must_match_or_both_be_legacy(self):
+        source = Path(__file__).resolve().parents[3] / "benchmarks/results/2026-12-12-kv-hot"
+        with TemporaryDirectory() as tmp:
+            target = Path(tmp)
+            for name in ENGINES:
+                filename = f"{name}.json"
+                (target / filename).write_bytes((source / filename).read_bytes())
+            for name in ("ordinary", "economy"):
+                path = target / f"{name}.json"
+                row = json.loads(path.read_text())
+                row.update(server_runtime="python", server_version="emda-server 0.8.0",
+                           server_runtime_image="python@sha256:" + "a" * 64)
+                path.write_text(json.dumps(row))
+                if name == "ordinary":
+                    with self.assertRaisesRegex(ValueError, "runtimes differ"):
+                        summarize(target)
+            self.assertEqual(summarize(target), summarize(source))
+            row["server_runtime_image"] = "python@sha256:" + "b" * 64
+            path.write_text(json.dumps(row))
+            with self.assertRaisesRegex(ValueError, "runtimes differ"):
+                summarize(target)
+            del row["server_version"]
+            path.write_text(json.dumps(row))
+            with self.assertRaisesRegex(ValueError, "incomplete runtime"):
+                summarize(target)
+
     def test_driver_cost_and_separate_peaks(self):
         source = Path(__file__).resolve().parents[3] / "benchmarks/results/2026-12-12-kv-hot"
         with TemporaryDirectory() as tmp:

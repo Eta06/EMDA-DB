@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import secrets
 import subprocess
 import tempfile
@@ -11,6 +12,7 @@ import time
 
 PY = "python@sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d"
 DEB = "debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e"
+EMDA_RUNTIMES = {"debian": DEB, "python": PY}
 REDIS = "redis@sha256:56a1737794e36c3ebe8a4544a8ab421af3ab1a6488fb2238aec228c404933fed"
 PG = "postgres@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328"
 MONGO = "mongo@sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908"
@@ -56,7 +58,21 @@ def project_caps(name, large_fixture):
     return caps
 
 
-def setup_emda(folder, name, binary, large_fixture=False):
+def check_runtime(binary, runtime, limits):
+    image = EMDA_RUNTIMES[runtime]
+    if not binary.is_file():
+        raise ValueError("expected an EMDA server binary")
+    try:
+        version = docker("run", "--rm", "--network=none", *limits, "-v", f"{binary}:/server:ro",
+                         image, "/server", "--version")
+    except subprocess.CalledProcessError as error:
+        raise RuntimeError(f"EMDA --version failed in {image}. Check binary and runtime compatibility.") from error
+    if not re.fullmatch(r"emda-server [0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.+-]+)?", version):
+        raise RuntimeError(f"Unexpected EMDA --version output in {image}")
+    return dict(server_runtime=runtime, server_runtime_image=image, server_version=version)
+
+
+def setup_emda(folder, name, binary, large_fixture=False, *, runtime="debian"):
     subprocess.run(["openssl", "req", "-newkey", "rsa:2048", "-x509", "-nodes",
                     "-days", "1", "-subj", "/CN=localhost", "-addext",
                     "subjectAltName=DNS:localhost", "-addext", "basicConstraints=critical,CA:FALSE",
@@ -75,7 +91,7 @@ def setup_emda(folder, name, binary, large_fixture=False):
     server = ["-v", f"{binary}:/server:ro", "-v", f"{folder}:/lab"]
     if name == "economy":
         server += ["-e", "MALLOC_ARENA_MAX=2"]
-    server += [DEB, "/server", "/lab/config"]
+    server += [EMDA_RUNTIMES[runtime], "/server", "/lab/config"]
     return server, token
 
 
@@ -86,7 +102,8 @@ def run(args, name, folder):
     engine = name
     if name in ("ordinary", "economy"):
         engine = "emda"
-        server, token = setup_emda(folder, name, args.binary, args.large_fixture)
+        runtime = check_runtime(args.binary, args.emda_runtime, limits)
+        server, token = setup_emda(folder, name, args.binary, args.large_fixture, runtime=args.emda_runtime)
         flags = [*prefix, "--project", "kvbench-disposable-test", "--credential", "owner",
                  "--server-name", "localhost", "--ca-file", "/ca", "--token-env", "BENCH_TOKEN"]
         port = 7443
@@ -162,6 +179,7 @@ print(json.dumps(dict(benchmark=json.loads(buf.getvalue()), client_before=before
             check_oom("worker", report["after"])
         check_oom("client", report["client_after"])
         if token:
+            report.update(runtime)
             report["project_caps"] = project_caps(name, args.large_fixture)
             report["sha256"] = hashlib.sha256(args.binary.read_bytes()).hexdigest()
         return report
@@ -175,6 +193,8 @@ def parse_args(argv=None):
     parser.add_argument("engine", choices=ENGINES)
     parser.add_argument("--drivers", type=Path, required=True)
     parser.add_argument("--binary", type=Path, required=True)
+    parser.add_argument("--emda-runtime", choices=EMDA_RUNTIMES, default="debian",
+                        help="pinned EMDA server image (python for newer glibc)")
     parser.add_argument("--clients", type=int, default=1)
     parser.add_argument("--rounds", type=int, default=1)
     parser.add_argument("--ops", type=int, default=200)

@@ -1,7 +1,10 @@
 """Offline checks for the disposable Docker benchmark runner."""
+from contextlib import redirect_stderr
 import hashlib
+from io import StringIO
 import json
 from pathlib import Path
+import subprocess
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -23,10 +26,11 @@ class DockerLabTest(unittest.TestCase):
                 with self.subTest(name=name, large=large), tempfile.TemporaryDirectory() as tmp:
                     args = options(name, "--clients", "8", "--preload", "25000",
                                    "--ops", "16000", "--value-bytes", "1024",
-                                   *(["--large-fixture"] if large else []))
+                                   *(["--large-fixture", "--emda-runtime", "python"] if large else []))
                     result = json.dumps({"client_after": CLEAN})
+                    responses = ["emda-server 0.8.0", "cid", "", "image", "", result, ""]
                     with patch.object(lab.subprocess, "run"), patch.object(lab, "sample", return_value=CLEAN), \
-                            patch.object(lab, "docker", side_effect=["cid", "", "image", "", result, ""]) as docker:
+                            patch.object(lab, "docker", side_effect=responses) as docker:
                         report = lab.run(args, name, Path(tmp))
                     project = json.loads((Path(tmp) / "config").read_text())["projects"][0]
                     caps = dict(max_in_flight=32, sql_log_bytes=1 << 20,
@@ -39,16 +43,36 @@ class DockerLabTest(unittest.TestCase):
                     self.assertEqual(report["project_caps"], caps)
                     self.assertEqual({k: v for k, v in project.items() if k not in ("id", "credentials")}, caps)
                     self.assertEqual(report["sha256"], hashlib.sha256(args.binary.read_bytes()).hexdigest())
-                    client = docker.call_args_list[4].args
+                    runtime = lab.PY if large else lab.DEB
+                    probe, server = [call.args for call in docker.call_args_list[:2]]
+                    self.assertEqual(probe[:3], ("run", "--rm", "--network=none"))
+                    self.assertEqual(probe[-3:], (runtime, "/server", "--version"))
+                    self.assertEqual(server[-3:], (runtime, "/server", "/lab/config"))
+                    self.assertEqual(report["server_runtime_image"], runtime)
+                    self.assertEqual(report["server_version"], "emda-server 0.8.0")
+                    self.assertEqual(report["server_image"], "image")
+                    client = docker.call_args_list[5].args
                     self.assertEqual("--preload-timeout-seconds" in client, large)
                     if large:
                         self.assertEqual(client[client.index("--preload-timeout-seconds") + 1], "1200")
-                    for command in (docker.call_args_list[0].args, client):
+                    for command in (probe, server, client):
                         for limit in ("--cpus=2", "--memory=512m", "--memory-swap=512m"):
                             self.assertIn(limit, command)
                     for flag, value in (("--clients", "8"), ("--preload-keys-per-client", "25000"),
                                         ("--ops-per-client", "16000"), ("--value-bytes", "1024")):
                         self.assertEqual(client[client.index(flag) + 1], value)
+
+    def test_incompatible_runtime_fails_before_fixture_creation(self):
+        with redirect_stderr(StringIO()), self.assertRaises(SystemExit):
+            options("ordinary", "--emda-runtime", "custom:latest")
+        args = options("economy", "--emda-runtime", "python")
+        for result in (subprocess.CalledProcessError(1, "docker"), "unknown"):
+            with patch.object(lab, "docker", side_effect=[result]) as docker, \
+                    patch.object(lab, "setup_emda") as setup:
+                with self.assertRaisesRegex(RuntimeError, "--version"):
+                    lab.run(args, "economy", Path("."))
+                docker.assert_called_once()
+                setup.assert_not_called()
 
     def test_rejects_worker_and_client_oom(self):
         for role in ("worker", "client"):

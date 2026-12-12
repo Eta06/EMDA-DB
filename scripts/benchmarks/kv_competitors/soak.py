@@ -168,9 +168,14 @@ def client(args):
 
 
 def run(args, folder):
-    from docker_lab import PY, ROOT, docker, check_oom, sample, setup_emda
+    if __package__:
+        from .docker_lab import PY, ROOT, docker, check_oom, check_runtime, sample, setup_emda
+    else:
+        from docker_lab import PY, ROOT, docker, check_oom, check_runtime, sample, setup_emda
     binary = Path(args.binary).resolve(strict=True)
-    server, token = setup_emda(folder, args.profile, binary)
+    limits = ["--cpus=2", f"--memory={args.memory_mib}m", f"--memory-swap={args.memory_mib}m"]
+    runtime = check_runtime(binary, args.emda_runtime, limits)
+    server, token = setup_emda(folder, args.profile, binary, runtime=args.emda_runtime)
     if args.arenas is not None:
         # Before Docker image and command, alongside the volume arguments.
         server[:0] = ["-e", f"MALLOC_ARENA_MAX={args.arenas}"]
@@ -182,12 +187,11 @@ def run(args, folder):
     else:
         project.update(data_log_bytes=1 << 30, sql_log_bytes=1 << 30)
     config.write_text(json.dumps(obj))
-    report = dict(binary=hashlib.sha256(binary.read_bytes()).hexdigest(),
+    report = dict(**runtime, binary=hashlib.sha256(binary.read_bytes()).hexdigest(),
                   memory_mib=args.memory_mib, arenas=2 if args.profile == "economy" else args.arenas,
                   profile=args.profile, keys=args.keys, cycles=args.cycles, interval=args.interval)
     for phase in ("load", "restart"):
-        cid = docker("run", "-d", "--network=none", "--cpus=2", f"--memory={args.memory_mib}m",
-                     f"--memory-swap={args.memory_mib}m", *server)
+        cid = docker("run", "-d", "--network=none", *limits, *server)
         history = []
         done = threading.Event()
 
@@ -234,6 +238,8 @@ def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary")
     parser.add_argument("profile", choices=("ordinary", "economy"))
+    parser.add_argument("--emda-runtime", choices=("debian", "python"), default="debian",
+                        help="pinned EMDA server image (python for newer glibc)")
     parser.add_argument("--memory-mib", type=int, choices=(64, 512), default=64)
     parser.add_argument("--arenas", type=int, choices=(1, 2), help="ordinary glibc arena limit")
     parser.add_argument("--keys", type=int, default=8192)

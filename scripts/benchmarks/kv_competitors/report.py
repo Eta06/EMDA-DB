@@ -2,6 +2,7 @@
 import argparse
 import json
 import math
+import re
 from pathlib import Path
 
 from .docker_lab import ENGINES
@@ -72,6 +73,7 @@ def summarize(directory, *, include_driver=False):
         lines[0] = lines[0].replace("Peak MiB", "Peak bounds MiB")
     reference = None
     binary = None
+    runtime = None
     for name in ENGINES:
         record = json.loads((directory / f"{name}.json").read_text())
         run = record["benchmark"]
@@ -79,6 +81,19 @@ def summarize(directory, *, include_driver=False):
         profile = run["engine_profile"]
         engine = "emda" if name in ("economy", "ordinary") else name
         if engine == "emda":
+            fields = ("server_runtime", "server_runtime_image", "server_version")
+            current = tuple(record.get(key) for key in fields)
+            if any(key in record for key in fields):
+                label, image, version = current
+                if (label not in ("python", "debian") or not isinstance(image, str) or
+                        not re.fullmatch(label + r"@sha256:[a-f0-9]{64}", image) or
+                        not isinstance(version, str) or not version.startswith("emda-server ")):
+                    raise ValueError(f"{name} has incomplete runtime metadata")
+            # Both absent is allowed for historical pairs. Do not infer an
+            # image for a missing half, or compare against today's pins.
+            if runtime is not None and current != runtime:
+                raise ValueError("EMDA server runtimes differ")
+            runtime = current
             binary = binary or record["sha256"]
             if not binary or record["sha256"] != binary:
                 raise ValueError("EMDA binaries differ")
