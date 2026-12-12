@@ -898,23 +898,32 @@ impl Drop for StoreLease<'_> {
 }
 
 struct Transition<'a> {
-    state: &'a Mutex<StorageState>,
+    storage: &'a ProjectStorage,
     finished: bool,
 }
 
 impl Transition<'_> {
-    fn new(state: &Mutex<StorageState>) -> Transition<'_> {
+    fn new(storage: &ProjectStorage) -> Transition<'_> {
         Transition {
-            state,
+            storage,
             finished: false,
         }
     }
 
     fn finish(mut self, lifecycle: Lifecycle) {
-        let mut state = self.state.lock();
+        let mut state = self.storage.state.lock();
+        let opened = matches!(lifecycle, Lifecycle::Open(_));
         state.lifecycle = lifecycle;
         state.last_use = Instant::now();
         self.finished = true;
+        drop(state);
+        // A reaper pass during the transition sees no deadline. Re-arm it
+        // whenever the project returns to service, including reclaim rollback.
+        if opened {
+            if let Some(reaper) = &self.storage.idle_reaper {
+                reaper.signal(IdleNotification::Reschedule);
+            }
+        }
     }
 }
 
@@ -923,7 +932,7 @@ impl Drop for Transition<'_> {
         if self.finished {
             return;
         }
-        let mut state = self.state.lock();
+        let mut state = self.storage.state.lock();
         if matches!(state.lifecycle, Lifecycle::Transitioning) {
             state.lifecycle = Lifecycle::Closed { retry_at: None };
         }
@@ -1031,14 +1040,11 @@ impl ProjectStorage {
         }
         state.lifecycle = Lifecycle::Transitioning;
         drop(state);
-        let transition = Transition::new(&self.state);
+        let transition = Transition::new(self);
         let _wake = self.waking.enter(self.wake_weight, deadline)?;
         match self.open_stores(Some(deadline)) {
             Ok(stores) => {
                 transition.finish(Lifecycle::Open(Arc::clone(&stores)));
-                if let Some(reaper) = &self.idle_reaper {
-                    reaper.signal(IdleNotification::Reschedule);
-                }
                 if Instant::now() >= deadline {
                     return Err(Failure::Timeout);
                 }
@@ -1075,7 +1081,7 @@ impl ProjectStorage {
         }
         let stores = std::mem::replace(&mut state.lifecycle, Lifecycle::Transitioning);
         drop(state);
-        let transition = Transition::new(&self.state);
+        let transition = Transition::new(self);
         drop(stores);
         transition.finish(Lifecycle::Closed { retry_at: None });
         None
@@ -1133,7 +1139,7 @@ impl ProjectStorage {
             }
         };
         drop(state);
-        let transition = Transition::new(&self.state);
+        let transition = Transition::new(self);
         // Drain leases (in-flight requests) with a deadline.
         let until = Instant::now() + drain;
         while Arc::strong_count(&stores) > 1 {
@@ -1243,7 +1249,7 @@ impl ProjectStorage {
             if Arc::strong_count(stores) == 1 {
                 let stores = std::mem::replace(&mut state.lifecycle, Lifecycle::Transitioning);
                 drop(state);
-                let transition = Transition::new(&self.state);
+                let transition = Transition::new(self);
                 drop(stores);
                 transition.finish(Lifecycle::Closed { retry_at: None });
                 return true;
@@ -3013,7 +3019,10 @@ mod tests {
     fn economy_reclaim_drains_leases_answers_busy_and_leaves_other_projects_running() {
         let (_a_dir, a) = economy_project();
         let (_b_dir, b) = economy_project();
-        let a = economy_storage(&a, 64 << 20);
+        let mut a = economy_storage(&a, 64 << 20);
+        let reaper = Arc::new(IdleReaper::default());
+        a.idle_reaper = Some(Arc::clone(&reaper));
+        a.idle_timeout = Some(Duration::from_secs(2));
         let b = economy_storage(&b, 64 << 20);
         let deadline = || Instant::now() + Duration::from_secs(10);
         let kv = |storage: &ProjectStorage, op: Operation| {
@@ -3063,12 +3072,15 @@ mod tests {
         // A request holding the stores past the drain deadline: nothing is
         // staged and the project is served again.
         let lease = a.lease(deadline()).unwrap();
+        assert!(reaper.wait(Some(Instant::now())));
         let error = a
             .reclaim_economy_data(0, Duration::from_millis(100))
             .unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::WouldBlock, "{error:?}");
         assert!(!a.directory.join("data.reclaim").exists());
         assert!(matches!(a.state.lock().lifecycle, Lifecycle::Open(_)));
+        assert!(*reaper.notification.lock() == IdleNotification::Reschedule);
+        assert!(reaper.wait(Some(Instant::now())));
         // Drained in time: while waiting, this project answers Busy and the
         // other project keeps serving.
         let report = std::thread::scope(|scope| {
@@ -3079,10 +3091,16 @@ mod tests {
                 std::thread::yield_now();
             }
             assert!(matches!(a.lease(deadline()), Err(Failure::Busy)));
+            // A pass during reclaim leaves the reaper with no scheduled wakeup.
+            assert_eq!(a.reap_idle(Instant::now()), None);
+            assert!(*reaper.notification.lock() == IdleNotification::Waiting);
             put(&b, "other".into(), "01".into());
             drop(lease);
             reclaim.join().unwrap().unwrap()
         });
+        assert!(*reaper.notification.lock() == IdleNotification::Reschedule);
+        assert_eq!(a.reap_idle(Instant::now() + Duration::from_secs(3)), None);
+        assert!(matches!(a.state.lock().lifecycle, Lifecycle::Closed { .. }));
         assert!(report.new_bytes < report.old_bytes, "{report:?}");
         assert!(size(&a.directory.join("data")) < before);
         assert!(!a.directory.join("data.reclaim").exists());
@@ -3420,7 +3438,7 @@ mod tests {
         assert!(!project.join("data/store.lock").exists());
         drop(occupied);
         storage.state.lock().lifecycle = Lifecycle::Transitioning;
-        let transitioning = Transition::new(&storage.state);
+        let transitioning = Transition::new(&storage);
         assert!(matches!(storage.lease(deadline), Err(Failure::Busy)));
         drop(transitioning);
         let lease = storage.lease(deadline).unwrap();
