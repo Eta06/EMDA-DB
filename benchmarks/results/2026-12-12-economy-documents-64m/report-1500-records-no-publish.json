@@ -1,0 +1,615 @@
+{
+ "git_head": "32346ac4bbfc91508adf3e90899a600eb9ef5061",
+ "modified_in_source": [],
+ "project_rs_sha256": "0b549129bf1b213dd126f0eebf2f38963cd05820dd242ca53825c358998c06e8",
+ "harness_sha256": "1d2a6d642722d68cf60614a805ac2333e680cba70e99b6bf3a8058af4b955ca0",
+ "source_tree_sha256": "f2518632c12365a07c443e8efc404f59e5a75b93b8d3a8866987a592073c38d0",
+ "label": "economy_documents acceptance, 64 MiB, no swap",
+ "status": "fail",
+ "records": 1500,
+ "rounds": 3,
+ "client_workers": 4,
+ "kernel": "6.12.118+deb13-amd64",
+ "cpus_host": 8,
+ "limits": {
+  "memory": "64m",
+  "memory_swap": "64m",
+  "cpus": 2
+ },
+ "build": {
+  "seconds": 140.0,
+  "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
+  "profile": "release"
+ },
+ "binary_sha256": "ae035bcf0f7ab0a8516c60ae02d99061977ba6cc9e7d5718ac20330d79190ad9",
+ "server_project": {
+  "id": "free",
+  "max_in_flight": 16,
+  "idle_timeout_ms": 2000,
+  "max_live_keys_per_store": 2048,
+  "data_log_bytes": 262144,
+  "sql_log_bytes": 65536,
+  "economy_data_bytes": 67108864,
+  "economy_documents": true
+ },
+ "servers": [
+  {
+   "stop": "graceful",
+   "exit_code": 0,
+   "oom_killed_flag": "false",
+   "cgroup": {
+    "oom": 0,
+    "oom_kill": 0,
+    "max_events": 0,
+    "memory_max_mib": 64.0,
+    "swap_max_mib": 0.0,
+    "memory_peak_mib": 9.51,
+    "anon_now_mib": 1.65,
+    "file_now_mib": 1.09,
+    "sampled_peak_anon_mib": 1.76,
+    "sampled_peak_file_mib": 5.98,
+    "sampled_peak_current_mib": 8.73,
+    "sampled_peak_disk_mib": 4.87,
+    "delta_runs_seen": 0,
+    "bases_seen": 0
+   },
+   "economy_stats": [
+    {
+     "group_commit": true,
+     "group_syncs": 0,
+     "grouped_records": 0,
+     "largest_group": 0,
+     "single_commits": 0,
+     "refused": 0,
+     "queue_waits": 0,
+     "queue_rejections": 0,
+     "failed_groups": 0,
+     "capacity_waits": 0,
+     "capacity_rejections": 0,
+     "merges": 0,
+     "folds": 0,
+     "longest_step_ms": 0,
+     "longest_fold_ms": 0,
+     "worker_errors": 0,
+     "reclaim_reserve_bytes": 1190196
+    },
+    {
+     "group_commit": true,
+     "group_syncs": 0,
+     "grouped_records": 0,
+     "largest_group": 0,
+     "single_commits": 0,
+     "refused": 0,
+     "queue_waits": 0,
+     "queue_rejections": 0,
+     "failed_groups": 0,
+     "capacity_waits": 0,
+     "capacity_rejections": 0,
+     "merges": 0,
+     "folds": 0,
+     "longest_step_ms": 0,
+     "longest_fold_ms": 0,
+     "worker_errors": 0,
+     "reclaim_reserve_bytes": 1190196
+    }
+   ],
+   "maintenance": {
+    "Merged": 0,
+    "Folded": 0,
+    "Stale": 0
+   },
+   "maintenance_errors": 0,
+   "other_server_lines": []
+  },
+  {
+   "stop": "SIGKILL",
+   "exit_code": 137,
+   "oom_killed_flag": "false",
+   "cgroup": {
+    "oom": 0,
+    "oom_kill": 0,
+    "max_events": 0,
+    "memory_max_mib": 64.0,
+    "swap_max_mib": 0.0,
+    "memory_peak_mib": 9.57,
+    "anon_now_mib": 1.14,
+    "file_now_mib": 0.0,
+    "sampled_peak_anon_mib": 1.14,
+    "sampled_peak_file_mib": 0.0,
+    "sampled_peak_current_mib": 2.07,
+    "sampled_peak_disk_mib": 1.07,
+    "delta_runs_seen": 0,
+    "bases_seen": 0
+   },
+   "economy_stats": [],
+   "maintenance": {
+    "Merged": 0,
+    "Folded": 0,
+    "Stale": 0
+   },
+   "maintenance_errors": 0,
+   "other_server_lines": []
+  },
+  {
+   "stop": "graceful",
+   "exit_code": 0,
+   "oom_killed_flag": "false",
+   "cgroup": {
+    "oom": 0,
+    "oom_kill": 0,
+    "max_events": 0,
+    "memory_max_mib": 64.0,
+    "swap_max_mib": 0.0,
+    "memory_peak_mib": 9.29,
+    "anon_now_mib": 1.2,
+    "file_now_mib": 0.0,
+    "sampled_peak_anon_mib": 1.2,
+    "sampled_peak_file_mib": 0.0,
+    "sampled_peak_current_mib": 2.37,
+    "sampled_peak_disk_mib": 1.07,
+    "delta_runs_seen": 0,
+    "bases_seen": 0
+   },
+   "economy_stats": [
+    {
+     "group_commit": true,
+     "group_syncs": 1,
+     "grouped_records": 1,
+     "largest_group": 1,
+     "single_commits": 0,
+     "refused": 0,
+     "queue_waits": 0,
+     "queue_rejections": 0,
+     "failed_groups": 0,
+     "capacity_waits": 0,
+     "capacity_rejections": 0,
+     "merges": 0,
+     "folds": 0,
+     "longest_step_ms": 0,
+     "longest_fold_ms": 0,
+     "worker_errors": 0,
+     "reclaim_reserve_bytes": 1192002
+    }
+   ],
+   "maintenance": {
+    "Merged": 0,
+    "Folded": 0,
+    "Stale": 0
+   },
+   "maintenance_errors": 0,
+   "other_server_lines": []
+  }
+ ],
+ "write": {
+  "phases": [
+   {
+    "label": "load",
+    "seconds": 2.2,
+    "ops": 3000,
+    "by_operation": {
+     "doc_insert": {
+      "n": 1500,
+      "p50_ms": 2.4,
+      "p99_ms": 5.18,
+      "max_ms": 44.51
+     },
+     "kv_put": {
+      "n": 1500,
+      "p50_ms": 3.3,
+      "p99_ms": 5.86,
+      "max_ms": 45.03
+     }
+    },
+    "ops_per_s": 1367
+   },
+   {
+    "label": "churn1",
+    "seconds": 2.17,
+    "ops": 3000,
+    "by_operation": {
+     "doc_replace": {
+      "n": 1500,
+      "p50_ms": 2.45,
+      "p99_ms": 5.09,
+      "max_ms": 10.56
+     },
+     "kv_put": {
+      "n": 1500,
+      "p50_ms": 3.26,
+      "p99_ms": 5.54,
+      "max_ms": 16.05
+     }
+    },
+    "ops_per_s": 1385
+   },
+   {
+    "label": "churn2",
+    "seconds": 2.04,
+    "ops": 3000,
+    "by_operation": {
+     "doc_replace": {
+      "n": 1500,
+      "p50_ms": 2.27,
+      "p99_ms": 4.59,
+      "max_ms": 8.27
+     },
+     "kv_put": {
+      "n": 1500,
+      "p50_ms": 3.14,
+      "p99_ms": 5.13,
+      "max_ms": 6.46
+     }
+    },
+    "ops_per_s": 1473
+   },
+   {
+    "label": "churn3",
+    "seconds": 2.19,
+    "ops": 3000,
+    "by_operation": {
+     "doc_replace": {
+      "n": 1500,
+      "p50_ms": 2.47,
+      "p99_ms": 5.36,
+      "max_ms": 12.87
+     },
+     "kv_put": {
+      "n": 1500,
+      "p50_ms": 3.31,
+      "p99_ms": 5.39,
+      "max_ms": 9.17
+     }
+    },
+    "ops_per_s": 1368
+   },
+   {
+    "label": "delete",
+    "seconds": 0.49,
+    "ops": 575,
+    "by_operation": {
+     "doc_delete": {
+      "n": 300,
+      "p50_ms": 3.28,
+      "p99_ms": 6.11,
+      "max_ms": 12.71
+     },
+     "doc_insert": {
+      "n": 60,
+      "p50_ms": 3.38,
+      "p99_ms": 4.49,
+      "max_ms": 4.92
+     },
+     "kv_delete": {
+      "n": 215,
+      "p50_ms": 3.48,
+      "p99_ms": 8.07,
+      "max_ms": 10.92
+     }
+    },
+    "ops_per_s": 1162
+   }
+  ],
+  "refusals": {
+   "schema_missing_field": "invalid_operation",
+   "schema_out_of_range": "invalid_operation",
+   "schema_wrong_type": "invalid_operation",
+   "duplicate_insert": "invalid_operation",
+   "sql": "invalid_operation",
+   "reclaim_grant_1": "limit"
+  },
+  "verify": {
+   "label": "verify",
+   "seconds": 0.48,
+   "ops": 3002,
+   "by_operation": {
+    "doc_get": {
+     "n": 1502,
+     "p50_ms": 0.55,
+     "p99_ms": 1.32,
+     "max_ms": 2.23
+    },
+    "kv_get": {
+     "n": 1500,
+     "p50_ms": 0.57,
+     "p99_ms": 1.5,
+     "max_ms": 1.78
+    }
+   },
+   "ops_per_s": 6257,
+   "checked": 3002,
+   "mismatches": 0,
+   "examples": [],
+   "expected_deletes": 457
+  },
+  "usage_before_reclaim": {
+   "diagnostics": {
+    "index_cache_bytes": 0,
+    "index_cache_hits": 0,
+    "index_cache_limit_bytes": 8388608,
+    "index_cache_misses": 0,
+    "worker_folds": 0,
+    "worker_merges": 0,
+    "worker_read_bytes": 0,
+    "worker_write_bytes": 0
+   },
+   "limit_bytes": 67108864,
+   "used_bytes": 5102556
+  },
+  "write_outcomes": {
+   "acknowledged": 12575,
+   "refused": 0,
+   "unknown": 0
+  },
+  "errors": {}
+ },
+ "reclaim": {
+  "result": {
+   "folded_runs": 0,
+   "live_keys": 2546,
+   "new_bound_bytes": 1190196,
+   "new_bytes": 1124812,
+   "old_bytes": 5102556
+  },
+  "seconds": 0.075,
+  "usage_after": {
+   "diagnostics": {
+    "index_cache_bytes": 91386,
+    "index_cache_hits": 0,
+    "index_cache_limit_bytes": 8388608,
+    "index_cache_misses": 3,
+    "worker_folds": 0,
+    "worker_merges": 0,
+    "worker_read_bytes": 0,
+    "worker_write_bytes": 0
+   },
+   "limit_bytes": 67108864,
+   "used_bytes": 1124812
+  },
+  "verify": {
+   "label": "verify",
+   "seconds": 0.47,
+   "ops": 3002,
+   "by_operation": {
+    "doc_get": {
+     "n": 1502,
+     "p50_ms": 0.49,
+     "p99_ms": 1.32,
+     "max_ms": 1.84
+    },
+    "kv_get": {
+     "n": 1500,
+     "p50_ms": 0.57,
+     "p99_ms": 1.49,
+     "max_ms": 3.22
+    }
+   },
+   "ops_per_s": 6382,
+   "checked": 3002,
+   "mismatches": 0,
+   "examples": [],
+   "expected_deletes": 457
+  },
+  "write_outcomes": {
+   "acknowledged": 0,
+   "refused": 0,
+   "unknown": 0
+  },
+  "errors": {}
+ },
+ "idle": {
+  "storage_before_wake": "closed",
+  "wake": {
+   "seconds": 0.013,
+   "results": {
+    "ok": 4,
+    "busy": 4
+   }
+  },
+  "verify": {
+   "label": "verify",
+   "seconds": 0.48,
+   "ops": 3002,
+   "by_operation": {
+    "doc_get": {
+     "n": 1502,
+     "p50_ms": 0.52,
+     "p99_ms": 1.32,
+     "max_ms": 2.43
+    },
+    "kv_get": {
+     "n": 1500,
+     "p50_ms": 0.58,
+     "p99_ms": 1.46,
+     "max_ms": 2.37
+    }
+   },
+   "ops_per_s": 6271,
+   "checked": 3002,
+   "mismatches": 0,
+   "examples": [],
+   "expected_deletes": 457
+  },
+  "write_outcomes": {
+   "acknowledged": 0,
+   "refused": 0,
+   "unknown": 0
+  },
+  "errors": {}
+ },
+ "restart_graceful": {
+  "storage_before_wake": "closed",
+  "wake": {
+   "seconds": 0.014,
+   "results": {
+    "busy": 3,
+    "ok": 5
+   }
+  },
+  "verify": {
+   "label": "verify",
+   "seconds": 0.51,
+   "ops": 3002,
+   "by_operation": {
+    "doc_get": {
+     "n": 1502,
+     "p50_ms": 0.57,
+     "p99_ms": 1.67,
+     "max_ms": 2.95
+    },
+    "kv_get": {
+     "n": 1500,
+     "p50_ms": 0.57,
+     "p99_ms": 1.91,
+     "max_ms": 3.39
+    }
+   },
+   "ops_per_s": 5932,
+   "checked": 3002,
+   "mismatches": 0,
+   "examples": [],
+   "expected_deletes": 457
+  },
+  "writes": {
+   "label": "post_restart",
+   "seconds": 0.01,
+   "ops": 2,
+   "by_operation": {
+    "doc_insert": {
+     "n": 1,
+     "p50_ms": 6.31,
+     "p99_ms": 6.31,
+     "max_ms": 6.31
+    },
+    "kv_put": {
+     "n": 1,
+     "p50_ms": 1.55,
+     "p99_ms": 1.55,
+     "max_ms": 1.55
+    }
+   },
+   "ops_per_s": 226
+  },
+  "verify_after_write": {
+   "label": "verify",
+   "seconds": 0.52,
+   "ops": 3004,
+   "by_operation": {
+    "doc_get": {
+     "n": 1503,
+     "p50_ms": 0.57,
+     "p99_ms": 1.74,
+     "max_ms": 2.46
+    },
+    "kv_get": {
+     "n": 1501,
+     "p50_ms": 0.61,
+     "p99_ms": 1.48,
+     "max_ms": 2.59
+    }
+   },
+   "ops_per_s": 5736,
+   "checked": 3004,
+   "mismatches": 0,
+   "examples": [],
+   "expected_deletes": 457
+  },
+  "write_outcomes": {
+   "acknowledged": 2,
+   "refused": 0,
+   "unknown": 0
+  },
+  "errors": {}
+ },
+ "restart_after_kill": {
+  "storage_before_wake": "closed",
+  "wake": {
+   "seconds": 0.013,
+   "results": {
+    "busy": 6,
+    "ok": 2
+   }
+  },
+  "verify": {
+   "label": "verify",
+   "seconds": 0.5,
+   "ops": 3004,
+   "by_operation": {
+    "doc_get": {
+     "n": 1503,
+     "p50_ms": 0.52,
+     "p99_ms": 1.22,
+     "max_ms": 1.71
+    },
+    "kv_get": {
+     "n": 1501,
+     "p50_ms": 0.64,
+     "p99_ms": 1.73,
+     "max_ms": 3.29
+    }
+   },
+   "ops_per_s": 6004,
+   "checked": 3004,
+   "mismatches": 0,
+   "examples": [],
+   "expected_deletes": 457
+  },
+  "writes": {
+   "label": "post_restart",
+   "seconds": 0.01,
+   "ops": 2,
+   "by_operation": {
+    "doc_insert": {
+     "n": 1,
+     "p50_ms": 5.09,
+     "p99_ms": 5.09,
+     "max_ms": 5.09
+    },
+    "kv_put": {
+     "n": 1,
+     "p50_ms": 1.28,
+     "p99_ms": 1.28,
+     "max_ms": 1.28
+    }
+   },
+   "ops_per_s": 280
+  },
+  "verify_after_write": {
+   "label": "verify",
+   "seconds": 0.48,
+   "ops": 3006,
+   "by_operation": {
+    "doc_get": {
+     "n": 1504,
+     "p50_ms": 0.5,
+     "p99_ms": 1.71,
+     "max_ms": 4.96
+    },
+    "kv_get": {
+     "n": 1502,
+     "p50_ms": 0.55,
+     "p99_ms": 1.58,
+     "max_ms": 3.29
+    }
+   },
+   "ops_per_s": 6261,
+   "checked": 3006,
+   "mismatches": 0,
+   "examples": [],
+   "expected_deletes": 457
+  },
+  "write_outcomes": {
+   "acknowledged": 2,
+   "refused": 0,
+   "unknown": 0
+  },
+  "errors": {}
+ },
+ "failures": [
+  "no delta publish observed"
+ ],
+ "client_image_pulled_and_removed": true,
+ "cleanup": {
+  "containers_left": 0,
+  "lab": "removed"
+ }
+}

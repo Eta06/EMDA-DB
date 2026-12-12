@@ -95,8 +95,11 @@ not fit returns `limit` and applies nothing. Plan for these differences:
   refuses every document request. Delete unwanted documents first.
 
 Only the byte quota bounds economy data: `data_log_bytes` and
-`max_live_keys_per_store` do not limit it. Memory use under the 64 MiB unit
-limit has not been measured with a document workload.
+`max_live_keys_per_store` do not limit it. A [64 MiB Linux test](../../benchmarks/results/2026-12-12-economy-documents-64m/README.md)
+with 12,000 documents and 12,000 KV entries peaked at 45.65 MiB without swap.
+The test synchronized eight requests on wake. Seven received `busy` each
+time. Retry that explicit response with bounded backoff. A disconnect or
+unknown write outcome requires checking the resulting state first.
 
 ## Private fleet controller
 
