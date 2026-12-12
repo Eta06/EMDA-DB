@@ -43,6 +43,12 @@ toolchain installed. It checks eight library combinations and the server
 with and without packed SQL. Linux CI and the release workflow use this
 check. It does not run the resulting binaries.
 
+The [Rust consumer test](../tests/public_consumer.rs) compiles downstream
+calls for conditional KV writes, document changes and parameterized SQL
+with checkpoint reopen. The same source passed on 0.8.0 and the 0.9 alpha.
+Each run created its own files. For compatibility with existing files,
+see the [upgrade trials](UPGRADE_DRILL.md).
+
 The library targets Unix. We exercise Linux x86_64 and macOS arm64.
 The downloadable [Linux package](LINUX_RELEASE.md) enables `server` and
 `packed-sql`. A feature available in the binary may still require project
