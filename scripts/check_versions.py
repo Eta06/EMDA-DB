@@ -5,6 +5,7 @@ import argparse
 import json
 from pathlib import Path
 import plistlib
+import re
 import sys
 import tomllib
 from xml.parsers.expat import ExpatError
@@ -22,7 +23,36 @@ def lock_version(data: bytes) -> str:
     return versions[0]
 
 
-def check_versions(root: Path) -> list[str]:
+ACCEPTANCE = {"contracts", "durability", "distribution", "upgrade", "production"}
+
+
+def check_acceptance(root: Path) -> list[str]:
+    """Catch an unfinished or accidentally deleted release checklist."""
+    name = "docs/RELEASE_PLAN.md"
+    try:
+        lines = (root / name).read_text(encoding="utf-8").splitlines()
+    except (OSError, UnicodeError) as error:
+        return [f"{name}: {error}"]
+    errors = []
+    seen = set()
+    for number, line in enumerate(lines, 1):
+        item = re.fullmatch(r"\s*[-*+] +\[([ xX])\] +(.+)", line)
+        if item and item[1] == " ":
+            label = item[2].partition("--> ")[2] or item[2]
+            errors.append(f"{name}:{number}: open item {label}")
+        if "acceptance:" not in line:
+            continue
+        marker = item and re.fullmatch(r"<!-- acceptance:([a-z-]+) --> +\S.*", item[2])
+        if not marker or marker[1] not in ACCEPTANCE or marker[1] in seen:
+            errors.append(f"{name}:{number}: malformed or duplicated acceptance item")
+        else:
+            seen.add(marker[1])
+    for key in sorted(ACCEPTANCE - seen):
+        errors.append(f"{name}: missing acceptance item {key}")
+    return errors
+
+
+def check_versions(root: Path, *, preview_acceptance: bool = False) -> list[str]:
     manifest = tomllib.loads((root / "Cargo.toml").read_text(encoding="utf-8"))
     version = validate_tag("v" + manifest["package"]["version"])
     # Finder's short version is numeric, including for prerelease builds.
@@ -41,15 +71,20 @@ def check_versions(root: Path) -> list[str]:
                 errors.append(f"{name}: expected {expected} from Cargo.toml, found {actual!r}")
         except (OSError, ValueError, KeyError, TypeError, plistlib.InvalidFileException, ExpatError) as error:
             errors.append(f"{name}: {error}")
+    base, _, suffix = version.partition("-")
+    if preview_acceptance or (base == "1.0.0" and (not suffix or suffix.lower().startswith("rc"))):
+        errors.extend(check_acceptance(root))
     return errors
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=ROOT)
+    parser.add_argument("--check-1-0", action="store_true",
+                        help="preview open release-plan items before preparing 1.0.0")
     args = parser.parse_args()
     try:
-        errors = check_versions(args.root)
+        errors = check_versions(args.root, preview_acceptance=args.check_1_0)
     except (OSError, ValueError, KeyError, TypeError) as error:
         errors = [f"Cargo.toml: {error}"]
     for error in errors:

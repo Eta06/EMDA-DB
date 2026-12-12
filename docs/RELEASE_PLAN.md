@@ -167,21 +167,21 @@ Track promotion blockers and high-impact limitations in the
 - [x] Verify the [alpha Linux assets](../benchmarks/results/2026-12-12-09-alpha)
   with positive and negative provenance checks. Repeat the interrupted
   upgrade, cross-host restore and external process-loss tests.
-- [ ] Freeze supported API, SDK, wire and storage contracts. Maintain fixtures
+- [ ] <!-- acceptance:contracts --> Freeze supported API, SDK, wire and storage contracts. Maintain fixtures
   for old readers, upgrades and rollback. Resolve unsupported combinations
   before advertising feature parity.
-- [ ] Run long mixed-load tests, crash and corruption matrices, disk exhaustion,
+- [ ] <!-- acceptance:durability --> Run long mixed-load tests, crash and corruption matrices, disk exhaustion,
   directory sync errors, fuzzing, independent restore and controlled physical
   power-loss tests on dedicated hardware. Process kills cover only process loss.
-- [ ] Complete accessibility, signed distribution, dependency and security
+- [ ] <!-- acceptance:distribution --> Complete accessibility, signed distribution, dependency and security
   review. Track unresolved defects and performance regressions by severity.
 
 ## 1.0.0-rc.1 — candidate acceptance
 
-- [ ] Rehearse the documented installation and upgrade from released artifacts
+- [ ] <!-- acceptance:upgrade --> Rehearse the documented installation and upgrade from released artifacts
   on clean supported systems. Repeat end-to-end and recovery checks against
   those binaries. Publish provenance, compatibility matrix and remaining risks.
-- [ ] Require no unresolved data-loss, isolation, misleading-success or
+- [ ] <!-- acceptance:production --> Require no unresolved data-loss, isolation, misleading-success or
   release-blocking defects. Require evidence for every supported production
   workflow including both profiles. Hold the candidate if evidence is missing.
 

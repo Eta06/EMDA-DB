@@ -35,6 +35,10 @@ before making another change.
   measured a single timed round. Repeat with pinned builds, equal
   durability, matched data and client resource accounting before making
   speed or cost claims. Measure tail latency alongside throughput.
+  The [alpha trial with equal total resource ceilings](../benchmarks/results/2026-12-12-kv-equal)
+  trailed SQLite with one client and PostgreSQL with eight. A later
+  [warm payload comparison](../benchmarks/results/2026-12-12-payload)
+  showed improvements on repeated reads. It did not retest mixed writes.
 - **Accessibility.** Run the [Harbor checks](../apps/harbor/README.md)
   and [Lens checks](../apps/lens/README.md) on packaged builds. The Harbor
   tests on local Chrome completed without inconclusive contrast results

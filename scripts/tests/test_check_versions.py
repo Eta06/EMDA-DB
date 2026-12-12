@@ -27,7 +27,7 @@ class VersionChecks(unittest.TestCase):
         (self.root / "sdk/python/pyproject.toml").write_text(f'[project]\nversion = "{version}"\n')
         (self.root / "sdk/node/package.json").write_text(f'{{"version": "{version}"}}')
         (self.root / "apps/lens/Info.plist").write_bytes(plistlib.dumps({
-            "CFBundleVersion": "15", "CFBundleShortVersionString": "0.9.0",
+            "CFBundleVersion": "15", "CFBundleShortVersionString": version.partition("-")[0],
         }))
 
     def check(self):
@@ -40,6 +40,26 @@ class VersionChecks(unittest.TestCase):
                 self.populate(version)
                 result = self.check()
                 self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_candidate_and_release_require_complete_plan(self):
+        path = self.root / "docs/RELEASE_PLAN.md"
+        path.parent.mkdir()
+        complete = "".join(f"- [x] <!-- acceptance:{key} --> Checked with evidence.\n"
+                           for key in ("contracts", "durability", "distribution", "upgrade", "production"))
+        for version in ("1.0.0-rc.1", "1.0.0"):
+            self.populate(version)
+            path.unlink(missing_ok=True)
+            self.assertIn("RELEASE_PLAN", self.check().stderr)
+            for bad in ("", complete.replace("[x]", "[ ]", 1), complete + complete,
+                        complete.replace("contracts", "typo"), complete + "- [ ] Pending drill"):
+                with self.subTest(version=version, bad=bad):
+                    path.write_text(bad)
+                    result = self.check()
+                    self.assertEqual(result.returncode, 1)
+                    self.assertIn("RELEASE_PLAN", result.stderr)
+            path.write_text(complete)
+            result = self.check()
+            self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_reports_every_stale_file(self):
         self.populate("0.9.0-rc.1")

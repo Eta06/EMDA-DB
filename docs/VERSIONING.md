@@ -84,6 +84,16 @@ version changes and release tags for intentional releases.
 The package is experimental. The [release list](https://github.com/Eta06/EMDA-DB/releases)
 shows published versions. To prepare a release:
 
+Before preparing a 1.0.0 release candidate or the final release, run
+`python3 scripts/check_versions.py --check-1-0`. The normal metadata
+check in the release workflow applies the same check automatically
+to 1.0.0 and its RC tags. The [release plan](RELEASE_PLAN.md) must have
+no open items. Preserve the five acceptance markers when editing it.
+Close each item only after reviewing the linked evidence for the target
+platforms and recording any remaining limitations. This check detects
+missing markers or incomplete tasks. It cannot validate the experiments
+or replace the final review of [release risks](RELEASE_RISKS.md).
+
 1. Choose the version using the policy above. Update `Cargo.toml`, `sdk/python/pyproject.toml` and `sdk/node/package.json` together. Refresh the `database-engine` entry in both `Cargo.lock` and `fuzz/Cargo.lock`. The release workflow builds both manifests with `--locked`. Set `CFBundleShortVersionString` in `apps/lens/Info.plist` to the numeric version. For a prerelease such as `0.9.0-rc.1`, use `0.9.0` in Lens and the full version in both SDK manifests and lockfiles. Lens’s build number and the Harbor web package version are independent.
 2. Move the relevant `Unreleased` entries into a heading such as `## [0.1.0] - 2026-11-03`. Keep the category headings, include at least one bullet under a supported category, use the actual release preparation date and leave a new empty `Unreleased` section for subsequent work.
 3. Update the README, document compatibility and migration limits, and run the checks listed in `CONTRIBUTING.md`, then run `python3 scripts/check_versions.py` and `python3 scripts/release_notes.py --tag vX.Y.Z` with the intended tag. Both commands work offline with Python 3.11 or later.
