@@ -341,13 +341,21 @@ fn decode_pair(pair: &[u8]) -> Option<u8> {
 }
 
 pub fn hex(input: &[u8]) -> String {
-    let mut out = String::with_capacity(input.len() * 2);
-    const DIGITS: &[u8] = b"0123456789abcdef";
-    for &byte in input {
-        out.push(char::from(DIGITS[usize::from(byte >> 4)]));
-        out.push(char::from(DIGITS[usize::from(byte & 15)]));
+    fn digit(nibble: u8) -> u8 {
+        if nibble < 10 {
+            b'0' + nibble
+        } else {
+            b'a' + (nibble - 10)
+        }
     }
-    out
+
+    // Independent two-byte destinations let the compiler vectorize long values.
+    let mut out = vec![0; input.len() * 2];
+    for (pair, &byte) in out.chunks_exact_mut(2).zip(input) {
+        pair[0] = digit(byte >> 4);
+        pair[1] = digit(byte & 15);
+    }
+    String::from_utf8(out).expect("ASCII hex digits")
 }
 
 pub fn sql_value(value: Value) -> Result<SqlValue, Failure> {
@@ -452,6 +460,35 @@ mod tests {
         let doc =
             r#"{"op":"document_insert","collection":"c","id":"1","document":{"params":[[1],{}]}}"#;
         assert!(request(doc).is_ok());
+    }
+
+    #[test]
+    fn hex_encoder_is_canonical_across_vector_and_frame_boundaries() {
+        use std::fmt::Write as _;
+        let mut expected = String::new();
+        let bytes: Vec<_> = (0..=255u8).cycle().take(MAX_FRAME / 2).collect();
+        for byte in &bytes {
+            write!(expected, "{byte:02x}").unwrap();
+        }
+        for n in [
+            0,
+            1,
+            7,
+            8,
+            15,
+            16,
+            17,
+            31,
+            32,
+            33,
+            63,
+            64,
+            65,
+            256,
+            bytes.len(),
+        ] {
+            assert_eq!(hex(&bytes[..n]), expected[..2 * n]);
+        }
     }
 
     #[test]
