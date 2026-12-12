@@ -4,6 +4,10 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 ## [Unreleased]
 
+- Graceful shutdown joins the idle monitor before closing economy stores.
+  This fixes a race where the server could exit while an idle close was
+  still waiting for a maintenance worker.
+
 - Economy projects can lower the verified checkpoint block cache with
   `economy_block_cache_bytes`. Zero disables it. The default remains 8 MiB.
 

@@ -1650,7 +1650,10 @@ With `--single-project`, relative TLS paths are resolved alongside
 `server.json`. The data root is relative to the service working directory.
 systemd receives readiness after successful initialization and socket bind.
 SIGINT and SIGTERM close the listener and wait for admitted connections to
-finish. The template allows 90 seconds for stopping before systemd can
+finish. The server then joins the idle monitor, including an in-progress
+idle close, before closing any remaining economy stores. An idle monitor
+panic or an economy store still held after the shutdown wait makes the
+server exit unsuccessfully. The template allows 90 seconds for stopping before systemd can
 force termination.
 
 The template allows one CPU, uses a 384 MiB memory pressure threshold and

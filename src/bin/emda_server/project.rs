@@ -458,11 +458,28 @@ impl HostedProjects {
     }
 }
 
-impl Drop for HostedProjects {
-    fn drop(&mut self) {
-        if let Some(reaper) = &self.idle_reaper {
-            reaper.signal(IdleNotification::Stop);
+// Owned by the listener, never by the server being scanned. This also
+// joins the thread when listener setup fails before READY.
+pub(super) struct IdleTask {
+    reaper: Arc<IdleReaper>,
+    thread: Option<std::thread::JoinHandle<()>>,
+}
+
+impl IdleTask {
+    pub(super) fn stop(&mut self) -> io::Result<()> {
+        if let Some(thread) = self.thread.take() {
+            self.reaper.signal(IdleNotification::Stop);
+            thread
+                .join()
+                .map_err(|_| io::Error::other("idle reaper panicked"))?;
         }
+        Ok(())
+    }
+}
+
+impl Drop for IdleTask {
+    fn drop(&mut self) {
+        let _ = self.stop();
     }
 }
 
@@ -482,6 +499,20 @@ enum IdleNotification {
 }
 
 impl IdleReaper {
+    pub(super) fn start(
+        self: &Arc<Self>,
+        mut scan: impl FnMut() -> Option<Instant> + Send + 'static,
+    ) -> io::Result<IdleTask> {
+        let reaper = Arc::clone(self);
+        let thread = std::thread::Builder::new()
+            .name("emda-idle".into())
+            .spawn(move || while reaper.wait(scan()) {})?;
+        Ok(IdleTask {
+            reaper: Arc::clone(self),
+            thread: Some(thread),
+        })
+    }
+
     fn signal(&self, notification: IdleNotification) {
         let mut pending = self.notification.lock();
         if *pending != IdleNotification::Stop {
@@ -490,7 +521,7 @@ impl IdleReaper {
         }
     }
 
-    pub fn wait(&self, next: Option<Instant>) -> bool {
+    fn wait(&self, next: Option<Instant>) -> bool {
         let mut pending = self.notification.lock();
         while *pending == IdleNotification::Waiting {
             if let Some(deadline) = next {
@@ -1383,10 +1414,12 @@ impl ProjectStorage {
         let until = Instant::now() + limit;
         loop {
             let mut state = self.state.lock();
-            let Lifecycle::Open(stores) = &state.lifecycle else {
-                return true;
+            let ready = match &state.lifecycle {
+                Lifecycle::Closed { .. } => return true,
+                Lifecycle::Open(stores) => Arc::strong_count(stores) == 1,
+                Lifecycle::Opening(_) | Lifecycle::Transitioning => false,
             };
-            if Arc::strong_count(stores) == 1 {
+            if ready {
                 let stores = std::mem::replace(&mut state.lifecycle, Lifecycle::Transitioning);
                 drop(state);
                 let transition = Transition::new(self);
@@ -3375,6 +3408,55 @@ mod tests {
         }
         prepare_economy_data(&[project.join("data").into_os_string()]).unwrap();
         (directory, project)
+    }
+
+    #[test]
+    fn shutdown_joins_the_active_idle_scan_and_stop_wins_over_reschedule() {
+        let reaper = Arc::new(IdleReaper::default());
+        let (started, scanning) = std::sync::mpsc::channel();
+        let (release, paused) = std::sync::mpsc::channel();
+        let limit = Duration::from_secs(5);
+        let mut task = reaper
+            .start(move || {
+                started.send(()).unwrap();
+                paused.recv_timeout(limit).unwrap();
+                None
+            })
+            .unwrap();
+        scanning.recv_timeout(limit).unwrap();
+        let shutdown = std::thread::spawn(move || task.stop());
+        let deadline = Instant::now() + limit;
+        while *reaper.notification.lock() != IdleNotification::Stop {
+            assert!(Instant::now() < deadline);
+            std::thread::yield_now();
+        }
+        reaper.signal(IdleNotification::Reschedule);
+        assert!(!shutdown.is_finished());
+        release.send(()).unwrap();
+        shutdown.join().unwrap().unwrap();
+        assert!(scanning.recv().is_err());
+    }
+
+    #[test]
+    fn economy_shutdown_never_reports_an_in_progress_close_as_complete() {
+        let (_dir, path) = economy_project();
+        let storage = economy_storage(&path, 64 << 20);
+        drop(
+            storage
+                .lease(Instant::now() + Duration::from_secs(5))
+                .unwrap(),
+        );
+        // Pause at the same ownership transfer as reap_idle, before worker.stop().
+        let retiring = std::mem::replace(
+            &mut storage.state.lock().lifecycle,
+            Lifecycle::Transitioning,
+        );
+        assert!(matches!(retiring, Lifecycle::Open(_)));
+        let transition = Transition::new(&storage);
+        assert!(!storage.close_economy_data(Duration::ZERO));
+        drop(retiring);
+        transition.finish(Lifecycle::Closed { retry_at: None });
+        assert!(storage.close_economy_data(Duration::ZERO));
     }
 
     #[test]

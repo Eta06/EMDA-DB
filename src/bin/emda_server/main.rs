@@ -190,37 +190,27 @@ impl Server {
         })
     }
 
-    fn start_idle_reaper(self: &Arc<Self>) -> io::Result<()> {
+    fn start_idle_reaper(self: &Arc<Self>) -> io::Result<Option<project::IdleTask>> {
         let Backend::Local(hosted) = &self.backend else {
-            return Ok(());
+            return Ok(None);
         };
-        let Some(reaper) = hosted.idle_reaper.clone() else {
-            return Ok(());
+        let Some(reaper) = &hosted.idle_reaper else {
+            return Ok(None);
         };
-        let server = Arc::downgrade(self);
-        std::thread::Builder::new()
-            .name("emda-idle".into())
-            .spawn(move || {
-                loop {
-                    let Some(server) = server.upgrade() else {
-                        break;
-                    };
-                    let now = Instant::now();
-                    let Backend::Local(hosted) = &server.backend else {
-                        break;
-                    };
-                    let next = hosted
-                        .projects
-                        .values()
-                        .filter_map(|p| p.reap_idle(now))
-                        .min();
-                    drop(server);
-                    if !reaper.wait(next) {
-                        break;
-                    }
-                }
-            })?;
-        Ok(())
+        let server = Arc::clone(self);
+        reaper
+            .start(move || {
+                let Backend::Local(hosted) = &server.backend else {
+                    unreachable!("only local projects have an idle reaper");
+                };
+                let now = Instant::now();
+                hosted
+                    .projects
+                    .values()
+                    .filter_map(|p| p.reap_idle(now))
+                    .min()
+            })
+            .map(Some)
     }
 
     #[cfg(feature = "packed-sql")]
@@ -607,7 +597,7 @@ fn run_listener(
     let _replication = replication
         .map(|config| replication::Listener::start(Arc::clone(&server), config))
         .transpose()?;
-    server.start_idle_reaper()?;
+    let mut idle_task = server.start_idle_reaper()?;
     #[cfg(feature = "packed-sql")]
     let _packed_maintenance = server.start_packed_maintenance()?;
     notify_ready()?;
@@ -629,15 +619,22 @@ fn run_listener(
     while !server.connections.is_idle() {
         std::thread::sleep(Duration::from_millis(10));
     }
+    // An idle scan may own the last store handle and be joining a worker
+    // outside the lifecycle lock. Wait for it before inspecting the stores.
+    let mut shutdown = idle_task.as_mut().map_or(Ok(()), project::IdleTask::stop);
     // Economy data runs a maintenance worker: stop and join it before exit.
     if let Backend::Local(hosted) = &server.backend {
         for project in hosted.projects.values() {
             if !project.close_economy_data(Duration::from_secs(30)) {
-                eprintln!("economy data still in use at shutdown; its worker was not joined");
+                shutdown = Err(io::Error::other(
+                    "economy data still in use at shutdown; its worker was not joined",
+                ));
             }
         }
     }
-    result.map_err(Into::into)
+    result?;
+    shutdown?;
+    Ok(())
 }
 
 fn accept_until_signal(
