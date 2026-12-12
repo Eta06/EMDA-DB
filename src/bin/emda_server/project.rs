@@ -1800,10 +1800,7 @@ pub(super) fn ensure_private_directory(path: &Path) -> io::Result<()> {
 }
 
 fn decode_secret(input: &str) -> Option<[u8; 32]> {
-    if input.len() != 64 {
-        return None;
-    }
-    protocol::from_hex(input)?.try_into().ok()
+    protocol::from_hex_array(input)
 }
 
 pub struct Admission {

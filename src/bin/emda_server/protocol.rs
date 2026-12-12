@@ -166,7 +166,17 @@ pub fn response_frame(result: Result<Value, Failure>) -> io::Result<Vec<u8>> {
         Ok(result) => Response::Success { ok: true, result },
         Err(failure) => error_body(failure),
     };
-    let mut body = Frame(vec![0; 4]);
+    // Leave space for the envelope and a typical small reply without
+    // repeatedly growing the four-byte length header.
+    let capacity = match &response {
+        Response::Success {
+            result: Value::String(text),
+            ..
+        } => text.len().saturating_add(32).min(MAX_FRAME + 4),
+        _ => 64,
+    };
+    let mut body = Frame(Vec::with_capacity(capacity));
+    body.0.extend_from_slice(&[0; 4]);
     if serde_json::to_writer(&mut body, &response).is_err() {
         body.0.truncate(4);
         serde_json::to_writer(&mut body, &error_body(Failure::Limit))?;
@@ -207,20 +217,43 @@ impl Write for Frame {
 }
 
 pub fn from_hex(input: &str) -> Option<Vec<u8>> {
-    input
-        .as_bytes()
-        .chunks_exact(2)
-        .map(|pair| Some((digit(pair[0])? << 4) | digit(pair[1])?))
-        .collect::<Option<Vec<_>>>()
-        .filter(|_| input.len() % 2 == 0)
+    if input.len() % 2 != 0 {
+        return None;
+    }
+    let mut bytes = Vec::with_capacity(input.len() / 2);
+    for pair in input.as_bytes().chunks_exact(2) {
+        bytes.push(decode_pair(pair)?);
+    }
+    Some(bytes)
 }
 
-fn digit(byte: u8) -> Option<u8> {
-    match byte {
-        b'0'..=b'9' => Some(byte - b'0'),
-        b'a'..=b'f' => Some(byte - b'a' + 10),
-        _ => None,
+pub fn from_hex_array<const N: usize>(input: &str) -> Option<[u8; N]> {
+    if input.len() != N.checked_mul(2)? {
+        return None;
     }
+    let mut bytes = [0; N];
+    for (byte, pair) in bytes.iter_mut().zip(input.as_bytes().chunks_exact(2)) {
+        *byte = decode_pair(pair)?;
+    }
+    Some(bytes)
+}
+
+fn decode_pair(pair: &[u8]) -> Option<u8> {
+    // Only lowercase ASCII is canonical. The sentinel survives the OR
+    // before shifting, even when the invalid digit is the high nibble.
+    const DIGITS: [u8; 256] = {
+        let mut digits = [u8::MAX; 256];
+        let mut i = 0;
+        while i < 16 {
+            let c = if i < 10 { b'0' + i } else { b'a' + (i - 10) };
+            digits[c as usize] = i;
+            i += 1;
+        }
+        digits
+    };
+    let high = DIGITS[usize::from(pair[0])];
+    let low = DIGITS[usize::from(pair[1])];
+    ((high | low) != u8::MAX).then_some((high << 4) | low)
 }
 
 pub fn hex(input: &[u8]) -> String {
@@ -278,6 +311,30 @@ pub fn sql_result(outcome: SqlOutcome) -> Result<Value, Failure> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hex_decoder_accepts_only_complete_lowercase_pairs() {
+        for first in 0..=127u8 {
+            for second in 0..=127u8 {
+                let pair = [first, second];
+                let text = std::str::from_utf8(&pair).unwrap();
+                let expected = (0..=255u8).find(|&n| {
+                    const D: &[u8] = b"0123456789abcdef";
+                    pair == [D[usize::from(n >> 4)], D[usize::from(n & 15)]]
+                });
+                assert_eq!(from_hex_array::<1>(text), expected.map(|b| [b]));
+                assert_eq!(from_hex(text), expected.map(|b| vec![b]));
+            }
+        }
+        for text in ["å", "0", "0f1", "００", "😺"] {
+            assert_eq!(from_hex(text), None);
+        }
+        assert_eq!(from_hex(""), Some(vec![]));
+        assert_eq!(from_hex_array::<32>(&"00".repeat(31)), None);
+        assert_eq!(from_hex_array::<32>(&"00".repeat(33)), None);
+        let bytes: Vec<u8> = (0..=255).cycle().take(MAX_FRAME / 2).collect();
+        assert_eq!(from_hex(&hex(&bytes)), Some(bytes));
+    }
 
     #[test]
     fn response_buffer_excludes_the_header_from_its_limit() {
