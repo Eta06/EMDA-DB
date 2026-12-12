@@ -1460,29 +1460,61 @@ impl<'a> BlockCursor<'a> {
             prefix,
         }
     }
-    // The caller verifies the complete block before using landmark offsets.
+    // Opening the view validates entries and their inline CRCs. Callers use
+    // landmarks only on blocks authenticated against that verified directory.
     fn at_key(bytes: &'a [u8], prefix: u64, landmarks: &[u16], key: &[u8]) -> io::Result<Self> {
         let mut low = 0;
         let mut high = landmarks.len();
-        let mut offset = 0;
+        let mut lower_key_end = None;
         while low < high {
             let middle = low + (high - low) / 2;
             let start = usize::from(landmarks[middle]);
-            let mut cursor = Self::at(bytes, prefix, start);
-            let (candidate, _) = cursor
-                .next()?
-                .ok_or_else(|| record::invalid_data("empty checkpoint landmark"))?;
-            let order = candidate.cmp(key);
-            if order.is_gt() {
-                high = middle;
-            } else {
-                // A strictly smaller landmark was just verified and decoded.
-                // Resume after it, but keep an exact match for the caller.
-                offset = if order.is_eq() { start } else { cursor.offset };
-                low = middle + 1;
+            if start == bytes.len() {
+                return Err(record::invalid_data("empty checkpoint landmark"));
+            }
+            let (candidate, key_end) = Self::key_at(bytes, start)?;
+            match candidate.cmp(key) {
+                std::cmp::Ordering::Greater => high = middle,
+                std::cmp::Ordering::Equal => return Ok(Self::at(bytes, prefix, start)),
+                std::cmp::Ordering::Less => {
+                    lower_key_end = Some(key_end);
+                    low = middle + 1;
+                }
             }
         }
+        // Only the final lower landmark needs its entry length. The caller
+        // uses next_entry to fully decode and check any value it returns.
+        let Some(key_end) = lower_key_end else {
+            return Ok(Self::new(bytes, prefix));
+        };
+        let raw_length = u32::from_le_bytes(
+            bytes[key_end + 8..key_end + 12]
+                .try_into()
+                .expect("four bytes"),
+        );
+        let (length, is_inline) = checkpoint::decode_value_length(raw_length)?;
+        let offset = key_end + 16 + if is_inline { length } else { 0 };
+        if offset > bytes.len() {
+            return Err(record::invalid_data("truncated checkpoint block"));
+        }
         Ok(Self::at(bytes, prefix, offset))
+    }
+
+    #[inline(always)]
+    fn key_at(bytes: &'a [u8], pos: usize) -> io::Result<(&'a [u8], usize)> {
+        if bytes.len().saturating_sub(pos) < checkpoint::ENTRY_FIXED_BYTES as usize {
+            return Err(record::invalid_data("truncated checkpoint block"));
+        }
+        let key_len = u16::from_le_bytes([bytes[pos], bytes[pos + 1]]) as usize;
+        if key_len == 0 || key_len > record::MAX_KEY {
+            return Err(record::invalid_data("invalid checkpoint block key length"));
+        }
+        let key_start = pos + 2;
+        let key_end = key_start + key_len;
+        if key_end + 16 > bytes.len() {
+            return Err(record::invalid_data("truncated checkpoint block"));
+        }
+        Ok((&bytes[key_start..key_end], key_end))
     }
 
     #[inline(always)]
@@ -1496,25 +1528,11 @@ impl<'a> BlockCursor<'a> {
     /// against its checksum again, and a mismatch is an error.
     #[inline(always)]
     fn next_entry(&mut self) -> io::Result<Option<BlockEntry<'a>>> {
-        let remaining = self.bytes.len() - self.offset;
-        if remaining == 0 {
+        if self.offset == self.bytes.len() {
             return Ok(None);
         }
-        if remaining < 18 {
-            return Err(record::invalid_data("truncated checkpoint block"));
-        }
-        let pos = self.offset;
-        let key_len = u16::from_le_bytes([self.bytes[pos], self.bytes[pos + 1]]) as usize;
-        if key_len == 0 || key_len > 1024 {
-            return Err(record::invalid_data("invalid checkpoint block key length"));
-        }
-        let key_header_end = pos + 2;
-        let key_end = key_header_end + key_len;
+        let (key, key_end) = Self::key_at(self.bytes, self.offset)?;
         let end = key_end + 16;
-        if end > self.bytes.len() {
-            return Err(record::invalid_data("truncated checkpoint block"));
-        }
-        let key = &self.bytes[key_header_end..key_end];
         let tail = &self.bytes[key_end..end];
         let offset = u64::from_le_bytes(tail[..8].try_into().expect("eight bytes"));
         let raw_length = u32::from_le_bytes(tail[8..12].try_into().expect("four bytes"));
@@ -1640,10 +1658,74 @@ mod tests {
         for key in &keys {
             assert_eq!(view.get(key).unwrap().as_deref(), Some(b"v".as_slice()));
         }
+        assert_eq!(view.get(&between).unwrap(), None);
+        assert_eq!(
+            view.scan(Some(&keys[16]), Some(&keys[18]), 3).unwrap(),
+            vec![(keys[17].clone(), b"v".to_vec())]
+        );
         let scan = view.scan(Some(&keys[30]), Some(&keys[66]), 100).unwrap();
         assert_eq!(
             scan.into_iter().map(|(key, _)| key).collect::<Vec<_>>(),
             keys[31..66]
+        );
+    }
+
+    #[test]
+    fn landmark_seek_matches_linear_decode_for_mixed_entries() {
+        let mut bytes = Vec::new();
+        let mut landmarks = Vec::new();
+        let log_offset = crate::witness::LOG_HEADER_SIZE as u64;
+        let prefix = log_offset + 32;
+        let value = [0x6a; 32];
+        for index in 0..=3 * LANDMARK_INTERVAL {
+            if index != 0 && index % LANDMARK_INTERVAL == 0 {
+                landmarks.push(u16::try_from(bytes.len()).unwrap());
+            }
+            let key = u16::try_from(2 * (index + 1)).unwrap().to_be_bytes();
+            let inline = index % 3 != 2;
+            let value = if inline {
+                &value[..index % 24]
+            } else {
+                &value[..]
+            };
+            let raw_length = value.len() as u32 | if inline { 1 << 31 } else { 0 };
+            bytes.extend_from_slice(&2_u16.to_le_bytes());
+            bytes.extend_from_slice(&key);
+            bytes.extend_from_slice(&log_offset.to_le_bytes());
+            bytes.extend_from_slice(&raw_length.to_le_bytes());
+            bytes.extend_from_slice(&record::crc32_ieee(value).to_le_bytes());
+            if inline {
+                bytes.extend_from_slice(value);
+            }
+        }
+
+        let mut linear = BlockCursor::new(&bytes, prefix);
+        let mut entries = Vec::new();
+        while let Some(entry) = linear.next_entry().unwrap() {
+            entries.push(entry);
+        }
+        for count in 0..=landmarks.len() {
+            for target in 1_u16..=99 {
+                let key = target.to_be_bytes();
+                let mut cursor =
+                    BlockCursor::at_key(&bytes, prefix, &landmarks[..count], &key).unwrap();
+                let expected = entries.iter().copied().filter(|entry| entry.0 >= &key[..]);
+                let actual = std::iter::from_fn(|| cursor.next_entry().unwrap())
+                    .skip_while(|entry| entry.0 < &key[..]);
+                assert!(actual.eq(expected), "target {target}, {count} landmarks");
+            }
+        }
+
+        // Bypass block authentication in this decoder test to exercise the
+        // inline CRC check on an exact landmark returned by the seek.
+        let value_start = usize::from(landmarks[0]) + 2 + checkpoint::ENTRY_FIXED_BYTES as usize;
+        bytes[value_start] ^= 1;
+        let key = (2 * (LANDMARK_INTERVAL as u16 + 1)).to_be_bytes();
+        let mut cursor = BlockCursor::at_key(&bytes, prefix, &landmarks, &key).unwrap();
+        let error = cursor.next_entry().unwrap_err();
+        assert_eq!(
+            error.to_string(),
+            "checkpoint inline value checksum mismatch"
         );
     }
 

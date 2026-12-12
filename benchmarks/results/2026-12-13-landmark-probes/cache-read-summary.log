@@ -1,0 +1,45 @@
+8mib wide (hits, misses, bytes): (9914, 10086, 8381952)
+  reads_s  163429.942 -> 164262.730 (+0.51%)
+  p50_us   10.792 -> 10.792 (+0.00%)
+  p99_us   12.938 -> 12.833 (-0.81%)
+  cycle 1 throughput +0.09%
+  cycle 2 throughput +1.04%
+  cycle 3 throughput +0.56%
+  cycle 4 throughput -0.36%
+8mib hot (hits, misses, bytes): (19963, 37, 8381952)
+  reads_s  1896833.866 -> 1980365.671 (+4.40%)
+  p50_us   0.459 -> 0.458 (-0.22%)
+  p99_us   0.667 -> 0.583 (-12.53%)
+  cycle 1 throughput +4.81%
+  cycle 2 throughput +2.78%
+  cycle 3 throughput +11.60%
+  cycle 4 throughput +3.62%
+8mib process CPU (s): 0.294211 -> 0.293046
+off wide (hits, misses, bytes): (0, 0, 0)
+  reads_s  92209.723 -> 91838.447 (-0.40%)
+  p50_us   10.667 -> 10.709 (+0.39%)
+  p99_us   14.271 -> 14.438 (+1.17%)
+  cycle 1 throughput -0.02%
+  cycle 2 throughput -0.83%
+  cycle 3 throughput -0.43%
+  cycle 4 throughput +0.01%
+off hot (hits, misses, bytes): (0, 0, 0)
+  reads_s  95869.361 -> 95851.462 (-0.02%)
+  p50_us   10.291 -> 10.250 (-0.40%)
+  p99_us   12.813 -> 12.834 (+0.16%)
+  cycle 1 throughput +0.53%
+  cycle 2 throughput -0.31%
+  cycle 3 throughput +0.02%
+  cycle 4 throughput +0.02%
+off process CPU (s): 0.679522 -> 0.680211
+
+Source: v0.9.0 dc6ed8e403da002dd173d1ae54f40aa174f5e7d4 (git archive, benchmarks/results excluded)
+Darwin arm64
+rustc 1.100.0 (0ef1bc386 2026-11-09)
+Build: CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 cargo build --offline --locked --release --example economy_index_bench
+Fixture: base economy fixture 500000 prepare, EMDAIDX1
+Trials: four ABBA cycles per capacity, 20,000 GETs per phase, 1,920,000 values matched
+aaa93a22b47739183b69ff885da62407cfc63f69ffc00da4352d61e9e57c2209  bin/base
+842f047ad5f60892bfd7705405de242142453f70285b671d75383ac0602fa8f0  bin/new
+d9d8a4732fc4d2d1b4a1ace0aa87007321383579c4bb293189df12f764d1d85c  fixture/managed.checkpoint
+0ac0e2f5366a13982a0c8356faff107c3349355c386bbffc47299d786996c6fd  artifacts/landmark-probes.patch
