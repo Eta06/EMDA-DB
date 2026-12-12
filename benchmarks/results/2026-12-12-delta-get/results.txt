@@ -1,0 +1,16 @@
+rustc 1.100.0 (0ef1bc386 2026-11-09)
+Darwin arm64
+e7cbe45a9229f0e27cac36b336635235b262b95cfb637a3409b12559e5e0e89f  before
+27ea3bdb7c4d255bccdc9742b2f5da0a7b885bb401e399016dded89af88df0e7  after
+before
+verified=100000 ops_s=264694 p50_ns=3667 p99_ns=4500 max_ns=41666
+after
+verified=100000 ops_s=401993 p50_ns=2417 p99_ns=2834 max_ns=49000
+after
+verified=100000 ops_s=404796 p50_ns=2416 p99_ns=2792 max_ns=20792
+before
+verified=100000 ops_s=261836 p50_ns=3708 p99_ns=4500 max_ns=52084
+before
+verified=100000 ops_s=264469 p50_ns=3708 p99_ns=4333 max_ns=55000
+after
+verified=100000 ops_s=405187 p50_ns=2416 p99_ns=2791 max_ns=50208

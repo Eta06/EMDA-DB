@@ -34,6 +34,7 @@ const ENTRY_TAIL: usize = 16;
 const TOMBSTONE_LENGTH: u32 = u32::MAX;
 /// Blocks close once they reach this size; one entry may extend a block.
 pub(crate) const TARGET_BLOCK: usize = 4096;
+const MIN_ENTRY: usize = 2 + 1 + ENTRY_TAIL;
 const MAX_ENTRY: usize = 2 + record::MAX_KEY + ENTRY_TAIL;
 /// Largest block a reader accepts.
 pub(crate) const MAX_BLOCK: usize = TARGET_BLOCK + MAX_ENTRY;
@@ -380,9 +381,11 @@ impl BlockRun {
         if header.boundary <= header.parent
             || entries == 0
             || entries != expected.entries
+            || entries > data / MIN_ENTRY as u64
             || block_count == 0
             || block_count > limits.max_blocks
             || block_count > entries
+            || block_count > directory_bytes / (DIRECTORY_FIXED + 1) as u64
             || directory_bytes > limits.max_directory_bytes
         {
             return Err(invalid("delta run header is invalid or exceeds its limits"));
@@ -435,6 +438,7 @@ impl BlockRun {
                 || block_len == 0
                 || block_len as usize > MAX_BLOCK
                 || block_entries == 0
+                || block_entries as usize > block_len as usize / MIN_ENTRY
                 || blocks
                     .last()
                     .is_some_and(|last: &BlockInfo| last.first_key >= first_key)
@@ -469,6 +473,19 @@ impl BlockRun {
 
     /// Reads and fully verifies one block, returning its entries.
     pub(crate) fn read_block(&self, index: usize) -> io::Result<Vec<RunEntry>> {
+        // The directory check bounds the count by the block's encoded length.
+        let mut entries = Vec::with_capacity(self.blocks[index].entries as usize);
+        self.visit_block(index, |key, location| entries.push((key.into(), location)))?;
+        Ok(entries)
+    }
+
+    /// Keep callback results private until the entire block passes validation.
+    /// Point lookups borrow keys directly from the block without building a stream.
+    fn visit_block(
+        &self,
+        index: usize,
+        mut visit: impl FnMut(&[u8], Option<ValueLocation>),
+    ) -> io::Result<()> {
         let info = &self.blocks[index];
         let mut bytes = vec![0_u8; info.length as usize];
         self.file
@@ -476,8 +493,12 @@ impl BlockRun {
         if Sha256::digest(&bytes).as_slice() != info.digest {
             return Err(invalid("delta run block checksum mismatch"));
         }
-        let next_first = self.blocks.get(index + 1).map(|next| &next.first_key);
-        let mut entries = Vec::with_capacity(info.entries as usize);
+        let next_first = self
+            .blocks
+            .get(index + 1)
+            .map(|next| next.first_key.as_ref());
+        let mut previous: Option<&[u8]> = None;
+        let mut count = 0;
         let mut at = 0;
         while at < bytes.len() {
             if bytes.len() - at < 2 + ENTRY_TAIL {
@@ -488,8 +509,8 @@ impl BlockRun {
             if bytes.len() - at < key_len + ENTRY_TAIL {
                 return Err(invalid("delta run block is truncated"));
             }
-            let key: Box<[u8]> = bytes[at..at + key_len].into();
-            record::validate_key(&key).map_err(|_| invalid("delta run key is invalid"))?;
+            let key = &bytes[at..at + key_len];
+            record::validate_key(key).map_err(|_| invalid("delta run key is invalid"))?;
             at += key_len;
             let offset = u64_at(&bytes, at);
             let length = u32_at(&bytes, at + 8);
@@ -508,19 +529,21 @@ impl BlockRun {
                 check_location(location, self.header.parent, self.header.boundary)?;
                 Some(location)
             };
-            let ordered = match entries.last() {
-                None => key == info.first_key,
-                Some((previous, _)) => previous < &key,
+            let ordered = match previous {
+                None => key == info.first_key.as_ref(),
+                Some(previous) => previous < key,
             };
-            if !ordered || next_first.is_some_and(|next| key >= *next) {
+            if !ordered || next_first.is_some_and(|next| key >= next) {
                 return Err(invalid("delta run block disagrees with its directory"));
             }
-            entries.push((key, location));
+            previous = Some(key);
+            count += 1;
+            visit(key, location);
         }
-        if entries.len() != info.entries as usize {
+        if count != info.entries {
             return Err(invalid("delta run block entry count mismatch"));
         }
-        Ok(entries)
+        Ok(())
     }
 
     /// The block to start a scan above `after`: the one that could hold it.
@@ -549,11 +572,13 @@ impl BlockRun {
         let Some(index) = self.block_for(key) else {
             return Ok(None);
         };
-        let entries = self.read_block(index)?;
-        Ok(entries
-            .binary_search_by(|(candidate, _)| candidate[..].cmp(key))
-            .ok()
-            .map(|position| entries[position].1))
+        let mut found = None;
+        self.visit_block(index, |candidate, location| {
+            if candidate == key {
+                found = Some(location);
+            }
+        })?;
+        Ok(found)
     }
 
     /// Streams every entry in key order, verifying each block as it is read.

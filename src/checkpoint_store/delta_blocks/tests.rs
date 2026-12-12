@@ -257,6 +257,76 @@ fn re_signed_structural_errors_are_refused() {
 }
 
 #[test]
+fn point_reads_require_a_valid_whole_block_even_after_a_match() {
+    let dir = tempfile::tempdir().unwrap();
+    let location = ValueLocation::new(101, 2, 3);
+    let model = Model::from([
+        (b"a".to_vec(), Some(location)),
+        (b"c".to_vec(), None),
+        (b"z".to_vec(), None),
+    ]);
+    let (path, written) = write(dir.path(), "run", header(100, 1_000), &model);
+    let original = std::fs::read(&path).unwrap();
+    let run = BlockRun::open(&path, written, LIMITS).unwrap();
+    assert_eq!(run.get(b"a").unwrap(), Some(Some(location)));
+    assert_eq!(run.get(b"b").unwrap(), None);
+    assert_eq!(run.get(b"c").unwrap(), Some(None));
+    drop(run);
+
+    // The final tombstone has an invalid checksum field. Re-sign its block
+    // and directory so only the decoder can catch it.
+    let (bytes, written) = resign(&original, |_, body, directory| {
+        *body.last_mut().unwrap() = 1;
+        let digest = Sha256::digest(&body[..]);
+        directory[2 + 1 + 16..].copy_from_slice(&digest);
+    });
+    std::fs::write(&path, bytes).unwrap();
+    let run = BlockRun::open(&path, written, LIMITS).unwrap();
+    for key in [b"a", b"b", b"c"] {
+        assert_eq!(run.get(key).unwrap_err().kind(), io::ErrorKind::InvalidData);
+    }
+    assert!(run.stream().next().unwrap().is_err());
+}
+
+#[test]
+fn impossible_block_counts_are_rejected_before_entry_allocation() {
+    let dir = tempfile::tempdir().unwrap();
+    let model = Model::from([(b"a".to_vec(), None)]);
+    let (path, _) = write(dir.path(), "run", header(100, 1_000), &model);
+    let original = std::fs::read(&path).unwrap();
+    for count in [2, u32::MAX] {
+        let (bytes, written) = resign(&original, |head, _, directory| {
+            head[80..88].copy_from_slice(&u64::from(count).to_le_bytes());
+            directory[2 + 1 + 12..2 + 1 + 16].copy_from_slice(&count.to_le_bytes());
+        });
+        std::fs::write(&path, bytes).unwrap();
+        assert_eq!(
+            BlockRun::open(&path, written, LIMITS).unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+    }
+
+    // Keep the header and total count valid, but claim two entries in the
+    // last block, which only has room for one minimum-size entry.
+    let full = TARGET_BLOCK.div_ceil(MIN_ENTRY);
+    let keys: Model = (0..=full)
+        .map(|i| (vec![u8::try_from(i).unwrap()], None))
+        .collect();
+    let (path, _) = write(dir.path(), "two", header(100, 1_000), &keys);
+    let original = std::fs::read(&path).unwrap();
+    let (bytes, written) = resign(&original, |_, _, directory| {
+        let (first, last) = directory.split_at_mut(DIRECTORY_FIXED + 1);
+        first[15..19].copy_from_slice(&((full - 1) as u32).to_le_bytes());
+        last[15..19].copy_from_slice(&2u32.to_le_bytes());
+    });
+    std::fs::write(&path, bytes).unwrap();
+    assert_eq!(
+        BlockRun::open(&path, written, LIMITS).unwrap_err().kind(),
+        io::ErrorKind::InvalidData
+    );
+}
+
+#[test]
 fn limits_refuse_before_reading_the_directory() {
     let dir = tempfile::tempdir().unwrap();
     let mut rng = Rng(0x99);
