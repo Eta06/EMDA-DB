@@ -179,7 +179,11 @@ fuzz_target!(|data: &[u8]| {
                 let rank = |v: IndexValue| match v {
                     IndexValue::Null => 0,
                     IndexValue::Boolean(b) => 2 + i64::from(b),
-                    IndexValue::Integer(n) => 12 + n,
+                    // In -4..=4, only -1 ends in ff. Its exclusive
+                    // successor drops seven trailing ff bytes, leaving
+                    // a strict prefix of encoded zero. Reserve a rank
+                    // between them for that shorter endpoint.
+                    IndexValue::Integer(n) => 12 + n + i64::from(n >= 0),
                     IndexValue::String(s) => match s.as_str() {
                         "a" => 20,
                         "a\0z" => 22,
