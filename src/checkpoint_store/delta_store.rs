@@ -564,9 +564,9 @@ pub(super) fn visit_live(
 ) -> io::Result<u64> {
     if runs.is_empty() {
         let mut count = 0;
-        base.visit_entries(None, None, |key, location| {
+        base.visit_verified_blocks(|key, location, _| {
             count += 1;
-            emit(key, location).map(|()| std::ops::ControlFlow::Continue(()))
+            emit(key, location)
         })?;
         return Ok(count);
     }
@@ -580,7 +580,7 @@ fn fold_entries(
 ) -> io::Result<FoldStats> {
     let mut changes = delta_blocks::merge(runs)?.peekable();
     let mut stats = FoldStats::default();
-    base.visit_entries_inline(None, None, |key, location, inline| {
+    base.visit_verified_blocks(|key, location, inline| {
         stats.base_live += 1;
         loop {
             match changes.peek() {
@@ -607,7 +607,7 @@ fn fold_entries(
             emit(key, chosen, inline)?;
             stats.count += 1;
         }
-        Ok(std::ops::ControlFlow::Continue(()))
+        Ok(())
     })?;
     for change in changes {
         let (key, change) = change?;

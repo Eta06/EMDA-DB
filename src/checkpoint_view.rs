@@ -1118,32 +1118,19 @@ impl CheckpointView {
         Ok(result)
     }
 
-    /// Visit verified checkpoint entries with their inline values, if any
-    /// (`EMDAIDX2`), without reading values from the log. Bounds are
-    /// exclusive, as for `visit_entries`.
-    pub(crate) fn visit_entries_inline(
+    /// A full maintenance pass verifies each block from the file and
+    /// reuses one buffer. Do not evict hot point reads or populate a
+    /// newly opened cache with the tail of a one-off quota scan.
+    pub(crate) fn visit_verified_blocks(
         &self,
-        after: Option<&[u8]>,
-        before: Option<&[u8]>,
-        mut visit: impl FnMut(&[u8], ValueLocation, Option<&[u8]>) -> io::Result<ControlFlow<()>>,
+        mut visit: impl FnMut(&[u8], ValueLocation, Option<&[u8]>) -> io::Result<()>,
     ) -> io::Result<()> {
-        let mut lookup = self.lookup();
-        let start = match after {
-            Some(key) => lookup.preceding_block(key)?.unwrap_or(0),
-            None => 0,
-        };
-        for position in start..self.index.blocks.len() {
-            let mut cursor = BlockCursor::new(lookup.block(position)?, self.prefix);
+        let mut bytes = Vec::new();
+        for block in &self.index.blocks {
+            self.read_block(block, &mut bytes)?;
+            let mut cursor = BlockCursor::new(&bytes, self.prefix);
             while let Some((key, location, inline)) = cursor.next_entry()? {
-                if after.is_some_and(|bound| key <= bound) {
-                    continue;
-                }
-                if before.is_some_and(|bound| key >= bound) {
-                    return Ok(());
-                }
-                if visit(key, location, inline)?.is_break() {
-                    return Ok(());
-                }
+                visit(key, location, inline)?;
             }
         }
         Ok(())

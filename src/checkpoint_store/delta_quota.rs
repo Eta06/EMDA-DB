@@ -578,11 +578,11 @@ impl CheckpointStore {
         state
             .view
             .base
-            .visit_entries_inline(None, None, |_, location, inline| {
+            .visit_verified_blocks(|_, location, inline| {
                 if let Some(bytes) = inline {
                     audit.push(location, bytes)?;
                 }
-                Ok(std::ops::ControlFlow::Continue(()))
+                Ok(())
             })?;
         audit.finish()
     }

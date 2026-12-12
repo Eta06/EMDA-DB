@@ -353,3 +353,57 @@ fn oversized_inline_length_is_rejected_before_reading_its_bytes() {
         "{err}"
     );
 }
+
+#[test]
+fn maintenance_verifies_the_file_without_filling_or_evicting_the_point_cache() {
+    let (_dir, path) = delta_fixture();
+    drop(folded_inline(&path));
+    let store = open(&path, true);
+    let cache = || store.checkpoint_memory_status().unwrap().block_cache;
+    assert_eq!(cache().cached_blocks, 0);
+    assert_eq!(store.audit_delta_inline_values().unwrap(), 161);
+    assert_eq!(cache().cached_blocks, 0);
+    let n = 2;
+    assert_eq!(store.get(&key(n)).unwrap(), Some(value(n)));
+    let pinned = cache();
+    assert!(pinned.cached_blocks > 0);
+    store.set_delta_reclaim_reserve(true).unwrap();
+    assert_eq!(cache(), pinned);
+
+    // Repeat the calculation with a published run and no warm blocks.
+    store.put(b"additional", b"v").unwrap();
+    store.publish_delta().unwrap();
+    drop(store);
+    let store = open(&path, true);
+    assert_eq!(store.delta_runs().unwrap(), 1);
+    assert_eq!(
+        store
+            .checkpoint_memory_status()
+            .unwrap()
+            .block_cache
+            .cached_blocks,
+        0
+    );
+    assert_eq!(store.get(&key(n)).unwrap(), Some(value(n)));
+
+    // Corrupt the very block served from cache. Neither full-file pass may
+    // silently substitute the cached bytes for the damaged file.
+    let base = base_path(&store);
+    let mut bytes = fs::read(&base).unwrap();
+    let needle = key(n);
+    let at = bytes
+        .windows(needle.len())
+        .position(|k| k == needle)
+        .unwrap();
+    bytes[at + needle.len() + 16] ^= 1;
+    fs::write(base, bytes).unwrap();
+    assert_eq!(store.get(&key(n)).unwrap(), Some(value(n)));
+    assert_eq!(
+        store.audit_delta_inline_values().unwrap_err().kind(),
+        io::ErrorKind::InvalidData
+    );
+    assert_eq!(
+        store.set_delta_reclaim_reserve(true).unwrap_err().kind(),
+        io::ErrorKind::InvalidData
+    );
+}
