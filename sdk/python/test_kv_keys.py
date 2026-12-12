@@ -141,6 +141,25 @@ class _MemoryKvStore:
 
 
 class KvKeysOfflineTest(unittest.TestCase):
+    def test_get_only_accepts_canonical_hex_and_retires_malformed_sessions(self):
+        for value in (None, b"", b"\x00\xff", bytes(range(256)) * 511):
+            frame = _frame_json({"ok": True, "result": value.hex() if value is not None else None})
+            client = _StubClient(lambda *_: frame)
+            with client.open_session() as session:
+                self.assertEqual(session.kv_get("k"), value)
+                self.assertFalse(client.streams[0].closed)
+        for malformed in ("A0", "00 ff", "00\n", "  ", "1", "gg", "ＡＡ", 12, False, []):
+            with self.subTest(malformed=malformed):
+                frame = _frame_json({"ok": True, "result": malformed})
+                client = _StubClient(lambda *_: frame)
+                with client.open_session() as session:
+                    with self.assertRaises(ResponseUnknownError):
+                        session.kv_get("k")
+                    self.assertTrue(client.streams[0].closed)
+                    with self.assertRaises(ConnectError):
+                        session.kv_get("k")
+                self.assertEqual(len(client.connect_calls), 1)
+
     def test_absent_from_sharded_and_partitioned_clients(self):
         self.assertFalse(hasattr(ShardedKv, "kv_keys"))
         self.assertFalse(hasattr(PartitionedProject, "kv_keys"))

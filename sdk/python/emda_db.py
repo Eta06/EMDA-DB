@@ -145,9 +145,19 @@ class _OperationMethods:
         result = self.request({"op": "kv_get", "key": key}, kv_layout=kv_layout)
         if result is None:
             return result
-        if not isinstance(result, str) or not re.fullmatch(r"(?:[0-9a-f]{2})*", result):
-            raise ResponseUnknownError("Invalid EMDA-DB KV response")
-        return bytes.fromhex(result)
+        # fromhex accepts whitespace and uppercase. Require a canonical
+        # round trip without retaining a regex match stack per byte.
+        if isinstance(result, str):
+            try:
+                value = bytes.fromhex(result)
+            except ValueError:
+                pass
+            else:
+                if value.hex() == result:
+                    return value
+        if isinstance(self, Session):
+            self.close()
+        raise ResponseUnknownError("Invalid EMDA-DB KV response")
 
     def kv_put(self, key, value, *, kv_layout=None):
         if not isinstance(value, (bytes, bytearray)):
