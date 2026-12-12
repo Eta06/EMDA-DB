@@ -43,9 +43,12 @@ evidence is recorded. A version number does not establish production readiness.
 - [ ] Provide Lens with bounded KV browsing and edits, document CRUD and a
   SQL workspace. Require explicit destructive actions. Preserve ambiguous
   write outcomes instead of silently retrying.
-- [ ] Run SQL on both profiles with independent catalogs, data isolation,
+- [x] Run SQL on both profiles with independent catalogs, data isolation,
   quota accounting, bounded result sizes and restart tests. Exercise the
   same API through SDKs. Compare query results against an independent oracle.
+  [Five TLS suites](SQL_ORACLE.md) passed locally on macOS with Python 3.15
+  against both profiles and SQLite. They cover restore, isolation and SQL
+  correctness. Concurrency and memory acceptance remain separate.
 - [ ] Prove resource limits under concurrent TLS traffic, recovery and
   sustained updates. Measure client delays during maintenance and idle cost.
 
