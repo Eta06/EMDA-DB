@@ -154,6 +154,54 @@ fn newer_versions_shadow_inline_values_and_snapshots_keep_theirs() {
     );
 }
 
+#[test]
+fn inline_point_sessions_respect_shadowing_and_read_set_conflicts() {
+    let (_dir, path) = delta_fixture();
+    let store = folded_inline(&path);
+    store.put(&key(1), b"run").unwrap();
+    store.delete(&key(2)).unwrap();
+    store.publish_delta().unwrap();
+    store.put(&key(3), b"overlay").unwrap();
+    let snapshot = store.snapshot().unwrap();
+    snapshot
+        .with_point_session(|points| {
+            for (n, expected) in [
+                (1, Some(b"run".to_vec())),
+                (2, None),
+                (3, Some(b"overlay".to_vec())),
+                (6, Some(vec![])),
+            ] {
+                assert_eq!(
+                    points.get_admitted_with_peek(&key(n), |_| Ok(()), |_| {})?,
+                    expected
+                );
+            }
+            Ok(())
+        })
+        .unwrap();
+    let conflict = store.transaction_with_read_set(|tx| {
+        tx.put(&key(1), b"staged")?;
+        tx.delete(&key(3))?;
+        tx.with_point_session(|points| {
+            assert_eq!(
+                points.get_admitted_with_peek(&key(1), |_| Ok(()), |_| {})?,
+                Some(b"staged".to_vec())
+            );
+            assert_eq!(
+                points.get_admitted_with_peek(&key(3), |_| unreachable!(), |_| {})?,
+                None
+            );
+            assert_eq!(
+                points.get_admitted_with_peek(&key(7), |_| Ok(()), |_| {})?,
+                Some(value(7))
+            );
+            Ok(())
+        })?;
+        store.put(&key(7), b"changed")
+    });
+    assert!(crate::is_transaction_conflict(&conflict.unwrap_err()));
+}
+
 // Semantics: an inline value is served from its verified checkpoint block,
 // so damage done to the log afterwards under an open handle is not seen by
 // that read (a value read from the log is checked and fails). Reopening
@@ -209,6 +257,97 @@ fn inline_reads_do_not_see_later_log_damage_but_reopen_refuses_it() {
     let snapshot = store.snapshot().unwrap();
     assert_eq!(snapshot.scan(lower, upper, 64).unwrap(), expected);
     assert!(store.scan(lower, None, 64).is_err());
+    // Point sessions use the verified base after admission. Log-backed
+    // values and the separate audit still check the damaged log.
+    let admit = |length| {
+        assert_eq!(length, 64);
+        Ok(())
+    };
+    let no_peek = |_: &mut dyn FnMut(&[u8]) -> bool| panic!("inline read requested log hints");
+    store
+        .read()
+        .unwrap()
+        .view
+        .base
+        .with_point_session(|points| {
+            assert_eq!(
+                points.get_admitted_with_peek(&inline_key, admit, no_peek)?,
+                Some(value(3))
+            );
+            assert!(
+                points
+                    .get_admitted_with_peek(&large_key, |_| Ok(()), |_| {})
+                    .is_err()
+            );
+            Ok(())
+        })
+        .unwrap();
+    snapshot
+        .with_point_session(|points| {
+            assert_eq!(
+                points.get_admitted_with_peek(&inline_key, admit, no_peek)?,
+                Some(value(3))
+            );
+            assert!(
+                points
+                    .get_admitted_with_peek(&large_key, |_| Ok(()), |_| {})
+                    .is_err()
+            );
+            Ok(())
+        })
+        .unwrap();
+    store
+        .transaction(|tx| {
+            tx.with_point_session(|points| {
+                assert_eq!(
+                    points.get_admitted_with_peek(&inline_key, admit, no_peek)?,
+                    Some(value(3))
+                );
+                let rejected = points.get_admitted_with_peek(
+                    &inline_key,
+                    |_| Err(io::Error::other("denied")),
+                    no_peek,
+                );
+                assert_eq!(rejected.unwrap_err().to_string(), "denied");
+                // Hint the inline entry from a log-backed read. It must not be
+                // cached as a bare location for the following visit.
+                let first = points.visit_admitted_with_peek(
+                    &key(5),
+                    true,
+                    |_| Ok(()),
+                    |push| {
+                        push(&inline_key);
+                    },
+                    |bytes, _| Ok(bytes.to_vec()),
+                )?;
+                assert_eq!(first, Some(value(5)));
+                let nested = points.visit_admitted_with_peek(
+                    &inline_key,
+                    true,
+                    admit,
+                    no_peek,
+                    |bytes, sub| {
+                        for n in [235, 3] {
+                            assert!(sub(
+                                &key(n),
+                                false,
+                                &mut |_| Ok(()),
+                                &mut |_| {},
+                                &mut |owner| {
+                                    assert_eq!(owner, value(n));
+                                    Ok(())
+                                }
+                            )?);
+                        }
+                        // Nested lookups may have replaced the current checkpoint block.
+                        Ok(bytes.to_vec())
+                    },
+                )?;
+                assert_eq!(nested, Some(value(3)));
+                Ok(())
+            })
+        })
+        .unwrap();
     assert!(store.audit_delta_inline_values().is_err());
     drop(snapshot);
     drop(store);

@@ -672,16 +672,16 @@ fn visit_checkpoint_sub_read(
             return Ok(false);
         }
     }
-    let location = match view.suffix_location(key)? {
-        Some(location) => location,
+    let (location, inline) = match view.suffix_location(key)? {
+        Some(location) => (location, None),
         None => {
             // Switching `lookup` to another checkpoint block invalidates any
-            // cached `location_if_loaded` document entries so block read-budget
+            // cached `log_location_if_loaded` document entries so block read-budget
             // accounting remains identical.
             peek_entries.clear();
             peek_buf.clear();
             *peek_head = 0;
-            lookup.location(key)?
+            lookup.point_entry(key)?
         }
     };
     if let Some(read_set) = read_set.as_mut() {
@@ -691,6 +691,10 @@ fn visit_checkpoint_sub_read(
         return Ok(false);
     };
     admit(location.length())?;
+    if let Some(bytes) = inline {
+        visit(bytes)?;
+        return Ok(true);
+    }
     if !has_upcoming && !*used_read_ahead && location.length() <= POINT_SCRATCH_MAX_BYTES {
         read_location_borrowed(&view.base.log, location, visit)?;
         return Ok(true);
@@ -705,7 +709,7 @@ fn visit_checkpoint_sub_read(
                 // Only a delta run could answer: stop hinting.
                 Err(()) => return false,
                 Ok(Some(loc)) => loc,
-                Ok(None) => lookup.location_if_loaded(next_key),
+                Ok(None) => lookup.log_location_if_loaded(next_key),
             };
             if let Some(next_loc) = next_loc {
                 push(next_loc)
@@ -743,9 +747,9 @@ impl CheckpointPointSession<'_> {
             }
             return Ok(value.clone());
         }
-        let location = match self.view.suffix_location(key)? {
-            Some(location) => location,
-            None => self.lookup.location(key)?,
+        let (location, inline) = match self.view.suffix_location(key)? {
+            Some(location) => (location, None),
+            None => self.lookup.point_entry(key)?,
         };
         if let Some(read_set) = &mut self.read_set {
             read_set.record_point(self.tx.store, key, location, self.log_generation)?;
@@ -754,6 +758,9 @@ impl CheckpointPointSession<'_> {
             return Ok(None);
         };
         admit(location.length())?;
+        if let Some(bytes) = inline {
+            return Ok(Some(bytes.to_vec()));
+        }
         let value = self.read_ahead.read_with_peek(location, |push| {
             peek_keys(&mut |next_key| {
                 if self.tx.staged.contains_key(next_key) {
@@ -763,7 +770,7 @@ impl CheckpointPointSession<'_> {
                     // Only a delta run could answer: stop hinting.
                     Err(()) => return false,
                     Ok(Some(loc)) => loc,
-                    Ok(None) => self.lookup.location_if_loaded(next_key),
+                    Ok(None) => self.lookup.log_location_if_loaded(next_key),
                 };
                 if let Some(next_loc) = next_loc {
                     push(next_loc)
@@ -777,7 +784,7 @@ impl CheckpointPointSession<'_> {
 
     /// Reads `key` with the same admission, read-set, checksum, block-cache,
     /// and read-ahead semantics as `get_admitted_with_peek`, lending verified
-    /// value bytes without copying and reusing peeked locations while the same
+    /// value bytes and reusing peeked log locations while the same
     /// checkpoint block remains loaded.
     #[allow(clippy::type_complexity)]
     pub(crate) fn visit_admitted_with_peek<R>(
@@ -864,15 +871,15 @@ impl CheckpointPointSession<'_> {
         } else {
             None
         };
-        let location = match cached {
-            Some(loc) => Some(loc),
+        let (location, inline) = match cached {
+            Some(loc) => (Some(loc), None),
             None => match view.suffix_location(key)? {
-                Some(location) => location,
+                Some(location) => (location, None),
                 None => {
                     peek_entries.clear();
                     peek_buf.clear();
                     *peek_head = 0;
-                    lookup.location(key)?
+                    lookup.point_entry(key)?
                 }
             },
         };
@@ -883,7 +890,19 @@ impl CheckpointPointSession<'_> {
             return Ok(None);
         };
         admit(location.length())?;
-        if !has_upcoming && !*used_read_ahead && location.length() <= POINT_SCRATCH_MAX_BYTES {
+        if inline.is_some()
+            || (!has_upcoming && !*used_read_ahead && location.length() <= POINT_SCRATCH_MAX_BYTES)
+        {
+            // A nested unique-owner read can replace the current block.
+            // Preserve just the admitted bytes across the callback.
+            let mut scratch;
+            let preserved = if let Some(bytes) = inline {
+                scratch = [0; crate::checkpoint::MAX_INLINE_VALUE_BYTES];
+                scratch[..bytes.len()].copy_from_slice(bytes);
+                Some(&scratch[..bytes.len()])
+            } else {
+                None
+            };
             let mut sub_read =
                 |sub_key: &[u8],
                  sub_upcoming: bool,
@@ -908,6 +927,9 @@ impl CheckpointPointSession<'_> {
                         sub_visit,
                     )
                 };
+            if let Some(bytes) = preserved {
+                return visit(bytes, &mut sub_read).map(Some);
+            }
             return read_location_borrowed(&view.base.log, location, |bytes| {
                 visit(bytes, &mut sub_read)
             })
@@ -926,7 +948,7 @@ impl CheckpointPointSession<'_> {
                     // Only a delta run could answer: stop hinting.
                     Err(()) => return false,
                     Ok(Some(loc)) => loc,
-                    Ok(None) => lookup.location_if_loaded(next_key),
+                    Ok(None) => lookup.log_location_if_loaded(next_key),
                 };
                 if let Some(next_loc) = next_loc {
                     let start = peek_buf.len();

@@ -1015,17 +1015,16 @@ impl CheckpointView {
         mut admit: impl FnMut(usize) -> io::Result<()>,
     ) -> io::Result<Option<Vec<u8>>> {
         record::validate_key(key)?;
-        self.lookup()
-            .entry(key)?
-            .map(|(location, inline)| {
-                admit(location.length())?;
-                // An inline value was verified with its block; no log read.
-                match inline {
-                    Some(value) => Ok(value),
-                    None => self.log.read(location),
-                }
-            })
-            .transpose()
+        let mut lookup = self.lookup();
+        let (location, inline) = lookup.point_entry(key)?;
+        let Some(location) = location else {
+            return Ok(None);
+        };
+        admit(location.length())?;
+        match inline {
+            Some(bytes) => Ok(Some(bytes.to_vec())),
+            None => self.log.read(location).map(Some),
+        }
     }
 
     pub(crate) fn location(&self, key: &[u8]) -> io::Result<Option<ValueLocation>> {
@@ -1291,13 +1290,14 @@ impl CheckpointLookup<'_> {
         Ok(low.checked_sub(1))
     }
 
-    /// The key's location and, for an inline entry, a copy of its value.
-    pub(crate) fn entry(
+    /// Borrow verified inline bytes until the next lookup. Missing keys have
+    /// neither a location nor bytes. Even location-only calls check the CRC.
+    pub(crate) fn point_entry(
         &mut self,
         key: &[u8],
-    ) -> io::Result<Option<(ValueLocation, Option<Vec<u8>>)>> {
+    ) -> io::Result<(Option<ValueLocation>, Option<&[u8]>)> {
         let Some(position) = self.preceding_block(key)? else {
-            return Ok(None);
+            return Ok((None, None));
         };
         let view = self.view;
         let landmarks = view.index.landmarks(position);
@@ -1305,35 +1305,32 @@ impl CheckpointLookup<'_> {
         while let Some((candidate, location, inline)) = cursor.next_entry()? {
             match candidate.cmp(key) {
                 std::cmp::Ordering::Equal => {
-                    return Ok(Some((location, inline.map(<[u8]>::to_vec))));
+                    return Ok((Some(location), inline));
                 }
-                std::cmp::Ordering::Greater => return Ok(None),
+                std::cmp::Ordering::Greater => return Ok((None, None)),
                 std::cmp::Ordering::Less => {}
             }
         }
-        Ok(None)
+        Ok((None, None))
+    }
+
+    pub(crate) fn entry(
+        &mut self,
+        key: &[u8],
+    ) -> io::Result<Option<(ValueLocation, Option<Vec<u8>>)>> {
+        let (location, inline) = self.point_entry(key)?;
+        Ok(location.map(|location| (location, inline.map(<[u8]>::to_vec))))
     }
 
     pub(crate) fn location(&mut self, key: &[u8]) -> io::Result<Option<ValueLocation>> {
-        let Some(position) = self.preceding_block(key)? else {
-            return Ok(None);
-        };
-        let view = self.view;
-        let landmarks = view.index.landmarks(position);
-        let mut cursor = BlockCursor::at_key(self.block(position)?, view.prefix, landmarks, key)?;
-        while let Some((candidate, location)) = cursor.next()? {
-            match candidate.cmp(key) {
-                std::cmp::Ordering::Equal => return Ok(Some(location)),
-                std::cmp::Ordering::Greater => return Ok(None),
-                std::cmp::Ordering::Less => {}
-            }
-        }
-        Ok(None)
+        Ok(self.point_entry(key)?.0)
     }
 
     /// Searches only the block already loaded and verified in this lookup
     /// buffer, performing no I/O, cache access, or read-budget accounting.
-    pub(crate) fn location_if_loaded(&self, key: &[u8]) -> Option<ValueLocation> {
+    /// Only hint log-backed values. A cached location without its inline
+    /// bytes would send a later point read to the log.
+    pub(crate) fn log_location_if_loaded(&self, key: &[u8]) -> Option<ValueLocation> {
         let position = self.position?;
         if self.view.index.compare_first_key_prefix(position, key)
             == Some(std::cmp::Ordering::Greater)
@@ -1351,9 +1348,9 @@ impl CheckpointLookup<'_> {
         let bytes = self.shared.as_deref().unwrap_or(&self.bytes);
         let landmarks = self.view.index.landmarks(position);
         let mut cursor = BlockCursor::at_key(bytes, self.view.prefix, landmarks, key).ok()?;
-        while let Some((candidate, location)) = cursor.next().ok()? {
+        while let Some((candidate, location, inline)) = cursor.next_entry().ok()? {
             match candidate.cmp(key) {
-                std::cmp::Ordering::Equal => return Some(location),
+                std::cmp::Ordering::Equal => return inline.is_none().then_some(location),
                 std::cmp::Ordering::Greater => return None,
                 std::cmp::Ordering::Less => {}
             }
@@ -1375,13 +1372,17 @@ impl CheckpointViewPointSession<'_> {
         peek_keys: impl FnOnce(&mut dyn FnMut(&[u8]) -> bool),
     ) -> io::Result<Option<Vec<u8>>> {
         record::validate_key(key)?;
-        let Some(location) = self.lookup.location(key)? else {
+        let (location, inline) = self.lookup.point_entry(key)?;
+        let Some(location) = location else {
             return Ok(None);
         };
         admit(location.length())?;
+        if let Some(bytes) = inline {
+            return Ok(Some(bytes.to_vec()));
+        }
         let value = self.read_ahead.read_with_peek(location, |push| {
             peek_keys(&mut |next_key| {
-                if let Some(next_loc) = self.lookup.location_if_loaded(next_key) {
+                if let Some(next_loc) = self.lookup.log_location_if_loaded(next_key) {
                     push(next_loc)
                 } else {
                     true

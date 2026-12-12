@@ -14,6 +14,13 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
   to an independent local journal. It checks the recovered state without
   retrying uncertain writes. It does not control power or fault injection.
 
+### Changed
+
+- Point sessions on checkpoint views, snapshots and transactions now use
+  verified inline values after read admission. A hit skips reading the
+  log copy and therefore cannot detect damage to that copy. Full log
+  verification remains available. Inline storage stays opt-in.
+
 ## [0.8.0] - 2026-12-12
 
 ### Security

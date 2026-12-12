@@ -11,11 +11,11 @@ It cannot establish support for a particular operation or project profile.
 | --- | --- | --- |
 | Store layout | Separate data and SQL stores | One managed checkpoint store with separate KV, document and SQL namespaces |
 | KV | Enabled | Enabled by `economy_data_bytes` |
-| Collections | Enabled | Set `economy_documents: true` |
-| SQL | Enabled | Set `economy_sql: true` independently of documents |
-| Packed SQL | Requires the corresponding build and project configuration | Unsupported |
+| Collections | Enabled on unsharded projects | Set `economy_documents: true` |
+| SQL | Enabled on unsharded projects | Set `economy_sql: true` independently of documents |
+| Packed SQL | Requires the corresponding build and project configuration. Incompatible with `store_key_file` | Unsupported |
 | Native store encryption | Configure `store_key_file` | Unsupported. Protect the storage volume separately |
-| Fixed KV shards | Explicit layout, with separate administration | Unsupported |
+| Fixed KV shards | Only KV get, put and delete for data requests. No key listing or conditional writes | Unsupported |
 | Capacity | Per-store log and live-index limits | Shared byte quota, maintenance reservations and temporary copies |
 | Backup | Use a coordinated project backup for both stores | Back up the data log. Restore offline and rebuild its selection |
 | Reclaim | Economy administration does not apply | Project transition, grant zero by default, other requests can receive `busy` |
