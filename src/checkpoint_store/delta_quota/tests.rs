@@ -1226,3 +1226,46 @@ fn overlay_overwrites_keep_inline_base_bytes_reserved_until_fold() {
         }
     }
 }
+
+#[test]
+fn reserve_tracks_verified_base_across_runs_fold_reopen_and_overlay() {
+    let root = tempfile::tempdir().unwrap();
+    let path = managed(root.path());
+    let store = reserved_store(&path, true);
+    let initial = exact_live(&store);
+    assert_eq!(
+        store.read().unwrap().view.base.verified_live_size(),
+        initial
+    );
+    store.set_delta_inline_values(true).unwrap();
+    for len in [0, 1, 63, 64, 65, 1024] {
+        store
+            .put(format!("value-{len}").as_bytes(), &vec![42; len])
+            .unwrap();
+    }
+    store.delete(b"k00000").unwrap();
+    store.put(b"k00001", &[7; 100]).unwrap();
+    store.publish_delta().unwrap();
+    let merged = exact_live(&store);
+    assert_ne!(initial, merged);
+    {
+        let state = store.read().unwrap();
+        assert!(!state.view.deltas.is_empty());
+        assert_eq!(state.view.base.verified_live_size(), initial);
+        assert_eq!(store.live_bound_locked(&state).unwrap(), merged);
+    }
+    store.fold_deltas_into_base().unwrap();
+    assert_eq!(store.read().unwrap().view.base.verified_live_size(), merged);
+    store.put(b"k00001", b"new").unwrap();
+    store.delete(b"value-65").unwrap();
+    drop(store);
+    let store = reserved_store(&path, true);
+    let state = store.read().unwrap();
+    assert!(state.view.deltas.is_empty());
+    assert_eq!(state.view.base.verified_live_size(), merged);
+    // A shadowed base entry stays reserved until the next merge.
+    assert_eq!(
+        store.live_bound_locked(&state).unwrap(),
+        merged.add(LiveSize::put(6, 3))
+    );
+}

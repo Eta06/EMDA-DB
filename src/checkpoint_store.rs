@@ -28,6 +28,7 @@ pub use disk_budget::{DiskBudgetPending, DiskBudgetStatus};
 mod commit;
 pub(crate) mod delta_blocks;
 mod delta_quota;
+pub(crate) use delta_quota::LiveSize;
 mod delta_reclaim;
 mod delta_store;
 mod delta_worker;

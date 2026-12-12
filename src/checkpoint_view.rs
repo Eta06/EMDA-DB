@@ -1,5 +1,6 @@
 //! Bounded-memory, read-only access to a trusted historical checkpoint index.
 use crate::checkpoint;
+use crate::checkpoint_store::LiveSize;
 use crate::log::{Log, ValueLocation};
 use crate::record;
 use crate::{Entry, MAX_SCAN_BYTES, MAX_SCAN_ENTRIES};
@@ -232,6 +233,9 @@ pub struct CheckpointView {
 
 // A snapshot pins the exact file and directory verified together at open.
 struct CheckpointIndex {
+    // Derived from the same entry stream as the trusted directory. Never
+    // reused for another base or as a substitute for block verification.
+    live_size: LiveSize,
     file: File,
     blocks: Vec<Block>,
     first_keys: Vec<u8>,
@@ -700,7 +704,7 @@ impl CheckpointView {
         let max_landmarks = limits.max_landmarks();
         let max_first_key_bytes = limits.max_first_key_bytes();
         let mut current: Option<BlockBuilder> = None;
-        let mut keys = 0_u64;
+        let mut live_size = LiveSize::default();
         let verified = checkpoint::visit_index_file(
             &checkpoint,
             length,
@@ -714,7 +718,7 @@ impl CheckpointView {
                 max_view_blocks: Some(limits.max_blocks),
                 read_budget: read_budget.as_ref(),
             },
-            |offset, key_len, key, tail, _, inline| {
+            |offset, key_len, key, tail, location, inline| {
                 let inline = inline.unwrap_or(&[]);
                 let size = key_len.len() + key.len() + tail.len() + inline.len();
                 if current
@@ -776,7 +780,7 @@ impl CheckpointView {
                 block.digest.update(inline);
                 block.length += size;
                 block.entries += 1;
-                keys += 1;
+                live_size = live_size.add(LiveSize::put(key.len(), location.length()));
                 Ok(())
             },
         )?;
@@ -796,6 +800,7 @@ impl CheckpointView {
         let view = Self {
             log: Arc::new(log),
             index: Arc::new(CheckpointIndex {
+                live_size,
                 file: checkpoint,
                 blocks,
                 first_keys,
@@ -806,7 +811,7 @@ impl CheckpointView {
             }),
             prefix: verified.prefix,
             log_digest: verified.log_digest,
-            keys,
+            keys: live_size.keys,
             peak: verified.peak,
             trusted_digest: *trusted_digest,
             limits,
@@ -870,6 +875,10 @@ impl CheckpointView {
     /// that quota checks fail closed.
     pub(crate) fn file_bytes(&self) -> u64 {
         self.index.file.metadata().map_or(u64::MAX, |m| m.len())
+    }
+
+    pub(crate) fn verified_live_size(&self) -> LiveSize {
+        self.index.live_size
     }
 
     pub(crate) fn for_snapshot(&self) -> Self {

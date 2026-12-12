@@ -619,8 +619,8 @@ impl CheckpointStore {
     /// Appends and ordinary maintenance are refused when the log, every
     /// store file, reservations in flight and the reserve would exceed the
     /// limit; only a reclaim may use the reserve. The live bound is
-    /// computed now from the base, runs and overlay (one pass over their
-    /// indexes) and then kept from counters, never by scanning per append.
+    /// computed from the verified base totals and overlay. Published runs
+    /// require a merged pass over the indexes. Appends update counters.
     #[doc(hidden)]
     pub fn set_delta_reclaim_reserve(&self, enabled: bool) -> io::Result<()> {
         if !self.delta_mode {
@@ -660,6 +660,13 @@ impl CheckpointStore {
 
     // Base and runs merged (exact live entries) plus every overlay put.
     pub(super) fn live_bound_locked(&self, state: &super::State) -> io::Result<LiveSize> {
+        if state.view.deltas.is_empty() {
+            return Ok(state
+                .view
+                .base
+                .verified_live_size()
+                .add(overlay_puts(&state.view.overlay)));
+        }
         let base = state.view.base.for_snapshot();
         let runs: Vec<&super::delta_store::BlockRunRef> =
             state.view.deltas.iter().map(|run| run.as_ref()).collect();
