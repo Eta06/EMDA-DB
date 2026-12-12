@@ -70,6 +70,10 @@ def start_ingress(stack, binary, root, worker_port, ca, projects):
         stack.callback(thread.join)
         stack.callback(proxy.shutdown)
         routes.append(dict(id=project["id"], socket=str(path), server_name="localhost", ca_file=str(ca)))
+    return launch_ingress(stack, binary, root, ca, projects, routes)
+
+
+def launch_ingress(stack, binary, root, ca, projects, routes):
     credentials = root / "credentials"
     credentials.write_text(json.dumps(dict(projects=[
         dict(id=p["id"], credentials=p["credentials"]) for p in projects])))

@@ -266,6 +266,8 @@ class ReleaseWorkflowTests(unittest.TestCase):
         steps = ("tar -xzf", 'export EMDA_SERVER="$unpack/$package/bin/emda-server"',
                  'cmp target/release/emda-server "$EMDA_SERVER"',
                  "test_emda_db.ClientTest.test_ordinary_and_economy_documents_idle_wake_reclaim_and_restart",
+                 "docker run --rm --network=none", '-v "$EMDA_SERVER:/server:ro"',
+                 "scripts/harbor_transfer_drill.py /server --tenants 8",
                  "actions/upload-artifact@")
         positions = [packaging.index(step) for step in steps]
         self.assertEqual(positions, sorted(positions))

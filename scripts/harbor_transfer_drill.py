@@ -1,0 +1,284 @@
+"""Linux loopback drill with real TLS workers and a process-local ownership provider.
+
+Run only inside a disposable network namespace with no external interfaces.
+The directory is shared by successive worker processes. There is no cloud
+volume, hardware fencing, host partition or consensus in this fixture.
+"""
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
+import hashlib
+import json
+import os
+from pathlib import Path
+import secrets
+import selectors
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+import upgrade_drill as drill
+from sdk_upgrade_matrix import ROOT, launch_ingress
+
+sys.path.insert(0, str(ROOT / "deploy/harbor"))
+import route
+from fleet_lifecycle import FleetProject, LifecycleError, request_routed_move
+
+SDK = drill.load_sdk(ROOT)
+PORT = 18120
+
+
+def require(condition, message):
+    if not condition:
+        raise RuntimeError(message)
+
+
+class Tenant:
+    def __init__(self, root, binary, index, stack):
+        self.name = f"t{index}"
+        self.token = secrets.token_hex(32)
+        self.binary = binary
+        self.root = root
+        self.dir = drill.make_private_dir(root / f"state{index}")
+        self.control = self.dir / "control"
+        self.cert = root / "tls/cert.pem"
+        self.spec = drill.build_project_spec(self.name, self.token)
+        if index % 2:
+            self.spec.update(economy_data_bytes=16 << 20, economy_sql=True, economy_documents=True)
+        self.workers = {"alpha": f"127.1.{index}.1", "beta": f"127.1.{index}.2"}
+        self.owner = None
+        self.epoch = 0
+        self.proc = None
+        self.starts = []
+        self.fault = None
+        self.audit = []
+        self.config = dict(project=self.name, workers=self.workers, timeout_seconds=8)
+        self.settings = dict(preferred_worker="alpha", port=PORT, max_connections=12,
+                             connection_seconds=8, ready_timeout_seconds=3, idle_seconds=1)
+        self.router = route.Route(self.controller(), self.settings, self.healthy)
+        self.path = root / self.name
+        stack.callback(self.stop)
+        server = stack.enter_context(route.Server(str(self.path), self.router))
+        thread = threading.Thread(target=server.serve_forever, args=(.05,))
+        thread.start()
+        stack.callback(thread.join)
+        stack.callback(server.shutdown)
+        stack.enter_context(route.control_server(self.control, self.router))
+
+    def controller(self):
+        return FleetProject(self.config, self.dir, self.provide, lambda *args: self.audit.append(args))
+
+    def stop(self):
+        if self.proc is not None:
+            drill.stop_server(self.proc, self.name)
+            self.proc = None
+
+    def crash(self):
+        require(self.proc is not None and self.proc.poll() is None, "no live worker")
+        self.proc.kill()
+        require(self.proc.wait(timeout=5) == -signal.SIGKILL, "unexpected worker exit")
+        self.proc.stdout.close()
+        self.proc = None
+
+    def start(self, worker):
+        require(self.proc is None and worker == self.owner, "attempt to overlap owners")
+        config = drill.write_server_config(self.dir / "server.json",
+            data_root=drill.make_private_dir(self.dir / "data"), tls_cert=self.cert,
+            tls_key=self.root / "tls/key.pem", projects=[self.spec])
+        settings = json.loads(config.read_text())
+        settings["bind"] = f"{self.workers[worker]}:{PORT}"
+        config.write_text(json.dumps(settings))
+        self.proc = subprocess.Popen([self.binary, config], stdout=subprocess.PIPE,
+                                     text=True, umask=0o077)
+        with selectors.DefaultSelector() as selector:
+            selector.register(self.proc.stdout, selectors.EVENT_READ)
+            require(selector.select(5), "worker startup timeout")
+            require(self.proc.stdout.readline().strip() == "READY " + settings["bind"],
+                    "unexpected worker address")
+        self.starts.append([worker, self.epoch, self.proc.pid])
+
+    def provide(self, request, timeout):
+        action, owner, epoch = (request[k] for k in ("action", "worker", "epoch"))
+        require(request["project"] == self.name and timeout > 0, "misrouted provider call")
+        if action == "claim":
+            require(self.proc is None, "claim before old process exit")
+            if epoch == self.epoch + 1 and request["previous"] == self.owner:
+                self.epoch, self.owner = epoch, owner
+            require((epoch, owner) == (self.epoch, self.owner), "claim changed identity")
+            if self.fault == "lost-claim":
+                raise LifecycleError("injected loss of the claim reply")
+        else:
+            require((epoch, owner) == (self.epoch, self.owner), "stale owner")
+            if action == "sleep":
+                self.stop()
+            elif action == "ensure":
+                if self.proc is None:
+                    self.start(owner)
+            else:
+                raise RuntimeError("unexpected action")
+        return dict(owner=owner, epoch=epoch, active=self.proc is not None)
+
+    def healthy(self, endpoint, timeout):
+        require(endpoint == (self.workers[self.owner], PORT), "wrong readiness destination")
+        client = SDK.Client(host=endpoint[0], port=PORT, server_name="localhost",
+                            project=self.name, credential="operator", token=self.token,
+                            ca_file=str(self.cert), timeout=timeout)
+        return client.project_status()["storage"] == "open"
+
+    def client(self, port, token=None):
+        return drill.make_client(SDK, port=port, project=self.name,
+                                 token=token or self.token, ca_file=self.cert)
+
+    def move(self, target):
+        return request_routed_move(self.control, self.name, target, 12)
+
+    def verify(self, client, rev):
+        expected = f"{self.name}/{rev}"
+        with client.open_session() as s:
+            require(s.kv_get("items") == expected.encode(), "KV mismatch")
+            require(s.document_get("items", "1") == {"tag": expected}, "document mismatch")
+            require(s.sql_read("SELECT tag FROM items WHERE id=1")["rows"] == [[expected]],
+                    "SQL mismatch")
+
+    def write(self, client, rev):
+        tag = f"{self.name}/{rev}"
+        with client.open_session() as s:
+            if rev == 0:
+                s.document_create("items", {"fields": []})
+                s.document_insert("items", "1", {"tag": tag})
+                s.sql("CREATE TABLE items (id INTEGER PRIMARY KEY, tag TEXT)")
+                s.sql("INSERT INTO items VALUES (1, ?)", [tag])
+                s.kv_compare_put("items", None, tag.encode())
+            else:
+                s.document_replace("items", "1", {"tag": tag})
+                s.sql("UPDATE items SET tag=? WHERE id=1", [tag])
+                s.kv_compare_put("items", f"{self.name}/{rev-1}".encode(), tag.encode())
+        self.verify(client, rev)
+
+
+def refused_move(tenant, target):
+    try:
+        tenant.move(target)
+    except LifecycleError:
+        return
+    raise RuntimeError("unexpected transfer success")
+
+
+def exercise(tenant, port, gate):
+    client = tenant.client(port)
+    gate.wait(timeout=15)
+    start = time.monotonic()
+    tenant.write(client, 0)
+    cold_ms = round((time.monotonic() - start) * 1000, 2)
+    require(tenant.owner == "alpha" and tenant.epoch == 1, "initial claim")
+    tenant.fault = "lost-claim"
+    refused_move(tenant, "beta")
+    require(tenant.proc is None and tenant.router.endpoint is None, "stale endpoint")
+    # Rebuild the controller from disk, leaving the provider at the claimed epoch.
+    with tenant.router.lock:
+        tenant.router.project = tenant.controller()
+        require(tenant.router.project.read() == dict(owner="alpha", target="beta", epoch=2),
+                "lost durable intent")
+    refused_move(tenant, "alpha")
+    try:
+        client.kv_put("items", b"not acknowledged")
+    except SDK.ServerError as exc:
+        require(exc.code == "unavailable", "ambiguous refusal")
+    else:
+        raise RuntimeError("routed traffic without a confirmed claim")
+    require(tenant.proc is None, "worker started before confirmation")
+    tenant.fault = None
+    for _ in range(2):
+        require(tenant.move("beta") == dict(owner="beta", epoch=2), "claim retry")
+    require(len(tenant.starts) == 2, "duplicate worker start")
+    tenant.verify(client, 0)
+    tenant.write(client, 1)
+    # The admitted connection must drain before a planned move can stop beta.
+    with ThreadPoolExecutor(1) as pool:
+        # Hold an authenticated request channel to the router across the
+        # drain. Ingress normally forwards one frame per worker connection.
+        context = SDK._tls_context(str(tenant.cert), session=True)
+        with socket.socket(socket.AF_UNIX) as sock, ExitStack() as stack:
+            sock.settimeout(5)
+            sock.connect(str(tenant.path))
+            stream = stack.enter_context(context.wrap_socket(sock, server_hostname="localhost"))
+            require(stream.selected_alpn_protocol() == SDK._SESSION_ALPN, "missing session")
+            session = stack.enter_context(SDK.Session(client, stream))
+            future = pool.submit(tenant.move, "alpha")
+            deadline = time.monotonic() + 4
+            while not tenant.router.moving and time.monotonic() < deadline:
+                time.sleep(.005)
+            require(tenant.router.moving and tenant.proc.poll() is None
+                    and tenant.owner == "beta", "did not drain")
+            session.kv_compare_put("drain", None, tenant.name.encode())
+        require(future.result(timeout=12) == dict(owner="alpha", epoch=3), "return move")
+    tenant.verify(client, 1)
+    require(client.kv_get("drain") == tenant.name.encode(), "drain lost a committed write")
+    tenant.crash()
+    try:
+        client.kv_get("items")
+    except SDK.ServerError as exc:
+        require(exc.code == "unavailable", "unexpected stale endpoint error")
+    else:
+        raise RuntimeError("dead worker answered")
+    require(tenant.router.endpoint is None, "dead endpoint retained")
+    tenant.verify(client, 1)
+    require(client.kv_get("drain") == tenant.name.encode(), "process loss lost the drain write")
+    return dict(project=tenant.name, cold_seed_ms=cold_ms, starts=tenant.starts, audit=tenant.audit)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("binary", type=Path)
+    parser.add_argument("--tenants", type=int, default=8)
+    args = parser.parse_args()
+    if not 2 <= args.tenants <= 8:
+        parser.error("expected 2–8 tenants")
+    if set(os.listdir("/sys/class/net")) != {"lo"}:
+        parser.error("run in a dedicated container with --network=none")
+    binary = args.binary.resolve(strict=True)
+    with tempfile.TemporaryDirectory() as temp, ExitStack() as stack:
+        root = Path(temp)
+        ca, _ = drill.generate_self_signed_tls(root / "tls", [])
+        tenants = [Tenant(root, binary, i, stack) for i in range(args.tenants)]
+        routes = [dict(id=t.name, socket=str(t.path), server_name="localhost", ca_file=str(ca))
+                  for t in tenants]
+        port = launch_ingress(stack, binary, root, ca, [t.spec for t in tenants], routes)
+        for i, t in enumerate(tenants):
+            try:
+                t.client(port, tenants[i-1].token).kv_get("items")
+            except SDK.ServerError as exc:
+                require(exc.code == "unauthorized", "wrong authorization result")
+            else:
+                raise RuntimeError("cross-project access")
+        require(not any(t.starts for t in tenants), "unexpected wake")
+        gate = threading.Barrier(args.tenants)
+        with ThreadPoolExecutor(args.tenants) as pool:
+            results = list(pool.map(lambda t: exercise(t, port, gate), tenants))
+        time.sleep(1.1)
+        for t in tenants:
+            t.router.sleep_if_idle()
+            require(t.proc is None, "failed to suspend")
+        with ThreadPoolExecutor(args.tenants) as pool:
+            list(pool.map(lambda t: t.verify(t.client(port), 1), tenants))
+        for t in tenants:
+            require([(w, e) for w, e, _ in t.starts] ==
+                    [("alpha", 1), ("beta", 2), ("alpha", 3), ("alpha", 3), ("alpha", 3)],
+                    "wrong generations")
+            require(t.router.project.read() == dict(owner="alpha", target=None, epoch=3),
+                    "unexpected final intent")
+            require(t.client(port).kv_get("drain") == t.name.encode(), "wake lost the drain write")
+    group = Path("/sys/fs/cgroup")
+    events = dict(line.split() for line in (group / "memory.events").read_text().splitlines())
+    require(events["oom"] == events["oom_kill"] == "0", "out of memory")
+    print(json.dumps(dict(binary=hashlib.sha256(binary.read_bytes()).hexdigest(),
+                          peak_bytes=int((group / "memory.peak").read_text()),
+                          memory_events=events, results=results), indent=2))
+
+
+if __name__ == "__main__":
+    main()

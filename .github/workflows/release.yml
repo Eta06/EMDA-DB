@@ -109,6 +109,13 @@ jobs:
           uv run --managed-python --no-project --python 3.15 python -m unittest -v \
             test_emda_db.ClientTest.test_ordinary_and_economy_documents_idle_wake_reclaim_and_restart \
             test_emda_db.ClientTest.test_all_models_and_peer_checks test_kv_keys test_sql_oracle test_conditional_kv
+          docker run --rm --network=none --cpus=2 --memory=512m --memory-swap=512m \
+            -e MALLOC_ARENA_MAX=2 -v "$EMDA_SERVER:/server:ro" \
+            -v "$GITHUB_WORKSPACE/scripts:/repo/scripts:ro" \
+            -v "$GITHUB_WORKSPACE/sdk/python:/repo/sdk/python:ro" \
+            -v "$GITHUB_WORKSPACE/deploy/harbor:/repo/deploy/harbor:ro" -w /repo \
+            python@sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d \
+            python -B scripts/harbor_transfer_drill.py /server --tenants 8
       - name: Upload Linux x86_64 release
         if: matrix.toolchain == 'stable'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2

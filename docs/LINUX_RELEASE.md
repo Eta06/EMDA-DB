@@ -63,7 +63,11 @@ not part of this archive.
 ## How the archive is produced
 
 The release workflow's stable job runs the release checks, builds the server,
-and calls `scripts/package_linux_release.py build`. The publish job downloads
+and calls `scripts/package_linux_release.py build`. Before upload, it unpacks
+the server and tests it over TLS, including eight Harbor projects with
+separate workers in a loopback-only container. The drill injects lost claim
+replies and worker process loss. A local provider substitutes for physical
+volume fencing. The publish job downloads
 that artifact and runs `verify` against its own checkout of the tag before it
 creates the GitHub release. It does not execute the binary. An existing
 release is left unchanged, so assets are not added to or replaced on it.
