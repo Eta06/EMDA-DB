@@ -1,0 +1,72 @@
+1 control
+width=8 layout=24 insertion_s=0.300969
+        0.52 real         0.33 user         0.02 sys
+           264110080  maximum resident set size
+1 candidate
+width=8 layout=24 insertion_s=0.279400
+        0.50 real         0.31 user         0.02 sys
+           264110080  maximum resident set size
+1 control
+width=16 layout=24 insertion_s=0.465112
+        0.52 real         0.49 user         0.02 sys
+           328368128  maximum resident set size
+1 candidate
+width=16 layout=24 insertion_s=0.296955
+        0.35 real         0.32 user         0.02 sys
+           264110080  maximum resident set size
+1 control
+width=22 layout=24 insertion_s=0.469721
+        0.53 real         0.48 user         0.04 sys
+           392609792  maximum resident set size
+1 candidate
+width=22 layout=24 insertion_s=0.302383
+        0.35 real         0.32 user         0.02 sys
+           264093696  maximum resident set size
+2 candidate
+width=8 layout=24 insertion_s=0.263969
+        0.31 real         0.28 user         0.01 sys
+           264110080  maximum resident set size
+2 control
+width=8 layout=24 insertion_s=0.259555
+        0.30 real         0.28 user         0.01 sys
+           264093696  maximum resident set size
+2 candidate
+width=16 layout=24 insertion_s=0.299103
+        0.34 real         0.32 user         0.01 sys
+           264110080  maximum resident set size
+2 control
+width=16 layout=24 insertion_s=0.455891
+        0.51 real         0.48 user         0.02 sys
+           328400896  maximum resident set size
+2 candidate
+width=22 layout=24 insertion_s=0.297160
+        0.34 real         0.32 user         0.01 sys
+           264110080  maximum resident set size
+2 control
+width=22 layout=24 insertion_s=0.468413
+        0.53 real         0.48 user         0.03 sys
+           392626176  maximum resident set size
+3 control
+width=8 layout=24 insertion_s=0.280378
+        0.33 real         0.30 user         0.02 sys
+           264110080  maximum resident set size
+3 candidate
+width=8 layout=24 insertion_s=0.258957
+        0.30 real         0.28 user         0.02 sys
+           264126464  maximum resident set size
+3 control
+width=16 layout=24 insertion_s=0.465800
+        0.52 real         0.49 user         0.02 sys
+           328384512  maximum resident set size
+3 candidate
+width=16 layout=24 insertion_s=0.309619
+        0.36 real         0.33 user         0.02 sys
+           264110080  maximum resident set size
+3 control
+width=22 layout=24 insertion_s=0.475045
+        0.57 real         0.51 user         0.05 sys
+           392609792  maximum resident set size
+3 candidate
+width=22 layout=24 insertion_s=0.316902
+        0.39 real         0.36 user         0.02 sys
+           264093696  maximum resident set size

@@ -229,6 +229,13 @@ includes one and three clients, the one-read mix, and resource data.
 
 ### Key-value against Redis, LMDB, and SQLite
 
+On main after v0.5.0, the in-memory index stores keys up to 22 bytes
+inline. With four million 16-byte keys on a Mac, peak process memory
+during index construction fell from 313 to 252 MiB. The
+[paired benchmark](benchmarks/results/2026-12-02-kv-inline-medium-keys/README.md)
+also covers durable Linux batches, short-key regressions and the remaining
+SQLite write latency gap. The historical comparisons below use older builds.
+
 EMDA `v0.3.1` on the same Pi. Sixteen clients each write 1,000 distinct
 keys with 64-byte values and verify an immediate read after every durable
 write. Redis uses AOF with `appendfsync=always` over local TCP. LMDB uses

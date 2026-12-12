@@ -4,6 +4,11 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 ## [Unreleased]
 
+### Changed
+
+- Store 16–22 byte live keys directly in the in-memory index on the
+  normal path, retaining the short-key comparison and existing disk format.
+
 ## [0.5.0] - 2026-12-04
 
 ### Added
