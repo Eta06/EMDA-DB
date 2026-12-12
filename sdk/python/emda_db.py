@@ -25,6 +25,8 @@ _MAX_KV_KEY_BYTES = 1023
 _MAX_KV_KEYS_LIMIT = 128
 _ERROR_CODE = re.compile(r"[a-z_]{1,48}")
 _KV_LAYOUT = re.compile(r"[a-z0-9-]{1,48}")
+# Reuse only codec configuration. The envelope and credentials stay per call.
+_REQUEST_ENCODER = json.JSONEncoder(ensure_ascii=False, allow_nan=False, separators=(",", ":"))
 
 
 class ConnectError(Exception):
@@ -52,13 +54,14 @@ def _remaining(deadline):
 
 def _read_exact(stream, length, deadline):
     body = bytearray(length)
-    remaining = memoryview(body)
-    while remaining:
+    offset = 0
+    while offset < length:
         stream.settimeout(_remaining(deadline))
-        received = stream.recv_into(remaining)
+        # Only fragmented reads need a view into the unfilled suffix.
+        received = stream.recv_into(body if not offset else memoryview(body)[offset:])
         if received == 0:
             raise EOFError("EMDA-DB response was truncated")
-        remaining = remaining[received:]
+        offset += received
     return body
 
 
@@ -66,7 +69,11 @@ def _decode_response(stream, deadline):
     (length,) = struct.unpack("!I", _read_exact(stream, 4, deadline))
     if not 0 < length <= MAX_FRAME_BYTES:
         raise ValueError("Invalid EMDA-DB response size")
-    envelope = json.loads(_read_exact(stream, length, deadline).decode("utf-8"))
+    body = _read_exact(stream, length, deadline)
+    # Match only the complete canonical write ACK or missing-key reply.
+    if body == b'{"ok":true,"result":null}':
+        return None
+    envelope = json.loads(body.decode("utf-8"))
     if isinstance(envelope, dict):
         if envelope.get("ok") is True and "result" in envelope:
             return envelope["result"]
@@ -283,8 +290,7 @@ class Client(_OperationMethods):
             if not isinstance(kv_layout, str) or not _KV_LAYOUT.fullmatch(kv_layout):
                 raise ValueError("Invalid KV shard layout")
             envelope["kv_layout"] = kv_layout
-        body = json.dumps(envelope, ensure_ascii=False, allow_nan=False,
-                          separators=(",", ":")).encode("utf-8")
+        body = _REQUEST_ENCODER.encode(envelope).encode("utf-8")
         if len(body) > MAX_FRAME_BYTES:
             raise ValueError("EMDA-DB request exceeds the frame limit")
         return struct.pack("!I", len(body)) + body
