@@ -320,12 +320,13 @@ pub(crate) fn restore(
     limits: FullLogRestoreLimits,
     secret: &[u8; 32],
     tracker: &Tracker,
+    fresh_v2: bool,
 ) -> io::Result<()> {
     available_parent_directory(destination)?;
     let file = directory::open_regular_readonly(source, "encrypted backup is not a regular file")?;
     let (reader, info) = EncryptedLog::open(file, secret)?;
     restore_verified_source(
-        (&info, limits),
+        (&info, limits, fresh_v2),
         destination,
         || Log::verify_io_digest(Box::new(reader), info.log_len, &info.digest),
         directory::sync_existing,

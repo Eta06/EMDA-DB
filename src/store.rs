@@ -1238,7 +1238,36 @@ impl Store {
         limits: crate::FullLogRestoreLimits,
     ) -> Result<(), crate::PublicationFailure> {
         crate::publication_outcome::track(|tracker| {
-            backup::encrypted::restore(source.as_ref(), destination.as_ref(), limits, key, tracker)
+            backup::encrypted::restore(
+                source.as_ref(),
+                destination.as_ref(),
+                limits,
+                key,
+                tracker,
+                false,
+            )
+        })
+    }
+
+    /// Restore a witnessed encrypted archive to plaintext with a new log
+    /// identity and a portable V2 sidecar. Start a new backup lineage here.
+    /// Use a private, protected volume for the destination.
+    #[cfg(feature = "encrypted-backup")]
+    pub fn restore_encrypted_as_v2_detailed(
+        source: impl AsRef<Path>,
+        destination: impl AsRef<Path>,
+        key: &[u8; 32],
+        limits: crate::FullLogRestoreLimits,
+    ) -> Result<(), crate::PublicationFailure> {
+        crate::publication_outcome::track(|tracker| {
+            backup::encrypted::restore(
+                source.as_ref(),
+                destination.as_ref(),
+                limits,
+                key,
+                tracker,
+                true,
+            )
         })
     }
 

@@ -1,0 +1,25 @@
+{
+  "arch": "arm64",
+  "archives": {
+    "economy.emda": {
+      "sha256": "41d3406a6f1574247ee0c52d686db49d5c23aec9fca99cc723ecd18217edd70a",
+      "size": 11736
+    },
+    "ordinary/data.emda": {
+      "sha256": "bc592a83840be4450d28cc765215fda10ba1a23fb1e4c14de1e4db21d246ec13",
+      "size": 3492
+    },
+    "ordinary/manifest": {
+      "sha256": "cc4005313caa466feddff88b3de5ac7bce022144ee9ec1d0387d184df000e1ca",
+      "size": 120
+    },
+    "ordinary/sql.emda": {
+      "sha256": "63e679a842b2ad1740749e0165f23427cff8f5b76b703e71f189ecd449ec7316",
+      "size": 8496
+    }
+  },
+  "phase": "create",
+  "server": "3c816587b2c93bff71f0201cf0e621a7f07dabd28bffdd9999c9d47750983e8b",
+  "status": "pass",
+  "system": "Darwin"
+}

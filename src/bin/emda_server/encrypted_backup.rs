@@ -214,10 +214,11 @@ pub fn restore_at(args: &[OsString]) -> Result<(), Box<dyn std::error::Error>> {
 
 pub fn run(args: &[OsString], command: &OsStr) -> Result<(), Box<dyn std::error::Error>> {
     let [source, destination, key_path, options @ ..] = args else {
-        return Err(io::Error::other("usage: emda-server encrypted-backup|encrypted-restore|encrypted-checkpoint <source> <destination> <key-file> [--store-key-file <file>] [--max-file-bytes <bytes> | --max-log-bytes <bytes>] [--max-log-scan-bytes <bytes>]").into());
+        return Err(io::Error::other("usage: emda-server encrypted-backup|encrypted-restore|encrypted-checkpoint <source> <destination> <key-file> [--store-key-file <file>] [--new-witness v2] [--max-file-bytes <bytes> | --max-log-bytes <bytes>] [--max-log-scan-bytes <bytes>]").into());
     };
     let mut store_key_path = None;
     let mut backup_limits = FullLogBackupLimits::default();
+    let mut fresh_v2 = false;
     let mut restore_limits = FullLogRestoreLimits::default();
     let mut pairs = options.chunks_exact(2);
     for pair in &mut pairs {
@@ -230,6 +231,11 @@ pub fn run(args: &[OsString], command: &OsStr) -> Result<(), Box<dyn std::error:
                 if command == "encrypted-backup" && backup_limits.max_file_bytes.is_none() =>
             {
                 backup_limits.max_file_bytes = Some(parse_bytes(value)?);
+            }
+            Some("--new-witness")
+                if command == "encrypted-restore" && !fresh_v2 && value == "v2" =>
+            {
+                fresh_v2 = true
             }
             Some("--max-log-bytes")
                 if command == "encrypted-restore" && restore_limits.max_log_bytes.is_none() =>
@@ -259,7 +265,14 @@ pub fn run(args: &[OsString], command: &OsStr) -> Result<(), Box<dyn std::error:
     }
     let key = load_key(Path::new(key_path))?;
     if command == "encrypted-restore" {
-        if let Some(path) = store_key_path {
+        if fresh_v2 && store_key_path.is_some() {
+            return Err(
+                io::Error::other("--new-witness v2 requires a plaintext destination").into(),
+            );
+        }
+        if fresh_v2 {
+            Store::restore_encrypted_as_v2_detailed(source, destination, &key, restore_limits)?;
+        } else if let Some(path) = store_key_path {
             let store_key = load_key(Path::new(path))?;
             Store::restore_native_encrypted_detailed(
                 source,

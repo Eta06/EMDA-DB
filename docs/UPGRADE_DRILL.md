@@ -81,3 +81,20 @@ This exercise covers a clean shutdown, local files and the server feature.
 It does not test power loss, cross-host replication, Linux metadata witnesses,
 packed SQL, Harbor ingress or a 64 MiB limit during rebuild. The v0.5.0
 economy fixture has no documents.
+
+## 0.6.1 to 0.7.0 candidate
+
+The same 44-command drill passed on a clean macOS arm64 checkout using
+the v0.6.1 tag (a4bea8cb) and aad4bbdd. Reproduce it with
+
+```sh
+python3.15 scripts/upgrade_drill.py --base-ref v0.6.1 --candidate-ref aad4bbdd
+```
+
+The environment used Rust 1.100.0, Python 3.15.2 and OpenSSL 4.1.0. The
+four intended refusals covered project backup without a SQL store, restoring
+over an existing destination, using a plain log as managed data, and
+rebuilding over an existing selection. Original data and archive hashes
+were preserved. The temporary directory was removed. The fixture uses
+the original KV-only economy settings, even on the newer releases. It
+does not cover an economy store with document or SQL rows.

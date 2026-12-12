@@ -342,7 +342,7 @@ fn restore_with_stage_hooks(
     let backup = crate::directory::open_regular_readonly(source, "backup is not a regular file")?;
     let info = read_frame(&backup)?;
     restore_verified_source(
-        (&info, limits),
+        (&info, limits, false),
         destination,
         || verify_payload(&backup, &info),
         sync_parent,
@@ -352,7 +352,7 @@ fn restore_with_stage_hooks(
 }
 
 fn restore_verified_source(
-    (info, limits): (&BackupInfo, FullLogRestoreLimits),
+    (info, limits, fresh_v2): (&BackupInfo, FullLogRestoreLimits, bool),
     destination: &Path,
     verify: impl FnOnce() -> io::Result<Log>,
     sync_parent: impl FnOnce(&Path) -> io::Result<()>,
@@ -392,6 +392,7 @@ fn restore_verified_source(
     restore_into(
         &backup,
         info,
+        fresh_v2,
         staging.path(),
         &mut empty_hook,
         &mut witness_hook,
@@ -609,6 +610,7 @@ fn upgrade_format_with_stage_hooks(
 fn restore_into(
     backup: &Log,
     info: &BackupInfo,
+    fresh_v2: bool,
     destination: &Path,
     empty_hook: &mut impl FnMut(EmptyRestorePoint) -> io::Result<()>,
     witness_hook: &mut impl FnMut(witness::CreationPoint) -> io::Result<()>,
@@ -621,14 +623,40 @@ fn restore_into(
         .create_new(true)
         .open(destination.join("records.log"))?;
     stage_hook(RebuildPoint::LogCreated)?;
+    // Authenticate the complete original stream even when assigning a new
+    // identity. The output digest independently covers the replacement header.
+    let mut original = fresh_v2.then(Sha256::new);
+    if fresh_v2 && info.log_len < witness::LOG_HEADER_SIZE as u64 {
+        return Err(record::invalid_data(
+            "portable restore needs a witnessed log",
+        ));
+    }
     let digest = copy_data_with_hook(
         info.log_len,
-        |buffer, offset| backup.read_bytes(buffer, offset),
+        |buffer, offset| {
+            backup.read_bytes(buffer, offset)?;
+            if let Some(hash) = original.as_mut() {
+                hash.update(&*buffer);
+                if offset == 0 {
+                    let header: &mut [u8; witness::LOG_HEADER_SIZE] = (&mut buffer
+                        [..witness::LOG_HEADER_SIZE])
+                        .try_into()
+                        .unwrap();
+                    if &header[..8] == metadata_witness::MAGIC {
+                        metadata_witness::parse_header(header)?;
+                    } else {
+                        witness::parse_header(header)?;
+                    }
+                    *header = witness::new_header()?;
+                }
+            }
+            Ok(())
+        },
         &mut log,
         || stage_hook(RebuildPoint::DataChunk),
     )?;
     stage_hook(RebuildPoint::DataCopied)?;
-    if digest != info.digest {
+    if original.map_or(digest, |h| h.finalize().into()) != info.digest {
         return Err(record::invalid_data(
             "backup changed while it was being restored",
         ));
@@ -649,7 +677,7 @@ fn restore_into(
             Sha256::digest(header).into(),
         )
     } else {
-        (info.log_len, info.digest)
+        (info.log_len, digest)
     };
     // Read the synced target back against its exact length, digest and record
     // checksums before installing a witness.

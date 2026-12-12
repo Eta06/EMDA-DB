@@ -834,3 +834,57 @@ fn encrypted_checkpoints_hide_keys_and_recover_a_witnessed_suffix() {
         assert!(open(&digest, &checkpoint_key).is_err());
     }
 }
+
+#[test]
+fn portable_restore_renews_identity_and_verifies_the_entire_archive() {
+    let root = tempfile::tempdir().unwrap();
+    let source = root.path().join("source");
+    let archive = root.path().join("archive");
+    let dest = root.path().join("portable");
+    let key = [55; 32];
+    let store = Store::open(&source).unwrap();
+    let value = vec![0xf3; 150_000];
+    store.put(b"k", &value).unwrap();
+    store.put(b"old", b"value").unwrap();
+    store.delete(b"old").unwrap();
+    store
+        .backup_encrypted_detailed(&archive, &key, Default::default())
+        .unwrap();
+    let bytes = fs::read(source.join("records.log")).unwrap();
+    let size = bytes.len() as u64;
+    let restore = |file: &std::path::Path, limit, scan| {
+        Store::restore_encrypted_as_v2_detailed(
+            file,
+            &dest,
+            &key,
+            FullLogRestoreLimits {
+                max_log_bytes: Some(limit),
+                max_log_scan_bytes: Some(scan),
+            },
+        )
+    };
+    assert!(restore(&archive, size - 1, size * 3).is_err());
+    assert!(restore(&archive, size, size * 3 - 1).is_err());
+    let corrupt = root.path().join("corrupt");
+    let mut damaged = fs::read(&archive).unwrap();
+    let last = damaged.len() - 1;
+    damaged[last] ^= 1;
+    fs::write(&corrupt, damaged).unwrap();
+    assert!(restore(&corrupt, size, size * 3).is_err());
+    assert!(!dest.exists());
+    restore(&archive, size, size * 3).unwrap();
+    assert!(restore(&archive, size, size * 3).is_err());
+    let copy = fs::read(dest.join("records.log")).unwrap();
+    assert_eq!(&copy[..8], b"EMDALOG2");
+    assert_ne!(&copy[8..24], &bytes[8..24]);
+    assert_eq!(&copy[28..], &bytes[28..]);
+    let reopened = Store::open(&dest).unwrap();
+    assert_eq!(reopened.get(b"k").unwrap(), Some(value));
+    assert_eq!(reopened.get(b"old").unwrap(), None);
+    reopened.put(b"new", b"ok").unwrap();
+    drop(reopened);
+    assert_eq!(
+        Store::open(&dest).unwrap().get(b"new").unwrap(),
+        Some(b"ok".to_vec())
+    );
+}
