@@ -1,0 +1,575 @@
+{
+ "git_commit": "2453567b29d3b2ca3e1c019ef742e155c7ee8f5c",
+ "modified_in_source": [],
+ "project_rs_sha256": "c164b0ace51210b7d1ca505adc682ca317dfe6bffb47bcdf6837542b54e6e57d",
+ "harness_sha256": "758cb237b8e198e78fde0eb8d4752ecd507cf5c13cbc1217b384fcffd397bd83",
+ "source_tree_sha256": "00d4176ae7d0f63bee011cfd3c772005ae199a7bf551ee6b1f722d82d719040b",
+ "label": "economy_documents acceptance, 64 MiB, no swap",
+ "status": "fail",
+ "records": 12000,
+ "rounds": 2,
+ "client_workers": 4,
+ "kernel": "6.12.118+deb13-amd64",
+ "cpus_host": 8,
+ "limits": {
+  "memory": "64m",
+  "memory_swap": "64m",
+  "cpus": 2
+ },
+ "build": {
+  "seconds": 142.8,
+  "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
+  "profile": "release"
+ },
+ "binary_sha256": "cf56fb276199806c271cf57274424b3b034c9cee9dbb51164f857e61db95f2f4",
+ "server_project": {
+  "id": "free",
+  "max_in_flight": 16,
+  "idle_timeout_ms": 2000,
+  "max_live_keys_per_store": 2048,
+  "data_log_bytes": 262144,
+  "sql_log_bytes": 65536,
+  "economy_data_bytes": 67108864,
+  "economy_documents": true
+ },
+ "servers": [
+  {
+   "stop": "graceful",
+   "exit_code": 0,
+   "oom_killed_flag": "false",
+   "cgroup": {
+    "oom": 0,
+    "oom_kill": 0,
+    "max_events": 0,
+    "memory_max_mib": 64.0,
+    "swap_max_mib": 0.0,
+    "memory_peak_mib": 45.98,
+    "anon_now_mib": 4.82,
+    "file_now_mib": 8.61,
+    "sampled_peak_anon_mib": 5.79,
+    "sampled_peak_file_mib": 38.82,
+    "sampled_peak_current_mib": 45.98,
+    "sampled_peak_disk_mib": 31.6,
+    "delta_runs_seen": 5,
+    "bases_seen": 1
+   },
+   "economy_stats": [
+    {
+     "group_commit": true,
+     "group_syncs": 0,
+     "grouped_records": 0,
+     "largest_group": 0,
+     "single_commits": 0,
+     "refused": 0,
+     "queue_waits": 0,
+     "queue_rejections": 0,
+     "failed_groups": 0,
+     "capacity_waits": 0,
+     "capacity_rejections": 0,
+     "merges": 0,
+     "folds": 0,
+     "longest_step_ms": 0,
+     "longest_fold_ms": 0,
+     "worker_errors": 0,
+     "reclaim_reserve_bytes": 9076988
+    }
+   ],
+   "maintenance": {
+    "Merged": 1,
+    "Folded": 0,
+    "Stale": 0
+   },
+   "maintenance_errors": 0,
+   "other_server_lines": []
+  },
+  {
+   "stop": "SIGKILL",
+   "exit_code": 137,
+   "oom_killed_flag": "false",
+   "cgroup": {
+    "oom": 0,
+    "oom_kill": 0,
+    "max_events": 0,
+    "memory_max_mib": 64.0,
+    "swap_max_mib": 0.0,
+    "memory_peak_mib": 6.96,
+    "anon_now_mib": 1.73,
+    "file_now_mib": 0.0,
+    "sampled_peak_anon_mib": 1.73,
+    "sampled_peak_file_mib": 0.0,
+    "sampled_peak_current_mib": 2.62,
+    "sampled_peak_disk_mib": 8.59,
+    "delta_runs_seen": 0,
+    "bases_seen": 0
+   },
+   "economy_stats": [],
+   "maintenance": {
+    "Merged": 0,
+    "Folded": 0,
+    "Stale": 0
+   },
+   "maintenance_errors": 0,
+   "other_server_lines": []
+  },
+  {
+   "stop": "graceful",
+   "exit_code": 0,
+   "oom_killed_flag": "false",
+   "cgroup": {
+    "oom": 0,
+    "oom_kill": 0,
+    "max_events": 0,
+    "memory_max_mib": 64.0,
+    "swap_max_mib": 0.0,
+    "memory_peak_mib": 7.7,
+    "anon_now_mib": 1.79,
+    "file_now_mib": 0.0,
+    "sampled_peak_anon_mib": 1.79,
+    "sampled_peak_file_mib": 0.0,
+    "sampled_peak_current_mib": 2.93,
+    "sampled_peak_disk_mib": 8.6,
+    "delta_runs_seen": 0,
+    "bases_seen": 0
+   },
+   "economy_stats": [
+    {
+     "group_commit": true,
+     "group_syncs": 1,
+     "grouped_records": 1,
+     "largest_group": 1,
+     "single_commits": 0,
+     "refused": 0,
+     "queue_waits": 0,
+     "queue_rejections": 0,
+     "failed_groups": 0,
+     "capacity_waits": 0,
+     "capacity_rejections": 0,
+     "merges": 0,
+     "folds": 0,
+     "longest_step_ms": 0,
+     "longest_fold_ms": 0,
+     "worker_errors": 0,
+     "reclaim_reserve_bytes": 9078794
+    }
+   ],
+   "maintenance": {
+    "Merged": 0,
+    "Folded": 0,
+    "Stale": 0
+   },
+   "maintenance_errors": 0,
+   "other_server_lines": []
+  }
+ ],
+ "write": {
+  "phases": [
+   {
+    "label": "load",
+    "seconds": 20.01,
+    "ops": 24000,
+    "by_operation": {
+     "doc_insert": {
+      "n": 12000,
+      "p50_ms": 2.87,
+      "p99_ms": 6.71,
+      "max_ms": 45.46
+     },
+     "kv_put": {
+      "n": 12000,
+      "p50_ms": 3.59,
+      "p99_ms": 6.98,
+      "max_ms": 49.09
+     }
+    },
+    "ops_per_s": 1199
+   },
+   {
+    "label": "churn1",
+    "seconds": 22.1,
+    "ops": 24000,
+    "by_operation": {
+     "doc_replace": {
+      "n": 12000,
+      "p50_ms": 3.36,
+      "p99_ms": 6.85,
+      "max_ms": 48.45
+     },
+     "kv_put": {
+      "n": 12000,
+      "p50_ms": 3.91,
+      "p99_ms": 7.18,
+      "max_ms": 49.06
+     }
+    },
+    "ops_per_s": 1086
+   },
+   {
+    "label": "churn2",
+    "seconds": 22.18,
+    "ops": 24000,
+    "by_operation": {
+     "doc_replace": {
+      "n": 12000,
+      "p50_ms": 3.3,
+      "p99_ms": 7.48,
+      "max_ms": 44.81
+     },
+     "kv_put": {
+      "n": 12000,
+      "p50_ms": 3.87,
+      "p99_ms": 7.58,
+      "max_ms": 50.09
+     }
+    },
+    "ops_per_s": 1082
+   },
+   {
+    "label": "delete",
+    "seconds": 4.12,
+    "ops": 4595,
+    "by_operation": {
+     "doc_delete": {
+      "n": 2400,
+      "p50_ms": 3.44,
+      "p99_ms": 6.02,
+      "max_ms": 11.16
+     },
+     "doc_insert": {
+      "n": 480,
+      "p50_ms": 3.73,
+      "p99_ms": 5.78,
+      "max_ms": 7.82
+     },
+     "kv_delete": {
+      "n": 1715,
+      "p50_ms": 3.63,
+      "p99_ms": 6.82,
+      "max_ms": 9.01
+     }
+    },
+    "ops_per_s": 1116
+   }
+  ],
+  "refusals": {
+   "schema_missing_field": "invalid_operation",
+   "schema_out_of_range": "invalid_operation",
+   "schema_wrong_type": "invalid_operation",
+   "duplicate_insert": "invalid_operation",
+   "sql": "invalid_operation",
+   "reclaim_grant_1": "limit"
+  },
+  "verify": {
+   "label": "verify",
+   "seconds": 3.84,
+   "ops": 24002,
+   "by_operation": {
+    "doc_get": {
+     "n": 12002,
+     "p50_ms": 0.54,
+     "p99_ms": 1.26,
+     "max_ms": 4.38
+    },
+    "kv_get": {
+     "n": 12000,
+     "p50_ms": 0.6,
+     "p99_ms": 1.5,
+     "max_ms": 4.5
+    }
+   },
+   "ops_per_s": 6257,
+   "checked": 24002,
+   "mismatches": 0,
+   "examples": [],
+   "expected_deletes": 3637
+  },
+  "usage_before_reclaim": {
+   "diagnostics": {
+    "index_cache_bytes": 0,
+    "index_cache_hits": 0,
+    "index_cache_limit_bytes": 8388608,
+    "index_cache_misses": 0,
+    "worker_folds": 0,
+    "worker_merges": 1,
+    "worker_read_bytes": 0,
+    "worker_write_bytes": 888832
+   },
+   "limit_bytes": 67108864,
+   "used_bytes": 32275565
+  },
+  "write_outcomes": {
+   "acknowledged": 76595,
+   "refused": 0,
+   "unknown": 0
+  },
+  "errors": {}
+ },
+ "reclaim": {
+  "result": {
+   "folded_runs": 2,
+   "live_keys": 20366,
+   "new_bound_bytes": 9076988,
+   "new_bytes": 9011604,
+   "old_bytes": 31660025
+  },
+  "seconds": 0.368,
+  "usage_after": {
+   "diagnostics": {
+    "index_cache_bytes": 730926,
+    "index_cache_hits": 0,
+    "index_cache_limit_bytes": 8388608,
+    "index_cache_misses": 23,
+    "worker_folds": 0,
+    "worker_merges": 0,
+    "worker_read_bytes": 0,
+    "worker_write_bytes": 0
+   },
+   "limit_bytes": 67108864,
+   "used_bytes": 9011604
+  },
+  "verify": {
+   "label": "verify",
+   "seconds": 4.1,
+   "ops": 24002,
+   "by_operation": {
+    "doc_get": {
+     "n": 12002,
+     "p50_ms": 0.57,
+     "p99_ms": 1.59,
+     "max_ms": 4.84
+    },
+    "kv_get": {
+     "n": 12000,
+     "p50_ms": 0.63,
+     "p99_ms": 1.57,
+     "max_ms": 3.92
+    }
+   },
+   "ops_per_s": 5859,
+   "checked": 24002,
+   "mismatches": 0,
+   "examples": [],
+   "expected_deletes": 3637
+  },
+  "write_outcomes": {
+   "acknowledged": 0,
+   "refused": 0,
+   "unknown": 0
+  },
+  "errors": {}
+ },
+ "idle": {
+  "storage_before_wake": "open",
+  "wake": {
+   "seconds": 0.019,
+   "results": {
+    "ok": 8
+   }
+  },
+  "verify": {
+   "label": "verify",
+   "seconds": 4.29,
+   "ops": 24002,
+   "by_operation": {
+    "doc_get": {
+     "n": 12002,
+     "p50_ms": 0.63,
+     "p99_ms": 1.62,
+     "max_ms": 4.06
+    },
+    "kv_get": {
+     "n": 12000,
+     "p50_ms": 0.63,
+     "p99_ms": 1.67,
+     "max_ms": 4.34
+    }
+   },
+   "ops_per_s": 5597,
+   "checked": 24002,
+   "mismatches": 0,
+   "examples": [],
+   "expected_deletes": 3637
+  },
+  "write_outcomes": {
+   "acknowledged": 0,
+   "refused": 0,
+   "unknown": 0
+  },
+  "errors": {}
+ },
+ "restart_graceful": {
+  "storage_before_wake": "closed",
+  "wake": {
+   "seconds": 0.026,
+   "results": {
+    "busy": 7,
+    "ok": 1
+   }
+  },
+  "verify": {
+   "label": "verify",
+   "seconds": 4.51,
+   "ops": 24002,
+   "by_operation": {
+    "doc_get": {
+     "n": 12002,
+     "p50_ms": 0.64,
+     "p99_ms": 1.56,
+     "max_ms": 3.6
+    },
+    "kv_get": {
+     "n": 12000,
+     "p50_ms": 0.69,
+     "p99_ms": 1.98,
+     "max_ms": 5.18
+    }
+   },
+   "ops_per_s": 5318,
+   "checked": 24002,
+   "mismatches": 0,
+   "examples": [],
+   "expected_deletes": 3637
+  },
+  "writes": {
+   "label": "post_restart",
+   "seconds": 0.01,
+   "ops": 2,
+   "by_operation": {
+    "doc_insert": {
+     "n": 1,
+     "p50_ms": 7.74,
+     "p99_ms": 7.74,
+     "max_ms": 7.74
+    },
+    "kv_put": {
+     "n": 1,
+     "p50_ms": 1.48,
+     "p99_ms": 1.48,
+     "max_ms": 1.48
+    }
+   },
+   "ops_per_s": 197
+  },
+  "verify_after_write": {
+   "label": "verify",
+   "seconds": 4.28,
+   "ops": 24004,
+   "by_operation": {
+    "doc_get": {
+     "n": 12003,
+     "p50_ms": 0.64,
+     "p99_ms": 1.67,
+     "max_ms": 4.58
+    },
+    "kv_get": {
+     "n": 12001,
+     "p50_ms": 0.63,
+     "p99_ms": 1.53,
+     "max_ms": 3.14
+    }
+   },
+   "ops_per_s": 5605,
+   "checked": 24004,
+   "mismatches": 0,
+   "examples": [],
+   "expected_deletes": 3637
+  },
+  "write_outcomes": {
+   "acknowledged": 2,
+   "refused": 0,
+   "unknown": 0
+  },
+  "errors": {}
+ },
+ "restart_after_kill": {
+  "storage_before_wake": "closed",
+  "wake": {
+   "seconds": 0.025,
+   "results": {
+    "busy": 7,
+    "ok": 1
+   }
+  },
+  "verify": {
+   "label": "verify",
+   "seconds": 4.17,
+   "ops": 24004,
+   "by_operation": {
+    "doc_get": {
+     "n": 12003,
+     "p50_ms": 0.63,
+     "p99_ms": 1.67,
+     "max_ms": 4.31
+    },
+    "kv_get": {
+     "n": 12001,
+     "p50_ms": 0.6,
+     "p99_ms": 1.47,
+     "max_ms": 3.53
+    }
+   },
+   "ops_per_s": 5756,
+   "checked": 24004,
+   "mismatches": 0,
+   "examples": [],
+   "expected_deletes": 3637
+  },
+  "writes": {
+   "label": "post_restart",
+   "seconds": 0.01,
+   "ops": 2,
+   "by_operation": {
+    "doc_insert": {
+     "n": 1,
+     "p50_ms": 5.38,
+     "p99_ms": 5.38,
+     "max_ms": 5.38
+    },
+    "kv_put": {
+     "n": 1,
+     "p50_ms": 1.6,
+     "p99_ms": 1.6,
+     "max_ms": 1.6
+    }
+   },
+   "ops_per_s": 252
+  },
+  "verify_after_write": {
+   "label": "verify",
+   "seconds": 4.16,
+   "ops": 24006,
+   "by_operation": {
+    "doc_get": {
+     "n": 12004,
+     "p50_ms": 0.59,
+     "p99_ms": 1.51,
+     "max_ms": 7.16
+    },
+    "kv_get": {
+     "n": 12002,
+     "p50_ms": 0.64,
+     "p99_ms": 1.57,
+     "max_ms": 5.5
+    }
+   },
+   "ops_per_s": 5764,
+   "checked": 24006,
+   "mismatches": 0,
+   "examples": [],
+   "expected_deletes": 3637
+  },
+  "write_outcomes": {
+   "acknowledged": 2,
+   "refused": 0,
+   "unknown": 0
+  },
+  "errors": {}
+ },
+ "failures": [
+  "idle close not observed"
+ ],
+ "client_image_pulled_and_removed": false,
+ "cleanup": {
+  "containers_left": 0,
+  "lab": "removed"
+ }
+}

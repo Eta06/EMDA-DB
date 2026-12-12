@@ -1,0 +1,7 @@
+# Second run with one temporary assertion added to the scratch copy only, then reverted.
+189a190
+>         assert_eq!(&fs::read(data.join("records.log")).unwrap()[..8], b"EMDALOG3", "not V3");
+test project::rebuild_economy::tests::rebuilt_restore_reopens_as_managed_delta_economy_data ... ok
+test project::rebuild_economy::tests::rebuild_refuses_anything_but_an_offline_clean_restore ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 30 filtered out; finished in 1.05s
+REVERTED
