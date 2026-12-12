@@ -1220,10 +1220,31 @@ The cutoff includes records ending at that byte and must land on a
 complete record boundary. A multi-key batch is recovered in full or
 excluded in full.
 
+Confirm from your backup history that both archives cover the same store
+and uninterrupted log generation. Stop if the store was replaced, restored,
+compacted or reclaimed between captures, or if its lineage is uncertain.
+The restore command sees only the later archive and a byte count. It
+cannot verify that the earlier archive is a prefix. A valid boundary from
+a different generation can select the wrong state without an error.
+
+Run the complete block with Python 3 and the server on your PATH.
+
 ```sh
-emda-server encrypted-verify ./earlier.emda ./archive.key 67108864
-emda-server encrypted-restore-at ./later.emda ./recovered-data \
-  ./archive.key ./new-store.key "$log_end_bytes" 268435456
+python3 - <<'PYTHON'
+import json
+import subprocess
+
+verified = subprocess.check_output([
+    "emda-server", "encrypted-verify", "./earlier.emda", "./archive.key", "67108864"
+])
+cutoff = json.loads(verified)["verified_log_bytes"]
+if type(cutoff) is not int or cutoff <= 0:
+    raise ValueError("Invalid verified log length")
+subprocess.run([
+    "emda-server", "encrypted-restore-at", "./later.emda", "./recovered-data",
+    "./archive.key", "./new-store.key", str(cutoff), "268435456"
+], check=True)
+PYTHON
 ```
 
 The command authenticates and validates the entire later archive,
