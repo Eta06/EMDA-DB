@@ -58,7 +58,9 @@ covers cutover, credential rotation and rollback.
 
 ## Quick start
 
-With Rust 1.85 or newer:
+Building the library or server requires Rust 1.85 or newer. Tests and
+benchmarks use a bundled SQLite reference and require Rust 1.89 or newer.
+To run a first test:
 
 ```sh
 git clone https://github.com/Eta06/EMDA-DB.git

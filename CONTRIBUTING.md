@@ -2,7 +2,10 @@
 
 The product name is a placeholder. The repository contains an experimental storage engine; compatibility, on-disk format, API, and future language interfaces may change until they are versioned and stabilized.
 
-Use Rust 1.85 or newer. Before submitting changes, run:
+Use Rust 1.89 or newer for tests, examples and benchmarks because their
+SQLite dependency requires it. Preserve Rust 1.85 compatibility for the
+library and server. Check it with
+`cargo +1.85.0 check --locked --all-features --lib --bins`. Before submitting changes, run:
 
 ```sh
 cargo fmt --all -- --check

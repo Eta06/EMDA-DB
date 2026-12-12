@@ -247,7 +247,11 @@ class ReleaseWorkflowTests(unittest.TestCase):
         self.assertIn("contents: write", self.publish_job)
         self.assertNotIn("github.token", self.verify_job)
         self.assertNotIn("secrets.", self.text)
-        self.assertEqual(self.text.count("persist-credentials: false"), 2)
+        checkouts = self.text.split("uses: actions/checkout@")[1:]
+        self.assertEqual(len(checkouts), 3)
+        for checkout in checkouts:
+            self.assertIn("persist-credentials: false", checkout.split("\n      - ", 1)[0])
+        self.assertIn("needs: [verify, production-msrv]", self.publish_job)
 
     def test_actions_are_pinned_to_commits(self):
         uses = re.findall(r"uses: (\S+)", self.text)

@@ -6,6 +6,17 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 ## [0.8.0] - 2026-12-12
 
+### Security
+
+- Require serde_json 1.0.157 or later in the engine and fuzz harness.
+  See [RUSTSEC-2026-0649](https://rustsec.org/advisories/RUSTSEC-2026-0649.html),
+  [0650](https://rustsec.org/advisories/RUSTSEC-2026-0650.html) and
+  [0659](https://rustsec.org/advisories/RUSTSEC-2026-0659.html).
+- Update the bundled SQLite reference used by tests and benchmarks for
+  [RUSTSEC-2026-0459](https://rustsec.org/advisories/RUSTSEC-2026-0459.html).
+  Development builds with SQLite now require Rust 1.89. Library and
+  server builds retain the Rust 1.85 minimum.
+
 ### Added
 
 - Ordinary projects can configure `max_live_key_bytes_per_store` for the
