@@ -1,6 +1,6 @@
 # Harbor Web — Projects Usage Console
 
-A zero-dependency, local-only static web console for inspecting `emda-server` `project_usage` JSON snapshots.
+An offline React and HeroUI console for inspecting `emda-server` `project_usage` JSON snapshots.
 
 ## Quickstart
 
@@ -15,14 +15,14 @@ Or open the absolute path directly in your browser address bar (`file:///.../app
 ### Sample mode vs. Imported JSON
 
 - **Sample mode** loads five bundled illustrative `project_usage` snapshots covering economy KV diagnostics, shared workers, dedicated Linux ext4 volumes, nullable current RSS, and uninitialized stores. It is always clearly labeled and never mixed with imported files.
-- **Imported JSON** loads local `.json` files via the **Import JSON** file picker (multiple files supported). Imported data stays strictly in memory for the current tab, is never persisted, and can be wiped at any time with **Clear imported** or by reloading the page.
+- **Imported JSON** loads local `.json` files via the **Import** file picker (multiple files supported). Imported data stays strictly in memory for the current tab, is never persisted, and can be wiped at any time with **Clear** or by reloading the page.
 
 Ready-to-test sample files are included in `examples/`:
 
 - `examples/single-project-usage.json` — raw `emda-server` protocol envelope (`{"ok": true, "result": ...}`)
 - `examples/multi-project-snapshot.json` — multi-project bundle (`{"projects": [...]}`)
 
-To export a real local snapshot from a running `emda-server`, save the output of `client.project_usage()` (or `scripts/export_project_usage.py`) to a `.json` file and select it via **Import JSON**.
+To export a real local snapshot from a running `emda-server`, save the output of `client.project_usage()` (or `scripts/export_project_usage.py`) to a `.json` file and select it via **Import**.
 
 From the repository root, export one project with an admin credential.
 The script prompts for the token and creates a new owner-only file. For raw
@@ -38,19 +38,25 @@ python3.15 -I scripts/export_project_usage.py --host 127.0.0.1 --port 7443 \
 
 Select System, Light or Dark. Only the theme choice is stored locally when
 the browser permits it. Reduced motion follows your system setting. Select
-a project and switch between Overview, Storage, Compute and JSON. The
-console keeps your selected section while you compare projects.
+a project to open its details. Switch between Overview, Storage, Compute
+and JSON. The arrows in the panel move through the filtered projects in
+the current sort order while keeping your selected section. On phones,
+use Projects to return to the list.
+
+The table starts with the highest usage first. Select a column heading to
+sort. Space left refers to the resource shown under Highest usage.
 
 ### Keyboard navigation
 
 - `/` — Focus the project search field
-- `↑` / `↓` / `Home` / `End` — Navigate and select projects in the project list
-- `Esc` — Clear the search field, dismiss notifications, or reset active filters
+- `↑` / `↓` / `Home` / `End` — Move focus in the project list
+- `Enter` — Open the focused project
+- `Esc` — Close a panel or menu, clear the search field, dismiss notifications or reset filters
 
 ### Security & privacy boundaries
 
 - **Zero network activity**: No `fetch`, `XMLHttpRequest`, `WebSocket`, CDN fonts, or remote assets.
-- **No `innerHTML`**: All DOM updates use `document.createElement` and `textContent`.
+- **Text rendering** — React displays imported strings and JSON as text. Application components never inject imported HTML.
 - **No saved project data**: Files containing credential or server configuration keys (such as `token`, `credentials`, `tls_key`, or `store_key_file`) are rejected immediately without displaying their values.
 
 ---
@@ -138,6 +144,20 @@ Status badges are derived deterministically from the peak utilization ratio acro
 - **Nominal**: active stores with peak utilization `< 75.0%`
 
 ---
+
+## Rebuilding the interface
+
+Use Node.js 20 or later and npm from `apps/harbor`. Development dependencies
+are pinned in `package-lock.json`. The build bundles React, HeroUI and the
+Geist font for offline use.
+
+```sh
+npm ci
+npm run build
+```
+
+Commit the generated files under `assets/` with source changes, including
+the license notices. The checked-in build opens directly in a browser.
 
 ## Running tests
 

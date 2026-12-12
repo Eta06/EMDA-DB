@@ -9,7 +9,8 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 - Lens for macOS with saved connection profiles, read-only KV inspection
   over TLS, and system, light and dark appearances.
 - Harbor Web for offline project usage snapshots with local JSON import,
-  quota breakdowns, worker metrics and a Python export command.
+  a sortable HeroUI project table, responsive detail panel, light and dark
+  themes, quota breakdowns, worker metrics and a Python export command.
 
 ### Changed
 

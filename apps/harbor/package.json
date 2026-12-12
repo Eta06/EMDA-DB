@@ -1,0 +1,25 @@
+{
+  "name": "harbor-web",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "node build.mjs"
+  },
+  "devDependencies": {
+    "@fontsource-variable/geist": "5.3.1",
+    "@heroui/react": "3.2.9",
+    "@heroui/styles": "3.2.9",
+    "@internationalized/date": "3.12.4",
+    "@tailwindcss/cli": "4.3.5",
+    "esbuild": "0.28.2",
+    "react": "19.3.1",
+    "react-aria": "3.54.0",
+    "react-aria-components": "1.23.0",
+    "react-dom": "19.3.1",
+    "tailwindcss": "4.3.5"
+  }
+}

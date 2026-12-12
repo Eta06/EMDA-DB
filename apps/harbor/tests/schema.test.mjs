@@ -237,265 +237,37 @@ test("example JSON fixtures pass parseUsageImport cleanly", () => {
   assert.equal(bundle.records.length, 2);
 });
 
-test("static safety invariants: no innerHTML, no network, no project persistence, file:// compatible", () => {
-  const appFiles = ["index.html", "styles.css", "schema.js", "sample-data.js", "app.js"];
-  for (const file of appFiles) {
-    const content = fs.readFileSync(path.join(harborDir, file), "utf8");
-    assert.equal(
-      /\b(innerHTML|outerHTML|insertAdjacentHTML|document\.write)\b/.test(content),
-      false,
-      `${file} must not use unsafe HTML injection APIs`
-    );
-    assert.equal(
-      /\b(fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon)\b/.test(content),
-      false,
-      `${file} must not make network calls`
-    );
-    assert.equal(
-      /\b(localStorage|sessionStorage|indexedDB|document\.cookie)\b/.test(content
-        .replace('localStorage.getItem("emda.harbor.theme")', '')
-        .replace('localStorage.setItem("emda.harbor.theme", picker.value)', '')),
-      false,
-      `${file} must not persist data`
-    );
-    assert.equal(
-      /https?:\/\//i.test(content),
-      false,
-      `${file} must not reference remote URLs`
-    );
+test("application sources use text rendering and only persist the theme", () => {
+  const sources = [
+    "index.html", "theme.js", "sample-data.js", "schema.js",
+    ...fs.readdirSync(path.join(harborDir, "src")).map(name => "src/" + name),
+  ];
+  for (const file of sources) {
+    let source = fs.readFileSync(path.join(harborDir, file), "utf8");
+    if (file === "theme.js") {
+      assert.match(source, /var KEY = "emda\.harbor\.theme"/);
+      source = source.replace("localStorage.getItem(KEY)", "")
+        .replace("localStorage.setItem(KEY, next)", "");
+    }
+    assert.doesNotMatch(source,
+      /\b(innerHTML|dangerouslySetInnerHTML|outerHTML|insertAdjacentHTML|document\.write)\b/, file);
+    assert.doesNotMatch(source,
+      /\b(localStorage|sessionStorage|indexedDB|document\.cookie)\b/, file);
+    assert.doesNotMatch(source,
+      /\b(fetch|XMLHttpRequest|WebSocket|EventSource|sendBeacon)\b/, file);
+    assert.doesNotMatch(source.replaceAll("http://www.w3.org/2000/svg", ""), /https?:\/\//i, file);
   }
-  const html = fs.readFileSync(path.join(harborDir, "index.html"), "utf8");
-  assert.equal(
-    /type\s*=\s*["']module["']/i.test(html),
-    false,
-    "index.html must use classic scripts so file:// opens without CORS errors"
-  );
 });
 
-function createMockDom(html) {
-  const byId = new Map();
-  const docListeners = new Map();
-  let activeElement = null;
-
-  class MockText {
-    constructor(text) {
-      this.textContent = String(text);
-    }
+test("file:// entry loads local, prebuilt assets and disallows network connections", () => {
+  const html = fs.readFileSync(path.join(harborDir, "index.html"), "utf8");
+  assert.match(html, /connect-src 'none'/);
+  assert.doesNotMatch(html, /type\s*=\s*["']module["']/i);
+  for (const file of ["assets/harbor.js", "assets/harbor.css", "theme.js", "schema.js", "sample-data.js"]) {
+    assert.ok(html.includes("./" + file), file);
+    assert.ok(fs.statSync(path.join(harborDir, file)).size > 0, file);
   }
+});
 
-  class MockElement {
-    constructor(tagName, id = null) {
-      this.tagName = tagName.toUpperCase();
-      this.id = id;
-      this.attrs = new Map();
-      this.children = [];
-      this.listeners = new Map();
-      this.style = {setProperty(k,v){ this[k] = v; }};
-      this.className = "";
-      this.hidden = false;
-      this.disabled = false;
-      this.value = "";
-      this.files = [];
-      this.tabIndex = 0;
-      this._text = "";
-    }
-    set textContent(v) {
-      this._text = String(v);
-      this.children = [];
-    }
-    get textContent() {
-      if (this.children.length === 0) return this._text;
-      return this.children.map((c) => c.textContent).join("");
-    }
-    setAttribute(k, v) {
-      this.attrs.set(k, String(v));
-    }
-    getAttribute(k) {
-      return this.attrs.has(k) ? this.attrs.get(k) : null;
-    }
-    appendChild(child) {
-      this.children.push(child);
-      return child;
-    }
-    replaceChildren(...nodes) {
-      this._text = "";
-      this.children = nodes;
-    }
-    addEventListener(type, fn) {
-      if (!this.listeners.has(type)) this.listeners.set(type, []);
-      this.listeners.get(type).push(fn);
-    }
-    dispatch(type, event = {}) {
-      event.preventDefault = event.preventDefault || (() => {});
-      for (const fn of this.listeners.get(type) || []) fn(event);
-    }
-    click() {
-      this.dispatch("click", {});
-    }
-    focus() {
-      activeElement = this;
-    }
-    select() {}
-    querySelector(selector) {
-      const match = /^\[data-project-id="([^"]+)"\]$/.exec(selector);
-      if (!match) return null;
-      const target = match[1];
-      const stack = [...this.children];
-      while (stack.length) {
-        const node = stack.shift();
-        if (node instanceof MockElement) {
-          if (node.getAttribute("data-project-id") === target) return node;
-          stack.push(...node.children);
-        }
-      }
-      return null;
-    }
-  }
-
-  const idMatches = html.matchAll(/id="([^"]+)"/g);
-  for (const m of idMatches) {
-    const id = m[1];
-    byId.set(id, new MockElement(id.includes("input") ? "input" : "div", id));
-  }
-
-  const document = {
-    documentElement: {dataset:{}},
-    get activeElement() {
-      return activeElement;
-    },
-    getElementById: (id) => byId.get(id) || null,
-    createElement: (tag) => new MockElement(tag),
-    createTextNode: (text) => new MockText(text),
-    addEventListener: (type, fn) => {
-      if (!docListeners.has(type)) docListeners.set(type, []);
-      docListeners.get(type).push(fn);
-    },
-    dispatch: (type, event = {}) => {
-      event.preventDefault = event.preventDefault || (() => {});
-      for (const fn of docListeners.get(type) || []) fn(event);
-    },
-  };
-
-  class MockFileReader {
-    readAsText(file) {
-      this.result = file.content;
-      if (this.onload) this.onload();
-    }
-  }
-
-  const appSandbox = {
-    matchMedia: () => ({matches:false, addEventListener() {}}),
-    HarborSchema: Schema,
-    HarborSampleData: SampleData,
-    document,
-    FileReader: MockFileReader,
-    Promise,
-  };
-
-  const appSource = fs.readFileSync(path.join(harborDir, "app.js"), "utf8");
-  new Function("window", "document", "FileReader", appSource)(
-    appSandbox,
-    document,
-    MockFileReader
-  );
-
-  return { byId, document };
-}
-
-async function runAsyncTests() {
-  try {
-    const html = fs.readFileSync(path.join(harborDir, "index.html"), "utf8");
-    const { byId, document } = createMockDom(html);
-
-    // 1. Boots in clearly labeled Sample mode with 5 projects and 0 imported
-    assert.equal(byId.get("mode-sample-btn").getAttribute("aria-pressed"), "true");
-    assert.equal(byId.get("mode-imported-btn").getAttribute("aria-pressed"), "false");
-    assert.equal(byId.get("sample-count-badge").textContent, "5");
-    assert.equal(byId.get("imported-count-badge").textContent, "0");
-    assert.equal(byId.get("project-list").children.length, 5);
-    assert.equal(byId.get("clear-imported-btn").disabled, true);
-    assert.match(byId.get("detail-pane").textContent, /free-catalog-kv/);
-
-    for (const choice of ["light", "dark", "system"]) {
-      byId.get("appearance").value = choice;
-      byId.get("appearance").dispatch("change");
-      assert.equal(document.documentElement.dataset.theme, choice === "dark" ? "dark" : "light");
-    }
-    const [, sections, panel] = byId.get("detail-pane").children;
-    for (const button of sections.children) {
-      button.click();
-      assert.equal(button.getAttribute("aria-pressed"), "true");
-      assert.ok(panel.textContent.length > 0);
-      if (button.textContent === "JSON") assert.ok(JSON.parse(panel.textContent).economy_data);
-    }
-    sections.children[0].click();
-
-    // 2. Keyboard navigation selects next project
-    byId.get("project-list").children[0].dispatch("keydown", { key: "ArrowDown" });
-    assert.match(byId.get("detail-pane").textContent, /telemetry-ingest/);
-
-    // 3. Search and status filtering work cleanly
-    byId.get("project-search").value = "sandbox";
-    byId.get("project-search").dispatch("input");
-    assert.equal(byId.get("project-list").children.length, 1);
-    assert.match(byId.get("detail-pane").textContent, /staging-sandbox/);
-
-    // Escape clears search
-    byId.get("project-search").focus();
-    document.dispatch("keydown", { key: "Escape" });
-    assert.equal(byId.get("project-list").children.length, 5);
-
-    // 4. Imported mode is strictly separate from sample data
-    byId.get("mode-imported-btn").click();
-    assert.equal(byId.get("mode-imported-btn").getAttribute("aria-pressed"), "true");
-    assert.match(byId.get("detail-pane").textContent, /Open a project snapshot/);
-
-    // 5. Importing real example bundle populates Imported mode and preserves Sample mode
-    const bundleContent = fs.readFileSync(
-      path.join(harborDir, "examples/multi-project-snapshot.json"),
-      "utf8"
-    );
-    byId.get("usage-file-input").files = [
-      { name: "multi-project-snapshot.json", size: bundleContent.length, content: bundleContent },
-    ];
-    byId.get("usage-file-input").dispatch("change");
-    await new Promise((r) => setTimeout(r, 0));
-
-    assert.equal(byId.get("imported-count-badge").textContent, "2");
-    assert.equal(byId.get("sample-count-badge").textContent, "5");
-    assert.equal(byId.get("project-list").children.length, 2);
-    assert.equal(byId.get("clear-imported-btn").disabled, false);
-    assert.match(byId.get("detail-pane").textContent, /alpha/);
-
-    // 6. Rejecting invalid JSON shows error alert without erasing imported data
-    byId.get("usage-file-input").files = [
-      { name: "bad.json", size: 32, content: '{"token":"secret","ok":true}' },
-    ];
-    byId.get("usage-file-input").dispatch("change");
-    await new Promise((r) => setTimeout(r, 0));
-
-    assert.equal(byId.get("import-feedback").hidden, false);
-    assert.equal(byId.get("import-feedback").getAttribute("role"), "alert");
-    assert.equal(byId.get("imported-count-badge").textContent, "2");
-
-    // 7. Clear imported wipes imported projects cleanly
-    byId.get("clear-imported-btn").click();
-    assert.equal(byId.get("imported-count-badge").textContent, "0");
-    assert.equal(byId.get("clear-imported-btn").disabled, true);
-    assert.equal(byId.get("sample-count-badge").textContent, "5");
-
-    passed += 1;
-    console.log("PASS  app.js end-to-end UI flow (modes, keyboard nav, filter, import, validation, clear)");
-  } catch (err) {
-    failed += 1;
-    console.error("FAIL  app.js end-to-end UI flow");
-    console.error(err && err.stack ? err.stack : err);
-  }
-
-  console.log(`\n${passed} passed, ${failed} failed`);
-  if (failed > 0) {
-    throw new Error(`${failed} test(s) failed`);
-  }
-}
-
-await runAsyncTests();
+console.log(`\n${passed} passed, ${failed} failed`);
+if (failed) throw new Error(`${failed} test(s) failed`);

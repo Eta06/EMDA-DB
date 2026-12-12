@@ -1,6 +1,7 @@
 """Exercise the shipped file:// application in an isolated, offline browser."""
 
 import argparse
+import json
 import os
 from pathlib import Path
 from urllib.parse import urlsplit
@@ -42,6 +43,62 @@ def exercise(browser, width, scheme, screenshots):
         page.wait_for_timeout(700)
         page.screenshot(path=screenshots / f"harbor-{scheme}-{width}.png", full_page=True)
 
+    rows = page.locator("[data-project-id]")
+    assert rows.count() == 5 and rows.first.get_attribute("data-project-id") == "free-catalog-kv"
+    page.keyboard.press("/")
+    search = page.locator("#project-search")
+    assert search.evaluate("e => e === document.activeElement")
+    search.fill("sandbox")
+    assert rows.count() == 1 and "staging-sandbox" in rows.inner_text()
+    page.keyboard.press("Escape")
+    page.locator("#status-filter").click()
+    page.get_by_role("menuitemradio").filter(has_text="Critical").click()
+    assert rows.count() == 1
+    page.locator("#reset-filters-btn").click()
+    assert rows.count() == 5
+    page.locator("th.col-project").click()
+    assert rows.first.get_attribute("data-project-id") == "eu-billing-sql"
+    rows.first.focus()
+    page.keyboard.press("ArrowDown")
+    page.keyboard.press("Enter")
+    sheet = page.locator("#detail-pane")
+    sheet.wait_for()
+    assert sheet.get_attribute("data-project") == "free-catalog-kv"
+    if screenshots:
+        page.wait_for_timeout(550)
+        page.screenshot(path=screenshots / f"detail-{scheme}-{width}.png")
+    for tab in ("Storage", "Compute", "JSON", "Overview"):
+        sheet.get_by_role("tab", name=tab).click()
+        panel = sheet.locator('[role=tabpanel]:visible')
+        assert panel.inner_text().strip()
+        if tab == "JSON":
+            assert "economy_data" in json.loads(panel.inner_text())
+        check_viewport(page, width)
+    page.locator("#detail-next").click()
+    assert sheet.get_attribute("data-project") == "harbor-ledger"
+    page.locator("#detail-previous").click()
+    assert sheet.get_attribute("data-project") == "free-catalog-kv"
+    if width < 700:
+        page.locator("#detail-back").click()
+    else:
+        page.keyboard.press("Escape")
+    sheet.wait_for(state="hidden")
+    for label in ("Dark", "Light", "System"):
+        page.locator("#appearance").click()
+        page.get_by_role("menuitemradio", name=label).click()
+        target = scheme if label == "System" else label.lower()
+        page.wait_for_function("mode => document.documentElement.dataset.theme === mode", arg=target)
+
+    # Reopening the same record in a shorter list must reset its position.
+    search.fill("free-catalog")
+    rows.first.click()
+    sheet.wait_for()
+    assert page.locator("#detail-previous").is_disabled()
+    assert page.locator("#detail-next").is_disabled()
+    page.keyboard.press("Escape")
+    sheet.wait_for(state="hidden")
+    search.fill("")
+
     # Sample and imported records must never appear together.
     picker = page.locator('input[type="file"]').first
     picker.set_input_files(APP / "examples/multi-project-snapshot.json")
@@ -60,6 +117,11 @@ def exercise(browser, width, scheme, screenshots):
     assert page.evaluate("sessionStorage.length === 0")
     assert page.evaluate("""Object.values(localStorage).every(
         value => ['system', 'dark', 'light'].includes(value))""")
+    page.locator("#clear-imported-btn").click()
+    page.locator("#empty-import-btn").wait_for()
+    assert rows.count() == 0
+    picker.set_input_files(APP / "examples/multi-project-snapshot.json")
+    page.locator('[data-project-id="alpha"]').wait_for()
     page.reload()
     page.wait_for_function("document.body.innerText.includes('free-catalog-kv')")
     assert "alpha" not in page.locator("body").inner_text()
