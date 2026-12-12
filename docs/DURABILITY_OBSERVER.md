@@ -47,12 +47,19 @@ profile, random 128-bit run ID, group count, event sequence and SHA-256
 checksums. Credentials, endpoint details and application values stay out
 of it. Protect the journal and preserve the output even if recording stops.
 
+Preserve the recorder's JSON report separately from the journal. Set
+`RECORDED_SHA256` to its `journal_sha256` value, including when a lost
+connection stops recording. This digest covers the exact bytes sent to
+durable observer storage, updated after each successful fsync. Never
+derive the expected digest from the journal being checked.
+
 After the recording process exits and the recovered project is available
 and quiescent, check the same project and journal. Keep all other clients out
 during verification. The target address may change after recovery.
 
 ```bash
-python3.15 -B scripts/durability_observer.py verify "${target[@]}"
+python3.15 -B scripts/durability_observer.py verify "${target[@]}" \
+  --journal-sha256 "${RECORDED_SHA256:?missing independent record digest}"
 ```
 
 To test economy, repeat with `--project durability-test-economy`,
@@ -94,9 +101,12 @@ uncertain. Inspect `stop`, `acknowledged` and `planned` before counting a
 run as complete. Zero ACKs give no affirmative durability evidence. Any
 nonzero exit warrants inspecting the retained evidence before proceeding.
 
-The observer trusts the surviving client's storage. Checksums detect
-accidental changes but cannot authenticate a rewritten journal or prove
-that whole records were never removed. Reads are separate operations.
+Verification checks the supplied digest before opening a session. This
+detects even complete intent/ACK pairs removed after recording, provided
+the original digest survives independently. Without a report, omit the
+flag for diagnostic recovery only. Per-line checksums alone can accept
+a shortened history. A digest cannot authenticate a rewritten report
+and journal or prove that the observer received every server response. Reads are separate operations.
 This drill covers the final visible KV state of one serial writer. It
 does not measure concurrency, SQL, documents, replication, the storage
 device's flush behavior or whether a particular failure occurred.
@@ -104,8 +114,8 @@ device's flush behavior or whether a particular failure occurred.
 ## Local regression test
 
 With an already built server, the optional TLS test creates private
-temporary projects on loopback and verifies both profiles after a clean
-process restart. Other tests use an in-memory SDK stand-in.
+temporary projects on loopback and verifies both profiles after SIGKILL
+and restart. It pins the recorder digest for each project. Other tests use an in-memory SDK stand-in.
 
 ```bash
 EMDA_SERVER="$PWD/target/debug/emda-server" \

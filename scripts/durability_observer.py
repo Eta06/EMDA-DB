@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 import fcntl
 import getpass
 import hashlib
+import io
 import json
 import os
 from pathlib import Path
@@ -137,14 +138,19 @@ def check_profile(session, profile):
         require("economy_data" not in usage, "expected ordinary project")
 
 
-def record(session, run, path):
+def record(session, run, path, *, digest=None):
+    def persist(journal, line):
+        append(journal, line)
+        if digest is not None:
+            digest.update(line)
+
     check_profile(session, run.profile)
     require(session.kv_keys(limit=1) == {"keys": [], "next_after": None}, "expected empty KV project")
     with oracle(path, create=True) as journal:
-        append(journal, run.header())
+        persist(journal, run.header())
         for index in range(3 * run.groups):
             key, before, after = run.operation(index)
-            append(journal, run.event("intent", index))
+            persist(journal, run.event("intent", index))
             try:
                 if after is None:
                     session.kv_compare_delete(key, before)
@@ -165,7 +171,7 @@ def record(session, run, path):
                 outcome = "unknown"
             else:
                 outcome = "ack"
-            append(journal, run.event(outcome, index))
+            persist(journal, run.event(outcome, index))
             if outcome != "ack":
                 return History(run, index, outcome, reason=reason)
     return History(run, run.groups * 3, "complete")
@@ -218,7 +224,11 @@ def parse_args(argv=None):
     parser.add_argument("--ca-file", type=Path, required=True)
     parser.add_argument("--oracle", type=Path, required=True)
     parser.add_argument("--groups", type=int, help=f"record only, 1–{MAX_GROUPS} groups of three writes")
+    parser.add_argument("--journal-sha256", help="verify only, expected digest from the independent record report")
     args = parser.parse_args(argv)
+    if args.journal_sha256 is not None and (
+            args.action != "verify" or not re.fullmatch("[a-f0-9]{64}", args.journal_sha256)):
+        parser.error("--journal-sha256 requires verify and a lowercase SHA-256 digest")
     if not PROJECT.fullmatch(args.project):
         parser.error("use a dedicated durability-test- project")
     if args.action == "record" and (args.groups is None or not 1 <= args.groups <= MAX_GROUPS):
@@ -235,22 +245,31 @@ def main(argv=None):
                         project=args.project, credential=args.credential, token=token,
                         ca_file=args.ca_file, timeout=5)
     details = {}
+    digest = hashlib.sha256()
     if args.action == "record":
         run = Run(args.project, args.profile, secrets.token_hex(16), args.groups)
         with client.open_session() as session:
-            history = record(session, run, args.oracle)
+            history = record(session, run, args.oracle, digest=digest)
         details["record_reason"] = history.reason or "complete"
         success = history.stop == "complete"
     else:
         with oracle(args.oracle, create=False) as journal:
-            history = read_history(journal)
+            # Parse exactly the bytes we hash. Bound memory even for a damaged file.
+            maximum = 256 + 3 * MAX_GROUPS * 2 * 128
+            data = journal.read(maximum + 1)
+            require(len(data) <= maximum, "oversize oracle")
+            digest.update(data)
+            require(args.journal_sha256 is None or digest.hexdigest() == args.journal_sha256,
+                    "oracle differs from independent record digest")
+            history = read_history(io.BytesIO(data))
             run = history.run
             require((args.project, args.profile) == (run.project, run.profile), "wrong project or profile")
             with client.open_session() as session:
                 details = verify(session, history)
         success = history.acks > 0
     print(json.dumps(dict(action=args.action, project=run.project, profile=run.profile,
-                          run_id=run.run_id, planned=3 * run.groups, acknowledged=history.acks,
+                          run_id=run.run_id, journal_sha256=digest.hexdigest(),
+                          planned=3 * run.groups, acknowledged=history.acks,
                           stop=history.stop, truncated_tail=history.truncated, **details)))
     return 0 if success else 1
 

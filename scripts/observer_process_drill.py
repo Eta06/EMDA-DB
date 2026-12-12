@@ -153,6 +153,8 @@ def trial(args, profile, trigger, out):
                        "--ca-file", str(cert), "--oracle", str(log)]
                 if phase == "record":
                     cmd.extend(["--groups", "128"])
+                else:
+                    cmd.extend(["--journal-sha256", journal_digest])
                 with subprocess.Popen(cmd, env=dict(os.environ, EMDA_OBSERVER_TOKEN=token),
                                       stdout=subprocess.PIPE, text=True) as client:
                     try:
@@ -176,8 +178,10 @@ def trial(args, profile, trigger, out):
                 if phase == "record":
                     initial = result
                     journal_digest = check_terminal(log, initial)
+                    require(initial["journal_sha256"] == journal_digest, "record digest mismatch")
                 else:
-                    require(check_terminal(log, initial) == journal_digest, "journal digest changed")
+                    require(result["journal_sha256"] == check_terminal(log, initial) == journal_digest,
+                            "journal digest changed")
                     require(all(initial[k] == result[k] for k in ("acknowledged", "run_id", "stop")),
                             "journal changed")
         send(conn, "done")

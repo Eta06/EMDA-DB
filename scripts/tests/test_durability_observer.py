@@ -1,6 +1,7 @@
 """Observer state-machine checks and an optional private loopback TLS restart."""
 from contextlib import ExitStack, redirect_stderr, redirect_stdout
 import io
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -34,6 +35,23 @@ class ObserverTest(unittest.TestCase):
     def read(self):
         with observer.oracle(self.path, create=False) as journal:
             return observer.read_history(journal)
+
+    def test_digest_rejects_loss_of_whole_records_before_opening_session(self):
+        digest = hashlib.sha256()
+        observer.record(self.session, self.run, self.path, digest=digest)
+        self.assertEqual(digest.hexdigest(), hashlib.sha256(self.path.read_bytes()).hexdigest())
+        # Removing an entire intent/ACK pair preserves all remaining line checksums.
+        lines = self.path.read_bytes().splitlines(keepends=True)
+        self.path.write_bytes(b"".join(lines[:-2]))
+        self.assertEqual(self.read().acks, 5)
+        flags = ["verify", "--host", "127.0.0.1", "--port", "1234", "--server-name", "localhost",
+                 "--project", self.run.project, "--profile", self.run.profile, "--disposable-target",
+                 "--credential", "observer", "--ca-file", "unused", "--oracle", str(self.path),
+                 "--journal-sha256", digest.hexdigest()]
+        with patch.dict(os.environ, EMDA_OBSERVER_TOKEN="0" * 64), patch.object(observer.sdk, "Client") as client:
+            with self.assertRaisesRegex(observer.ObserverError, "independent record digest"):
+                observer.main(flags)
+            client.return_value.open_session.assert_not_called()
 
     def test_durable_order_and_verification(self):
         events = []
@@ -218,9 +236,13 @@ class ObserverTest(unittest.TestCase):
                  "127.0.0.1", "--port", "7443", "--server-name", "localhost", "--credential",
                  "operator", "--ca-file", "cert", "--oracle", str(self.path)]
         for extra in (["--groups", "1"], ["--disposable-target", "--groups", "0"],
-                      ["--disposable-target", "--groups", "2049"]):
+                      ["--disposable-target", "--groups", "2049"],
+                      ["--disposable-target", "--groups", "1", "--journal-sha256", "0" * 64]):
             with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                 observer.parse_args(flags + extra)
+        for digest in ("", "0" * 63, "0" * 65, "g" * 64):
+            with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                observer.parse_args(["verify", *flags[1:], "--disposable-target", "--journal-sha256", digest])
 
     @unittest.skipUnless(os.environ.get("EMDA_SERVER") and sys.version_info >= (3, 15),
                          "set EMDA_SERVER and use Python 3.15 for private TLS")
@@ -234,6 +256,7 @@ class ObserverTest(unittest.TestCase):
             data_root=drill.make_private_dir(self.root / "data"), tls_cert=cert, tls_key=key,
             projects=projects)
         runs = {}
+        digests = {}
         for action in ("record", "verify"):
             with ExitStack() as stack:
                 binary = Path(os.environ["EMDA_SERVER"])
@@ -251,13 +274,17 @@ class ObserverTest(unittest.TestCase):
                              "--disposable-target", "--host", "127.0.0.1", "--port", str(port),
                              "--server-name", "localhost", "--credential", "operator",
                              "--ca-file", str(cert), "--oracle", str(path)]
+                    if action == "verify":
+                        flags.extend(["--journal-sha256", digests[profile]])
                     output = io.StringIO()
                     with patch.dict(os.environ, EMDA_OBSERVER_TOKEN=token), redirect_stdout(output):
                         self.assertEqual(observer.main(flags + (["--groups", "4"] if action == "record" else [])), 0)
                     report = json.loads(output.getvalue())
                     self.assertNotIn(token, output.getvalue() + path.read_text())
                     self.assertEqual(report["acknowledged"], 12)
+                    self.assertEqual(report["journal_sha256"], hashlib.sha256(path.read_bytes()).hexdigest())
                     if action == "record":
+                        digests[profile] = report["journal_sha256"]
                         runs[profile] = report["run_id"]
                     else:
                         self.assertEqual(report["run_id"], runs[profile])
