@@ -1,0 +1,378 @@
+{
+  "profile": "economy",
+  "sha256": "58377b545ddf13f7e7640493d29f725af7398ec2e77482ce9a112e6eb7c50697",
+  "cycles": [
+    {
+      "signal": "TERM",
+      "before_signal": {
+        "cpu.stat": "usage_usec 545787\nuser_usec 315629\nsystem_usec 230157\nnice_usec 0\nnr_periods 11\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0",
+        "memory.peak": "8232960",
+        "memory.stat": "anon 1294336\nfile 188416\nkernel 696320\nkernel_stack 180224\npagetables 110592\nsec_pagetables 0\npercpu 3560\nsock 36864\nvmalloc 16384\nshmem 188416\nzswap 0\nzswapped 0\nfile_mapped 0\nfile_dirty 0\nfile_writeback 0\nswapcached 0\nanon_thp 0\nfile_thp 0\nshmem_thp 0\ninactive_anon 0\nactive_anon 1421312\ninactive_file 0\nactive_file 0\nunevictable 0\nslab_reclaimable 94368\nslab_unreclaimable 259488\nslab 353856\nworkingset_refault_anon 0\nworkingset_refault_file 0\nworkingset_activate_anon 0\nworkingset_activate_file 0\nworkingset_restore_anon 0\nworkingset_restore_file 0\nworkingset_nodereclaim 0\npgdemote_kswapd 0\npgdemote_direct 0\npgdemote_khugepaged 0\npgpromote_success 0\npgscan 0\npgsteal 0\npgscan_kswapd 0\npgscan_direct 0\npgscan_khugepaged 0\npgsteal_kswapd 0\npgsteal_direct 0\npgsteal_khugepaged 0\npgfault 1286\npgmajfault 0\npgrefill 0\npgactivate 0\npgdeactivate 0\npglazyfree 0\npglazyfreed 0\nswpin_zero 0\nswpout_zero 0\nzswpin 0\nzswpout 0\nzswpwb 0\nthp_fault_alloc 2\nthp_collapse_alloc 0\nthp_swpout 0\nthp_swpout_fallback 0\nnuma_pages_migrated 0\nnuma_pte_updates 0\nnuma_hint_faults 0",
+        "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0",
+        "io.stat": ""
+      },
+      "writers": [
+        {
+          "kind": "kv",
+          "key": 0,
+          "ack": 10268,
+          "unknown": 10269,
+          "ok": 268,
+          "busy": 0,
+          "actual": 10268
+        },
+        {
+          "kind": "document",
+          "key": 0,
+          "ack": 10266,
+          "unknown": 10267,
+          "ok": 266,
+          "busy": 0,
+          "actual": 10266
+        },
+        {
+          "kind": "sql",
+          "key": 0,
+          "ack": 10252,
+          "unknown": 10253,
+          "ok": 252,
+          "busy": 0,
+          "actual": 10252
+        },
+        {
+          "kind": "kv",
+          "key": 1,
+          "ack": 10278,
+          "unknown": 10279,
+          "ok": 278,
+          "busy": 0,
+          "actual": 10278
+        },
+        {
+          "kind": "document",
+          "key": 1,
+          "ack": 10250,
+          "unknown": 10251,
+          "ok": 250,
+          "busy": 0,
+          "actual": 10250
+        },
+        {
+          "kind": "sql",
+          "key": 1,
+          "ack": 10258,
+          "unknown": 10259,
+          "ok": 258,
+          "busy": 0,
+          "actual": 10258
+        },
+        {
+          "kind": "kv",
+          "key": 2,
+          "ack": 10254,
+          "unknown": 10255,
+          "ok": 254,
+          "busy": 0,
+          "actual": 10254
+        },
+        {
+          "kind": "document",
+          "key": 2,
+          "ack": 10257,
+          "unknown": 10258,
+          "ok": 257,
+          "busy": 0,
+          "actual": 10257
+        },
+        {
+          "kind": "sql",
+          "key": 2,
+          "ack": 10250,
+          "unknown": 10251,
+          "ok": 250,
+          "busy": 0,
+          "actual": 10250
+        }
+      ]
+    },
+    {
+      "signal": "KILL",
+      "before_signal": {
+        "cpu.stat": "usage_usec 499711\nuser_usec 294699\nsystem_usec 205011\nnice_usec 0\nnr_periods 10\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0",
+        "memory.peak": "8163328",
+        "memory.stat": "anon 1290240\nfile 172032\nkernel 692224\nkernel_stack 180224\npagetables 110592\nsec_pagetables 0\npercpu 3560\nsock 36864\nvmalloc 16384\nshmem 172032\nzswap 0\nzswapped 0\nfile_mapped 0\nfile_dirty 0\nfile_writeback 0\nswapcached 0\nanon_thp 0\nfile_thp 0\nshmem_thp 0\ninactive_anon 0\nactive_anon 1458176\ninactive_file 0\nactive_file 0\nunevictable 0\nslab_reclaimable 94272\nslab_unreclaimable 253344\nslab 347616\nworkingset_refault_anon 0\nworkingset_refault_file 0\nworkingset_activate_anon 0\nworkingset_activate_file 0\nworkingset_restore_anon 0\nworkingset_restore_file 0\nworkingset_nodereclaim 0\npgdemote_kswapd 0\npgdemote_direct 0\npgdemote_khugepaged 0\npgpromote_success 0\npgscan 0\npgsteal 0\npgscan_kswapd 0\npgscan_direct 0\npgscan_khugepaged 0\npgsteal_kswapd 0\npgsteal_direct 0\npgsteal_khugepaged 0\npgfault 1215\npgmajfault 0\npgrefill 0\npgactivate 0\npgdeactivate 0\npglazyfree 0\npglazyfreed 0\nswpin_zero 0\nswpout_zero 0\nzswpin 0\nzswpout 0\nzswpwb 0\nthp_fault_alloc 2\nthp_collapse_alloc 0\nthp_swpout 0\nthp_swpout_fallback 0\nnuma_pages_migrated 0\nnuma_pte_updates 0\nnuma_hint_faults 0",
+        "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0",
+        "io.stat": ""
+      },
+      "writers": [
+        {
+          "kind": "kv",
+          "key": 0,
+          "ack": 20276,
+          "unknown": 20277,
+          "ok": 276,
+          "busy": 0,
+          "actual": 20276
+        },
+        {
+          "kind": "document",
+          "key": 0,
+          "ack": 20271,
+          "unknown": 20272,
+          "ok": 271,
+          "busy": 0,
+          "actual": 20271
+        },
+        {
+          "kind": "sql",
+          "key": 0,
+          "ack": 20248,
+          "unknown": 20249,
+          "ok": 248,
+          "busy": 0,
+          "actual": 20248
+        },
+        {
+          "kind": "kv",
+          "key": 1,
+          "ack": 20299,
+          "unknown": 20300,
+          "ok": 299,
+          "busy": 0,
+          "actual": 20299
+        },
+        {
+          "kind": "document",
+          "key": 1,
+          "ack": 20265,
+          "unknown": 20266,
+          "ok": 265,
+          "busy": 0,
+          "actual": 20265
+        },
+        {
+          "kind": "sql",
+          "key": 1,
+          "ack": 20250,
+          "unknown": 20251,
+          "ok": 250,
+          "busy": 0,
+          "actual": 20250
+        },
+        {
+          "kind": "kv",
+          "key": 2,
+          "ack": 20272,
+          "unknown": 20273,
+          "ok": 272,
+          "busy": 0,
+          "actual": 20272
+        },
+        {
+          "kind": "document",
+          "key": 2,
+          "ack": 20250,
+          "unknown": 20251,
+          "ok": 250,
+          "busy": 0,
+          "actual": 20250
+        },
+        {
+          "kind": "sql",
+          "key": 2,
+          "ack": 20264,
+          "unknown": 20265,
+          "ok": 264,
+          "busy": 0,
+          "actual": 20264
+        }
+      ]
+    },
+    {
+      "signal": "KILL",
+      "before_signal": {
+        "cpu.stat": "usage_usec 442181\nuser_usec 294874\nsystem_usec 147306\nnice_usec 0\nnr_periods 10\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0",
+        "memory.peak": "7991296",
+        "memory.stat": "anon 1282048\nfile 180224\nkernel 700416\nkernel_stack 180224\npagetables 122880\nsec_pagetables 0\npercpu 3560\nsock 32768\nvmalloc 16384\nshmem 180224\nzswap 0\nzswapped 0\nfile_mapped 0\nfile_dirty 0\nfile_writeback 0\nswapcached 0\nanon_thp 0\nfile_thp 0\nshmem_thp 0\ninactive_anon 0\nactive_anon 1458176\ninactive_file 0\nactive_file 0\nunevictable 0\nslab_reclaimable 93680\nslab_unreclaimable 253344\nslab 347024\nworkingset_refault_anon 0\nworkingset_refault_file 0\nworkingset_activate_anon 0\nworkingset_activate_file 0\nworkingset_restore_anon 0\nworkingset_restore_file 0\nworkingset_nodereclaim 0\npgdemote_kswapd 0\npgdemote_direct 0\npgdemote_khugepaged 0\npgpromote_success 0\npgscan 0\npgsteal 0\npgscan_kswapd 0\npgscan_direct 0\npgscan_khugepaged 0\npgsteal_kswapd 0\npgsteal_direct 0\npgsteal_khugepaged 0\npgfault 1273\npgmajfault 0\npgrefill 0\npgactivate 0\npgdeactivate 0\npglazyfree 0\npglazyfreed 0\nswpin_zero 0\nswpout_zero 0\nzswpin 0\nzswpout 0\nzswpwb 0\nthp_fault_alloc 2\nthp_collapse_alloc 0\nthp_swpout 0\nthp_swpout_fallback 0\nnuma_pages_migrated 0\nnuma_pte_updates 0\nnuma_hint_faults 0",
+        "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0",
+        "io.stat": ""
+      },
+      "writers": [
+        {
+          "kind": "kv",
+          "key": 0,
+          "ack": 30271,
+          "unknown": 30272,
+          "ok": 271,
+          "busy": 0,
+          "actual": 30271
+        },
+        {
+          "kind": "document",
+          "key": 0,
+          "ack": 30279,
+          "unknown": 30280,
+          "ok": 279,
+          "busy": 0,
+          "actual": 30279
+        },
+        {
+          "kind": "sql",
+          "key": 0,
+          "ack": 30290,
+          "unknown": 30291,
+          "ok": 290,
+          "busy": 0,
+          "actual": 30290
+        },
+        {
+          "kind": "kv",
+          "key": 1,
+          "ack": 30265,
+          "unknown": 30266,
+          "ok": 265,
+          "busy": 0,
+          "actual": 30265
+        },
+        {
+          "kind": "document",
+          "key": 1,
+          "ack": 30282,
+          "unknown": 30283,
+          "ok": 282,
+          "busy": 0,
+          "actual": 30282
+        },
+        {
+          "kind": "sql",
+          "key": 1,
+          "ack": 30248,
+          "unknown": 30249,
+          "ok": 248,
+          "busy": 0,
+          "actual": 30248
+        },
+        {
+          "kind": "kv",
+          "key": 2,
+          "ack": 30269,
+          "unknown": 30270,
+          "ok": 269,
+          "busy": 0,
+          "actual": 30269
+        },
+        {
+          "kind": "document",
+          "key": 2,
+          "ack": 30282,
+          "unknown": 30283,
+          "ok": 282,
+          "busy": 0,
+          "actual": 30282
+        },
+        {
+          "kind": "sql",
+          "key": 2,
+          "ack": 30272,
+          "unknown": 30273,
+          "ok": 272,
+          "busy": 0,
+          "actual": 30272
+        }
+      ]
+    },
+    {
+      "signal": "TERM",
+      "before_signal": {
+        "cpu.stat": "usage_usec 438788\nuser_usec 279457\nsystem_usec 159330\nnice_usec 0\nnr_periods 10\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0",
+        "memory.peak": "7524352",
+        "memory.stat": "anon 1286144\nfile 172032\nkernel 700416\nkernel_stack 180224\npagetables 118784\nsec_pagetables 0\npercpu 3560\nsock 36864\nvmalloc 16384\nshmem 172032\nzswap 0\nzswapped 0\nfile_mapped 0\nfile_dirty 0\nfile_writeback 0\nswapcached 0\nanon_thp 0\nfile_thp 0\nshmem_thp 0\ninactive_anon 0\nactive_anon 1449984\ninactive_file 0\nactive_file 0\nunevictable 0\nslab_reclaimable 93088\nslab_unreclaimable 253344\nslab 346432\nworkingset_refault_anon 0\nworkingset_refault_file 0\nworkingset_activate_anon 0\nworkingset_activate_file 0\nworkingset_restore_anon 0\nworkingset_restore_file 0\nworkingset_nodereclaim 0\npgdemote_kswapd 0\npgdemote_direct 0\npgdemote_khugepaged 0\npgpromote_success 0\npgscan 0\npgsteal 0\npgscan_kswapd 0\npgscan_direct 0\npgscan_khugepaged 0\npgsteal_kswapd 0\npgsteal_direct 0\npgsteal_khugepaged 0\npgfault 1217\npgmajfault 0\npgrefill 0\npgactivate 0\npgdeactivate 0\npglazyfree 0\npglazyfreed 0\nswpin_zero 0\nswpout_zero 0\nzswpin 0\nzswpout 0\nzswpwb 0\nthp_fault_alloc 2\nthp_collapse_alloc 0\nthp_swpout 0\nthp_swpout_fallback 0\nnuma_pages_migrated 0\nnuma_pte_updates 0\nnuma_hint_faults 0",
+        "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0",
+        "io.stat": ""
+      },
+      "writers": [
+        {
+          "kind": "kv",
+          "key": 0,
+          "ack": 40265,
+          "unknown": 40266,
+          "ok": 265,
+          "busy": 0,
+          "actual": 40265
+        },
+        {
+          "kind": "document",
+          "key": 0,
+          "ack": 40257,
+          "unknown": 40258,
+          "ok": 257,
+          "busy": 0,
+          "actual": 40257
+        },
+        {
+          "kind": "sql",
+          "key": 0,
+          "ack": 40255,
+          "unknown": 40256,
+          "ok": 255,
+          "busy": 0,
+          "actual": 40255
+        },
+        {
+          "kind": "kv",
+          "key": 1,
+          "ack": 40259,
+          "unknown": 40260,
+          "ok": 259,
+          "busy": 0,
+          "actual": 40259
+        },
+        {
+          "kind": "document",
+          "key": 1,
+          "ack": 40284,
+          "unknown": 40285,
+          "ok": 284,
+          "busy": 0,
+          "actual": 40284
+        },
+        {
+          "kind": "sql",
+          "key": 1,
+          "ack": 40266,
+          "unknown": 40267,
+          "ok": 266,
+          "busy": 0,
+          "actual": 40266
+        },
+        {
+          "kind": "kv",
+          "key": 2,
+          "ack": 40254,
+          "unknown": 40255,
+          "ok": 254,
+          "busy": 0,
+          "actual": 40254
+        },
+        {
+          "kind": "document",
+          "key": 2,
+          "ack": 40248,
+          "unknown": 40249,
+          "ok": 248,
+          "busy": 0,
+          "actual": 40248
+        },
+        {
+          "kind": "sql",
+          "key": 2,
+          "ack": 40259,
+          "unknown": 40260,
+          "ok": 259,
+          "busy": 0,
+          "actual": 40259
+        }
+      ]
+    }
+  ]
+}
