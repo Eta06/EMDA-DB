@@ -6,6 +6,13 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 ### Added
 
+- A Linux x86_64 server archive with package metadata, third-party licenses
+  and SHA-256 checksums. The release workflow runs the packaged executable
+  through TLS, concurrent wake, reclaim and restart checks.
+- An offline `rebuild-economy-data` command to reconstruct the managed
+  checkpoint after restoring a single-store encrypted archive. Keep the
+  original backup and run this on a fresh, stopped restore only.
+
 - Opt-in economy document operations with `economy_documents`. Collections
   share the KV quota and reclaim cycle. Existing economy projects remain
   KV-only unless their configuration enables documents.
@@ -28,6 +35,26 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 - Store 16–22 byte live keys directly in the in-memory index on the
   normal path, retaining the short-key comparison and existing disk format.
+
+### Fixed
+
+- The default economy reclaim reserve now counts only the last mutation
+  of each key in a batch. It retains inline values that a pending checkpoint
+  can still need. The data log still grows on updates and deletes.
+- Harbor reports economy quota usage using the shared data limit, excluding
+  the ordinary data and SQL log limits.
+
+### Limitations
+
+- Economy projects support KV and optional documents. SQL and encrypted
+  on-disk project stores still require the normal profile. Read the
+  [upgrade and restore procedure](https://github.com/Eta06/EMDA-DB/blob/v0.6.0/docs/UPGRADE_DRILL.md)
+  before upgrading. Use a single-store backup for economy projects.
+- The [Linux document and KV test](https://github.com/Eta06/EMDA-DB/tree/v0.6.0/benchmarks/results/2026-12-12-economy-documents-64m)
+  observed explicit `busy` replies during simultaneous wake. Use bounded
+  backoff for this response. Check the state before retrying an ambiguous write.
+- The [Linux scan comparison](https://github.com/Eta06/EMDA-DB/tree/v0.6.0/benchmarks/results/2026-12-12-kv-scan-and-contention)
+  still shows a gap to SQLite. Results apply to the workloads shown.
 
 ## [0.5.0] - 2026-12-04
 

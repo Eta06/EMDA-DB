@@ -1,6 +1,6 @@
 # Versioning and releases
 
-The product name is a placeholder. The package version in `Cargo.toml` is the source of truth for the software version. The project follows [Semantic Versioning](https://semver.org/) with the policy below. Versions describe released software; Git commits by themselves do not constitute releases.
+The package version in `Cargo.toml` is the source of truth for the software version. The project follows [Semantic Versioning](https://semver.org/) with the policy below. Versions describe released software; Git commits by themselves do not constitute releases.
 
 ## Version numbers
 
@@ -53,7 +53,7 @@ shows published versions. To prepare a release:
 4. Commit and push the release preparation. Create and push a matching annotated tag, for example `v0.1.0`, only when ready to publish.
 5. The release workflow validates the tag, package version, dated nonempty changelog section, and checks; it then creates a GitHub Release containing those notes. A tag with a prerelease suffix is marked as a prerelease. Existing releases are not overwritten.
 
-The workflow publishes GitHub release notes and source archives. Build executables and SDKs from that source. Inspect failed workflows before reporting publication. Keep published tags immutable.
+Starting with 0.6.0, the workflow also publishes a [Linux x86_64 server archive](LINUX_RELEASE.md) and SHA-256 checksums. It verifies the unpacked binary over TLS before upload and checks the downloaded artifact before publication. Build other targets and SDKs from the source archive. Inspect failed workflows before reporting publication. Keep published tags immutable.
 
 ## Experimental document format
 
