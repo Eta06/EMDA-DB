@@ -1421,20 +1421,24 @@ impl<'a> BlockCursor<'a> {
     fn at_key(bytes: &'a [u8], prefix: u64, landmarks: &[u16], key: &[u8]) -> io::Result<Self> {
         let mut low = 0;
         let mut high = landmarks.len();
+        let mut offset = 0;
         while low < high {
             let middle = low + (high - low) / 2;
-            let (candidate, _) = Self::at(bytes, prefix, usize::from(landmarks[middle]))
+            let start = usize::from(landmarks[middle]);
+            let mut cursor = Self::at(bytes, prefix, start);
+            let (candidate, _) = cursor
                 .next()?
                 .ok_or_else(|| record::invalid_data("empty checkpoint landmark"))?;
-            if candidate <= key {
-                low = middle + 1;
-            } else {
+            let order = candidate.cmp(key);
+            if order.is_gt() {
                 high = middle;
+            } else {
+                // A strictly smaller landmark was just verified and decoded.
+                // Resume after it, but keep an exact match for the caller.
+                offset = if order.is_eq() { start } else { cursor.offset };
+                low = middle + 1;
             }
         }
-        let offset = low
-            .checked_sub(1)
-            .map_or(0, |index| usize::from(landmarks[index]));
         Ok(Self::at(bytes, prefix, offset))
     }
 
@@ -1543,6 +1547,19 @@ mod tests {
         assert!(view.index.first_keys.capacity() <= limits.max_first_key_bytes());
         assert_eq!(view.index.landmarks, vec![16 * 1_018; 5]);
         assert!(view.index.landmarks.capacity() <= limits.max_landmarks());
+
+        // An exact landmark remains readable. A key just above it should
+        // start at the next entry, without decoding the landmark twice.
+        let mut lookup = view.lookup();
+        let block = lookup.block(0).unwrap();
+        let landmarks = view.index.landmarks(0);
+        let mut between = keys[16].clone();
+        between.push(0);
+        for (target, expected) in [(&keys[16], &keys[16]), (&between, &keys[17])] {
+            let mut cursor = BlockCursor::at_key(block, view.prefix, landmarks, target).unwrap();
+            assert_eq!(cursor.next().unwrap().unwrap().0, expected.as_slice());
+        }
+
         for key in &keys {
             assert_eq!(view.get(key).unwrap().as_deref(), Some(b"v".as_slice()));
         }
