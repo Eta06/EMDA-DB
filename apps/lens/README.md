@@ -1,7 +1,8 @@
 # Lens
 
-A native macOS client for EMDA-DB. This first slice saves named connection
-profiles and inspects UTF-8 key/value entries. It never writes to the server.
+A native macOS client for EMDA-DB. It saves named connection profiles, inspects
+UTF-8 key/value entries, and — only when you ask and confirm — creates, updates
+or deletes a text KV value. Everything is read-only until you explicitly edit.
 
 ## Requirements
 
@@ -92,6 +93,26 @@ time. Select a key to read its value. A restricted credential needs read
 access to the entire prefix. Each page reflects the current store and can
 change while you browse. Exact-key lookup still works on older servers.
 
+### Editing
+
+Editing is always an explicit, confirmed step; browsing and reading never change
+anything. When a key's value is on screen, **Edit** replaces it and **Delete**
+removes the key. When a lookup reports no value, **Create** adds the key. Each of
+these opens a confirmation that spells out the exact key, project and server, and
+warns that Lens does not check versions (there is no compare-and-set): a save
+overwrites whatever is there now, and a delete removes it, losing any change made
+since you last read the key.
+
+Values are UTF-8 text, up to 128 KiB. A key whose stored value is binary cannot
+be read as text, so it is never offered for editing through this text UI.
+
+A write is attempted once and never retried automatically. If the result cannot
+be confirmed — a timeout, a cancelled process, or a server that could not say
+either way — Lens reports that the change **may or may not** have applied and asks
+you to re-read the key before editing it again. Re-reading shows the stored value
+so you can decide what to do; neither the token nor the value appears in these
+messages.
+
 | Shortcut | Action |
 | --- | --- |
 | Tab / Shift-Tab | Move between fields |
@@ -102,6 +123,9 @@ change while you browse. Exact-key lookup still works on older servers.
 | ⌘K | Focus the key field |
 | ⌘B | Browse keys |
 | ⌘R, ⇧⌘C | Refresh or copy the value |
+| ⌘E | Edit the value, or create a missing key |
+| ⌘⌫ | Delete the key |
+| ⌘Return | Confirm a change in the editor |
 | ⇧⌘D | Disconnect |
 
 Selecting another profile disconnects. Tab reaches buttons only when macOS
@@ -112,8 +136,9 @@ Keyboard navigation is turned on in System Settings.
 Profiles are saved to `~/Library/Application Support/EMDA Lens/profiles.json`
 (mode 0600). The token is never saved and is not put in process arguments or the
 environment. It reaches the bridge through a pipe and stays in app memory until
-you disconnect. Values are not cached to disk. Copy puts the value on the system
-pasteboard.
+you disconnect. Values are not cached to disk, and a value you type for a write
+travels to the bridge the same way, through the pipe, never on the command line.
+Copy puts the value on the system pasteboard.
 
 ## Build and test
 
@@ -134,8 +159,14 @@ existing folder to keep the snapshots.
 
 ## Limitations
 
-- KV browsing and exact-key reads only. SQL, documents and writes are unavailable.
-- Values must be UTF-8. Binary values are reported, not shown.
+- KV only: browse, read, and create/update/delete a single key. SQL, documents
+  and batch or multi-key writes are unavailable.
+- Values must be UTF-8 text, at most 128 KiB. Binary values are reported, not
+  shown, and cannot be edited through this text UI.
+- There is no compare-and-set. A write overwrites the current value with no
+  version check, so a concurrent change made since you last read the key is lost.
+  Writes are never retried automatically, and an unconfirmed result is reported
+  as such rather than guessed.
 - `host` must be an IP address.
 - Each request starts a Python process and a new TLS connection. "Connected"
   means the last check succeeded, not that a socket is held open.

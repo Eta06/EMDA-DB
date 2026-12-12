@@ -24,6 +24,22 @@ public final class SessionModel: ObservableObject {
         case found(key: String, value: String, at: Date)
         case missing(key: String)
         case failed(key: String, message: String)
+        /// A write to this key could not be confirmed. The stored value is unknown
+        /// until the key is read again, so editing is blocked until then.
+        case uncertain(key: String, message: String)
+    }
+
+    /// The kind of change a write makes. `create` and `update` both store a value;
+    /// they differ only in what the person was shown beforehand.
+    public enum WriteKind: Equatable, Sendable { case create, update, delete }
+
+    public enum WriteOutcome: Equatable, Sendable {
+        /// The server confirmed the change.
+        case applied
+        /// The change was declined and definitely did not happen.
+        case refused(String)
+        /// The change may or may not have happened. The key must be re-read.
+        case indeterminate(String)
     }
 
     @Published public private(set) var phase: Phase = .disconnected
@@ -158,6 +174,57 @@ public final class SessionModel: ObservableObject {
                 lookup = .failed(key: key, message: failure.message)
             }
         }
+    }
+
+    /// Performs one KV write. Attempted at most once: the caller must never call
+    /// this again automatically on failure. A result of `.indeterminate` means the
+    /// change may already be stored, so the key must be re-read before any further edit.
+    ///
+    /// Secrets never escape: the token is scrubbed from any message, and neither the
+    /// submitted value nor the token appears in `.indeterminate`.
+    public func write(_ kind: WriteKind, key: String, value: String?) async -> WriteOutcome {
+        guard case .connected(let connection) = phase else {
+            return .indeterminate("The connection is no longer active. Re-read the key before editing it again.")
+        }
+        guard key.utf8.count >= 1, key.utf8.count <= Validation.maximumKeyBytes else {
+            return .refused("A key is 1 to \(Validation.maximumKeyBytes) UTF-8 bytes.")
+        }
+        var request = connection.request
+        request.after = nil
+        request.prefix = nil
+        switch kind {
+        case .create, .update:
+            request.op = .put
+            request.key = key
+            request.value = value ?? ""
+        case .delete:
+            request.op = .delete
+            request.key = key
+            request.value = nil
+        }
+        do {
+            let response = try await bridge.send(request)
+            if response.ok { return .applied }
+            if response.indeterminate == true { return .indeterminate(Self.uncertainMessage) }
+            return .refused(Self.clean(response.error, hiding: request.apiKey))
+        } catch is CancellationError {
+            // Cancelled after dispatch: the child was killed, but the write may have been sent.
+            return .indeterminate(Self.uncertainMessage)
+        } catch {
+            // A timeout or any bridge-level failure may still have reached the server.
+            return .indeterminate(Self.uncertainMessage)
+        }
+    }
+
+    static let uncertainMessage =
+        "The change may or may not have applied. Re-read the key before editing it again."
+
+    /// Records that a key's stored value is unknown after an unconfirmed write.
+    public func markUncertain(key: String, message: String) {
+        guard case .connected = phase else { return }
+        lookupTask?.cancel()
+        lookupGeneration += 1
+        lookup = .uncertain(key: key, message: message)
     }
 
     /// Waits for in-flight work. Used by tests.

@@ -1,4 +1,9 @@
-"""One read-only Lens operation. Credentials travel only via the stdin pipe."""
+"""One Lens operation. Credentials and values travel only via the stdin pipe.
+
+Reads (check, connect, get, keys) never change the store. Writes (put, delete)
+change exactly one key and are attempted at most once: this bridge never retries
+a write, so a write whose outcome is unknown is reported as such, not repeated.
+"""
 
 import json
 from pathlib import Path
@@ -18,8 +23,21 @@ import emda_db
 from emda_db import Client, ConnectError, ResponseUnknownError, ServerError
 
 
+# The SDK rejects a value above half the frame limit; Lens stops a text value here too.
+MAX_VALUE_BYTES = 128 * 1024
+
+
+def _key(request):
+    key = request["key"]
+    if not isinstance(key, str) or not 1 <= len(key.encode("utf-8")) <= 1023:
+        return None
+    return key
+
+
 def execute(request):
-    if not isinstance(request, dict) or request.get("op") not in ("check", "connect", "get", "keys"):
+    if not isinstance(request, dict) or request.get("op") not in (
+        "check", "connect", "get", "keys", "put", "delete"
+    ):
         raise ValueError
     if request["op"] == "check":
         # No network: build the SDK's own TLS setup, trusting the macOS root bundle.
@@ -43,6 +61,25 @@ def execute(request):
     if request["op"] == "keys":
         page = client.kv_keys(prefix=request["prefix"], after=request.get("after"), limit=40)
         return {"ok": True, "keys": page["keys"], "next": page["next_after"]}
+    if request["op"] == "put":
+        key = _key(request)
+        if key is None:
+            return {"ok": False, "error": "Enter a key of 1 to 1,023 UTF-8 bytes."}
+        value = request.get("value")
+        if not isinstance(value, str):
+            raise ValueError
+        encoded = value.encode("utf-8")
+        if len(encoded) > MAX_VALUE_BYTES:
+            return {"ok": False, "error": "The value is larger than Lens can store (128 KiB maximum)."}
+        # One attempt only. A ServerError or any lower-level failure is handled by handle().
+        client.kv_put(key, encoded)
+        return {"ok": True}
+    if request["op"] == "delete":
+        key = _key(request)
+        if key is None:
+            return {"ok": False, "error": "Enter a key of 1 to 1,023 UTF-8 bytes."}
+        client.kv_delete(key)
+        return {"ok": True}
     key = request["key"]
     if not isinstance(key, str) or not 1 <= len(key.encode("utf-8")) <= 1023:
         return {"ok": False, "error": "Enter a key of 1 to 1,023 UTF-8 bytes."}
@@ -66,16 +103,37 @@ def handle(raw):
             return {"ok": False, "error": "Browsing needs an unsharded EMDA-DB 0.7 or later project. You can still look up an exact key."}
         if request.get("op") == "keys" and exc.code == "forbidden":
             return {"ok": False, "error": "Choose a prefix your credential can read in full."}
+        if request.get("op") in ("put", "delete"):
+            # The server could not confirm the write either way. Never retry; report it.
+            if exc.code == "outcome_unknown":
+                return {"ok": False, "indeterminate": True,
+                        "error": "The change may or may not have applied. "
+                                 "Re-read the key before editing it again."}
+            message = {
+                "unauthorized": "Check your project, credential ID and token.",
+                "forbidden": "This credential cannot write this key.",
+                "limit": "The project is full: it has reached its key or storage limit.",
+                "write_frozen": "The project is not accepting writes right now.",
+                "busy": "The project is busy. The change was not made.",
+            }.get(exc.code, "The server declined the change: " + exc.code)
+            return {"ok": False, "error": message}
         message = {
             "unauthorized": "Check your project, credential ID and token.",
             "forbidden": "This credential cannot read this key.",
             "busy": "The project is busy. Try again shortly.",
         }.get(exc.code, "The server declined the request: " + exc.code)
     except (KeyError, TypeError, ValueError, RecursionError):
+        # A malformed request is rejected before anything is sent: no write occurred.
         message = "Check the server IP, port, TLS name, project, credential ID and 64-digit hex token."
-    except (ConnectError, OSError):
+    except ConnectError:
+        # Raised only before the request frame is transmitted, so a write did not happen.
         message = "Connection failed. Check the endpoint, TLS name and CA certificate."
-    except ResponseUnknownError:
+    except (OSError, ResponseUnknownError):
+        # The frame may already have been sent, so a write's outcome is unknown.
+        if isinstance(request, dict) and request.get("op") in ("put", "delete"):
+            return {"ok": False, "indeterminate": True,
+                    "error": "The change may or may not have applied. "
+                             "Re-read the key before editing it again."}
         message = "The server did not return a complete, valid response."
     except AttributeError:
         message = "This Python build lacks the required TLS features."

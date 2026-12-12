@@ -88,8 +88,38 @@ class LensBridgeTest(unittest.TestCase):
                     self.assertFalse(call("connect", server_name="other.invalid")["ok"])
                     self.assertFalse(call("get", key="binary")["ok"])
                     self.assertEqual(call("get", key="missing"), {"ok": True, "value": None})
+
+                    # Writes with a credential that may write.
+                    admin = {"credential": "admin", "api_key": tokens["admin"]}
+                    # Create a brand-new key.
+                    self.assertEqual(call("put", key="w/new", value="hello", **admin), {"ok": True})
+                    self.assertEqual(call("get", key="w/new", **admin), {"ok": True, "value": "hello"})
+                    # Update it: an overwrite, with no version check.
+                    self.assertEqual(call("put", key="w/new", value="changed", **admin), {"ok": True})
+                    self.assertEqual(call("get", key="w/new", **admin), {"ok": True, "value": "changed"})
+                    # Unicode round-trips byte-for-byte, including a combining mark and a non-BMP character.
+                    unicode_value = "İzmir café crépe 😀 \U0001F30D"
+                    self.assertEqual(call("put", key="w/ünïcode", value=unicode_value, **admin), {"ok": True})
+                    self.assertEqual(call("get", key="w/ünïcode", **admin), {"ok": True, "value": unicode_value})
+                    # An empty value is stored, not treated as absent.
+                    self.assertEqual(call("put", key="w/empty", value="", **admin), {"ok": True})
+                    self.assertEqual(call("get", key="w/empty", **admin), {"ok": True, "value": ""})
+                    # Delete removes the key.
+                    self.assertEqual(call("delete", key="w/new", **admin), {"ok": True})
+                    self.assertEqual(call("get", key="w/new", **admin), {"ok": True, "value": None})
+                    # A value larger than Lens stores is refused locally, before any network call.
+                    oversize = call("put", key="w/big", value="x" * (128 * 1024 + 1), **admin)
+                    self.assertFalse(oversize["ok"])
+                    self.assertNotIn("indeterminate", oversize)
+
+                    # A read-only credential cannot write or delete; the value is left intact.
+                    self.assertFalse(call("put", key="şehir", value="nope")["ok"])
                     self.assertFalse(call("delete", key="şehir")["ok"])
+                    # A scoped credential is refused the same way, even within its readable prefix.
+                    self.assertFalse(call("put", key="a/00", value="nope", **scoped)["ok"])
+                    self.assertFalse(call("delete", key="a/00", **scoped)["ok"])
                     self.assertEqual(call("get", key="şehir"), {"ok": True, "value": "İzmir"})
+                    self.assertEqual(call("get", key="a/00", **scoped), {"ok": True, "value": "v"})
                 finally:
                     server.terminate()
 

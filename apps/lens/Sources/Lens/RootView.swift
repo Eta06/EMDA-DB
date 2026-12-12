@@ -62,10 +62,10 @@ private struct StatusBar: View {
         HStack {
             StatusPill(phase: phase)
             Spacer()
-            Label("Read-only", systemImage: "eye")
+            Label("Reads unless you confirm a change", systemImage: "eye")
                 .font(.system(size: 11, weight: .medium))
                 .foregroundStyle(Theme.secondary)
-                .help("Lens only reads. It has no way to change data on the server.")
+                .help("Lens only reads values. Creating, updating or deleting a key always takes an explicit, confirmed action.")
         }
         .padding(.horizontal, 32)
         .frame(height: 56)

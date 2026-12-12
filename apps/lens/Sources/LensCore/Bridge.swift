@@ -1,7 +1,7 @@
 import Foundation
 
 public struct BridgeRequest: Encodable, Equatable, Sendable {
-    public enum Operation: String, Encodable, Sendable { case check, connect, get, keys }
+    public enum Operation: String, Encodable, Sendable { case check, connect, get, keys, put, delete }
 
     public var op: Operation
     public var host: String
@@ -14,6 +14,8 @@ public struct BridgeRequest: Encodable, Equatable, Sendable {
     public var key: String?
     public var prefix: String?
     public var after: String?
+    /// The UTF-8 text to store for a `put`. Never set for a read.
+    public var value: String?
 
     public init(
         op: Operation, host: String, port: Int, serverName: String, caFile: String,
@@ -31,7 +33,7 @@ public struct BridgeRequest: Encodable, Equatable, Sendable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case op, host, port, project, credential, key, prefix, after
+        case op, host, port, project, credential, key, prefix, after, value
         case serverName = "server_name"
         case caFile = "ca_file"
         case apiKey = "api_key"
@@ -44,13 +46,19 @@ public struct BridgeResponse: Decodable, Equatable, Sendable {
     public var value: String?
     public var keys: [String]?
     public var next: String?
+    /// Set by the bridge when a write's outcome could not be determined.
+    public var indeterminate: Bool?
 
-    public init(ok: Bool, error: String? = nil, value: String? = nil, keys: [String]? = nil, next: String? = nil) {
+    public init(
+        ok: Bool, error: String? = nil, value: String? = nil, keys: [String]? = nil,
+        next: String? = nil, indeterminate: Bool? = nil
+    ) {
         self.ok = ok
         self.error = error
         self.value = value
         self.keys = keys
         self.next = next
+        self.indeterminate = indeterminate
     }
 }
 

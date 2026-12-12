@@ -201,6 +201,119 @@ private func connectedSession(_ bridge: ManualBridge) async -> SessionModel {
     }
 }
 
+/// Connects cleanly but throws on any write, standing in for a timeout or a killed child.
+private struct WriteFailsBridge: BridgeClient {
+    func send(_ request: BridgeRequest) async throws -> BridgeResponse {
+        if request.op == .put || request.op == .delete { throw BridgeFailure("The request timed out.") }
+        return BridgeResponse(ok: true)
+    }
+}
+
+/// A bridge that honors cancellation, so a write cancelled after dispatch can be tested.
+private struct CancellableBridge: BridgeClient {
+    func send(_ request: BridgeRequest) async throws -> BridgeResponse {
+        try Task.checkCancellation()
+        return BridgeResponse(ok: true)
+    }
+}
+
+@MainActor
+@Suite(.timeLimit(.minutes(1))) struct WriteTests {
+    @Test func appliedWriteSendsPutWithTheValue() async {
+        let bridge = ManualBridge()
+        let session = await connectedSession(bridge)
+        async let outcome = session.write(.update, key: "k", value: "hello")
+        await bridge.waitForRequests(2)
+        let request = await bridge.requests[1]
+        #expect(request.op == .put)
+        #expect(request.key == "k")
+        #expect(request.value == "hello")
+        // A write must not carry stale browse cursors from the connection request.
+        #expect(request.prefix == nil && request.after == nil)
+        await bridge.answer(1, BridgeResponse(ok: true))
+        #expect(await outcome == .applied)
+    }
+
+    @Test func deleteSendsNoValue() async {
+        let bridge = ManualBridge()
+        let session = await connectedSession(bridge)
+        async let outcome = session.write(.delete, key: "k", value: nil)
+        await bridge.waitForRequests(2)
+        let request = await bridge.requests[1]
+        #expect(request.op == .delete && request.value == nil)
+        await bridge.answer(1, BridgeResponse(ok: true))
+        #expect(await outcome == .applied)
+    }
+
+    @Test func refusalIsDefiniteAndHidesTheToken() async {
+        let bridge = ManualBridge()
+        let session = await connectedSession(bridge)
+        async let outcome = session.write(.update, key: "k", value: "v")
+        await bridge.waitForRequests(2)
+        await bridge.answer(1, BridgeResponse(ok: false, error: "denied \(token)"))
+        #expect(await outcome == .refused("denied ••••"))
+    }
+
+    @Test func serverIndeterminateFlagIsReportedWithoutLeakingTheValue() async {
+        let bridge = ManualBridge()
+        let session = await connectedSession(bridge)
+        async let outcome = session.write(.update, key: "k", value: "secret-value")
+        await bridge.waitForRequests(2)
+        await bridge.answer(1, BridgeResponse(ok: false, indeterminate: true))
+        let result = await outcome
+        #expect(result == .indeterminate(SessionModel.uncertainMessage))
+        if case .indeterminate(let message) = result {
+            #expect(!message.contains("secret-value") && !message.contains(token))
+        }
+    }
+
+    @Test func aThrownFailureMeansTheOutcomeIsUnknown() async {
+        let session = SessionModel(bridge: WriteFailsBridge())
+        session.token = token
+        session.connect(validProfile())
+        await session.settle()
+        #expect(session.connectedProfileID != nil)
+        // The bridge threw (as a timeout would), so the write may already have reached the server.
+        #expect(await session.write(.update, key: "k", value: "v") == .indeterminate(SessionModel.uncertainMessage))
+        #expect(await session.write(.delete, key: "k", value: nil) == .indeterminate(SessionModel.uncertainMessage))
+    }
+
+    @Test func cancellationAfterDispatchIsIndeterminate() async {
+        let session = SessionModel(bridge: CancellableBridge())
+        session.token = token
+        session.connect(validProfile())
+        await session.settle()
+        #expect(session.connectedProfileID != nil)
+        let task = Task { await session.write(.update, key: "k", value: "v") }
+        task.cancel()
+        #expect(await task.value == .indeterminate(SessionModel.uncertainMessage))
+    }
+
+    @Test func markUncertainDropsALateReadReply() async {
+        let bridge = ManualBridge()
+        let session = await connectedSession(bridge)
+        session.inspect("k")
+        await bridge.waitForRequests(2)
+        // The write came back unconfirmed, so the key's value is now unknown.
+        session.markUncertain(key: "k", message: SessionModel.uncertainMessage)
+        #expect(session.lookup == .uncertain(key: "k", message: SessionModel.uncertainMessage))
+        // A read dispatched before the write must not revive a concrete value.
+        await bridge.answer(1, BridgeResponse(ok: true, value: "stale"))
+        for _ in 0..<50 { await Task.yield() }
+        #expect(session.lookup == .uncertain(key: "k", message: SessionModel.uncertainMessage))
+    }
+
+    @Test func writingWhileDisconnectedIsIndeterminate() async {
+        let bridge = ManualBridge()
+        let session = SessionModel(bridge: bridge)
+        let outcome = await session.write(.update, key: "k", value: "v")
+        guard case .indeterminate = outcome else {
+            Issue.record("expected indeterminate, got \(outcome)")
+            return
+        }
+    }
+}
+
 /// Exercises the real process plumbing with a shell stub standing in for Python.
 @Suite struct ProcessBridgeTests {
     private let request = BridgeRequest(
