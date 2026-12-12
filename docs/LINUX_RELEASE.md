@@ -33,7 +33,10 @@ For releases starting with 0.9.0, download the archive and the release's
 [GitHub CLI](https://cli.github.com/manual/gh_attestation_verify) to verify
 both files before extracting anything. Set `version` without the leading
 `v` and set `commit` to the full commit ID from an independently trusted
-checkout of that release tag. Stop if either verification fails.
+checkout of that release tag. In that checkout, run
+`git rev-parse "refs/tags/v$version^{commit}"` after setting `version`.
+The suffix resolves annotated tags to the source commit. Copy the result
+into the verification commands below. Stop if either verification fails.
 
 ```sh
 set -eu

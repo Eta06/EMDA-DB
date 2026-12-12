@@ -23,7 +23,7 @@ jobs:
         with:
           persist-credentials: false
       - run: rustup toolchain install 1.85.0 --profile minimal
-      - run: cargo +1.85.0 check --locked --all-features --lib --bins
+      - run: bash scripts/check_feature_matrix.sh 1.85.0
 
   verify:
     name: Verify release / Rust ${{ matrix.toolchain }}

@@ -150,6 +150,114 @@ fn root() -> tempfile::TempDir {
 }
 
 #[test]
+fn compatibility_matrix_rejects_incompatible_profiles_and_out_of_range_limits() {
+    // Defer opening storage so refusal is attributable to configuration,
+    // not to a missing packed base, a prior store identity or a write limit.
+    let keys = root();
+    let key = keys.path().join("key");
+    fs::write(&key, [7_u8; 32]).unwrap();
+    fs::set_permissions(&key, fs::Permissions::from_mode(0o600)).unwrap();
+    let packed = json!({"table":"events", "key_file":key});
+    let shard = json!({"layout":"fixed", "index":0, "count":2});
+    let accepts = |mut config: Value| {
+        let directory = root();
+        config["idle_timeout_ms"] = json!(1000);
+        Server::open(directory.path(), config).is_ok()
+    };
+    assert_eq!(
+        accepts(json!({"packed_sql":packed})),
+        cfg!(feature = "packed-sql")
+    );
+    for valid in [
+        json!({"store_key_file":key}),
+        json!({"kv_shard":shard, "max_live_keys_per_store":2}),
+        json!({"max_live_keys_per_store":1}),
+        json!({"max_live_keys_per_store":1_000_000}),
+        json!({"economy_data_bytes":1 << 20, "economy_sql":true}),
+    ] {
+        assert!(accepts(valid.clone()), "rejected {valid}");
+    }
+    for invalid in [
+        json!({"packed_sql":packed, "store_key_file":key}),
+        json!({"packed_sql":packed, "economy_data_bytes":1 << 20}),
+        json!({"store_key_file":key, "economy_data_bytes":1 << 20}),
+        json!({"kv_shard":shard, "economy_data_bytes":1 << 20}),
+        json!({"kv_shard":shard, "max_live_keys_per_store":1}),
+        json!({"max_live_keys_per_store":0}),
+        json!({"max_live_keys_per_store":1_000_001}),
+        json!({"data_log_bytes":4095}),
+        json!({"sql_log_bytes":4095}),
+        json!({"economy_data_bytes":(1 << 20) - 1}),
+        json!({"economy_sql":true}),
+    ] {
+        assert!(!accepts(invalid.clone()), "accepted {invalid}");
+    }
+}
+
+#[test]
+fn compatibility_matrix_fixed_shard_allows_only_point_kv_data_requests() {
+    let directory = root();
+    let shard = KvShard {
+        layout: "fixed".into(),
+        index: 0,
+        count: 2,
+    };
+    let server = Server::open(directory.path(), json!({"kv_shard":shard})).unwrap();
+    let key = (0..100)
+        .map(|i| format!("key-{i}"))
+        .find(|key| shard.contains(key))
+        .unwrap();
+    // Bypass ShardedKv's local checks. Supply the correct layout and owner
+    // credential so wrong-shard and authorization errors cannot mask a bug.
+    let run = |operation| {
+        server.hosted.projects[PROJECT].execute(
+            Request {
+                version: protocol::VERSION,
+                project: PROJECT.into(),
+                credential: CREDENTIALS[0].into(),
+                token: protocol::hex(&[1; 32]),
+                kv_layout: Some(shard.layout.clone()),
+                operation,
+            },
+            Instant::now() + Duration::from_secs(10),
+        )
+    };
+    assert_eq!(run(kv_put(&key, "01")), Ok(Value::Null));
+    let digest = protocol::hex(&Sha256::digest([1_u8]));
+    for operation in [
+        Operation::KvKeys {
+            prefix: String::new(),
+            after: None,
+            limit: 1,
+        },
+        Operation::KvComparePut {
+            key: key.clone(),
+            expected_sha256: digest.clone(),
+            value_hex: "02".into(),
+        },
+        Operation::KvCompareDelete {
+            key: key.clone(),
+            expected_sha256: digest,
+        },
+        create("notes"),
+        get("notes", "1"),
+        insert("notes", "1", note("a")),
+        replace("notes", "1", note("b")),
+        delete("notes", "1"),
+        sql(false),
+        sql(true),
+    ] {
+        assert_eq!(run(operation), Err(Failure::InvalidOperation));
+    }
+    assert_eq!(run(kv_get(&key)), Ok(json!("01")));
+    assert_eq!(
+        run(Operation::KvDelete { key: key.clone() }),
+        Ok(Value::Null)
+    );
+    assert_eq!(run(kv_get(&key)), Ok(Value::Null));
+}
+
+#[test]
 fn ordinary_live_key_bytes_cover_encoded_keys_on_write_and_reopen() {
     let directory = root();
     let open = |bytes: usize| {

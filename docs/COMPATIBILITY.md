@@ -26,6 +26,28 @@ Restore a known backup into a separate destination. See the
 [operator checklist](OPERATIONS.md), [profile settings](SELF_HOSTED_SERVER.md#economy-project-data)
 and [economy limits](../deploy/harbor/README.md#economy-sql).
 
+## Rust build profiles
+
+The default library includes the local engines, documents and SQL. The
+three optional library features below can be combined independently.
+
+| Feature | Adds |
+| --- | --- |
+| `remote-client` | Rust TLS client |
+| `encrypted-backup` | Encrypted archives, native encrypted stores and project recovery |
+| `packed-sql` | Packed SQL APIs. Check the project restrictions above |
+| `server` | Worker binary and fixed KV shard support. Includes `remote-client` and `encrypted-backup` |
+
+Run `bash scripts/check_feature_matrix.sh 1.85.0` with the minimum Rust
+toolchain installed. It checks eight library combinations and the server
+with and without packed SQL. Linux CI and the release workflow use this
+check. It does not run the resulting binaries.
+
+The library targets Unix. We exercise Linux x86_64 and macOS arm64.
+The downloadable [Linux package](LINUX_RELEASE.md) enables `server` and
+`packed-sql`. A feature available in the binary may still require project
+configuration or a specific filesystem. Lens is a separate macOS build.
+
 ## Clients and wire
 
 | Consumer | Compatibility boundary | Verification |
@@ -58,8 +80,7 @@ Check [SQL coverage](SQL_ORACLE.md) before moving a schema.
 
 ## Before freezing the contract
 
-Record support decisions for every public Rust feature set and every
-shipped target. Repeat old-reader tests against released assets, review
+Repeat old-reader tests against released assets, review
 every intentional incompatibility, and qualify recovery on the declared
 hardware. Keep unaudited combinations and targets outside the support
 claim. Track acceptance in the [release plan](RELEASE_PLAN.md).
