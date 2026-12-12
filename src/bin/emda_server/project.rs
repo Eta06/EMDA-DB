@@ -2,9 +2,10 @@ use super::protocol::{self, Failure, Operation, Request};
 use database_engine::kv_shard::{self, KvShard};
 use database_engine::sql::{SqlQueryAccess, SqlStatementKind, SqlStore};
 use database_engine::{
-    BatchOperation, CheckpointStore, DeltaMaintenanceWorker, DocumentDatabase, DocumentTransaction,
-    DocumentTransactionMode, MutationFailure, SqlDatabase, SqlError, SqlLimits, SqlStatement,
-    Store, StoreRecoveryLimits, TransactionFailure, is_transaction_conflict,
+    BatchOperation, CheckpointStore, DEFAULT_CHECKPOINT_BLOCK_CACHE_BYTES, DeltaMaintenanceWorker,
+    DocumentDatabase, DocumentTransaction, DocumentTransactionMode, MutationFailure, SqlDatabase,
+    SqlError, SqlLimits, SqlStatement, Store, StoreRecoveryLimits, TransactionFailure,
+    is_transaction_conflict,
 };
 use parking_lot::{Condvar, Mutex, RwLock};
 use serde::{Deserialize, Serialize};
@@ -96,6 +97,8 @@ pub struct ProjectConfig {
     /// store is never opened. An empty data directory is prepared on first
     /// open. Setting this turns on the economy defaults below.
     economy_data_bytes: Option<u64>,
+    /// Optional lower checkpoint block cache limit. Zero disables caching.
+    economy_block_cache_bytes: Option<usize>,
     /// Economy only (default on): independent KV writes share one append
     /// and synchronization (each acknowledged only after it).
     economy_group_commit: Option<bool>,
@@ -593,6 +596,7 @@ struct ProjectStorage {
     kv_shard: Option<KvShard>,
     kv_writes: Option<crate::kv_freeze::Gate>,
     economy_data_bytes: Option<u64>,
+    economy_block_cache_bytes: Option<usize>,
     economy_group_commit: bool,
     economy_documents: bool,
     economy_sql: Option<EconomyAdmission>,
@@ -739,6 +743,7 @@ impl ReclaimError {
 
 #[derive(Clone, Copy)]
 struct EconomyOptions {
+    block_cache_bytes: Option<usize>,
     group_commit: bool,
     reserve: bool,
     inline: bool,
@@ -1348,6 +1353,7 @@ impl ProjectStorage {
 
     fn economy_options(&self) -> EconomyOptions {
         EconomyOptions {
+            block_cache_bytes: self.economy_block_cache_bytes,
             group_commit: self.economy_group_commit,
             reserve: self.economy_reclaim_reserve,
             inline: self.economy_inline_values,
@@ -1497,7 +1503,11 @@ impl Config {
                     .checked_add(spec.sql_log_bytes)
                     .is_none()
                 || !(1..=1_000_000).contains(&spec.max_live_keys_per_store)
-                || ((spec.economy_documents.is_some()
+                || spec
+                    .economy_block_cache_bytes
+                    .is_some_and(|bytes| bytes > DEFAULT_CHECKPOINT_BLOCK_CACHE_BYTES)
+                || ((spec.economy_block_cache_bytes.is_some()
+                    || spec.economy_documents.is_some()
                     || spec.economy_sql.is_some()
                     || spec.economy_group_commit.is_some()
                     || spec.economy_reclaim_max_grant_bytes.is_some()
@@ -1560,6 +1570,7 @@ impl Config {
                 kv_shard: spec.kv_shard.clone(),
                 kv_writes,
                 economy_data_bytes: spec.economy_data_bytes,
+                economy_block_cache_bytes: spec.economy_block_cache_bytes,
                 // Economy defaults: group commit, reclaim (no extra quota
                 // unless configured) and the reclaim reserve are on.
                 economy_group_commit: spec.economy_group_commit.unwrap_or(true),
@@ -2642,12 +2653,17 @@ fn start_economy_data(
     store: CheckpointStore,
     quota: u64,
     EconomyOptions {
+        block_cache_bytes,
         group_commit,
         reserve,
         inline,
         sql,
     }: EconomyOptions,
 ) -> io::Result<EconomyData> {
+    // Configure every newly opened or reclaimed store before reserve scans.
+    if let Some(limit) = block_cache_bytes {
+        store.set_checkpoint_block_cache_limit(limit)?;
+    }
     let store = Arc::new(store);
     if sql {
         store.set_transaction_staging_limit(4 * 1024 * 1024)?;
@@ -2981,6 +2997,7 @@ mod tests {
             max_live_keys_per_store: 128,
             kv_shard: None,
             economy_data_bytes: None,
+            economy_block_cache_bytes: None,
             economy_group_commit: None,
             economy_documents: None,
             economy_sql: None,
@@ -3075,6 +3092,7 @@ mod tests {
             max_live_keys_per_store: 128,
             kv_shard: None,
             economy_data_bytes: economy.then_some(64 << 20),
+            economy_block_cache_bytes: None,
             economy_group_commit: None,
             economy_documents: None,
             economy_sql: None,
@@ -3325,6 +3343,7 @@ mod tests {
             kv_shard: None,
             kv_writes: None,
             economy_data_bytes: Some(quota),
+            economy_block_cache_bytes: None,
             economy_group_commit: true,
             economy_documents: false,
             economy_sql: None,
@@ -3547,6 +3566,7 @@ mod tests {
             max_live_keys_per_store: 128,
             kv_shard: None,
             economy_data_bytes: economy,
+            economy_block_cache_bytes: None,
             economy_group_commit: None,
             economy_documents: None,
             economy_sql: None,
@@ -3587,6 +3607,15 @@ mod tests {
         let StoreKind::Economy(economy) = &lease.stores.kind else {
             panic!("economy data opened as plain stores");
         };
+        assert_eq!(
+            economy
+                .store
+                .checkpoint_memory_status()
+                .unwrap()
+                .block_cache
+                .limit_bytes,
+            DEFAULT_CHECKPOINT_BLOCK_CACHE_BYTES
+        );
         assert!(economy.store.delta_group_commit_status().enabled);
         assert!(economy.store.delta_quota_status().unwrap().limit == Some(64 << 20));
         drop(lease);
@@ -3758,6 +3787,7 @@ mod tests {
             kv_shard: None,
             kv_writes: None,
             economy_data_bytes: None,
+            economy_block_cache_bytes: None,
             economy_group_commit: false,
             economy_documents: false,
             economy_sql: None,

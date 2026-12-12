@@ -69,6 +69,22 @@ A larger `grant_bytes` needs `economy_reclaim_max_grant_bytes` in the
 project's configuration. Optional overrides, normally left unset:
 `economy_group_commit`, `economy_reclaim_reserve` (both default `true`).
 
+### Economy block cache
+
+Each open economy project can retain up to 8 MiB of verified base checkpoint
+blocks by default. To reduce that allowance to 1 MiB, set
+`"economy_block_cache_bytes": 1048576` alongside `economy_data_bytes` in the
+worker project configuration. The server accepts integer byte counts from
+0 to 8388608. Zero disables this cache. A block larger than the allowance
+is still read and verified but is never retained in the cache.
+
+The limit applies again on wake, restart and reclaim. It excludes the
+checkpoint directory, filesystem cache, in-flight reads and other worker
+memory. Keep the worker memory limit in place. A smaller cache can increase
+repeat read latency. Compare [embedded measurements](../../benchmarks/results/2026-12-12-embedded-reads#paired-maintenance-test)
+with the workload on your host. Omit the setting before rolling back to a
+worker that does not recognize it.
+
 ### Economy documents
 
 Documents are off by default. Set `"economy_documents": true` next to

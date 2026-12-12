@@ -149,6 +149,43 @@ fn root() -> tempfile::TempDir {
     directory
 }
 
+#[test]
+fn economy_block_cache_limit_is_bounded_and_survives_reclaim_and_reopen() {
+    let directory = root();
+    let open = |limit: usize| {
+        Server::open(
+            directory.path(),
+            json!({
+                "economy_data_bytes": 64 << 20,
+                "economy_block_cache_bytes": limit,
+            }),
+        )
+    };
+    assert!(Server::open(directory.path(), json!({"economy_block_cache_bytes": 0})).is_err());
+    assert!(open(DEFAULT_CHECKPOINT_BLOCK_CACHE_BYTES + 1).is_err());
+    for limit in [0, 64 << 10, DEFAULT_CHECKPOINT_BLOCK_CACHE_BYTES] {
+        let server = open(limit).unwrap();
+        let storage = &server.hosted.projects[PROJECT].storage;
+        let check_cache = || {
+            let lease = storage
+                .lease(Instant::now() + Duration::from_secs(10))
+                .unwrap();
+            let StoreKind::Economy(data) = &lease.stores.kind else {
+                panic!("expected economy storage");
+            };
+            let cache = data.store.checkpoint_memory_status().unwrap().block_cache;
+            assert_eq!(cache.limit_bytes, limit);
+            assert!(cache.cached_bytes <= limit);
+        };
+        check_cache();
+        server.owner(kv_put("key", "01")).unwrap();
+        server.reclaim();
+        check_cache();
+        assert!(storage.close_economy_data(Duration::from_secs(10)));
+        check_cache();
+    }
+}
+
 fn schema() -> database_engine::CollectionSchema {
     serde_json::from_value(json!({"fields": [{
         "path": ["title"],

@@ -109,6 +109,7 @@ mod tests {
 
     const KEY: [u8; 32] = [7; 32];
     const OPTIONS: EconomyOptions = EconomyOptions {
+        block_cache_bytes: None,
         group_commit: true,
         reserve: true,
         inline: false,

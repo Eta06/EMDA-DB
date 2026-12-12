@@ -1543,6 +1543,11 @@ Only an unscoped admin can create a collection. SQL access requires a separate
 uses the same data directory with its own catalog and lower execution limits. See
 [quota, reclaim and operating limits](../deploy/harbor/README.md#economy-documents).
 
+To bound cached checkpoint blocks per economy project, set
+`economy_block_cache_bytes` to 0–8388608 bytes (default 8388608).
+Zero disables retention. Ordinary projects reject this option.
+See [cache scope and rollback](../deploy/harbor/README.md#economy-block-cache).
+
 ## Project sleep and wake
 
 Set `idle_timeout_ms` to 100–86,400,000 for a project to start with its

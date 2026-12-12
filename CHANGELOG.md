@@ -4,6 +4,9 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 ## [Unreleased]
 
+- Economy projects can lower the verified checkpoint block cache with
+  `economy_block_cache_bytes`. Zero disables it. The default remains 8 MiB.
+
 - Economy point reads verify the entire delta block without allocating a
   key per entry. Full checkpoint maintenance uses a reusable buffer and
   leaves the point cache available for queries. Inline checkpoints validate
