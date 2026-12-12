@@ -1,4 +1,5 @@
 """Single-worker, multi-project admission and idle drill in a disposable Linux lab."""
+import argparse
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 import hashlib
@@ -25,8 +26,15 @@ def drive(phase):
         if not condition:
             raise RuntimeError(msg)
 
+    pages = int(os.environ.get("PAGES", "0"))
+
+    def page(i, number):
+        return hashlib.shake_256(f"tenant/{i}/{number}".encode()).digest(65536)
+
     def verify(i, session):
         check(session.kv_get("items") == f"p{i}".encode(), "key isolation")
+        for number in range(pages):
+            check(session.kv_get(f"page/{number}") == page(i, number), "page isolation")
         check(session.document_get("items", "1") == {"tenant": i}, "document isolation")
         check(session.sql_read("SELECT tenant FROM items WHERE id = 1")["rows"] == [[i]], "SQL isolation")
 
@@ -54,6 +62,8 @@ def drive(phase):
         for i in ids:
             with connect(i).open_session() as session:
                 session.kv_put("items", f"p{i}".encode())
+                for number in range(pages):
+                    session.kv_put(f"page/{number}", page(i, number))
                 session.document_create("items", {"fields": []})
                 session.document_insert("items", "1", {"tenant": i})
                 session.sql("CREATE TABLE items (id INTEGER PRIMARY KEY, tenant INTEGER)")
@@ -152,14 +162,14 @@ def drive(phase):
     print(json.dumps(report))
 
 
-def run(binary, folder, pressure):
+def run(binary, folder, pressure, projects=24, pages=0):
     from docker_lab import PY, ROOT, docker, sample, setup_emda
     server, _ = setup_emda(folder, "economy", binary)
     cfg = folder / "config"
     obj = json.loads(cfg.read_text())
     project = obj["projects"][0]
-    tokens = [secrets.token_hex(32) for _ in range(24)]
-    obj.update(projects=[], max_concurrent_wakes=2, max_queued_wakes=4, max_total_wake_weight=2)
+    tokens = [secrets.token_hex(32) for _ in range(projects)]
+    obj.update(projects=[], max_connections=max(64, projects), max_concurrent_wakes=2, max_queued_wakes=4, max_total_wake_weight=2)
     for i, token in enumerate(tokens):
         config = json.loads(json.dumps(project))
         config.update(id=f"t{i}", idle_timeout_ms=500, wake_weight=1+i%2)
@@ -170,12 +180,12 @@ def run(binary, folder, pressure):
         config["credentials"][0]["token_sha256"] = hashlib.sha256(bytes.fromhex(token)).hexdigest()
         obj["projects"].append(config)
     cfg.write_text(json.dumps(obj))
-    report = {"binary": hashlib.sha256(binary.read_bytes()).hexdigest()}
+    report = {"projects": projects, "pages_per_project": pages, "binary": hashlib.sha256(binary.read_bytes()).hexdigest()}
     for phase in ("load", "restart"):
         cid = docker("run", "-d", "--network=none", "--cpus=2", "--memory=64m",
                      "--memory-swap=64m", *server)
         try:
-            result = docker("run", "--rm", "--network", f"container:{cid}", "-e", "TRIAL_TOKENS", "-e", f"PRESSURE={int(pressure)}",
+            result = docker("run", "--rm", "--network", f"container:{cid}", "-e", f"PAGES={pages}", "-e", "TRIAL_TOKENS", "-e", f"PRESSURE={int(pressure)}",
                             "-v", f"{folder}/cert:/ca:ro", "-v", f"{ROOT}/sdk/python:/sdk:ro",
                             "-v", f"{Path(__file__).resolve()}:/drive.py:ro", "-e", "PYTHONPATH=/sdk",
                             PY, "python", "-B", "/drive.py", "client", phase,
@@ -197,10 +207,18 @@ def run(binary, folder, pressure):
 
 
 if __name__ == "__main__":
-    if sys.argv[1] == "client":
+    if sys.argv[1:2] == ["client"]:
         drive(sys.argv[2])
     else:
+        parser = argparse.ArgumentParser(description=__doc__)
+        parser.add_argument("binary", type=Path)
+        parser.add_argument("--pressure", action="store_true",
+                            help="stress the first 24 projects after all-project wake checks")
+        parser.add_argument("--projects", type=int, default=24)
+        parser.add_argument("--pages", type=int, default=0,
+                            help="additional 64 KiB binary values per project")
+        args = parser.parse_args()
+        if not 24 <= args.projects <= 128 or not 0 <= args.pages <= 16:
+            parser.error("expected 24–128 projects and 0–16 pages")
         with tempfile.TemporaryDirectory() as temporary:
-            if sys.argv[2:] not in ([], ["--pressure"]):
-                raise SystemExit("expected server path and optional --pressure")
-            run(Path(sys.argv[1]).resolve(strict=True), Path(temporary), "--pressure" in sys.argv[2:])
+            run(args.binary.resolve(strict=True), Path(temporary), args.pressure, args.projects, args.pages)
