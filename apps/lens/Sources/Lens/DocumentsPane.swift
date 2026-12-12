@@ -18,6 +18,7 @@ struct DocumentsPane: View {
     @StateObject private var newCollectionName = Local("")
     @StateObject private var deleting = Local<DocRef?>(nil)
     @StateObject private var actionError = Local<String?>(nil)
+    @StateObject private var unconfirmedCollection = Local<String?>(nil)
     @StateObject private var notice = Local<String?>(nil)
     @FocusState private var focus: Field?
 
@@ -40,7 +41,10 @@ struct DocumentsPane: View {
             DocumentEditor(
                 session: session, profile: profile, target: target,
                 onApplied: { reread($0) },
-                onUncertain: { note in state.value = .uncertain(message: note) })
+                onUncertain: { note in
+                    notice.value = nil
+                    state.value = .uncertain(target: DocRef(collection: target.collection, id: target.docID), message: note)
+                })
         }
         .alert("New collection", isPresented: $creatingCollection.value) {
             TextField("Collection name", text: $newCollectionName.value)
@@ -75,6 +79,14 @@ struct DocumentsPane: View {
             Button("OK", role: .cancel) {}
         } message: { message in
             Text(message)
+        }
+        .alert("Collection creation was not confirmed", isPresented: Binding(
+            get: { unconfirmedCollection.value != nil },
+            set: { if !$0 { unconfirmedCollection.value = nil } }
+        ), presenting: unconfirmedCollection.value) { _ in
+            Button("OK", role: .cancel) {}
+        } message: { name in
+            Text("The collection “\(name)” may already exist. Check the project before trying again.")
         }
         .onAppear { if focus == nil { focus = .collection } }
     }
@@ -180,42 +192,44 @@ struct DocumentsPane: View {
             message("Read a document", "Enter a collection and an exact document ID, then press Return.") {
                 LensScan()
             }
-        case .loading:
-            message("Reading…", ref.map { "\($0.collection) / \($0.id)" } ?? "") { LensScan(active: true) }
+        case .loading(let c, let i):
+            message("Reading…", "\(c) / \(i)") { LensScan(active: true) }
         case .missing(let c, let i):
             VStack(spacing: 14) {
                 message("No such document", "“\(i)” is not in “\(c)”. IDs must match exactly.") {
                     LensScan(content: .nothing)
                 }
-                Button { startEditing(insert: true) } label: { Label("Insert this document", systemImage: "plus") }
-                    .buttonStyle(SecondaryButtonStyle())
-                    .keyboardShortcut("i")
-                    .disabled(ref == nil)
+                Button { startEditing(insert: true, target: DocRef(collection: c, id: i)) } label: {
+                    Label("Insert this document", systemImage: "plus")
+                }
+                .buttonStyle(SecondaryButtonStyle())
+                .disabled(busy.value)
             }
             .padding(.bottom, 8)
-        case .failed(let text):
+        case .failed(let target, let text):
             VStack(spacing: 14) {
                 ErrorBanner(message: text)
-                Button("Try Again") { read() }.buttonStyle(SecondaryButtonStyle()).disabled(ref == nil)
+                Button("Try Again") { reread(target) }.buttonStyle(SecondaryButtonStyle()).disabled(busy.value)
             }
             .frame(maxWidth: 460)
             .padding(24)
-        case .uncertain(let text):
+        case .uncertain(let target, let text):
             VStack(spacing: 14) {
                 message("The change was not confirmed", text) { LensScan(content: .nothing) }
-                Button { read() } label: { Label("Re-read this document", systemImage: "arrow.clockwise") }
+                Button { reread(target) } label: { Label("Re-read this document", systemImage: "arrow.clockwise") }
                     .buttonStyle(PrimaryButtonStyle())
                     .keyboardShortcut("r")
-                    .disabled(ref == nil)
+                    .disabled(busy.value)
             }
             .frame(maxWidth: 460)
             .padding(24)
         case .found(let c, let i, let body, let date):
+            let target = DocRef(collection: c, id: i)
             DocumentView(
                 collection: c, id: i, document: body, date: date,
-                refresh: { read() },
-                replace: { startEditing(insert: false) },
-                delete: { deleting.value = DocRef(collection: c, id: i) },
+                refresh: { reread(target) },
+                replace: { startEditing(insert: false, target: target) },
+                delete: { deleting.value = target },
                 busy: busy.value)
         }
     }
@@ -249,7 +263,7 @@ struct DocumentsPane: View {
             switch outcome {
             case .found(let body): state.value = .found(collection: ref.collection, id: ref.id, body: body, at: Date())
             case .missing: state.value = .missing(collection: ref.collection, id: ref.id)
-            case .failed(let message): state.value = .failed(message: message)
+            case .failed(let message): state.value = .failed(target: ref, message: message)
             }
         }
     }
@@ -261,10 +275,11 @@ struct DocumentsPane: View {
         read()
     }
 
-    private func startEditing(insert: Bool) {
-        guard let ref else { return }
+    private func startEditing(insert: Bool, target: DocRef? = nil) {
+        guard let ref = target ?? ref, !busy.value else { return }
         let initial: String
-        if case .found(let c, let i, let body, _) = state.value, c == ref.collection, i == ref.id, !insert {
+        if case .found(let c, let i, let body, _) = state.value,
+            c.utf8.elementsEqual(ref.collection.utf8), i.utf8.elementsEqual(ref.id.utf8), !insert {
             initial = body
         } else {
             initial = "{\n  \n}"
@@ -276,17 +291,20 @@ struct DocumentsPane: View {
         let name = newCollectionName.value.trimmed
         newCollectionName.value = ""
         guard !name.isEmpty, !busy.value else { return }
+        notice.value = nil
         busy.value = true
         Task {
             let outcome = await session.createCollection(name)
             busy.value = false
             switch outcome {
             case .applied:
+                state.value = .idle
                 collection.value = name
+                docID.value = ""
                 focus = .id
                 notice.value = "Created the collection “\(name)”."
             case .refused(let message): actionError.value = message
-            case .indeterminate(let message): actionError.value = message
+            case .indeterminate: unconfirmedCollection.value = name
             }
         }
     }
@@ -305,7 +323,7 @@ struct DocumentsPane: View {
                 state.value = .missing(collection: target.collection, id: target.id)
                 notice.value = "No document with that ID existed; nothing was deleted."
             case .refused(let message): actionError.value = message
-            case .indeterminate(let message): state.value = .uncertain(message: message)
+            case .indeterminate(let message): state.value = .uncertain(target: target, message: message)
             }
         }
     }
@@ -322,8 +340,8 @@ private enum DocState: Equatable {
     case loading(collection: String, id: String)
     case found(collection: String, id: String, body: String, at: Date)
     case missing(collection: String, id: String)
-    case failed(message: String)
-    case uncertain(message: String)
+    case failed(target: DocRef, message: String)
+    case uncertain(target: DocRef, message: String)
 }
 
 /// The document body on screen, with contextual Replace and Delete.

@@ -219,6 +219,49 @@ private struct CancellableBridge: BridgeClient {
 
 @MainActor
 @Suite(.timeLimit(.minutes(1))) struct WriteTests {
+    @Test func lateDeleteCannotReplaceANewerLookup() async {
+        let bridge = ManualBridge()
+        let session = await connectedSession(bridge)
+        session.inspect("old")
+        await bridge.answer(1, BridgeResponse(ok: true, value: "v"))
+        await session.settle()
+        let generation = session.lookupGeneration
+        let deletion = Task {
+            await session.writeForLookup(generation, kind: .delete, key: "old", value: nil, expected: "v")
+        }
+        await bridge.waitForRequests(3)
+        session.inspect("new")
+        await bridge.answer(3, BridgeResponse(ok: true, value: "new value"))
+        await session.settle()
+        await bridge.answer(2, BridgeResponse(ok: true))
+        #expect(await deletion.value == nil)
+        guard case .found("new", "new value", _) = session.lookup else {
+            Issue.record("A stale delete replaced the current lookup")
+            return
+        }
+        #expect(await bridge.requests.count == 4)
+    }
+
+    @Test func staleConfirmationAndLateFailureCannotAffectReconnectedSession() async {
+        let bridge = ManualBridge()
+        let session = await connectedSession(bridge)
+        let generation = session.lookupGeneration
+        let deletion = Task {
+            await session.writeForLookup(generation, kind: .delete, key: "old", value: nil, expected: "v")
+        }
+        await bridge.waitForRequests(2)
+        session.disconnect()
+        session.token = token
+        session.connect(validProfile())
+        await bridge.answer(2, BridgeResponse(ok: true))
+        await session.settle()
+        await bridge.answer(1, BridgeResponse(ok: false, indeterminate: true))
+        #expect(await deletion.value == nil)
+        #expect(await session.writeForLookup(generation, kind: .delete, key: "old", value: nil, expected: "v") == nil)
+        #expect(session.lookup == .idle)
+        #expect(await bridge.requests.count == 3)
+    }
+
     @Test func appliedWriteSendsPutWithTheValue() async {
         let bridge = ManualBridge()
         let session = await connectedSession(bridge)
@@ -368,6 +411,25 @@ private struct CancellableBridge: BridgeClient {
 
 @Suite @MainActor
 struct WorkspaceTests {
+    @Test func sqlResultsBelongToTheExactSubmittedInputs() {
+        let query = SessionModel.SQLSubmission(statement: "SELECT 'é'", params: "[1]")
+        #expect(query.matches(statement: "SELECT 'é'", params: "[1]"))
+        #expect(!query.matches(statement: "SELECT 'é'", params: "[2]"))
+        #expect(!query.matches(statement: "SELECT 'e\u{301}'", params: "[1]"))
+    }
+
+    @Test func collectionCreationDoesNotRetryAnUnknownOutcome() async {
+        let bridge = ManualBridge()
+        let session = await connectedSession(bridge)
+        let creation = Task { await session.createCollection("items") }
+        await bridge.answer(1, BridgeResponse(ok: false, indeterminate: true))
+        guard case .indeterminate = await creation.value else {
+            Issue.record("Expected an unconfirmed collection creation")
+            return
+        }
+        #expect(await bridge.requests.count == 2)
+    }
+
     @Test func exactNumbersAndParameterOrder() async throws {
         let bridge = ManualBridge()
         let session = await connectedSession(bridge)

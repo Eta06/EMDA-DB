@@ -11,6 +11,7 @@ struct SQLPane: View {
     @StateObject private var statement = Local("")
     @StateObject private var params = Local("")
     @StateObject private var state = Local(SQLViewState.idle)
+    @StateObject private var submitted = Local<SessionModel.SQLSubmission?>(nil)
     @StateObject private var busy = Local(false)
     @StateObject private var confirmingWrite = Local(false)
     @StateObject private var task = Local<Task<Void, Never>?>(nil)
@@ -23,6 +24,11 @@ struct SQLPane: View {
         VStack(alignment: .leading, spacing: 14) {
             editor
             controls
+            if let query = submitted.value, !query.matches(statement: statement.value, params: params.value) {
+                Label("The request below used an earlier statement or parameters.", systemImage: "exclamationmark.triangle")
+                    .font(.callout)
+                    .foregroundStyle(Theme.secondary)
+            }
             result
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .card()
@@ -148,7 +154,7 @@ struct SQLPane: View {
             center {
                 VStack(spacing: 14) {
                     ErrorBanner(message: text)
-                    Button("Try Again") { run(write: false) }.buttonStyle(SecondaryButtonStyle()).disabled(!canRun)
+                    Button("Run current statement read-only") { run(write: false) }.buttonStyle(SecondaryButtonStyle()).disabled(!canRun)
                 }
                 .frame(maxWidth: 460)
             }
@@ -202,10 +208,10 @@ struct SQLPane: View {
         guard canRun else { return }
         busy.value = true
         state.value = .loading
-        let statementText = statement.value
-        let paramsText = params.value
+        let query = SessionModel.SQLSubmission(statement: statement.value, params: params.value)
+        submitted.value = query
         task.value = Task {
-            let outcome = await session.runSQL(statementText, params: paramsText, write: write)
+            let outcome = await session.runSQL(query.statement, params: query.params, write: write)
             busy.value = false
             switch outcome {
             case .rows(let columns, let rows): state.value = .table(columns: columns, rows: rows, at: Date())

@@ -11,11 +11,13 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import runpy
 import secrets
 import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import Mock, patch
 
 ROOT = Path(__file__).resolve().parents[2]
 # test_app.sh points this at the copy inside a relocated Lens.app.
@@ -51,6 +53,21 @@ def _credential(role, token, scope=None):
 
 
 class LensBridgeTest(unittest.TestCase):
+    def test_malformed_document_acknowledgement_is_never_retried(self):
+        handle = runpy.run_path(str(BRIDGE))["handle"]
+        for op in ("document_create", "document_insert", "document_replace"):
+            client = Mock(spec=Client)
+            with self.subTest(op=op), patch.dict(handle.__globals__, Client=Mock(return_value=client)):
+                method = getattr(client, op)
+                method.return_value = {"unexpected": True}
+                reply = handle(json.dumps(dict(
+                    op=op, host="localhost", port=1, server_name="localhost", ca_file="unused",
+                    project="test", credential="admin", api_key="unused",
+                    collection="items", id="42", document='{"name":"example"}')))
+                self.assertFalse(reply["ok"])
+                self.assertTrue(reply["indeterminate"])
+                method.assert_called_once()
+
     def test_normal_kv(self):
         self.check_connection({})
 

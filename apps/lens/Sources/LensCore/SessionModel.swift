@@ -52,7 +52,7 @@ public final class SessionModel: ObservableObject {
 
     private let bridge: any BridgeClient
     private var connectionGeneration = 0
-    private var lookupGeneration = 0
+    public private(set) var lookupGeneration = 0
     private var connectionTask: Task<Void, Never>?
     private var lookupTask: Task<Void, Never>?
 
@@ -174,6 +174,17 @@ public final class SessionModel: ObservableObject {
                 lookup = .failed(key: key, message: failure.message)
             }
         }
+    }
+
+    /// A lookup may have changed while a confirmation or a request was pending.
+    /// A disconnect also advances the generation, even if the same profile reconnects.
+    public func writeForLookup(
+        _ generation: Int, kind: WriteKind, key: String, value: String?, expected: String?
+    ) async -> WriteOutcome? {
+        guard generation == lookupGeneration else { return nil }
+        let result = await write(kind, key: key, value: value, expected: expected)
+        guard generation == lookupGeneration else { return nil }
+        return result
     }
 
     /// Performs one KV write. Attempted at most once: the caller must never call
@@ -378,6 +389,21 @@ extension SessionModel {
 // MARK: - SQL
 
 extension SessionModel {
+    /// The exact text submitted. Swift String equality normalizes distinct UTF-8 inputs.
+    public struct SQLSubmission: Sendable {
+        public let statement: String
+        public let params: String
+
+        public init(statement: String, params: String) {
+            self.statement = statement
+            self.params = params
+        }
+
+        public func matches(statement: String, params: String) -> Bool {
+            self.statement.utf8.elementsEqual(statement.utf8) && self.params.utf8.elementsEqual(params.utf8)
+        }
+    }
+
     public enum SQLOutcome: Equatable, Sendable {
         /// A read result: column names and rows of exact cells.
         case rows(columns: [String], rows: [[SqlCell]])

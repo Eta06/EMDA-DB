@@ -239,7 +239,8 @@ def execute(request):
             return {"ok": False, "error": "The value is binary. Lens currently displays UTF-8 text."}
 
     if op == "document_create":
-        client.document_create(_collection(request), {"fields": []})
+        if client.document_create(_collection(request), {"fields": []}) is not None:
+            raise ResponseUnknownError("Invalid document create result")
         return {"ok": True}
     if op == "document_get":
         document = client.document_get(_collection(request), _id(request))
@@ -249,11 +250,13 @@ def execute(request):
                 "document": json.dumps(document, ensure_ascii=False, indent=2)}
     if op == "document_insert":
         collection, doc_id, body = _collection(request), _id(request), _document_body(request)
-        client.document_insert(collection, doc_id, body)  # One attempt only.
+        if client.document_insert(collection, doc_id, body) is not None:
+            raise ResponseUnknownError("Invalid document insert result")
         return {"ok": True}
     if op == "document_replace":
         collection, doc_id, body = _collection(request), _id(request), _document_body(request)
-        client.document_replace(collection, doc_id, body)
+        if client.document_replace(collection, doc_id, body) is not None:
+            raise ResponseUnknownError("Invalid document replace result")
         return {"ok": True}
     if op == "document_delete":
         deleted = client.document_delete(_collection(request), _id(request))

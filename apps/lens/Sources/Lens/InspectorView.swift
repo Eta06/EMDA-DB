@@ -71,7 +71,7 @@ struct KeyValuePane: View {
         .onAppear { keyFocused = true }
         .onChange(of: session.lookup) {
             switch session.lookup {
-            case .found(let key, let value, let date): shown.value = Reading(key: key, value: value, date: date)
+            case .found(let key, let value, let date): shown.value = Reading(key: key, value: value, date: date, generation: session.lookupGeneration)
             case .loading: break
             case .idle, .missing, .failed, .uncertain: shown.value = nil
             }
@@ -103,8 +103,10 @@ struct KeyValuePane: View {
         let key = reading.key
         deleteBusy.value = true
         Task {
-            let outcome = await session.write(.delete, key: key, value: nil, expected: reading.value)
+            let outcome = await session.writeForLookup(
+                reading.generation, kind: .delete, key: key, value: nil, expected: reading.value)
             deleteBusy.value = false
+            guard let outcome else { return }
             switch outcome {
             case .applied: session.inspect(key)
             case .indeterminate(let message): session.markUncertain(key: key, message: message)
@@ -182,6 +184,7 @@ struct KeyValuePane: View {
 
     @ViewBuilder
     private var panelContent: some View {
+        let generation = session.lookupGeneration
         switch session.lookup {
         case .idle:
             message("Look up a key", "Type an exact key and press Return. The value opens here.") { LensScan() }
@@ -198,7 +201,7 @@ struct KeyValuePane: View {
                     LensScan(content: .nothing)
                 }
                 Button {
-                    editing.value = EditTarget(kind: .create, key: key, initialValue: "")
+                    editing.value = EditTarget(generation: generation, kind: .create, key: key, initialValue: "")
                 } label: {
                     Label("Create this key", systemImage: "plus")
                 }
@@ -231,11 +234,12 @@ struct KeyValuePane: View {
             .frame(maxWidth: 460)
             .padding(24)
         case .found(let key, let value, let date):
+            let reading = Reading(key: key, value: value, date: date, generation: generation)
             ValueView(
-                reading: Reading(key: key, value: value, date: date), refreshing: false,
+                reading: reading, refreshing: false,
                 refresh: { session.inspect(key) },
-                edit: { editing.value = EditTarget(kind: .update, key: key, initialValue: value) },
-                delete: { deleting.value = Reading(key: key, value: value, date: date) },
+                edit: { editing.value = EditTarget(generation: generation, kind: .update, key: key, initialValue: value) },
+                delete: { deleting.value = reading },
                 busy: deleteBusy.value)
         }
     }
@@ -261,6 +265,7 @@ private struct Reading: Equatable {
     let key: String
     let value: String
     let date: Date
+    let generation: Int
 }
 
 private struct ValueView: View {
@@ -377,6 +382,7 @@ private struct ValueView: View {
 /// A pending create or update. Identifiable so the editor opens as a sheet.
 private struct EditTarget: Identifiable {
     let id = UUID()
+    let generation: Int
     let kind: SessionModel.WriteKind
     let key: String
     let initialValue: String
@@ -518,8 +524,13 @@ private struct ValueEditor: View {
         error.value = nil
         let value = text.value
         task.value = Task {
-            let outcome = await session.write(target.kind, key: target.key, value: value, expected: creating ? nil : target.initialValue)
+            let outcome = await session.writeForLookup(
+                target.generation, kind: target.kind, key: target.key, value: value, expected: creating ? nil : target.initialValue)
             working.value = false
+            guard let outcome else {
+                dismiss()
+                return
+            }
             switch outcome {
             case .applied:
                 onApplied(target.key)
