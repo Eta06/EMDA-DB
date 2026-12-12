@@ -364,3 +364,44 @@ private struct CancellableBridge: BridgeClient {
     await bridge.answer(1, BridgeResponse(ok: true, keys: ["team/b"]))
     await #expect(throws: CancellationError.self) { try await task.value }
 }
+
+@Suite @MainActor
+struct WorkspaceTests {
+    @Test func exactNumbersAndParameterOrder() async throws {
+        let bridge = ManualBridge()
+        let session = await connectedSession(bridge)
+        let result = Task { await session.runSQL("SELECT n FROM t WHERE id = ?", params: "[5]", write: false) }
+        let reply = try JSONDecoder().decode(BridgeResponse.self, from: Data(
+            #"{"ok":true,"columns":["n"],"table":[[{"k":"int","v":"9223372036854775807"}],[{"k":"null"}]]}"#.utf8))
+        await bridge.answer(1, reply)
+        #expect(await result.value == .rows(columns: ["n"], rows: [[.int("9223372036854775807")], [.null]]))
+        let request = await bridge.requests[1]
+        #expect(request.op == .sqlRead)
+        #expect(request.params == "[5]")
+    }
+
+    @Test func malformedSuccessCannotReportAConfirmedDeleteOrSQLWrite() async {
+        let bridge = ManualBridge()
+        let session = await connectedSession(bridge)
+        let deletion = Task { await session.documentDelete(collection: "users", id: "42") }
+        await bridge.answer(1, BridgeResponse(ok: true))
+        guard case .indeterminate = await deletion.value else { Issue.record("Unexpected confirmed delete"); return }
+        let write = Task { await session.runSQL("DELETE FROM t", params: "", write: true) }
+        await bridge.answer(2, BridgeResponse(ok: true))
+        guard case .indeterminate = await write.value else { Issue.record("Unexpected confirmed write"); return }
+        #expect(await bridge.requests.count == 3)
+    }
+
+    @Test func documentWriteNeverRetriesAmbiguousReply() async {
+        let bridge = ManualBridge()
+        let session = await connectedSession(bridge)
+        let write = Task { await session.documentWrite(insert: false, collection: "users", id: "42", document: "{}") }
+        await bridge.answer(1, BridgeResponse(ok: false, error: token, indeterminate: true))
+        guard case .indeterminate(let note) = await write.value else { Issue.record("Expected uncertain outcome"); return }
+        #expect(!note.contains(token))
+        let requests = await bridge.requests
+        #expect(requests.count == 2)
+        #expect(requests[1].op == .documentReplace)
+        #expect(requests[1].id == "42")
+    }
+}

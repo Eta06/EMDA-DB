@@ -262,3 +262,159 @@ public final class SessionModel: ObservableObject {
         return String(message.prefix(400))
     }
 }
+
+// MARK: - Documents
+
+extension SessionModel {
+    public enum DocumentReadOutcome: Equatable, Sendable {
+        case found(String)
+        case missing
+        case failed(String)
+    }
+
+    public enum DeleteOutcome: Equatable, Sendable {
+        case deleted
+        /// The ID was not present, so nothing changed. Definite, not a failure.
+        case absent
+        case refused(String)
+        case indeterminate(String)
+    }
+
+    /// Reads one document by exact collection and ID. A read never changes anything.
+    public func documentRead(collection: String, id: String) async -> DocumentReadOutcome {
+        guard case .connected(let connection) = phase else {
+            return .failed("The connection is no longer active.")
+        }
+        var request = connection.request
+        request.prefix = nil
+        request.after = nil
+        request.op = .documentGet
+        request.collection = collection
+        request.id = id
+        do {
+            let response = try await bridge.send(request)
+            if response.ok {
+                if response.found == true, let document = response.document { return .found(document) }
+                return response.found == false ? .missing : .failed("Incomplete document response.")
+            }
+            return .failed(Self.clean(response.error, hiding: request.apiKey))
+        } catch {
+            return .failed("The request did not complete.")
+        }
+    }
+
+    /// Creates a collection. Attempted once; an unconfirmed outcome is reported, never retried.
+    public func createCollection(_ name: String) async -> WriteOutcome {
+        await documentWriteRequest { request in
+            request.op = .documentCreate
+            request.collection = name
+        }
+    }
+
+    /// Inserts a new document or replaces an existing one. The body is JSON text validated by
+    /// the bridge (no duplicate keys, no number rounding). Attempted at most once.
+    public func documentWrite(
+        insert: Bool, collection: String, id: String, document: String
+    ) async -> WriteOutcome {
+        await documentWriteRequest { request in
+            request.op = insert ? .documentInsert : .documentReplace
+            request.collection = collection
+            request.id = id
+            request.document = document
+        }
+    }
+
+    /// Deletes one document by exact ID. Reports whether anything was removed. Attempted once.
+    public func documentDelete(collection: String, id: String) async -> DeleteOutcome {
+        guard case .connected(let connection) = phase else {
+            return .indeterminate("The connection is no longer active. Re-read it before changing it again.")
+        }
+        var request = connection.request
+        request.prefix = nil
+        request.after = nil
+        request.op = .documentDelete
+        request.collection = collection
+        request.id = id
+        do {
+            let response = try await bridge.send(request)
+            if response.ok {
+                guard let deleted = response.deleted else { return .indeterminate(Self.uncertainMessage) }
+                return deleted ? .deleted : .absent
+            }
+            if response.indeterminate == true { return .indeterminate(Self.uncertainMessage) }
+            return .refused(Self.clean(response.error, hiding: request.apiKey))
+        } catch {
+            return .indeterminate(Self.uncertainMessage)
+        }
+    }
+
+    private func documentWriteRequest(
+        _ build: (inout BridgeRequest) -> Void
+    ) async -> WriteOutcome {
+        guard case .connected(let connection) = phase else {
+            return .indeterminate("The connection is no longer active. Re-read it before changing it again.")
+        }
+        var request = connection.request
+        request.prefix = nil
+        request.after = nil
+        build(&request)
+        do {
+            let response = try await bridge.send(request)
+            if response.ok { return .applied }
+            if response.indeterminate == true { return .indeterminate(Self.uncertainMessage) }
+            return .refused(Self.clean(response.error, hiding: request.apiKey))
+        } catch is CancellationError {
+            return .indeterminate(Self.uncertainMessage)
+        } catch {
+            return .indeterminate(Self.uncertainMessage)
+        }
+    }
+}
+
+// MARK: - SQL
+
+extension SessionModel {
+    public enum SQLOutcome: Equatable, Sendable {
+        /// A read result: column names and rows of exact cells.
+        case rows(columns: [String], rows: [[SqlCell]])
+        /// A write result: rows changed, and the server's one-word status when it gave one.
+        case changed(Int, status: String?)
+        /// A definite rejection, with a safe message.
+        case refused(String)
+        /// Only from the write path: the change may or may not have applied.
+        case indeterminate(String)
+    }
+
+    /// Runs one SQL statement. `write: false` uses the server-enforced read-only path, which
+    /// cannot change data; `write: true` uses the explicit, confirmed write path. A write is
+    /// attempted at most once and an unconfirmed outcome is reported, never retried.
+    public func runSQL(_ statement: String, params: String, write: Bool) async -> SQLOutcome {
+        guard case .connected(let connection) = phase else {
+            return write
+                ? .indeterminate("The connection is no longer active. Re-run and re-check before changing data again.")
+                : .refused("The connection is no longer active.")
+        }
+        var request = connection.request
+        request.prefix = nil
+        request.after = nil
+        request.op = write ? .sql : .sqlRead
+        request.statement = statement
+        request.params = params.trimmed.isEmpty ? nil : params
+        do {
+            let response = try await bridge.send(request)
+            if response.ok {
+                if let columns = response.columns, let table = response.table {
+                    return .rows(columns: columns, rows: table)
+                }
+                if write, let changed = response.changed { return .changed(changed, status: response.status) }
+                return write ? .indeterminate(Self.uncertainMessage) : .refused("Incomplete query response.")
+            }
+            if response.indeterminate == true { return .indeterminate(Self.uncertainMessage) }
+            return .refused(Self.clean(response.error, hiding: request.apiKey))
+        } catch is CancellationError {
+            return write ? .indeterminate(Self.uncertainMessage) : .refused("The request was cancelled.")
+        } catch {
+            return write ? .indeterminate(Self.uncertainMessage) : .refused("The request did not complete.")
+        }
+    }
+}

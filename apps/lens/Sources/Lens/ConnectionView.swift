@@ -121,7 +121,7 @@ struct ConnectionView: View {
             .motion(Motion.quick, value: focus == .name)
             .motion(Motion.quick, value: nameHovered.value)
 
-            Text("Fill in both steps to open this project. Lens reads values; it changes a key only when you edit or delete it and confirm.")
+            Text("Enter your server and credentials. You’ll confirm changes to keys, documents and SQL data before sending them.")
                 .font(.system(size: 13))
                 .foregroundStyle(Theme.secondary)
         }

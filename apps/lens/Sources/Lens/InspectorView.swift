@@ -2,7 +2,9 @@ import AppKit
 import LensCore
 import SwiftUI
 
-struct InspectorView: View {
+/// The Keys workspace: look up an exact key, then read, create, edit or delete its value.
+/// Every change is an explicit, confirmed step; browsing and reading never change anything.
+struct KeyValuePane: View {
     @ObservedObject var session: SessionModel
     let profile: ConnectionProfile
     @StateObject private var draft = Local("")
@@ -19,16 +21,12 @@ struct InspectorView: View {
     @FocusState private var keyFocused: Bool
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
-            header
+        VStack(alignment: .leading, spacing: 14) {
             search
             result
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .card()
         }
-        .padding(.horizontal, 32)
-        .padding(.top, 8)
-        .padding(.bottom, 28)
         .background(
             Button("Focus Key") { keyFocused = true }
                 .keyboardShortcut("k")
@@ -112,76 +110,44 @@ struct InspectorView: View {
         }
     }
 
-    // MARK: Header
-
-    private var header: some View {
-        HStack(alignment: .top, spacing: 16) {
-            VStack(alignment: .leading, spacing: 7) {
-                Text(profile.displayName).font(.system(size: 24, weight: .semibold)).lineLimit(1)
-                HStack(spacing: 14) {
-                    fact("lock.fill", profile.endpoint ?? "", "Endpoint", help: "TLS name: \(profile.serverName)")
-                    fact("cylinder.split.1x2", profile.project, "Project")
-                    fact("person.fill", profile.credential, "Credential")
-                }
-            }
-            Spacer(minLength: 0)
-            Button { browsing.value = true } label: {
-                Label("Browse", systemImage: "list.bullet")
-            }
-            .buttonStyle(SecondaryButtonStyle())
-            .keyboardShortcut("b")
-            Button("Disconnect") { session.disconnect() }
-                .buttonStyle(SecondaryButtonStyle())
-                .help("Disconnect and forget the token (⇧⌘D)")
-        }
-    }
-
-    private func fact(_ symbol: String, _ value: String, _ title: String, help: String? = nil) -> some View {
-        HStack(spacing: 5) {
-            Image(systemName: symbol).font(.system(size: 10)).foregroundStyle(Theme.accent)
-            Text(value)
-                .font(.system(size: 12))
-                .monospacedDigit()
-                .foregroundStyle(Theme.secondary)
-                .lineLimit(1)
-                .truncationMode(.middle)
-        }
-        .help(["\(title): \(value)", help].compactMap { $0 }.joined(separator: "\n"))
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(title)
-        .accessibilityValue(value)
-    }
-
     // MARK: Search
 
     private var search: some View {
         HStack(spacing: 10) {
-            Image(systemName: "magnifyingglass")
-                .font(.system(size: 14, weight: .medium))
-                .foregroundStyle(keyFocused ? Theme.accent : Theme.tertiary)
-            TextField("", text: $draft.value, prompt: Theme.prompt("Exact key, for example users/42"))
-                .textFieldStyle(.plain)
-                .font(.system(size: 14, design: .monospaced))
-                .autocorrectionDisabled()
-                .focused($keyFocused)
-                .onSubmit { session.inspect(draft.value) }
-                .accessibilityLabel("Key")
-            if !keyFocused {
-                Text("⌘K")
-                    .font(.system(size: 11, weight: .medium))
-                    .foregroundStyle(Theme.tertiary)
-                    .padding(.horizontal, 6)
-                    .frame(height: 20)
-                    .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Theme.line))
-                    .transition(.opacity)
-                    .accessibilityHidden(true)
+            HStack(spacing: 10) {
+                Image(systemName: "magnifyingglass")
+                    .font(.system(size: 14, weight: .medium))
+                    .foregroundStyle(keyFocused ? Theme.accent : Theme.tertiary)
+                TextField("", text: $draft.value, prompt: Theme.prompt("Exact key, for example users/42"))
+                    .textFieldStyle(.plain)
+                    .font(.system(size: 14, design: .monospaced))
+                    .autocorrectionDisabled()
+                    .focused($keyFocused)
+                    .onSubmit { session.inspect(draft.value) }
+                    .accessibilityLabel("Key")
+                if !keyFocused {
+                    Text("⌘K")
+                        .font(.system(size: 11, weight: .medium))
+                        .foregroundStyle(Theme.tertiary)
+                        .padding(.horizontal, 6)
+                        .frame(height: 20)
+                        .overlay(RoundedRectangle(cornerRadius: 5, style: .continuous).strokeBorder(Theme.line))
+                        .transition(.opacity)
+                        .accessibilityHidden(true)
+                }
+                Button("Inspect") { session.inspect(draft.value) }
+                    .buttonStyle(PrimaryButtonStyle(height: 32))
+                    .disabled(draft.value.isEmpty)
+                    .padding(.trailing, -3)
             }
-            Button("Inspect") { session.inspect(draft.value) }
-                .buttonStyle(PrimaryButtonStyle(height: 32))
-                .disabled(draft.value.isEmpty)
-                .padding(.trailing, -3)
+            .inputChrome(focused: keyFocused, height: 46, radius: 12, fill: Theme.surface)
+            Button { browsing.value = true } label: {
+                Label("Browse", systemImage: "list.bullet")
+            }
+            .buttonStyle(SecondaryButtonStyle(height: 46))
+            .keyboardShortcut("b")
+            .help("Browse keys by prefix (⌘B)")
         }
-        .inputChrome(focused: keyFocused, height: 46, radius: 12, fill: Theme.surface)
     }
 
     // MARK: Result
@@ -364,7 +330,7 @@ private struct ValueView: View {
                     .foregroundStyle(Theme.secondary)
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                ValueTextView(text: reading.value).padding(6)
+                CodeTextView(text: reading.value).padding(6)
             }
         }
     }
@@ -477,7 +443,7 @@ private struct ValueEditor: View {
             }
 
             VStack(alignment: .leading, spacing: 0) {
-                EditableValueTextView(text: $text.value, focused: $editorFocused)
+                EditableCodeTextView(text: $text.value, focused: $editorFocused)
                     .padding(6)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -561,80 +527,5 @@ private struct ValueEditor: View {
                 error.value = message
             }
         }
-    }
-}
-
-/// An editable AppKit text view that keeps a SwiftUI string binding in step.
-private struct EditableValueTextView: NSViewRepresentable {
-    @Binding var text: String
-    var focused: FocusState<Bool>.Binding
-
-    func makeCoordinator() -> Coordinator { Coordinator(text: $text) }
-
-    func makeNSView(context: Context) -> NSScrollView {
-        let scroll = NSTextView.scrollableTextView()
-        scroll.drawsBackground = false
-        scroll.autohidesScrollers = true
-        scroll.scrollerStyle = .overlay
-        if let view = scroll.documentView as? NSTextView {
-            view.delegate = context.coordinator
-            view.isEditable = true
-            view.isRichText = false
-            view.isAutomaticQuoteSubstitutionEnabled = false
-            view.isAutomaticDashSubstitutionEnabled = false
-            view.isAutomaticTextReplacementEnabled = false
-            view.allowsUndo = true
-            view.drawsBackground = false
-            view.font = .monospacedSystemFont(ofSize: 12.5, weight: .regular)
-            view.textColor = Theme.nsText
-            view.insertionPointColor = NSColor(Theme.accent)
-            view.textContainerInset = NSSize(width: 8, height: 10)
-            view.string = text
-            view.setAccessibilityLabel("Value")
-        }
-        return scroll
-    }
-
-    func updateNSView(_ scroll: NSScrollView, context: Context) {
-        guard let view = scroll.documentView as? NSTextView else { return }
-        if !view.string.utf8.elementsEqual(text.utf8) { view.string = text }
-    }
-
-    final class Coordinator: NSObject, NSTextViewDelegate {
-        private let text: Binding<String>
-        init(text: Binding<String>) { self.text = text }
-
-        func textDidChange(_ notification: Notification) {
-            guard let view = notification.object as? NSTextView else { return }
-            text.wrappedValue = view.string
-        }
-    }
-}
-
-/// An AppKit text view, so large values stay responsive and selectable.
-private struct ValueTextView: NSViewRepresentable {
-    let text: String
-
-    func makeNSView(context: Context) -> NSScrollView {
-        let scroll = NSTextView.scrollableTextView()
-        scroll.drawsBackground = false
-        scroll.autohidesScrollers = true
-        scroll.scrollerStyle = .overlay
-        if let view = scroll.documentView as? NSTextView {
-            view.isEditable = false
-            view.isRichText = false
-            view.drawsBackground = false
-            view.font = .monospacedSystemFont(ofSize: 12.5, weight: .regular)
-            view.textColor = Theme.nsText
-            view.textContainerInset = NSSize(width: 8, height: 10)
-            view.setAccessibilityLabel("Value")
-        }
-        return scroll
-    }
-
-    func updateNSView(_ scroll: NSScrollView, context: Context) {
-        guard let view = scroll.documentView as? NSTextView, !view.string.utf8.elementsEqual(text.utf8) else { return }
-        view.string = text
-        view.scrollToBeginningOfDocument(nil)
     }
 }

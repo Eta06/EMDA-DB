@@ -1,7 +1,16 @@
 import Foundation
 
 public struct BridgeRequest: Encodable, Equatable, Sendable {
-    public enum Operation: String, Encodable, Sendable { case check, connect, get, keys, put, delete }
+    public enum Operation: String, Encodable, Sendable {
+        case check, connect, get, keys, put, delete
+        case documentCreate = "document_create"
+        case documentGet = "document_get"
+        case documentInsert = "document_insert"
+        case documentReplace = "document_replace"
+        case documentDelete = "document_delete"
+        case sqlRead = "sql_read"
+        case sql
+    }
 
     public var op: Operation
     public var host: String
@@ -16,6 +25,13 @@ public struct BridgeRequest: Encodable, Equatable, Sendable {
     public var after: String?
     /// The UTF-8 text to store for a `put`. Never set for a read.
     public var value: String?
+    public var collection: String?
+    public var id: String?
+    /// A document body as JSON text, for an insert or replace. Never set for a read.
+    public var document: String?
+    public var statement: String?
+    /// SQL parameters as a JSON array in text, bound positionally by the server.
+    public var params: String?
 
     public init(
         op: Operation, host: String, port: Int, serverName: String, caFile: String,
@@ -34,9 +50,36 @@ public struct BridgeRequest: Encodable, Equatable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case op, host, port, project, credential, key, prefix, after, value
+        case collection, id, document, statement, params
         case serverName = "server_name"
         case caFile = "ca_file"
         case apiKey = "api_key"
+    }
+}
+
+/// One SQL result cell. An integer keeps its exact decimal text so a 64-bit value is never
+/// rounded by a Double parse; a real stays a Double, which already holds an f64 exactly.
+public enum SqlCell: Decodable, Equatable, Sendable {
+    case null
+    case int(String)
+    case real(Double)
+    case bool(Bool)
+    case text(String)
+
+    enum CodingKeys: String, CodingKey { case k, v, r, b }
+
+    public init(from decoder: Decoder) throws {
+        let container = try decoder.container(keyedBy: CodingKeys.self)
+        switch try container.decode(String.self, forKey: .k) {
+        case "null": self = .null
+        case "int": self = .int(try container.decode(String.self, forKey: .v))
+        case "real": self = .real(try container.decode(Double.self, forKey: .r))
+        case "bool": self = .bool(try container.decode(Bool.self, forKey: .b))
+        case "text": self = .text(try container.decode(String.self, forKey: .v))
+        default:
+            throw DecodingError.dataCorruptedError(
+                forKey: .k, in: container, debugDescription: "Unknown SQL cell kind")
+        }
     }
 }
 
@@ -48,10 +91,23 @@ public struct BridgeResponse: Decodable, Equatable, Sendable {
     public var next: String?
     /// Set by the bridge when a write's outcome could not be determined.
     public var indeterminate: Bool?
+    /// Whether a `document_get` found a document, and its pretty-printed JSON body when it did.
+    public var found: Bool?
+    public var document: String?
+    /// Whether a `document_delete` removed anything.
+    public var deleted: Bool?
+    /// A SQL read result: column names and rows of exact cells.
+    public var columns: [String]?
+    public var table: [[SqlCell]]?
+    /// A SQL write result: the number of rows changed, and the server's one-word status.
+    public var changed: Int?
+    public var status: String?
 
     public init(
         ok: Bool, error: String? = nil, value: String? = nil, keys: [String]? = nil,
-        next: String? = nil, indeterminate: Bool? = nil
+        next: String? = nil, indeterminate: Bool? = nil, found: Bool? = nil, document: String? = nil,
+        deleted: Bool? = nil, columns: [String]? = nil, table: [[SqlCell]]? = nil,
+        changed: Int? = nil, status: String? = nil
     ) {
         self.ok = ok
         self.error = error
@@ -59,6 +115,13 @@ public struct BridgeResponse: Decodable, Equatable, Sendable {
         self.keys = keys
         self.next = next
         self.indeterminate = indeterminate
+        self.found = found
+        self.document = document
+        self.deleted = deleted
+        self.columns = columns
+        self.table = table
+        self.changed = changed
+        self.status = status
     }
 }
 

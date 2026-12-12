@@ -39,7 +39,7 @@ struct RootView: View {
     private var content: some View {
         ZStack {
             if case .connected(let connection) = session.phase {
-                InspectorView(session: session, profile: connection.profile)
+                WorkspaceView(session: session, profile: connection.profile)
                     .transition(.rise)
             } else {
                 ConnectionView(

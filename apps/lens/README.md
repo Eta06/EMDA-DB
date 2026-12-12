@@ -1,8 +1,8 @@
 # Lens
 
-A native macOS client for EMDA-DB. It saves named connection profiles, inspects
-UTF-8 key/value entries, and — only when you ask and confirm — creates, updates
-or deletes a text KV value. Everything is read-only until you explicitly edit.
+A native macOS client for EMDA-DB. Save connection profiles, browse text
+keys, edit JSON documents and run parameterized SQL. Writes require
+explicit confirmation.
 
 ## Requirements
 
@@ -81,11 +81,10 @@ Pick System, Light or Dark in the appearance control. Lens remembers your
 choice and respects the macOS Reduce Motion setting.
 
 Fill in the profile, choose the CA certificate, paste the token and press Return.
-For scoped access, enter a readable key prefix. It stays in memory until
-disconnect. Lens checks KV access with one read of the prefix itself or a
-random key when the field is blank. This can wake
-a sleeping project. It works with a read credential and does not need admin
-status access. Enter an exact key to inspect a value.
+Lens authenticates with `project_ping` on 0.7 servers. Older servers use a
+KV probe, which may wake storage. For a scoped credential on those servers,
+enter a readable key prefix. The prefix stays in memory until disconnect.
+A successful check does not imply access to all workspaces.
 
 Choose **Browse** on an unsharded server running 0.7 or later. Search by
 prefix, then use Next and Previous to page through up to 40 key names at a
@@ -113,8 +112,30 @@ you to re-read the key before editing it again. Re-reading shows the stored valu
 so you can decide what to do; neither the token nor the value appears in these
 messages.
 
+### Documents and SQL (0.7)
+
+Use **Documents** to look up a JSON object by collection name and exact ID.
+Create an empty collection or enter a document to insert, replace or delete.
+A replacement sends the whole object. JSON keys must be unique. Lens rejects
+non-finite numbers and limits the body to 256 KiB. The encoded request must
+also fit the server frame. Configure typed schemas through the SDK.
+
+In **SQL**, enter one statement and optionally a JSON array of positional
+parameters. For example, use `SELECT id FROM items WHERE id = ?` with
+`[42]`. **Run** uses the server-enforced read-only operation. **Run as write**
+shows the full statement, parameters and destination before sending.
+Read the current state after an interrupted operation. Do not repeat an
+uncertain write blindly. Changing workspace discards its unsaved editor.
+
+Economy workers require `economy_documents` and `economy_sql` respectively.
+Roles, table and collection scopes, row filters, quotas and SQL limits are
+enforced on the server.
+
 | Shortcut | Action |
 | --- | --- |
+| ⌘1 / ⌘2 / ⌘3 | Keys / Documents / SQL |
+| ⌘Return in SQL | Run read-only |
+| ⇧⌘N in Documents | Create a collection |
 | Tab / Shift-Tab | Move between fields |
 | Return | Connect, or inspect the key |
 | Esc | Cancel a connection attempt |
@@ -159,8 +180,8 @@ existing folder to keep the snapshots.
 
 ## Limitations
 
-- KV only: browse, read, and create/update/delete a single key. SQL, documents
-  and batch or multi-key writes are unavailable.
+- KV edits operate on one key at a time. Documents require an exact ID.
+  SQL follows the server subset. No multi-statement editor transactions.
 - Values must be UTF-8 text, at most 128 KiB. Binary values are reported, not
   shown, and cannot be edited through this text UI.
 - There is no compare-and-set. A write overwrites the current value with no

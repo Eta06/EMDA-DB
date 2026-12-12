@@ -1,0 +1,72 @@
+name: Desktop and web
+
+"on":
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/apps.yml"
+      - "apps/**"
+      - "scripts/harbor_live.py"
+      - "scripts/tests/test_harbor_live.py"
+      - "sdk/python/**"
+      - "src/bin/emda_server/**"
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: apps-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  validate:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    env:
+      CARGO_INCREMENTAL: 0
+      CARGO_PROFILE_DEV_DEBUG: 0
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9 # v7
+        with:
+          version: '0.13.9'
+          enable-cache: false
+      - name: Build the TLS server and prepare Python
+        shell: bash
+        run: |
+          cargo +stable build --locked --features server,packed-sql --bin emda-server
+          echo "EMDA_SERVER=$PWD/target/debug/emda-server" >> "$GITHUB_ENV"
+          uv python install 3.15
+          echo "EMDA_LENS_PYTHON=$(uv python find --managed-python 3.15)" >> "$GITHUB_ENV"
+      - name: Verify Lens and the relocated macOS application
+        if: runner.os == 'macOS'
+        run: |
+          apps/lens/test.sh
+          apps/lens/test_app.sh
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        if: runner.os == 'Linux'
+        with:
+          node-version: '24'
+      - name: Rebuild Harbor and verify shipped files
+        if: runner.os == 'Linux'
+        working-directory: apps/harbor
+        run: |
+          npm ci --no-audit --no-fund
+          npm run build
+          git diff --exit-code -- assets
+          node tests/schema.test.mjs
+      - name: Exercise Harbor offline and against real project storage
+        if: runner.os == 'Linux'
+        run: |
+          export CHROME_BIN="$(command -v google-chrome)"
+          test -x "$CHROME_BIN"
+          uv run --managed-python --no-project --python 3.15 --with playwright==1.66.0 python apps/harbor/tests/browser.py
+          HARBOR_BROWSER=1 uv run --managed-python --no-project --python 3.15 --with playwright==1.66.0 python -m unittest -v scripts.tests.test_harbor_live
