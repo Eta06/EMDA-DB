@@ -1,0 +1,240 @@
+{
+  "release": "v0.7.0",
+  "commit": "aad4bbdd7c3c544437975aa98c326b8f0464f9bc",
+  "exchanges": [
+    {
+      "request": {
+        "version": 1,
+        "project": "app",
+        "credential": "operator",
+        "token": "abababababababababababababababababababababababababababababababab",
+        "operation": {
+          "op": "kv_put",
+          "key": "old/🐈",
+          "value_hex": "00ff"
+        }
+      },
+      "reply": {
+        "ok": true,
+        "result": null
+      }
+    },
+    {
+      "request": {
+        "version": 1,
+        "project": "app",
+        "credential": "operator",
+        "token": "abababababababababababababababababababababababababababababababab",
+        "operation": {
+          "op": "kv_get",
+          "key": "old/🐈"
+        }
+      },
+      "reply": {
+        "ok": true,
+        "result": "00ff"
+      }
+    },
+    {
+      "request": {
+        "version": 1,
+        "project": "app",
+        "credential": "operator",
+        "token": "abababababababababababababababababababababababababababababababab",
+        "operation": {
+          "op": "kv_keys",
+          "prefix": "old/",
+          "after": null,
+          "limit": 64
+        }
+      },
+      "reply": {
+        "ok": true,
+        "result": {
+          "keys": [
+            "old/🐈"
+          ],
+          "next_after": null
+        }
+      }
+    },
+    {
+      "request": {
+        "version": 1,
+        "project": "app",
+        "credential": "operator",
+        "token": "abababababababababababababababababababababababababababababababab",
+        "operation": {
+          "op": "kv_delete",
+          "key": "old/🐈"
+        }
+      },
+      "reply": {
+        "ok": true,
+        "result": null
+      }
+    },
+    {
+      "request": {
+        "version": 1,
+        "project": "app",
+        "credential": "operator",
+        "token": "abababababababababababababababababababababababababababababababab",
+        "operation": {
+          "op": "kv_put",
+          "key": "old/🐈",
+          "value_hex": "00ff"
+        },
+        "kv_layout": "layout-1"
+      },
+      "reply": {
+        "ok": true,
+        "result": null
+      }
+    },
+    {
+      "request": {
+        "version": 1,
+        "project": "app",
+        "credential": "operator",
+        "token": "abababababababababababababababababababababababababababababababab",
+        "operation": {
+          "op": "document_create",
+          "collection": "items",
+          "schema": {
+            "fields": []
+          }
+        }
+      },
+      "reply": {
+        "ok": true,
+        "result": null
+      }
+    },
+    {
+      "request": {
+        "version": 1,
+        "project": "app",
+        "credential": "operator",
+        "token": "abababababababababababababababababababababababababababababababab",
+        "operation": {
+          "op": "document_insert",
+          "collection": "items",
+          "id": "1",
+          "document": {
+            "label": "before"
+          }
+        }
+      },
+      "reply": {
+        "ok": true,
+        "result": null
+      }
+    },
+    {
+      "request": {
+        "version": 1,
+        "project": "app",
+        "credential": "operator",
+        "token": "abababababababababababababababababababababababababababababababab",
+        "operation": {
+          "op": "document_replace",
+          "collection": "items",
+          "id": "1",
+          "document": {
+            "label": "after"
+          }
+        }
+      },
+      "reply": {
+        "ok": true,
+        "result": null
+      }
+    },
+    {
+      "request": {
+        "version": 1,
+        "project": "app",
+        "credential": "operator",
+        "token": "abababababababababababababababababababababababababababababababab",
+        "operation": {
+          "op": "document_get",
+          "collection": "items",
+          "id": "1"
+        }
+      },
+      "reply": {
+        "ok": true,
+        "result": {
+          "label": "after"
+        }
+      }
+    },
+    {
+      "request": {
+        "version": 1,
+        "project": "app",
+        "credential": "operator",
+        "token": "abababababababababababababababababababababababababababababababab",
+        "operation": {
+          "op": "document_delete",
+          "collection": "items",
+          "id": "1"
+        }
+      },
+      "reply": {
+        "ok": true,
+        "result": true
+      }
+    },
+    {
+      "request": {
+        "version": 1,
+        "project": "app",
+        "credential": "operator",
+        "token": "abababababababababababababababababababababababababababababababab",
+        "operation": {
+          "op": "sql_read",
+          "statement": "SELECT label FROM items WHERE id = ?",
+          "params": [
+            1
+          ]
+        }
+      },
+      "reply": {
+        "ok": true,
+        "result": {
+          "columns": [
+            "label"
+          ],
+          "rows": [
+            [
+              "after"
+            ]
+          ]
+        }
+      }
+    },
+    {
+      "request": {
+        "version": 1,
+        "project": "app",
+        "credential": "operator",
+        "token": "abababababababababababababababababababababababababababababababab",
+        "operation": {
+          "op": "project_wake"
+        }
+      },
+      "reply": {
+        "ok": true,
+        "result": {
+          "storage": "open"
+        }
+      }
+    }
+  ],
+  "rejection": {
+    "error": "invalid_request",
+    "ok": false
+  }
+}
