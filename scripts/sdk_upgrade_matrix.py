@@ -52,7 +52,8 @@ await c.kvPut(key, Buffer.from('node'));
 """
 
 
-def start_ingress(stack, binary, root, worker_port, ca, projects):
+def start_ingress(stack, binary, root, worker_port, ca, projects, *,
+                  worker_name="localhost", ingress_identity=None, on_connect=None):
     # Use the Harbor relay against a fixed worker. No control plane or systemd.
     sys.path.insert(0, str(ROOT / "deploy/harbor"))
     try:
@@ -63,6 +64,8 @@ def start_ingress(stack, binary, root, worker_port, ca, projects):
     class Tunnel(socketserver.BaseRequestHandler):
         def handle(self):
             with socket.create_connection(("127.0.0.1", worker_port), timeout=5) as upstream:
+                if on_connect is not None:
+                    on_connect()
                 relay(self.request, upstream, 10)
 
     routes = []
@@ -73,18 +76,19 @@ def start_ingress(stack, binary, root, worker_port, ca, projects):
         thread.start()
         stack.callback(thread.join)
         stack.callback(proxy.shutdown)
-        routes.append(dict(id=project["id"], socket=str(path), server_name="localhost", ca_file=str(ca)))
-    return launch_ingress(stack, binary, root, ca, projects, routes)
+        routes.append(dict(id=project["id"], socket=str(path), server_name=worker_name, ca_file=str(ca)))
+    cert, key = ingress_identity or (ca, root / "tls/key.pem")
+    return launch_ingress(stack, binary, root, cert, projects, routes, tls_key=key)
 
 
-def launch_ingress(stack, binary, root, ca, projects, routes):
+def launch_ingress(stack, binary, root, ca, projects, routes, *, tls_key=None):
     credentials = root / "credentials"
     credentials.write_text(json.dumps(dict(projects=[
         dict(id=p["id"], credentials=p["credentials"]) for p in projects])))
     credentials.chmod(0o600)
     config = root / "ingress.json"
     config.write_text(json.dumps(dict(bind="127.0.0.1:0", tls_cert=str(ca),
-        tls_key=str(root / "tls/key.pem"), max_connections=16, timeout_ms=5000,
+        tls_key=str(tls_key or root / "tls/key.pem"), max_connections=16, timeout_ms=5000,
         credentials_file=str(credentials), credentials_poll_ms=1000, projects=routes)))
     proc = subprocess.Popen([binary, "harbor-ingress", config], stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE, text=True, umask=0o077)

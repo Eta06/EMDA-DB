@@ -1,5 +1,5 @@
 #!/usr/bin/env python3.15
-"""Probe ECDSA P-256 and ML-DSA-65 server identities with local TLS only.
+"""Probe local ECDSA P-256 and ML-DSA-65 identities directly and optionally via Harbor.
 
 Run with Homebrew Python 3.15 and EMDA_SERVER set to an existing build.
 The probe exits 0 when controls pass and the ML-DSA outcome is accounted for,
@@ -20,12 +20,15 @@ import ssl
 import subprocess
 import sys
 import tempfile
+import threading
 
 sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT))
 
-from scripts import upgrade_drill as drill  # noqa: E402
+sys.path.insert(0, str(ROOT / "scripts"))
+import upgrade_drill as drill  # noqa: E402
+from sdk_upgrade_matrix import start_ingress  # noqa: E402
 
 
 CERT_CONFIG = """\
@@ -72,7 +75,7 @@ def issue_root(openssl, config, path, key_args):
 
 
 def issue_identity(openssl, config, directory, key_args):
-    ca, ca_key = issue_root(openssl, config, directory / "root", key_args)
+    ca, ca_key = issue_root(openssl, config, directory / f"{directory.name}-root", key_args)
     csr, cert, key = (directory / name for name in ("leaf.csr", "leaf.pem", "leaf.key"))
     run(openssl, "genpkey", *key_args, "-out", key)
     run(
@@ -222,22 +225,7 @@ def probe_server(binary, sdk, label, directory, identity, wrong_ca, sigalg, expe
                     raise RuntimeError(f"{label} SDK project_status did not report open storage")
             print(f"PASSED {label} Python SDK handshake: {details}, authenticated project_status=open")
 
-            def connect(trust, name):
-                peer = sdk.Client(
-                    host="127.0.0.1", port=port, server_name=name, project=project,
-                    credential="operator", token=token, ca_file=str(trust), timeout=5,
-                )
-                try:
-                    with peer.open_session():
-                        pass
-                except sdk.ConnectError as error:
-                    if isinstance(error.__cause__, ssl.SSLCertVerificationError):
-                        raise error.__cause__
-                    raise
-
-            check_refusals(f"{label} Python SDK", ca, wrong_ca, connect)
-            for name, command in clients:
-                check_client(name, command, port, project, token, ca, label, wrong_ca)
+            check_peers(sdk, port, project, token, ca, wrong_ca, label, clients)
             return True
     except RuntimeError as error:
         # The drill's cleanup reports a nonzero exit over the readiness error.
@@ -263,17 +251,40 @@ def check_expiry(binary, sdk, label, directory, identity, clients):
     )
     with ExitStack() as stack:
         _, port = drill.start_server(stack, binary, config, label, [])
-        client = drill.make_client(sdk, port=port, project=project, token=token, ca_file=ca)
+        check_expired_peers(sdk, port, project, token, ca, label, clients)
+
+
+def check_peers(sdk, port, project, token, ca, wrong_ca, label, clients):
+    def connect(trust, name):
+        peer = sdk.Client(
+            host="127.0.0.1", port=port, server_name=name, project=project,
+            credential="operator", token=token, ca_file=str(trust), timeout=5,
+        )
         try:
-            with client.open_session():
-                raise RuntimeError(f"{label} SDK accepted expired leaf")
+            with peer.open_session():
+                pass
         except sdk.ConnectError as error:
-            cause = error.__cause__
-            if not isinstance(cause, ssl.SSLCertVerificationError) or cause.verify_code != 10:
-                raise
-            print(f"REJECTED {label} Python SDK expired leaf (expected): 10")
-        for name, command in clients:
-            check_client(name, command, port, project, token, ca, label, expired=True)
+            if isinstance(error.__cause__, ssl.SSLCertVerificationError):
+                raise error.__cause__
+            raise
+
+    check_refusals(f"{label} Python SDK", ca, wrong_ca, connect)
+    for name, command in clients:
+        check_client(name, command, port, project, token, ca, label, wrong_ca)
+
+
+def check_expired_peers(sdk, port, project, token, ca, label, clients):
+    client = drill.make_client(sdk, port=port, project=project, token=token, ca_file=ca)
+    try:
+        with client.open_session():
+            raise RuntimeError(f"{label} SDK accepted expired leaf")
+    except sdk.ConnectError as error:
+        cause = error.__cause__
+        if not isinstance(cause, ssl.SSLCertVerificationError) or cause.verify_code != 10:
+            raise
+        print(f"REJECTED {label} Python SDK expired leaf (expected): 10")
+    for name, command in clients:
+        check_client(name, command, port, project, token, ca, label, expired=True)
 
 
 def check_client(name, command, port, project, token, ca, label, wrong_ca=None, expired=False):
@@ -288,6 +299,83 @@ def check_client(name, command, port, project, token, ca, label, wrong_ca=None, 
         raise RuntimeError(f"{label} {name} probe failed")
 
 
+def probe_harbor(binary, sdk, label, directory, identity, frontend, sigalg, clients):
+    """Keep the two issuers distinct and change one worker trust input per trial."""
+    ca, cert, key = identity
+    front_ca, front_cert, front_key = frontend
+    token = os.urandom(32).hex()
+    project = "pilot"
+    spec = drill.build_project_spec(project, token, economy_bytes=32 << 20)
+    marker = os.urandom(16)
+    data = drill.make_private_dir(directory / "harbor-data")
+
+    def worker(stack, leaf):
+        config = drill.write_server_config(
+            directory / "worker.json", data_root=data, tls_cert=leaf, tls_key=key,
+            projects=[spec],
+        )
+        return drill.start_server(stack, binary, config, label, [])[1]
+
+    def exercise(port, case, trust, hostname):
+        # A short private path keeps the socket within macOS sockaddr_un.
+        with ExitStack() as stack:
+            root = Path(stack.enter_context(tempfile.TemporaryDirectory(dir="/tmp"))).resolve()
+            connected = threading.Event()
+            expired_front = case == "expired ingress"
+            leaf = front_cert.with_name("expired.pem") if expired_front else front_cert
+            ingress = start_ingress(
+                stack, binary, root, port, trust, [spec], worker_name=hostname,
+                ingress_identity=(leaf, front_key), on_connect=connected.set,
+            )
+            if expired_front:
+                check_expired_peers(sdk, ingress, project, token, front_ca, f"{label} Harbor", clients)
+                if connected.is_set():
+                    raise RuntimeError("Expired ingress trial unexpectedly contacted worker")
+                return
+            client = drill.make_client(sdk, port=ingress, project=project, token=token, ca_file=front_ca)
+            with client.open_session() as session:
+                details = tls_details(session._stream, sigalg)
+                if case == "recovered":
+                    if session.kv_get("proof") != marker:
+                        raise RuntimeError("Harbor recovery readback mismatch")
+                    print(f"PASSED {label} Harbor restored route readback")
+                    return
+                if case != "valid":
+                    try:
+                        session.kv_put("proof", b"unexpected")
+                    except sdk.ServerError as error:
+                        if error.code != "unavailable":
+                            raise
+                        if not connected.is_set():
+                            raise RuntimeError("Route failed before worker connection") from error
+                        print(f"REJECTED {label} Harbor worker {case} (expected): unavailable")
+                        return
+                    raise RuntimeError(f"Harbor forwarded a write with {case}")
+                session.kv_put("proof", marker)
+                if session.kv_get("proof") != marker:
+                    raise RuntimeError("Harbor readback mismatch")
+            print(f"PASSED {label} Harbor Python SDK: {details}, authenticated KV round trip")
+            check_peers(sdk, ingress, project, token, front_ca, ca, f"{label} Harbor", clients)
+
+    with ExitStack() as stack:
+        port = worker(stack, cert)
+        exercise(port, "valid", ca, "localhost")
+        exercise(port, "expired ingress", ca, "localhost")
+        exercise(port, "wrong root", front_ca, "localhost")
+        exercise(port, "wrong name", ca, "wrong-name.invalid")
+    with ExitStack() as stack:
+        port = worker(stack, directory / "expired.pem")
+        check_expired_peers(sdk, port, project, token, ca, f"{label} worker control", [])
+        exercise(port, "expired leaf", ca, "localhost")
+    with ExitStack() as stack:
+        port = worker(stack, cert)
+        direct = drill.make_client(sdk, port=port, project=project, token=token, ca_file=ca)
+        if direct.kv_get("proof") != marker:
+            raise RuntimeError("Harbor worker marker changed across rejected writes or restart")
+        print(f"PASSED {label} Harbor worker original marker after restart")
+        exercise(port, "recovered", ca, "localhost")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -298,6 +386,7 @@ def main():
                         help="fail on unavailable or rejected ML-DSA-65")
     parser.add_argument("--node", help="also require this Node executable to pass SDK checks")
     parser.add_argument("--rust-client", type=Path, help="path to the tls_identity_client example")
+    parser.add_argument("--harbor", action="store_true", help="also test a real ingress and economy worker")
     args = parser.parse_args()
     clients = []
     if args.node:
@@ -341,6 +430,10 @@ def main():
             server_ok = probe_server(binary, sdk, label, case_dir, identity, wrong_ca, sigalg, experimental, clients)
             if server_ok:
                 check_expiry(binary, sdk, label, case_dir, identity, clients)
+                if args.harbor:
+                    front = drill.make_private_dir(case_dir / "ingress")
+                    frontend = issue_identity(openssl, config, front, key_args)
+                    probe_harbor(binary, sdk, label, case_dir, identity, frontend, sigalg, clients)
             if experimental:
                 ml_dsa_passed = memory_ok and server_ok
     if args.require_ml_dsa and not ml_dsa_passed:

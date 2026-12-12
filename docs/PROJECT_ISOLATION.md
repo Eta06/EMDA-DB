@@ -117,7 +117,9 @@ does not establish a break of full AES-256-GCM.
 The [direct TLS identity pilot](../benchmarks/results/2026-12-13-tls-identity/README.md)
 covers Python, Node and Rust sessions against a local development server with
 ML-DSA-65 and ECDSA identities. It includes rejection checks for expired
-leaves, incorrect names and unrelated roots. Repeat on the release build
+leaves, incorrect names and unrelated roots. The [Harbor follow-up](../benchmarks/results/2026-12-13-tls-identity/README.md#harbor-follow-up)
+exercises separate ingress and worker issuers and checks rejected writes
+against stored data after a restart. Repeat on the release build
 and qualify the remaining paths above.
 
 Scope any public claim to the tested component and version. Hybrid session

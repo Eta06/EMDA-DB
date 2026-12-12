@@ -1,0 +1,82 @@
+Python 3.15.2 / OpenSSL 4.1.0 23 Oct 2026
+/opt/homebrew/Cellar/openssl@4/4.1.0/bin/openssl: OpenSSL 4.1.0 23 Oct 2026 (Library: OpenSSL 4.1.0 23 Oct 2026)
+emda-server: emda-server 0.9.0-alpha.1
+server_sha256=8ac4d306a2dec11aa170be4461a02913e6f2d8d9c6ba3dd19f2d128d240f587b
+PASSED ECDSA P-256 certificate chain: OpenSSL strict server verification for localhost
+PASSED ECDSA P-256 memory BIO: TLSv1.3 X25519MLKEM768 TLS_AES_256_GCM_SHA384, server_sigalg=ecdsa_secp256r1_sha256, client_to_server=1513 B, server_to_client=1935 B
+REJECTED ECDSA P-256 memory BIO wrong root (expected): 20 unable to get local issuer certificate
+REJECTED ECDSA P-256 memory BIO wrong name (expected): 62 Hostname mismatch, certificate is not valid for 'wrong-name.invalid'.
+PASSED ECDSA P-256 emda-server startup: READY 127.0.0.1:<port>
+PASSED ECDSA P-256 Python SDK handshake: TLSv1.3 X25519MLKEM768 TLS_AES_256_GCM_SHA384, server_sigalg=ecdsa_secp256r1_sha256, authenticated project_status=open
+REJECTED ECDSA P-256 Python SDK wrong root (expected): 20 unable to get local issuer certificate
+REJECTED ECDSA P-256 Python SDK wrong name (expected): 62 Hostname mismatch, certificate is not valid for 'wrong-name.invalid'.
+Node v24.19.0 / OpenSSL 3.5.7
+PASSED ECDSA P-256 Node SDK authenticated project_status=open
+REJECTED ECDSA P-256 Node SDK wrong root (expected): UNABLE_TO_VERIFY_LEAF_SIGNATURE
+REJECTED ECDSA P-256 Node SDK wrong name (expected): ERR_TLS_CERT_ALTNAME_INVALID
+PASSED ECDSA P-256 Rust client authenticated project_status=open
+REJECTED ECDSA P-256 Rust client wrong root (expected)
+REJECTED ECDSA P-256 Rust client wrong name (expected)
+REJECTED ECDSA P-256 Python SDK expired leaf (expected): 10
+Node v24.19.0 / OpenSSL 3.5.7
+REJECTED ECDSA P-256 Node SDK expired leaf (expected): CERT_HAS_EXPIRED
+REJECTED ECDSA P-256 Rust client expired leaf (expected)
+PASSED ECDSA P-256 Harbor Python SDK: TLSv1.3 X25519MLKEM768 TLS_AES_256_GCM_SHA384, server_sigalg=ecdsa_secp256r1_sha256, authenticated KV round trip
+REJECTED ECDSA P-256 Harbor Python SDK wrong root (expected): 20 unable to get local issuer certificate
+REJECTED ECDSA P-256 Harbor Python SDK wrong name (expected): 62 Hostname mismatch, certificate is not valid for 'wrong-name.invalid'.
+Node v24.19.0 / OpenSSL 3.5.7
+PASSED ECDSA P-256 Harbor Node SDK authenticated project_status=open
+REJECTED ECDSA P-256 Harbor Node SDK wrong root (expected): UNABLE_TO_VERIFY_LEAF_SIGNATURE
+REJECTED ECDSA P-256 Harbor Node SDK wrong name (expected): ERR_TLS_CERT_ALTNAME_INVALID
+PASSED ECDSA P-256 Harbor Rust client authenticated project_status=open
+REJECTED ECDSA P-256 Harbor Rust client wrong root (expected)
+REJECTED ECDSA P-256 Harbor Rust client wrong name (expected)
+REJECTED ECDSA P-256 Harbor Python SDK expired leaf (expected): 10
+Node v24.19.0 / OpenSSL 3.5.7
+REJECTED ECDSA P-256 Harbor Node SDK expired leaf (expected): CERT_HAS_EXPIRED
+REJECTED ECDSA P-256 Harbor Rust client expired leaf (expected)
+REJECTED ECDSA P-256 Harbor worker wrong root (expected): unavailable
+REJECTED ECDSA P-256 Harbor worker wrong name (expected): unavailable
+REJECTED ECDSA P-256 worker control Python SDK expired leaf (expected): 10
+REJECTED ECDSA P-256 Harbor worker expired leaf (expected): unavailable
+PASSED ECDSA P-256 Harbor worker original marker after restart
+PASSED ECDSA P-256 Harbor restored route readback
+PASSED ML-DSA-65 certificate chain: OpenSSL strict server verification for localhost
+PASSED ML-DSA-65 memory BIO: TLSv1.3 X25519MLKEM768 TLS_AES_256_GCM_SHA384, server_sigalg=mldsa65, client_to_server=1513 B, server_to_client=10300 B
+REJECTED ML-DSA-65 memory BIO wrong root (expected): 20 unable to get local issuer certificate
+REJECTED ML-DSA-65 memory BIO wrong name (expected): 62 Hostname mismatch, certificate is not valid for 'wrong-name.invalid'.
+PASSED ML-DSA-65 emda-server startup: READY 127.0.0.1:<port>
+PASSED ML-DSA-65 Python SDK handshake: TLSv1.3 X25519MLKEM768 TLS_AES_256_GCM_SHA384, server_sigalg=mldsa65, authenticated project_status=open
+REJECTED ML-DSA-65 Python SDK wrong root (expected): 20 unable to get local issuer certificate
+REJECTED ML-DSA-65 Python SDK wrong name (expected): 62 Hostname mismatch, certificate is not valid for 'wrong-name.invalid'.
+Node v24.19.0 / OpenSSL 3.5.7
+PASSED ML-DSA-65 Node SDK authenticated project_status=open
+REJECTED ML-DSA-65 Node SDK wrong root (expected): UNABLE_TO_VERIFY_LEAF_SIGNATURE
+REJECTED ML-DSA-65 Node SDK wrong name (expected): ERR_TLS_CERT_ALTNAME_INVALID
+PASSED ML-DSA-65 Rust client authenticated project_status=open
+REJECTED ML-DSA-65 Rust client wrong root (expected)
+REJECTED ML-DSA-65 Rust client wrong name (expected)
+REJECTED ML-DSA-65 Python SDK expired leaf (expected): 10
+Node v24.19.0 / OpenSSL 3.5.7
+REJECTED ML-DSA-65 Node SDK expired leaf (expected): CERT_HAS_EXPIRED
+REJECTED ML-DSA-65 Rust client expired leaf (expected)
+PASSED ML-DSA-65 Harbor Python SDK: TLSv1.3 X25519MLKEM768 TLS_AES_256_GCM_SHA384, server_sigalg=mldsa65, authenticated KV round trip
+REJECTED ML-DSA-65 Harbor Python SDK wrong root (expected): 20 unable to get local issuer certificate
+REJECTED ML-DSA-65 Harbor Python SDK wrong name (expected): 62 Hostname mismatch, certificate is not valid for 'wrong-name.invalid'.
+Node v24.19.0 / OpenSSL 3.5.7
+PASSED ML-DSA-65 Harbor Node SDK authenticated project_status=open
+REJECTED ML-DSA-65 Harbor Node SDK wrong root (expected): UNABLE_TO_VERIFY_LEAF_SIGNATURE
+REJECTED ML-DSA-65 Harbor Node SDK wrong name (expected): ERR_TLS_CERT_ALTNAME_INVALID
+PASSED ML-DSA-65 Harbor Rust client authenticated project_status=open
+REJECTED ML-DSA-65 Harbor Rust client wrong root (expected)
+REJECTED ML-DSA-65 Harbor Rust client wrong name (expected)
+REJECTED ML-DSA-65 Harbor Python SDK expired leaf (expected): 10
+Node v24.19.0 / OpenSSL 3.5.7
+REJECTED ML-DSA-65 Harbor Node SDK expired leaf (expected): CERT_HAS_EXPIRED
+REJECTED ML-DSA-65 Harbor Rust client expired leaf (expected)
+REJECTED ML-DSA-65 Harbor worker wrong root (expected): unavailable
+REJECTED ML-DSA-65 Harbor worker wrong name (expected): unavailable
+REJECTED ML-DSA-65 worker control Python SDK expired leaf (expected): 10
+REJECTED ML-DSA-65 Harbor worker expired leaf (expected): unavailable
+PASSED ML-DSA-65 Harbor worker original marker after restart
+PASSED ML-DSA-65 Harbor restored route readback

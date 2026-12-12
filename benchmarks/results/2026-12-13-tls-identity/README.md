@@ -44,3 +44,29 @@ intermediate, measured independently of the EMDA sessions.
 This leaves Harbor hops, management mTLS, deployed issuer
 support, revocation, rotation, worker memory, wake time, actual network
 traffic and release builds unqualified. No system-wide security claim follows.
+
+## Harbor follow-up
+
+[Loopback results](harbor.log) use the same build command and client flags
+above with `--harbor` appended to the pilot command. The server and clients
+were built from `f03f831d`. The log records the executable digest.
+The pilot starts real ingress and economy worker processes with independent
+temporary roots and leaves for each hop. The Unix socket relay uses the
+Harbor relay function and a fixed loopback port for each worker lifetime.
+
+For each identity family, the Python SDK wrote and read a random marker
+through ingress. Node and Rust completed authenticated status requests.
+All three clients rejected an incorrect name, unrelated root and expired
+ingress leaf. The expired ingress trial made no upstream connection.
+Python reported the negotiated parameters on the client-facing connection.
+The worker used its configured server identity and the default hybrid
+policy. The probe does not capture the upstream negotiated parameters.
+
+For each of three worker cases (wrong root in route, wrong name in route,
+expired worker leaf), the relay connected to the worker and the authenticated
+client received `unavailable` on a write. Ingress hides the specific upstream
+TLS error. A separate direct connection confirmed expiry. Restoring the valid
+leaf and restarting the worker preserved the original marker, checked both
+directly and through a fresh ingress route. These are controlled restarts.
+Systemd wake, live rotation, revocation, management mTLS, production issuers
+and release binaries remain outside this run.
