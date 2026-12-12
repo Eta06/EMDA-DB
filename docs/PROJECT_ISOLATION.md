@@ -98,6 +98,25 @@ and [systemd resource controls](https://www.freedesktop.org/software/systemd/man
   key rotation, encrypted restore, and fail-closed behavior with lost or
   wrong keys before making an engine encryption claim.
 
+### Post-quantum migration checks
+
+The [December 2026 joint statement](https://www.anthropic.com/news/joint-statement-cryptography)
+reports mathematical weaknesses without identifying the affected algorithms.
+[NIST's assessment](https://www.nist.gov/pqc/nist-statement-implications-recent-research-cryptographic-security)
+prioritizes accelerated migration. The earlier [reduced-round AES research](https://www.anthropic.com/research/discovering-cryptographic-weaknesses)
+does not establish a break of full AES-256-GCM.
+
+| Boundary | Current protection | Evidence required for a stronger claim |
+| --- | --- | --- |
+| Clients, Harbor ingress, worker, management gateway | Hybrid TLS key agreement by default. Harbor requires it on both legs. | Keep `require_hybrid_kex` enabled on direct listeners. Record the negotiated group and cipher at every TLS termination, including external proxies. Test refusal of classical-only peers in both directions. |
+| Server identity and management mTLS | Operator-issued certificate chains, including RSA or ECDSA | Pilot ML-DSA through the full chain and every supported client. Check mismatched peers, expiry, revocation and root rotation. Measure handshake bytes, wake latency and peak worker memory. |
+| Optional management federation | The [verifier](../src/bin/emda_server/key_api/federation.rs) accepts RS256. | Confirm issuer and verifier support before enabling any new signature profile. Bind each key to its allowed algorithm and exercise rotation and rejection of retired keys. |
+| Economy data | Encrypted archives restore to plain logs. | Enforce an encrypted volume for active files, restores and staging. Rehearse recovery with the archive key stored separately. Verify fail-closed behavior when the volume is absent. |
+| Distribution | [Linux provenance verification](LINUX_RELEASE.md) binds artifacts to the workflow and revision. | Inventory signer, timestamp and root algorithms. Require independent verification of any additional post-quantum signature before claiming quantum-resistant distribution. |
+
+Scope any public claim to the tested component and version. Hybrid session
+confidentiality alone says nothing about the authenticity of future releases.
+
 ## Evidence before public claims
 
 - Reject forged or expired credentials, incorrect project scopes, unauthorized operations, and cross-project identifiers.

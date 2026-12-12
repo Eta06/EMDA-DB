@@ -2134,6 +2134,32 @@ fn ingress_adopts_a_complete_kv_layout_and_keeps_it_across_restart() {
         )
     };
     let server = run_ingress();
+    // Require hybrid agreement at the public edge, independently of the
+    // worker policy. A TLS alert distinguishes refusal from a socket timeout.
+    let mut classical = ingress.connection(&server, true);
+    let error = classical.conn.complete_io(&mut classical.sock).unwrap_err();
+    assert!(
+        matches!(
+            error
+                .get_ref()
+                .and_then(|cause| cause.downcast_ref::<rustls::Error>()),
+            Some(rustls::Error::AlertReceived(
+                rustls::AlertDescription::HandshakeFailure
+            ))
+        ),
+        "{error:?}"
+    );
+    let mut hybrid = ingress.connection(&server, false);
+    hybrid.conn.complete_io(&mut hybrid.sock).unwrap();
+    assert_eq!(
+        hybrid.conn.negotiated_key_exchange_group().unwrap().name(),
+        NamedGroup::X25519MLKEM768
+    );
+    assert_eq!(
+        hybrid.conn.negotiated_cipher_suite().unwrap().suite(),
+        rustls::CipherSuite::TLS13_AES_256_GCM_SHA384
+    );
+    drop(hybrid);
     let logical = client(&ingress, server.addr, "events");
     let reader = Client::new(
         ClientOptions {
