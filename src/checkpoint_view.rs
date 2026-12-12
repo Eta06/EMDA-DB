@@ -164,7 +164,8 @@ struct Block {
     first_key_end: u32,
     first_key_len: u16,
     offset: u64,
-    length: usize,
+    // Stored only in memory. A view block is at most 32 KiB.
+    length: u16,
     digest: [u8; 32],
     landmark_end: u32,
 }
@@ -200,7 +201,8 @@ impl BlockBuilder {
             first_key_end: self.first_key_end,
             first_key_len: self.first_key_len,
             offset: self.offset,
-            length: self.length,
+            length: u16::try_from(self.length)
+                .map_err(|_| record::invalid_data("checkpoint block length overflow"))?,
             digest: self.digest.finalize().into(),
             landmark_end: u32::try_from(landmarks)
                 .map_err(|_| record::invalid_data("checkpoint landmark directory overflow"))?,
@@ -992,9 +994,9 @@ impl CheckpointView {
 
     fn read_block(&self, block: &Block, bytes: &mut Vec<u8>) -> io::Result<()> {
         if let Some(budget) = &self.index.read_budget {
-            budget.charge(block.length as u64)?;
+            budget.charge(u64::from(block.length))?;
         }
-        bytes.resize(block.length, 0);
+        bytes.resize(usize::from(block.length), 0);
         self.index.file.read_exact_at(bytes, block.offset)?;
         if Sha256::digest(bytes.as_slice()).as_slice() != block.digest {
             return Err(record::invalid_data(
@@ -1247,7 +1249,7 @@ impl CheckpointLookup<'_> {
                 // A hit reads nothing from the file, but logical read
                 // admission is unchanged.
                 if let Some(budget) = &self.view.index.read_budget {
-                    budget.charge(block.length as u64)?;
+                    budget.charge(u64::from(block.length))?;
                 }
                 self.shared = Some(bytes);
             } else {
@@ -1516,6 +1518,26 @@ impl<'a> BlockCursor<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn compact_directory_lengths_cover_a_full_block_without_truncation() {
+        assert!(std::mem::size_of::<Block>() <= 56);
+        let make = |length| BlockBuilder {
+            first_key_end: 1,
+            first_key_len: 1,
+            offset: 1 << 33,
+            length,
+            digest: Sha256::new(),
+            entries: 1,
+        };
+        let full = make(MAX_CHECKPOINT_VIEW_BLOCK_BYTES).finish(0).unwrap();
+        assert_eq!(usize::from(full.length), MAX_CHECKPOINT_VIEW_BLOCK_BYTES);
+        assert_eq!(full.offset, 1 << 33);
+        assert!(matches!(
+            make(usize::from(u16::MAX) + 1).finish(0),
+            Err(e) if e.kind() == io::ErrorKind::InvalidData
+        ));
+    }
 
     #[test]
     fn packed_landmarks_preserve_lookups_and_avoid_overreserving_blocks() {
