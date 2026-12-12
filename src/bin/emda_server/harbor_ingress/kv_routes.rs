@@ -134,7 +134,7 @@ impl Group {
         Ok(Admitted {
             route,
             body,
-            _permit: permit,
+            permit,
         })
     }
 

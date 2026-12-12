@@ -231,10 +231,67 @@ def exercise(tenant, port, gate):
     return dict(project=tenant.name, cold_seed_ms=cold_ms, starts=tenant.starts, audit=tenant.audit)
 
 
+def stalled_reply(tenant, neighbor, port):
+    """Fill one ingress send queue, leaving the worker and router free."""
+    client = tenant.client(port)
+    value = b"z" * (96 * 1024)
+    client.kv_put("bulk", value)
+    context = SDK._tls_context(str(tenant.cert), session=True)
+    with socket.socket() as raw:
+        raw.settimeout(4)
+        raw.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
+        raw.connect(("127.0.0.1", port))
+        peer_port = raw.getsockname()[1]
+        with context.wrap_socket(raw, server_hostname="localhost") as stream:
+            require(stream.selected_alpn_protocol() == SDK._SESSION_ALPN, "missing session")
+            # Deliberately queue read-only frames without consuming replies.
+            frame = client._encode_request({"op": "kv_get", "key": "bulk"}, None)
+            stream.sendall(frame * 64)
+            local = f"0100007F:{port:04X}"
+            peer = f"0100007F:{peer_port:04X}"
+            deadline = time.monotonic() + 3
+            stable = None
+            previous = None
+            while True:
+                rows = Path("/proc/net/tcp").read_text().splitlines()[1:]
+                queued = next((int(f[4].split(":")[0], 16) for f in map(str.split, rows)
+                               if f[1:4] == [local, peer, "01"]), 0)
+                now = time.monotonic()
+                if queued < len(value) or queued != previous or tenant.router.active:
+                    stable = None
+                elif stable is None:
+                    stable = now
+                elif now - stable > .08:
+                    break
+                previous = queued
+                require(now < deadline, "no sustained downstream stall")
+                time.sleep(.01)
+            try:
+                client.kv_get("bulk")
+            except SDK.ServerError as exc:
+                require(exc.code == "busy", "unexpected admission refusal")
+            else:
+                raise RuntimeError("project slot released during stalled TLS reply")
+            require(neighbor.client(port).kv_get("drain") == neighbor.name.encode(),
+                    "stalled tenant blocked its neighbor")
+    # A transport abort must free the slot within the response deadline.
+    deadline = time.monotonic() + 2
+    while True:
+        try:
+            require(client.kv_get("bulk") == value, "data changed after stalled reply")
+            break
+        except SDK.ServerError as exc:
+            require(exc.code == "busy" and time.monotonic() < deadline, "slot leaked")
+            time.sleep(.02)
+    return dict(tenant=tenant.name, queued_bytes=queued, refused="busy",
+                neighbor=neighbor.name, recovered=True)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
     parser.add_argument("--tenants", type=int, default=8)
+    parser.add_argument("--stalled-replies", action="store_true")
     args = parser.parse_args()
     if not 2 <= args.tenants <= 8:
         parser.error("expected 2–8 tenants")
@@ -247,6 +304,9 @@ def main():
         tenants = [Tenant(root, binary, i, stack) for i in range(args.tenants)]
         routes = [dict(id=t.name, socket=str(t.path), server_name="localhost", ca_file=str(ca))
                   for t in tenants]
+        if args.stalled_replies:
+            for spec in routes:
+                spec["max_in_flight"] = 1
         port = launch_ingress(stack, binary, root, ca, [t.spec for t in tenants], routes)
         for i, t in enumerate(tenants):
             try:
@@ -272,6 +332,9 @@ def main():
             require(t.router.project.read() == dict(owner="alpha", target=None, epoch=3),
                     "unexpected final intent")
             require(t.client(port).kv_get("drain") == t.name.encode(), "wake lost the drain write")
+        if args.stalled_replies:
+            for i in (0, 1):
+                results[i]["stall"] = stalled_reply(tenants[i], tenants[1-i], port)
     group = Path("/sys/fs/cgroup")
     events = dict(line.split() for line in (group / "memory.events").read_text().splitlines())
     require(events["oom"] == events["oom_kill"] == "0", "out of memory")

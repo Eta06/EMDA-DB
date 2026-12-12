@@ -4,6 +4,10 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 ## [Unreleased]
 
+- Harbor ingress holds each project's in-flight slot until the TLS reply
+  finishes or fails, including replies to failed forwards. Idle sessions
+  release their project slot before waiting for another frame.
+
 - Lens requires conditional KV edits. Python and Node clients can create
   keys if absent and replace or delete values if their bytes still match.
   Conditional edits require both read and write permission. A scoped

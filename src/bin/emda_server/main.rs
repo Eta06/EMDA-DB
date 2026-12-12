@@ -55,6 +55,79 @@ impl Drop for PackedMaintenance {
     }
 }
 
+// The downstream TLS flush is part of an admitted Harbor request, even
+// when forwarding failed. Consume the reply before the next session read.
+struct Reply {
+    header: Option<[u8; 4]>,
+    frame: Vec<u8>,
+    _permit: Option<project::Permit>,
+}
+
+impl Reply {
+    fn local(frame: Vec<u8>) -> Self {
+        Self {
+            header: None,
+            frame,
+            _permit: None,
+        }
+    }
+
+    fn forwarded(result: Result<Vec<u8>, Failure>, permit: project::Permit) -> io::Result<Self> {
+        let (header, frame) = match result {
+            Ok(body) => (Some((body.len() as u32).to_be_bytes()), body),
+            Err(error) => (None, protocol::response_frame(Err(error))?),
+        };
+        Ok(Self {
+            header,
+            frame,
+            _permit: Some(permit),
+        })
+    }
+
+    fn send(self, write: impl FnOnce(&[&[u8]]) -> io::Result<()>) -> io::Result<()> {
+        let prefix: &[u8] = self.header.as_ref().map_or(&[], |bytes| bytes.as_slice());
+        write(&[prefix, &self.frame])
+    }
+}
+
+#[test]
+fn harbor_reply_holds_only_its_project_slot_until_send_returns() {
+    let project = Arc::new(Admission::new(1));
+    let neighbor = Arc::new(Admission::new(1));
+    for fail_forward in [false, true] {
+        for fail_write in [false, true] {
+            let result = if fail_forward {
+                Err(Failure::Unavailable)
+            } else {
+                Ok(b"{}".to_vec())
+            };
+            let reply = Reply::forwarded(result, project.enter().unwrap()).unwrap();
+            let sent = reply.send(|parts| {
+                assert!(project.enter().is_none());
+                assert!(neighbor.enter().is_some());
+                let bytes = parts.concat();
+                let length = u32::from_be_bytes(bytes[..4].try_into().unwrap()) as usize;
+                assert_eq!(length, bytes.len() - 4);
+                if fail_forward {
+                    assert!(
+                        std::str::from_utf8(&bytes[4..])
+                            .unwrap()
+                            .contains("unavailable")
+                    );
+                } else {
+                    assert_eq!(&bytes[4..], b"{}");
+                }
+                if fail_write {
+                    return Err(io::ErrorKind::BrokenPipe.into());
+                }
+                Ok(())
+            });
+            assert_eq!(sent.is_err(), fail_write);
+            assert!(project.is_idle());
+        }
+    }
+}
+
 enum Backend {
     Local(HostedProjects),
     Harbor(harbor_ingress::Ingress),
@@ -252,8 +325,7 @@ impl Server {
             };
             let mut input = prefix.chain(&mut stream);
             let mut close = index == MAX_SESSION_REQUESTS;
-            let mut header: Option<[u8; 4]> = None;
-            let frame = match &self.backend {
+            let reply = match &self.backend {
                 Backend::Local(hosted) => {
                     let request = protocol::read_request(&mut input)?;
                     if index > 1 && self.handlers.is_stopping() {
@@ -262,7 +334,7 @@ impl Server {
                     close |= !request
                         .as_ref()
                         .is_ok_and(|r| r.version == protocol::VERSION);
-                    protocol::response_frame(request.and_then(|request| {
+                    Reply::local(protocol::response_frame(request.and_then(|request| {
                         if request.version != protocol::VERSION {
                             return Err(Failure::UnsupportedVersion);
                         }
@@ -271,7 +343,7 @@ impl Server {
                             .get(&request.project)
                             .ok_or(Failure::Unauthorized)?;
                         project.execute(request, deadline)
-                    }))?
+                    }))?)
                 }
                 Backend::Harbor(ingress) => {
                     // Authenticate and resolve each frame independently. Never hold a
@@ -284,21 +356,16 @@ impl Server {
                         admitted,
                         Err(Failure::InvalidRequest | Failure::UnsupportedVersion | Failure::Limit)
                     );
-                    match admitted.and_then(|request| request.forward(deadline)) {
-                        Ok(body) => {
-                            header = Some((body.len() as u32).to_be_bytes());
-                            body
-                        }
-                        Err(error) => protocol::response_frame(Err(error))?,
+                    match admitted {
+                        Ok(request) => request.forward(deadline)?,
+                        Err(error) => Reply::local(protocol::response_frame(Err(error))?),
                     }
                 }
             };
             close |=
                 stream.conn.alpn_protocol() != Some(SESSION_ALPN) || self.handlers.is_stopping();
             stream.sock.deadline = Instant::now() + Duration::from_secs(1);
-            let prefix: &[u8] = header.as_ref().map_or(&[], |bytes| bytes.as_slice());
-            send_tls_reply(&mut stream, &[prefix, &frame], close)?;
-            drop(frame);
+            reply.send(|parts| send_tls_reply(&mut stream, parts, close))?;
             if close {
                 return Ok(());
             }

@@ -61,3 +61,38 @@ ingress, server and SDK are real. No physical device changed hosts.
 There was no systemd supervisor, controller process kill, partition,
 quorum loss, volume-fencing test or power cut. Tiny fixtures and different
 build modes preclude sizing a deployment from these peaks.
+
+## Stalled TLS responses
+
+Repeat the Linux command above with `--tenants 8 --stalled-replies`.
+This test uses the local provider. It gives each project one ingress slot.
+After the transfers, crashes and idle wakes, an ordinary project and an
+economy project each serve a 96 KiB value to a deliberately slow reader.
+The reader submits 64 GET frames with a small receive buffer, then stops
+reading. The test samples the ingress TCP transmit queue until it stays
+stable for 80 ms while the router has no active worker connection.
+A second GET on that project must return busy. The neighbor must still
+return the expected bytes. Aborting the slow connection must release the
+slot and leave the value intact. Only explicit busy responses during the
+final read-only recovery check allow a retry.
+
+The control used ingress sources from `518d280d` with the same inline
+scan edits as the candidate. It failed on the first stalled response
+with `project slot released during stalled TLS reply`. Its executable
+SHA-256 was `9576a5e84628baf162c6e0fcd7d14a6fee9651d6a9182eb98a68d7319c7c2385`.
+The fixed ingress retains the admission permit through the downstream flush.
+All six stalls recorded 1,792,000 queued bytes, a busy response, a
+successful neighbor read and successful recovery. No OOM events occurred.
+
+| Atlas run | Whole group peak MiB |
+|---|---:|
+| [One](stall1.json) | 86.85 |
+| [Two](stall2.json) | 87.04 |
+| [Three](stall3.json) | 86.80 |
+
+These are debug builds with `CARGO_PROFILE_DEV_DEBUG=0`, incremental
+compilation off and `server,packed-sql`. The 512 MiB limit covers the
+driver, ingress and workers together. The queued byte count depends on
+the host TCP buffers. This test uses a dedicated Linux network namespace
+and requires a visible /proc/net/tcp. It does not establish an upper
+bound for the memory consumed by unauthenticated connections.

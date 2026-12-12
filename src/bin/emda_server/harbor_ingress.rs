@@ -63,12 +63,14 @@ pub struct Ingress {
 pub struct Admitted {
     route: Arc<Route>,
     body: Vec<u8>,
-    _permit: Permit,
+    permit: Permit,
 }
 
 impl Admitted {
-    pub fn forward(&self, deadline: Instant) -> Result<Vec<u8>, Failure> {
-        self.route.forward(&self.body, deadline)
+    pub fn forward(self, deadline: Instant) -> io::Result<crate::Reply> {
+        let result = self.route.forward(&self.body, deadline);
+        // Release the request buffer and route before the downstream send.
+        crate::Reply::forwarded(result, self.permit)
     }
 }
 
@@ -183,7 +185,7 @@ impl Ingress {
             Ok(Admitted {
                 route,
                 body,
-                _permit: permit,
+                permit,
             })
         }))
     }
