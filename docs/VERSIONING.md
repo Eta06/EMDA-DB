@@ -35,7 +35,7 @@ Automatic checkpointing adds an engine-owned `.emda-auto-checkpoints-v1` directo
 
 | Boundary | Current encoding | Reader and rollback considerations |
 | --- | --- | --- |
-| Economy base | `EMDAIDX1` by default, opt-in `EMDAIDX2` for inline values | Bit 31 in the V2 value length indicates embedded bytes. Readers still need the log. Rebuild or reclaim with inline writing off and verify the resulting format before using a V1-only reader. Changing the flag does not rewrite an existing base. |
+| Economy base | `EMDAIDX1` by default, opt-in `EMDAIDX2` for inline values | Bit 31 in the V2 value length indicates embedded bytes (at most 1,024). The default inline writer threshold is 64 bytes. Readers accept all legal lengths independently of their writer setting. Readers still need the log. Rebuild or reclaim with inline writing off and verify the resulting format before using a V1-only reader. Changing the flag does not rewrite an existing base. |
 | Managed selection | `EMDASEL1` without runs, `EMDASEL2` with runs | V2 binds the log identity and ordered delta chain. Use a delta-aware reader. Folding the entire chain produces V1 only if no newer runs remain. Both versions use absolute paths. |
 | Delta run | `EMDADLT2` | Holds changed keys and tombstones for one contiguous range of the log. Never drop a run or edit the selection manually to force a downgrade. |
 | TLS request and response | Protocol 1, four-byte big-endian length followed by up to 256 KiB of JSON | The limit applies to the complete encoded envelope. Optional ALPN `emda-session-v1` allows up to 8,192 sequential requests. A protocol number alone cannot establish operation support. |

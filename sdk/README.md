@@ -2,9 +2,25 @@
 
 Rust, Node.js and Python use the same [version 1 service
 protocol](../docs/SELF_HOSTED_SERVER.md#tls-and-request-protocol). Each client
-opens one authenticated TLS connection per operation and supports project
+uses one authenticated TLS connection per operation by default and supports project
 status, binary KV, JSON documents and parameterized SQL. They require TLS 1.3
 with X25519MLKEM768 and AES-256-GCM.
+
+## Single-project KV operations
+
+| Action | Rust operation | Python method | Node.js method |
+|---|---|---|---|
+| List keys | `KvKeys` | `kv_keys` | `kvKeys` |
+| Create if absent or replace matching bytes | `KvComparePut` | `kv_compare_put` | `kvComparePut` |
+| Delete matching bytes | `KvCompareDelete` | `kv_compare_delete` | `kvCompareDelete` |
+
+Pass the previous value as bytes in Python and Node.js. For create only,
+use `None` or `null` respectively. Rust callers supply the digest or
+`"missing"` as described in the [wire contract](../docs/SELF_HOSTED_SERVER.md#conditional-kv-edits).
+These operations are available on ordinary and economy projects outside
+fixed KV shards. A page cursor is exclusive and does not pin a snapshot.
+Deploy compatible workers and ingress before using new operations. A
+`conflict` leaves the key intact. A missing reply requires reconciliation.
 
 ## Partitioned Document and SQL projects
 

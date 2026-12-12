@@ -502,6 +502,7 @@ ambiguous write before retrying.
 | `project_status` | none | project-wide `admin` |
 | `project_wake` | none | project-wide `admin` |
 | `project_usage` | none | project-wide `admin` |
+| `economy_reclaim` | `grant_bytes` (unsigned integer within the configured allowance) | project-wide `admin`, economy only |
 | `kv_get` | `key` | `read` |
 | `kv_keys` | `prefix`, optional `after`, `limit` | `read` for the entire prefix |
 | `kv_put` | `key`, lowercase `value_hex` | `write` |
@@ -512,6 +513,7 @@ ambiguous write before retrying.
 | `document_get` | `collection`, `id` | `read` |
 | `document_insert`, `document_replace` | `collection`, `id`, `document` | `write` |
 | `document_delete` | `collection`, `id` | `write` |
+| `sql_read` | `statement`, optional `params` | `read`, rejects mutations even for admins |
 | `sql` | `statement`, optional `params` | `read` for queries and EXPLAIN, `write` for DML, `admin` for DDL |
 
 KV keys are 1–1,023 UTF-8 bytes. Missing KV keys and document IDs in existing
@@ -529,6 +531,20 @@ exclude SQL text, storage paths, token data and engine diagnostics. Before
 commit expiry returns `timeout` if a response can be sent. If a write response
 is lost or reports `outcome_unknown`, reconcile with a read or application
 operation ID before repeating the write.
+
+### Conditional KV edits
+
+On an unsharded project, `kv_compare_put` accepts `"missing"` for
+`expected_sha256` to create an absent key. For replacement or
+`kv_compare_delete`, send the lowercase SHA-256 hex digest of the
+previous raw value bytes. Empty bytes have a digest and count as present.
+Both operations require permission to read and write the key. In particular
+a scoped `write_only` grant cannot test existence or a guessed value.
+
+Success returns JSON `null`. A stale expectation returns `conflict` and
+leaves the key unchanged. Re-read before deciding whether to submit a
+different edit. Matching bytes do not prove the value was unchanged in
+between. If another writer restores the old bytes, the comparison succeeds.
 
 ### Browsing KV keys
 
