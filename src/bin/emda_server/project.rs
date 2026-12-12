@@ -1747,8 +1747,8 @@ fn open_project_store(
     store_key: Option<&[u8; 32]>,
 ) -> io::Result<Store> {
     validate_project_store(path)?;
-    if let Some(key) = store_key {
-        return Store::open_encrypted_with_limits(
+    let store = if let Some(key) = store_key {
+        Store::open_encrypted_with_limits(
             path,
             key,
             StoreRecoveryLimits {
@@ -1757,9 +1757,22 @@ fn open_project_store(
                 max_live_key_bytes: Some(live_key_bytes),
                 ..Default::default()
             },
-        );
-    }
-    Store::open_with_resource_limits(path, Some(log_bytes), Some(live_keys), Some(live_key_bytes))
+        )?
+    } else {
+        Store::open_with_resource_limits(
+            path,
+            Some(log_bytes),
+            Some(live_keys),
+            Some(live_key_bytes),
+        )?
+    };
+    // Ordinary transactions share the store's existing aggregate reservation.
+    // A single transaction may use more when the project admits larger live sets.
+    store.set_transaction_snapshot_limits(
+        live_keys.min(database_engine::MAX_SNAPSHOT_TOTAL_KEYS),
+        live_key_bytes.min(database_engine::MAX_SNAPSHOT_TOTAL_KEY_BYTES),
+    )?;
+    Ok(store)
 }
 
 pub(super) fn validate_project_store(path: &Path) -> io::Result<()> {
@@ -2564,6 +2577,17 @@ fn execute_data(store: &Store, op: Operation, deadline: Instant) -> Result<Value
     }
     let key_bytes = |key: &str| kv_key(key).map_err(|error| io_failure(&error));
     let mutation = match op {
+        Operation::DocumentGet { collection, id } => {
+            // Read schema and document at a single point without reserving
+            // the whole KV and document index as a transaction snapshot.
+            let value = DocumentDatabase::new(store)
+                .get(&collection, &id)
+                .map_err(|error| io_failure(&error))?;
+            if Instant::now() >= deadline {
+                return Err(Failure::Timeout);
+            }
+            return Ok(value.unwrap_or(Value::Null));
+        }
         Operation::KvGet { key } => {
             let value = store
                 .get(&key_bytes(&key)?)
@@ -2928,12 +2952,17 @@ fn io_failure(error: &io::Error) -> Failure {
         io::ErrorKind::Other
             if matches!(
                 error.to_string().as_str(),
-                "configured log size limit would be exceeded"
+                "snapshot key count limit exceeded"
+                    | "snapshot key byte limit exceeded"
+                    | "configured log size limit would be exceeded"
                     | "configured live key limit would be exceeded"
                     | "configured live key byte limit would be exceeded"
             ) =>
         {
             Failure::Limit
+        }
+        io::ErrorKind::Other if error.to_string() == "aggregate snapshot limit exceeded" => {
+            Failure::Busy
         }
         io::ErrorKind::WouldBlock => Failure::Busy,
         io::ErrorKind::NotFound => Failure::NotFound,
@@ -3443,6 +3472,63 @@ mod tests {
         release.send(()).unwrap();
         shutdown.join().unwrap().unwrap();
         assert!(scanning.recv().is_err());
+    }
+
+    #[test]
+    fn ordinary_documents_survive_kv_growth_past_default_snapshot_size() {
+        let data = tempfile::tempdir().unwrap();
+        fs::set_permissions(data.path(), fs::Permissions::from_mode(0o700)).unwrap();
+        let open = || open_project_store(data.path(), 8 << 20, 100_000, 8 << 20, None).unwrap();
+        let store = open();
+        let db = DocumentDatabase::new(&store);
+        db.create_collection(
+            "items",
+            database_engine::CollectionSchema { fields: vec![] },
+        )
+        .unwrap();
+        db.insert("items", "1", &json!({"rev": 1})).unwrap();
+        let keys: Vec<_> = (0..database_engine::MAX_SNAPSHOT_KEYS)
+            .map(|i| format!("K{i}"))
+            .collect();
+        for chunk in keys.chunks(512) {
+            let ops: Vec<_> = chunk
+                .iter()
+                .map(|k| BatchOperation::Put {
+                    key: k.as_bytes(),
+                    value: b"v",
+                })
+                .collect();
+            store.write_batch(&ops).unwrap();
+        }
+        let read = |store: &Store| {
+            execute_data(
+                store,
+                Operation::DocumentGet {
+                    collection: "items".into(),
+                    id: "1".into(),
+                },
+                Instant::now() + Duration::from_secs(5),
+            )
+        };
+        let replace = |store: &Store| {
+            execute_data(
+                store,
+                Operation::DocumentReplace {
+                    collection: "items".into(),
+                    id: "1".into(),
+                    document: json!({"rev": 2}),
+                },
+                Instant::now() + Duration::from_secs(5),
+            )
+        };
+        assert_eq!(read(&store), Ok(json!({"rev":1})));
+        assert_eq!(replace(&store), Ok(Value::Null));
+        drop(store);
+        let store = open();
+        assert_eq!(read(&store), Ok(json!({"rev":2})));
+        store.set_transaction_snapshot_limits(1, 1).unwrap();
+        assert_eq!(replace(&store), Err(Failure::Limit));
+        assert_eq!(read(&store), Ok(json!({"rev":2})));
     }
 
     #[test]
