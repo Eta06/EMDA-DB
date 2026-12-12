@@ -89,7 +89,9 @@ An explicit scope must be an object. The maps inside it default to empty.
 Prefixes match original
 UTF-8 key bytes, and the longest matching prefix sets the KV permission.
 Collection names match exactly. A `write` grant includes reading, and
-`write_only` permits mutations and denies read requests. Mutation results
+`write_only` permits ordinary mutations and denies read requests.
+Both conditional KV operations require read and write access, including
+insert-if-missing. A `write_only` prefix cannot use them. Mutation results
 can still reveal whether a key or document existed. The key's role caps every grant, so a `read` key cannot write. Scoped keys can operate
 on rows within allowed datasets. A direct SQL join requires read permission on
 every input table. A scoped standalone SELECT can enforce one exact text

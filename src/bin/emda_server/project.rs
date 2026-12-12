@@ -314,6 +314,14 @@ impl CredentialScope {
             | Operation::ProjectUsage
             | Operation::EconomyReclaim { .. } => None,
         };
+        // A conditional mutation compares stored bytes, so even a refusal
+        // carries information beyond ordinary write-only access.
+        if matches!(
+            operation,
+            Operation::KvComparePut { .. } | Operation::KvCompareDelete { .. }
+        ) {
+            return Self::permits(access, Role::Read) && Self::permits(access, Role::Write);
+        }
         Self::permits(access, required)
     }
 
