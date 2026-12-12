@@ -109,6 +109,9 @@ The published Linux archive passed independent checksum verification and
   against comparable workloads. Pin builds and disclose durability, transport,
   dataset and cache state. Publish latency distributions, throughput, CPU,
   peak memory, disk traffic and correctness in the same reports.
+- [x] Run [eight isolated worker processes](../benchmarks/results/2026-12-12-harbor-transfer)
+  with claim reply loss, in-flight drain, process loss, idle and restart.
+  This covers the local provider only.
 - [ ] Validate memory and worker admission at fleet scale including correlated
   wakes, overload, stalled clients, shutdown and noisy neighbors. Test ownership
   transfer with failure injection.
