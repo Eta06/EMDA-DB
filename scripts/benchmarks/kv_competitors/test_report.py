@@ -1,0 +1,36 @@
+"""Guard against misleading results when lab data is incomplete or mixed."""
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import unittest
+
+from scripts.benchmarks.kv_competitors.report import ENGINES, summarize
+
+
+class ComparisonTest(unittest.TestCase):
+    def test_reference_and_rejections(self):
+        source = Path(__file__).resolve().parents[3] / "benchmarks/results/2026-12-12-kv-hot"
+        table = summarize(source)
+        self.assertEqual(len(table.splitlines()), 2 + len(ENGINES))
+        self.assertIn("| sqlite | 3758 |", table)
+        with TemporaryDirectory() as tmp:
+            target = Path(tmp)
+            for name in ENGINES:
+                filename = f"{name}.json"
+                (target / filename).write_bytes((source / filename).read_bytes())
+            sql = target / "sqlite.json"
+            original = sql.read_text()
+            for change in (
+                lambda r: r["benchmark"]["engine_profile"]["durability"].update(mode="wal_normal"),
+                lambda r: r["benchmark"]["workload"].update(seed=0),
+                lambda r: r["benchmark"]["rounds"][0]["correctness"].update(mismatches=1),
+                lambda r: r["benchmark"]["rounds"][0]["correctness"].update(reopen_storage_verified=False),
+                lambda r: r["benchmark"]["engine_profile"]["durability"].update(durable_per_write=False),
+                lambda r: r["client_after"].update({"memory.events": "oom 1\noom_kill 0"}),
+                lambda r: r["client_after"].update({"cpu.stat": "usage_usec 0"}),
+            ):
+                data = json.loads(original)
+                change(data)
+                sql.write_text(json.dumps(data))
+                with self.assertRaises(ValueError):
+                    summarize(target)

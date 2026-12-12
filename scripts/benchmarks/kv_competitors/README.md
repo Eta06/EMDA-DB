@@ -133,3 +133,23 @@ python3 -m unittest -v scripts/benchmarks/kv_competitors/test_kv_competitors.py
 # or with Python 3.15:
 python3.15 -m unittest -v scripts/benchmarks/kv_competitors/test_kv_competitors.py
 ```
+
+### Summarize a six-profile Docker trial
+
+Save one Docker lab JSON per profile (`ordinary.json`, `economy.json`,
+`postgres.json`, `redis.json`, `mongodb.json`, `sqlite.json`). From the
+repository root, run the following for an existing example.
+
+```sh
+python3 -m scripts.benchmarks.kv_competitors.report benchmarks/results/2026-12-12-kv-hot
+```
+
+The report matches plans, client image, EMDA hashes and round counts,
+requires the lab's durable modes and checks verification counts and OOM
+counters. Rates and latencies are medians across timed rounds, including
+the median of round maxima in the Max column. Cgroup CPU and block I/O
+deltas cover preload, timed work and final checks. Peak memory covers the
+container lifetime through sampling, including file cache. SQLite includes
+the driver and workload generator. Other rows cover the server only.
+Reported device totals sum cgroup device rows. On layered devices check
+for double accounting before interpreting them as physical traffic.
