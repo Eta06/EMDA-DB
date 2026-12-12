@@ -20,7 +20,19 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 - Project administrators can inspect the configured idle interval through
   `project_status` and use `project_wake` to open storage without a data query.
 
-## [0.6.0] - 2026-12-12
+## [0.6.1] - 2026-12-12
+
+The 0.6.0 publishing job was stopped before release. This patch includes
+the planned 0.6 features and the following recovery fix.
+
+### Fixed
+
+- Economy reclaim verifies the generation identity before retiring a
+  sibling. A directory created by another process during preparation stays
+  intact. A partially removed generation remains inside the owned stage.
+  Run maintenance only in a private, exclusively managed project directory.
+  If an earlier build was interrupted with an unidentified sibling, keep
+  all files for operator review. Recovery refuses to guess its ownership.
 
 ### Added
 
@@ -58,7 +70,7 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 - Re-arm idle shutdown after successful economy reclaim and after a
   drain timeout. A concurrent idle check could leave the project open.
-  The [64 MiB recheck](https://github.com/Eta06/EMDA-DB/tree/v0.6.0/benchmarks/results/2026-12-12-economy-documents-recheck)
+  The [64 MiB recheck](https://github.com/Eta06/EMDA-DB/tree/v0.6.1/benchmarks/results/2026-12-12-economy-documents-recheck)
   verified idle close, wake and two restarts without a data mismatch.
 
 - The default economy reclaim reserve now counts only the last mutation
@@ -71,12 +83,12 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 - Economy projects support KV and optional documents. SQL and encrypted
   on-disk project stores still require the normal profile. Read the
-  [upgrade and restore procedure](https://github.com/Eta06/EMDA-DB/blob/v0.6.0/docs/UPGRADE_DRILL.md)
+  [upgrade and restore procedure](https://github.com/Eta06/EMDA-DB/blob/v0.6.1/docs/UPGRADE_DRILL.md)
   before upgrading. Use a single-store backup for economy projects.
-- The [Linux document and KV test](https://github.com/Eta06/EMDA-DB/tree/v0.6.0/benchmarks/results/2026-12-12-economy-documents-64m)
+- The [Linux document and KV test](https://github.com/Eta06/EMDA-DB/tree/v0.6.1/benchmarks/results/2026-12-12-economy-documents-64m)
   observed explicit `busy` replies during simultaneous wake. Use bounded
   backoff for this response. Check the state before retrying an ambiguous write.
-- The [Linux scan comparison](https://github.com/Eta06/EMDA-DB/tree/v0.6.0/benchmarks/results/2026-12-12-kv-scan-and-contention)
+- The [Linux scan comparison](https://github.com/Eta06/EMDA-DB/tree/v0.6.1/benchmarks/results/2026-12-12-kv-scan-and-contention)
   still shows a gap to SQLite. Results apply to the workloads shown.
 
 ## [0.5.0] - 2026-12-04

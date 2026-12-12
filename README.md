@@ -14,7 +14,7 @@ EMDA-DB is a Rust database for **macOS and Linux**, available as an embedded
 library or a standalone network service. Its transactional engine supports
 ordered byte keys, indexed JSON documents, and a documented SQL subset.
 
-**Experimental 0.6.0 source.** Build on macOS or Linux. See the
+**Experimental 0.6.1 source.** Build on macOS or Linux. See the
 [Linux x86_64 package guide](docs/LINUX_RELEASE.md) for the binary archive
 and checksums, and the [upgrade drill](docs/UPGRADE_DRILL.md) for migration
 from 0.5.0 and recovery of an economy project.

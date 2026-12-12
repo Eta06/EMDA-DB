@@ -9,6 +9,7 @@ pub(super) type OwnedCheck = fn(&Path) -> io::Result<()>;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum ExchangePoint {
+    CopyStaged(crate::witness::LogId),
     CopyPublished,
     SelectionBeforeRename,
     SelectionBeforeSync,
@@ -196,7 +197,16 @@ impl CheckpointStore {
                         }
                         Ok(())
                     },
-                    |_| Ok(()),
+                    |path| {
+                        if stage_parent.is_some() {
+                            let file = fs::File::open(path.join("records.log"))?;
+                            let id = crate::log::log_identity(&file)?
+                                .0
+                                .ok_or_else(|| io::Error::other("missing candidate identity"))?;
+                            (hook.borrow_mut())(ExchangePoint::CopyStaged(id))?;
+                        }
+                        Ok(())
+                    },
                 )
             },
         )?;
