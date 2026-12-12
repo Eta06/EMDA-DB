@@ -47,6 +47,41 @@ def check_accessibility(page, state):
     assert not problems, (state, page.viewport_size, problems)
 
 
+def check_solid_button_contrast(page, selector):
+    """Disabled controls are exempt from axe checks. Check enabled and hover colors."""
+    if os.environ.get("HARBOR_A11Y") != "1":
+        return
+    button = page.locator(selector)
+    assert button.is_enabled()
+    page.mouse.move(0, 0)
+    for state in ("enabled", "hover"):
+        if state == "hover":
+            button.hover()
+        ratio = button.evaluate("""async el => {
+            const style = getComputedStyle(el);
+            // Flush the hover change before waiting on color transitions.
+            void style.backgroundColor;
+            await Promise.allSettled(el.getAnimations().map(a => a.finished));
+            const ctx = document.createElement("canvas").getContext("2d");
+            function luminance(color) {
+                ctx.clearRect(0, 0, 1, 1);
+                ctx.fillStyle = color;
+                ctx.fillRect(0, 0, 1, 1);
+                const rgb = ctx.getImageData(0, 0, 1, 1).data;
+                if (rgb[3] !== 255) throw Error("Expected an opaque button color");
+                const [r, g, b] = Array.from(rgb, c => {
+                    const s = c / 255;
+                    return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+                });
+                return 0.2126*r + 0.7152*g + 0.0722*b;
+            }
+            const fg = luminance(style.color), bg = luminance(style.backgroundColor);
+            return (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05);
+        }""")
+        assert ratio >= 4.5, (selector, state, page.viewport_size, ratio)
+    page.mouse.move(0, 0)
+
+
 def check_viewport(page, width):
     assert page.evaluate("document.documentElement.scrollWidth") <= width, (
         f"Horizontal overflow at {width}px"
@@ -111,6 +146,7 @@ def exercise(browser, width, scheme, screenshots):
     check_viewport(page, width)
 
     check_accessibility(page, "onboarding")
+    check_solid_button_contrast(page, "#empty-import-btn")
     # Initial launch must be real-only onboarding with zero fake/sample projects.
     rows = page.locator("[data-project-id]")
     assert rows.count() == 0
@@ -474,6 +510,7 @@ def exercise_live(browser, width, scheme, screenshots):
     check_viewport(page, width)
 
     check_accessibility(page, "live")
+    check_solid_button_contrast(page, "#live-refresh-btn")
     # Mount must issue strictly one refresh and omit all offline import UI.
     page.wait_for_timeout(150)
     calls = page.evaluate("window.__harborMock.calls")
@@ -570,6 +607,7 @@ def exercise_live(browser, width, scheme, screenshots):
         assert confirm_btn.is_disabled(), f"Expected disabled confirm button for {wrong!r}"
     confirm_input.fill("live-eco-01")
     assert confirm_btn.is_enabled()
+    check_solid_button_contrast(page, "#reclaim-confirm-btn")
     if screenshots and width == 1360 and scheme == "light":
         page.wait_for_timeout(250)
         page.screenshot(path=screenshots / f"live-reclaim-dialog-{scheme}-{width}.png")
@@ -617,6 +655,7 @@ def exercise_live(browser, width, scheme, screenshots):
     page.locator('#live-feedback[role="alert"]').wait_for()
     page.locator("#live-refresh-btn:focus").wait_for()
     assert page.locator("#live-error-code").inner_text() == "timeout"
+    check_accessibility(page, "timeout")
     assert workspace.get_attribute("data-stale") == "true"
     assert page.locator("#live-stale-badge").is_visible()
     assert page.locator("#live-stale-banner").is_visible()
@@ -771,9 +810,9 @@ def exercise_live(browser, width, scheme, screenshots):
     print(f"PASS live {scheme} {width}px")
 
 
-def exercise_live_initial_failure(browser):
+def exercise_live_initial_failure(browser, scheme):
     """Initial mount refresh failure shows empty error state without auto-retrying, then recovers."""
-    context = browser.new_context(viewport={"width": 1280, "height": 844}, color_scheme="light", offline=True)
+    context = browser.new_context(viewport={"width": 1280, "height": 844}, color_scheme=scheme, offline=True)
     page = context.new_page()
     page.set_default_timeout(4000)
     failures = []
@@ -785,6 +824,7 @@ def exercise_live_initial_failure(browser):
     page.locator("#live-empty-error").wait_for()
     page.locator('#live-feedback[role="alert"]').wait_for()
     assert page.locator("#live-error-code").inner_text() == "daemon_offline"
+    check_accessibility(page, "initial failure")
     page.wait_for_timeout(150)
     calls = page.evaluate("window.__harborMock.calls")
     assert [c["op"] for c in calls] == ["refresh"], calls
@@ -810,6 +850,7 @@ def exercise_live_initial_failure(browser):
     page.locator("#reclaim-dialog").wait_for(state="hidden")
     page.locator('#live-feedback[role="alert"]').wait_for()
     assert page.locator("#live-error-code").inner_text() == "busy"
+    check_accessibility(page, "reclaim failure")
     assert page.locator("#live-workspace").get_attribute("data-outcome-unknown") == "false"
 
     # Reclaim failure with outcome_unknown shows prominent caution and locks reclaim/wake until refresh.
@@ -845,7 +886,8 @@ def main():
             exercise(browser, width, scheme, args.screenshots)
         for width, scheme in [(1360, "light"), (1280, "dark"), (768, "light"), (390, "dark"), (360, "light")]:
             exercise_live(browser, width, scheme, args.screenshots)
-        exercise_live_initial_failure(browser)
+        for scheme in ("light", "dark"):
+            exercise_live_initial_failure(browser, scheme)
         browser.close()
 
 
