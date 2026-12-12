@@ -153,16 +153,17 @@ fn an_unprovable_generation_is_refused_and_nothing_is_removed() {
     fs::create_dir(&previous).unwrap();
     fs::copy(path.join("records.log"), previous.join("records.log")).unwrap();
     // A marker whose old and new ids match neither generation.
-    Marker {
+    let mut marker = Marker {
         source: path.clone(),
         previous: previous.clone(),
         stage: stage_path(&path).unwrap(),
         nonce: [3; 16],
         old: [1; 16],
-        new: Some([2; 16]),
-    }
-    .write()
-    .unwrap();
+        new: None,
+    };
+    marker.write().unwrap();
+    marker.new = Some([2; 16]);
+    marker.write().unwrap();
     let error = recover_delta_reclaim(&path).unwrap_err();
     assert!(error.to_string().contains("nothing was removed"), "{error}");
     assert!(previous.join("records.log").exists());
@@ -428,4 +429,103 @@ fn sigkill_while_the_copy_is_staged_removes_only_the_owned_stage() {
     check(&store);
     assert_eq!(store.get(b"big039999").unwrap().unwrap(), vec![5_u8; 400]);
     eprintln!("stage kill: {staged} bytes staged before SIGKILL, rolled back");
+}
+
+#[test]
+fn stage_created_after_preflight_is_never_removed() {
+    let root = tempfile::tempdir().unwrap();
+    let path = managed(root.path());
+    let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+    let previous = path.with_file_name("data.reclaim");
+    let stage = stage_path(&path).unwrap();
+    let foreign = stage.join("unrelated");
+    let (_, error) = refused(store.reclaim_delta_with(&previous, 0, |point| {
+        if point == ReclaimPoint::Folded {
+            fs::create_dir(&stage)?;
+            fs::write(&foreign, b"keep")?;
+        }
+        Ok(())
+    }));
+    assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+    assert_eq!(fs::read(&foreign).unwrap(), b"keep");
+    assert!(!marker_path(&path).unwrap().exists());
+}
+
+#[test]
+fn rollback_preserves_an_unrelated_sibling_created_after_preflight() {
+    let root = tempfile::tempdir().unwrap();
+    let path = managed(root.path());
+    let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+    let previous = path.with_file_name("data.reclaim");
+    let foreign = previous.join("unrelated");
+    let result = store.reclaim_delta_with(&previous, 0, |point| {
+        if point == ReclaimPoint::MarkerBegun {
+            fs::create_dir(&previous)?;
+            fs::write(&foreign, b"keep")?;
+        }
+        Ok(())
+    });
+    assert!(result.is_err());
+    drop(result);
+    let recovery = recover_delta_reclaim(&path);
+    assert_eq!(fs::read(&foreign).unwrap(), b"keep");
+    assert!(recovery.is_err());
+    assert!(marker_path(&path).unwrap().exists());
+}
+
+#[test]
+fn a_foreign_owner_temporary_or_symlink_does_not_authorize_cleanup() {
+    let root = tempfile::tempdir().unwrap();
+    let path = managed(root.path());
+    let marker = Marker {
+        old: log_id(&path).unwrap(),
+        previous: path.with_file_name("data.reclaim"),
+        stage: stage_path(&path).unwrap(),
+        source: path.clone(),
+        nonce: [5; 16],
+        new: None,
+    };
+    marker.write().unwrap();
+    fs::create_dir(&marker.stage).unwrap();
+    let temporary = marker.stage.join("reclaim.owner.tmp");
+    fs::write(&temporary, b"unrelated").unwrap();
+    assert!(recover_delta_reclaim(&path).is_err());
+    assert_eq!(fs::read(&temporary).unwrap(), b"unrelated");
+    fs::remove_file(&temporary).unwrap();
+    let owner = marker.stage.join(STAGE_OWNER);
+    let outside = root.path().join("outside");
+    fs::write(&outside, hex(&marker.nonce)).unwrap();
+    std::os::unix::fs::symlink(&outside, &owner).unwrap();
+    assert!(recover_delta_reclaim(&path).is_err());
+    assert!(owner.is_symlink());
+    fs::remove_file(owner).unwrap();
+    fs::write(&temporary, &hex(&marker.nonce)[..7]).unwrap();
+    assert_eq!(
+        recover_delta_reclaim(&path).unwrap(),
+        ReclaimRecovery::RolledBack
+    );
+    assert!(!marker.stage.exists());
+}
+
+#[test]
+fn malformed_marker_fields_do_not_authorize_cleanup_or_panic() {
+    let root = tempfile::tempdir().unwrap();
+    let path = managed(root.path());
+    let marker = Marker {
+        old: log_id(&path).unwrap(),
+        previous: path.with_file_name("data.reclaim"),
+        stage: stage_path(&path).unwrap(),
+        source: path.clone(),
+        nonce: [5; 16],
+        new: None,
+    };
+    let encoded = marker.encode();
+    for body in [
+        encoded.replace(&hex(&marker.nonce), &format!("fë{}", "0".repeat(29))),
+        encoded.replace("data.reclaim-stage", "other"),
+        format!("{encoded}other=extra\n"),
+        encoded.replace("data.reclaim\n", "data\n"),
+    ] {
+        assert!(Marker::decode(&body).is_err());
+    }
 }

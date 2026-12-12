@@ -96,7 +96,7 @@ fn hex(id: &LogId) -> String {
 
 fn unhex(text: &str) -> io::Result<LogId> {
     let invalid = || crate::record::invalid_data("invalid reclaim marker log id");
-    if text.len() != 32 {
+    if text.len() != 32 || !text.is_ascii() {
         return Err(invalid());
     }
     let mut id = [0_u8; 16];
@@ -169,7 +169,12 @@ impl Marker {
         };
         if !source.is_absolute()
             || previous.parent() != source.parent()
-            || stage.parent() != source.parent()
+            || stage != stage_path(&source)?
+            || previous == source
+            || previous == stage
+            || previous.file_name().is_none()
+            || new == Some(old)
+            || lines.next().is_some()
         {
             return Err(invalid());
         }
@@ -187,25 +192,47 @@ impl Marker {
     // then the parent directory synchronized.
     fn write(&self) -> io::Result<()> {
         let path = marker_path(&self.source)?;
-        let temporary = path.with_extension("emda-reclaim-tmp");
-        let mut file = fs::OpenOptions::new()
-            .write(true)
-            .create(true)
-            .truncate(true)
-            .open(&temporary)?;
-        file.write_all(self.encode().as_bytes())?;
-        file.sync_all()?;
-        drop(file);
-        fs::rename(&temporary, &path)?;
+        let encoded = self.encode();
+        if encoded.len() > 4096 || Self::decode(&encoded)? != *self {
+            return Err(crate::record::invalid_data(
+                "unrepresentable reclaim marker",
+            ));
+        }
+        let mut file = tempfile::NamedTempFile::new_in(parent(&path)?)?;
+        file.write_all(encoded.as_bytes())?;
+        file.as_file().sync_all()?;
+        if self.new.is_some() {
+            let expected = Self {
+                new: None,
+                ..self.clone()
+            };
+            if Self::read(&self.source)? != Some(expected) {
+                return Err(io::Error::other("reclaim marker changed"));
+            }
+            file.persist(&path).map_err(|e| e.error)?;
+        } else {
+            file.persist_noclobber(&path).map_err(|e| e.error)?;
+        }
         crate::directory::sync_existing(parent(&path)?)
     }
 
     fn read(source: &Path) -> io::Result<Option<Self>> {
         let path = marker_path(source)?;
+        match fs::symlink_metadata(&path) {
+            Ok(meta) if !meta.is_file() => {
+                return Err(crate::record::invalid_data("invalid marker type"));
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error),
+            Ok(_) => {}
+        }
         let mut text = String::new();
         match fs::File::open(&path) {
             Ok(file) => {
-                file.take(4096).read_to_string(&mut text)?;
+                file.take(4097).read_to_string(&mut text)?;
+                if text.len() > 4096 {
+                    return Err(crate::record::invalid_data("oversized reclaim marker"));
+                }
             }
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
             Err(error) => return Err(error),
@@ -251,9 +278,22 @@ pub(crate) fn stage_path(source: &Path) -> io::Result<PathBuf> {
 fn create_stage(marker: &Marker) -> io::Result<()> {
     use std::os::unix::fs::DirBuilderExt;
     fs::DirBuilder::new().mode(0o700).create(&marker.stage)?;
+    initialize_stage(marker).inspect_err(|_| {
+        // A failed mkdir confers no ownership. Only remove files created
+        // inside the directory we just made, never a racing directory tree.
+        if stage_is_removable(marker).unwrap_or(false) {
+            for name in ["reclaim.owner.tmp", STAGE_OWNER] {
+                let _ = fs::remove_file(marker.stage.join(name));
+            }
+            let _ = fs::remove_dir(&marker.stage);
+        }
+    })
+}
+
+fn initialize_stage(marker: &Marker) -> io::Result<()> {
     crate::directory::sync_existing(parent(&marker.stage)?)?;
     let temporary = marker.stage.join("reclaim.owner.tmp");
-    let mut file = fs::File::create(&temporary)?;
+    let mut file = fs::File::create_new(&temporary)?;
     file.write_all(hex(&marker.nonce).as_bytes())?;
     file.sync_all()?;
     drop(file);
@@ -265,26 +305,43 @@ fn create_stage(marker: &Marker) -> io::Result<()> {
 /// nonce, or empty apart from an unfinished owner file. Anything else is
 /// foreign or unidentified and is never touched.
 fn stage_is_removable(marker: &Marker) -> io::Result<bool> {
-    let entries = match fs::read_dir(&marker.stage) {
-        Ok(entries) => entries,
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(true),
-        Err(error) => return Err(error),
-    };
-    let names: Vec<_> = entries
-        .map(|entry| entry.map(|e| e.file_name()))
-        .collect::<io::Result<_>>()?;
-    if names.iter().all(|name| name == "reclaim.owner.tmp") {
+    match fs::symlink_metadata(&marker.stage) {
+        Ok(meta) if !meta.is_dir() => return Ok(false),
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(true),
+        Err(e) => return Err(e),
+        Ok(_) => {}
+    }
+    if stage_owned(marker)? {
         return Ok(true);
     }
-    let mut owner = String::new();
-    match fs::File::open(marker.stage.join(STAGE_OWNER)) {
-        Ok(file) => {
-            file.take(64).read_to_string(&mut owner)?;
-        }
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(false),
-        Err(error) => return Err(error),
+    let mut entries = fs::read_dir(&marker.stage)?;
+    let Some(entry) = entries.next().transpose()? else {
+        return Ok(true);
+    };
+    if entry.file_name() != "reclaim.owner.tmp"
+        || !entry.file_type()?.is_file()
+        || entries.next().is_some()
+    {
+        return Ok(false);
     }
-    Ok(owner == hex(&marker.nonce))
+    let mut partial = Vec::new();
+    fs::File::open(entry.path())?
+        .take(33)
+        .read_to_end(&mut partial)?;
+    Ok(hex(&marker.nonce).as_bytes().starts_with(&partial))
+}
+
+fn stage_owned(marker: &Marker) -> io::Result<bool> {
+    let path = marker.stage.join(STAGE_OWNER);
+    match fs::symlink_metadata(&path) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(false),
+        Err(e) => return Err(e),
+        Ok(meta) if !meta.is_file() => return Ok(false),
+        Ok(_) => {}
+    }
+    let mut owner = Vec::new();
+    fs::File::open(path)?.take(33).read_to_end(&mut owner)?;
+    Ok(owner == hex(&marker.nonce).as_bytes())
 }
 
 /// Bytes of staging entries (`.emda-stage-*`) in the store's parent that
@@ -344,6 +401,32 @@ fn delta_directory_is_owned(path: &Path) -> io::Result<()> {
     Ok(())
 }
 
+// Move the proven sibling into the nonce-owned stage before deleting any
+// of its files. Even an interruption halfway through removal cannot leave
+// an unidentifiable partial store at the public sibling path.
+fn retire_sibling(marker: &Marker, expected: Option<LogId>) -> io::Result<()> {
+    let previous = &marker.previous;
+    let meta = match fs::symlink_metadata(previous) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(()),
+        result => result?,
+    };
+    if !meta.is_dir()
+        || expected.is_none()
+        || !fs::symlink_metadata(previous.join("records.log")).is_ok_and(|m| m.is_file())
+        || log_id(previous) != expected
+        || !stage_is_removable(marker)?
+        || !stage_owned(marker)?
+    {
+        return Err(io::Error::other(
+            "unproven reclaim sibling; nothing was removed",
+        ));
+    }
+    delta_directory_is_owned(previous)?;
+    crate::backup::publish_noreplace(previous, &marker.stage.join("retired"))?;
+    crate::directory::sync_existing(&marker.stage)?;
+    crate::directory::sync_existing(parent(previous)?)
+}
+
 /// Whether a reclaim marker exists next to the store at `source` (an
 /// interrupted reclaim that `recover_delta_reclaim` must resolve).
 #[doc(hidden)]
@@ -368,23 +451,9 @@ pub fn recover_delta_reclaim(source: &Path) -> io::Result<ReclaimRecovery> {
         return Err(unproven("the reclaim stage is not owned by this reclaim"));
     }
     let current = log_id(source);
-    let other = log_id(&marker.previous);
     if current == Some(marker.old) {
-        // Not exchanged: the store still holds the old log and stays
-        // current. The sibling path was absent when the marker was written,
-        // so whatever is there is the unpublished candidate (named by the
-        // ready marker, or not yet named). One holding the old log, or a log
-        // other than the named candidate, contradicts that.
-        if other == Some(marker.old) {
-            return Err(unproven("both paths hold the old log"));
-        }
-        if let (Some(other), Some(new)) = (other, marker.new) {
-            if other != new {
-                return Err(unproven("the sibling holds an unknown log"));
-            }
-        }
+        retire_sibling(&marker, marker.new)?;
         remove_generation(&marker.stage)?;
-        remove_generation(&marker.previous)?;
         marker.remove()?;
         return Ok(ReclaimRecovery::RolledBack);
     }
@@ -392,13 +461,10 @@ pub fn recover_delta_reclaim(source: &Path) -> io::Result<ReclaimRecovery> {
         (Some(current), Some(new)) if current == new => {
             // Exchanged: the sibling holds the retired generation (or what
             // is left of its removal). Verify the new one before removing.
-            if other.is_some_and(|other| other != marker.old) {
-                return Err(unproven("the sibling holds an unknown log"));
-            }
             crate::directory::sync_existing(parent(source)?)?;
             drop(CheckpointStore::open_managed_with_deltas(source)?);
+            retire_sibling(&marker, Some(marker.old))?;
             remove_generation(&marker.stage)?;
-            remove_generation(&marker.previous)?;
             marker.remove()?;
             Ok(ReclaimRecovery::Completed)
         }
@@ -450,6 +516,15 @@ impl CheckpointStore {
         let source = self.path.clone();
         let mut new_id = None;
         let mut exchange_hook = |point: ExchangePoint| -> io::Result<()> {
+            if let ExchangePoint::CopyStaged(id) = point {
+                // Persist the identity before the sibling name can appear.
+                Marker {
+                    new: Some(id),
+                    ..marker.clone()
+                }
+                .write()?;
+                new_id = Some(id);
+            }
             if point == ExchangePoint::CandidateReady {
                 // The candidate's selection must name its final path.
                 let selection = super::selection::load(previous)?.ok_or_else(|| {
@@ -463,12 +538,9 @@ impl CheckpointStore {
                 hook(ReclaimPoint::CandidateReady)?;
                 let id = log_id(previous)
                     .ok_or_else(|| io::Error::other("reclaim candidate log id unreadable"))?;
-                new_id = Some(id);
-                Marker {
-                    new: Some(id),
-                    ..marker.clone()
+                if new_id != Some(id) {
+                    return Err(io::Error::other("candidate log identity changed"));
                 }
-                .write()?;
                 hook(ReclaimPoint::MarkerReady)?;
             }
             Ok(())
@@ -500,9 +572,9 @@ impl CheckpointStore {
             let store = CheckpointStore::open_managed_with_deltas(&source)?;
             store.set_checkpoint_block_cache_limit(block_cache_limit)?;
             hook(ReclaimPoint::Verified)?;
-            let _ = fs::remove_file(previous.join("records.log"));
+            retire_sibling(&marker, Some(marker.old))?;
             hook(ReclaimPoint::RemovalStarted)?;
-            remove_generation(previous)?;
+            remove_generation(&marker.stage.join("retired"))?;
             hook(ReclaimPoint::Removed)?;
             remove_generation(&marker.stage)?;
             marker.remove()?;
@@ -616,11 +688,9 @@ impl CheckpointStore {
                 old,
                 new: None,
             };
-            // The marker names the stage before it exists; on failure here
-            // nothing was staged, so both are removed again.
+            // Stage creation cleans up only after a successful mkdir.
             marker.write()?;
             if let Err(error) = create_stage(&marker) {
-                let _ = remove_generation(&marker.stage);
                 let _ = marker.remove();
                 return Err(error);
             }
