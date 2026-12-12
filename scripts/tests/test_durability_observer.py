@@ -1,0 +1,212 @@
+"""Observer state-machine checks and an optional private loopback TLS restart."""
+from contextlib import ExitStack, redirect_stderr, redirect_stdout
+import io
+import json
+import os
+from pathlib import Path
+import secrets
+import sys
+import tempfile
+import unittest
+from unittest.mock import Mock, patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import durability_observer as observer
+import upgrade_drill as drill
+
+
+class ObserverTest(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.path = self.root / "oracle"
+        self.run = observer.Run("durability-test-unit", "ordinary", "0" * 32, 2)
+        self.session = Mock()
+        self.session.project_usage.return_value = {"data": {}, "sql": {}}
+        self.values = {}
+        self.session.kv_get.side_effect = self.values.get
+        self.session.kv_keys.side_effect = lambda **kw: {"keys": sorted(self.values), "next_after": None}
+
+    def read(self):
+        with observer.oracle(self.path, create=False) as journal:
+            return observer.read_history(journal)
+
+    def test_durable_order_and_verification(self):
+        events = []
+        def put(key, expected, value):
+            self.assertIsNone(expected)
+            self.assertNotIn(key, self.values)
+            self.values[key] = value
+            events.append("send")
+        def delete(key, expected):
+            self.assertEqual(self.values.pop(key), expected)
+            events.append("send")
+        self.session.kv_compare_put.side_effect = put
+        self.session.kv_compare_delete.side_effect = delete
+        sync = os.fsync
+        def observe_sync(fd):
+            sync(fd)
+            events.append("sync")
+        with patch.object(observer.os, "fsync", side_effect=observe_sync):
+            result = observer.record(self.session, self.run, self.path)
+        self.assertEqual(events, ["sync", "sync"] + ["sync", "send", "sync"] * 6)
+        self.assertEqual(result, self.read())
+        self.assertEqual(self.path.stat().st_mode & 0o777, 0o600)
+        self.assertEqual(observer.verify(self.session, result),
+                         dict(present=2, absent=2, ambiguous_state=None))
+        for index in (0, 1):
+            key, _, value = self.run.operation(index)
+            self.values[key] = None if index == 0 else value
+            with self.assertRaisesRegex(observer.ObserverError, "unexpected bytes"):
+                observer.verify(self.session, result)
+            self.values[self.run.operation(0)[0]] = self.run.operation(0)[2]
+
+    def test_truncated_records(self):
+        data = self.run.header()
+        for index in range(6):
+            for kind in ("intent", "ack"):
+                line = self.run.event(kind, index)
+                for n in range(len(line)):
+                    history = observer.read_history(io.BytesIO(data + line[:n]))
+                    self.assertEqual(history.acks, index)
+                    self.assertEqual(history.truncated, n > 0)
+                    self.assertEqual(history.stop, "unknown" if kind == "ack" else "stopped")
+                data += line
+        for bad in (data[:20], data + b"x", data.replace(b"ack 2", b"ack 3"),
+                    self.run.header() + self.run.event("intent", 2), data[:-8] + b"X"):
+            with self.assertRaises(observer.ObserverError):
+                observer.read_history(io.BytesIO(bad))
+
+    def test_unknown_delete_allows_only_the_two_whole_states(self):
+        self.session.kv_compare_delete.side_effect = observer.sdk.ResponseUnknownError("private")
+        self.session.kv_compare_put.side_effect = lambda key, _, value: self.values.update({key: value})
+        result = observer.record(self.session, self.run, self.path)
+        self.assertEqual(result, observer.History(self.run, 2, "unknown"))
+        self.assertEqual(self.read(), result)
+        self.session.kv_compare_delete.assert_called_once()
+        self.assertEqual(self.session.kv_compare_put.call_count, 2)
+        self.assertNotIn(b"private", self.path.read_bytes())
+        key = self.run.operation(2)[0]
+        self.assertEqual(observer.verify(self.session, result)["ambiguous_state"], "before")
+        del self.values[key]
+        self.assertEqual(observer.verify(self.session, result)["ambiguous_state"], "after")
+        self.values[key] = b"torn"
+        with self.assertRaises(observer.ObserverError):
+            observer.verify(self.session, result)
+
+    def test_refusal_and_unstarted_keys_must_be_absent(self):
+        self.session.kv_compare_put.side_effect = observer.sdk.ServerError("busy")
+        result = observer.record(self.session, self.run, self.path)
+        self.assertEqual(self.read(), observer.History(self.run, 0, "refused"))
+        self.session.kv_compare_put.assert_called_once()
+        for index in (0, 4):
+            key, _, value = self.run.operation(index)
+            self.values[key] = value
+            with self.assertRaises(observer.ObserverError):
+                observer.verify(self.session, result)
+            self.values.clear()
+        self.values["foreign"] = b"x"
+        with self.assertRaisesRegex(observer.ObserverError, "listing"):
+            observer.verify(self.session, result)
+
+    def test_no_existing_data_or_oracle_reuse(self):
+        self.values["foreign"] = b"x"
+        with self.assertRaises(observer.ObserverError):
+            observer.record(self.session, self.run, self.path)
+        self.assertFalse(self.path.exists())
+        self.values.clear()
+        self.path.write_bytes(b"existing")
+        with self.assertRaises(FileExistsError):
+            observer.record(self.session, self.run, self.path)
+        self.assertEqual(self.path.read_bytes(), b"existing")
+        self.session.kv_compare_put.assert_not_called()
+        with self.assertRaises(observer.ObserverError):
+            observer.Run("production", "ordinary", "0" * 32, 2)
+        with self.assertRaises(observer.ObserverError):
+            observer.check_profile(self.session, "economy")
+
+    def test_oracle_lock_and_sync_failure(self):
+        with observer.oracle(self.path, create=True):
+            with self.assertRaises(BlockingIOError):
+                self.read()
+        with patch.object(observer.os, "fsync", side_effect=[None, None, OSError()]):
+            with self.assertRaises(OSError):
+                observer.record(self.session, self.run, self.root / "other")
+        self.session.kv_compare_put.assert_not_called()
+
+    def test_failed_ack_write_stops_before_next_dispatch(self):
+        real_append = observer.append
+
+        def fail_ack(journal, line):
+            if line.startswith(b"ack "):
+                journal.write(line[:8])
+                raise OSError("interrupted local write")
+            real_append(journal, line)
+
+        with patch.object(observer, "append", side_effect=fail_ack), self.assertRaises(OSError):
+            observer.record(self.session, self.run, self.path)
+        self.session.kv_compare_put.assert_called_once()
+        result = self.read()
+        self.assertEqual(result, observer.History(self.run, 0, "unknown", True))
+        self.assertEqual(observer.verify(self.session, result)["ambiguous_state"], "before")
+        key, _, value = self.run.operation(0)
+        self.values[key] = value
+        self.assertEqual(observer.verify(self.session, result)["ambiguous_state"], "after")
+
+    def test_paged_listing_matches_point_reads(self):
+        run = observer.Run(self.run.project, self.run.profile, self.run.run_id, 130)
+        for index in range(0, 390, 3):
+            key, _, value = run.operation(index)
+            self.values[key] = value
+        keys = sorted(self.values)
+        self.session.kv_keys.side_effect = [
+            {"keys": keys[:128], "next_after": keys[127]},
+            {"keys": keys[128:], "next_after": None},
+        ]
+        report = observer.verify(self.session, observer.History(run, 390, "complete"))
+        self.assertEqual(report["present"], 130)
+        self.session.kv_keys.assert_called_with(after=keys[127], limit=128)
+
+    def test_cli_guard(self):
+        flags = ["record", "--project", self.run.project, "--profile", "ordinary", "--host",
+                 "127.0.0.1", "--port", "7443", "--server-name", "localhost", "--credential",
+                 "operator", "--ca-file", "cert", "--oracle", str(self.path)]
+        for extra in (["--groups", "1"], ["--disposable-target", "--groups", "0"],
+                      ["--disposable-target", "--groups", "2049"]):
+            with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                observer.parse_args(flags + extra)
+
+    @unittest.skipUnless(os.environ.get("EMDA_SERVER") and sys.version_info >= (3, 15),
+                         "set EMDA_SERVER and use Python 3.15 for private TLS")
+    def test_tls_restart(self):
+        cert, key = drill.generate_self_signed_tls(self.root / "tls", [])
+        tokens = {profile: secrets.token_hex(32) for profile in observer.PROFILES}
+        projects = [drill.build_project_spec("durability-test-" + profile, token,
+                    economy_bytes=16 << 20 if profile == "economy" else None)
+                    for profile, token in tokens.items()]
+        config = drill.write_server_config(self.root / "config",
+            data_root=drill.make_private_dir(self.root / "data"), tls_cert=cert, tls_key=key,
+            projects=projects)
+        runs = {}
+        for action in ("record", "verify"):
+            with ExitStack() as stack:
+                _, port = drill.start_server(stack, Path(os.environ["EMDA_SERVER"]), config, action, [])
+                for profile, token in tokens.items():
+                    path = self.root / (profile + ".log")
+                    flags = [action, "--project", "durability-test-" + profile, "--profile", profile,
+                             "--disposable-target", "--host", "127.0.0.1", "--port", str(port),
+                             "--server-name", "localhost", "--credential", "operator",
+                             "--ca-file", str(cert), "--oracle", str(path)]
+                    output = io.StringIO()
+                    with patch.dict(os.environ, EMDA_OBSERVER_TOKEN=token), redirect_stdout(output):
+                        self.assertEqual(observer.main(flags + (["--groups", "4"] if action == "record" else [])), 0)
+                    report = json.loads(output.getvalue())
+                    self.assertNotIn(token, output.getvalue() + path.read_text())
+                    self.assertEqual(report["acknowledged"], 12)
+                    if action == "record":
+                        runs[profile] = report["run_id"]
+                    else:
+                        self.assertEqual(report["run_id"], runs[profile])
+                        self.assertEqual((report["present"], report["absent"]), (4, 4))
+        self.assertNotEqual(runs["ordinary"], runs["economy"])

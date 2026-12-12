@@ -4,6 +4,12 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 ## [Unreleased]
 
+### Added
+
+- A disposable KV durability observer records requests and acknowledgements
+  to an independent local journal. It checks the recovered state without
+  retrying uncertain writes. It does not control power or fault injection.
+
 ## [0.8.0] - 2026-12-12
 
 ### Security

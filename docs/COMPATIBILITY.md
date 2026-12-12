@@ -1,0 +1,65 @@
+# Compatibility baseline for the 0.9 review
+
+This inventory covers the 0.8.0 candidate at `09d5af8e`. It applies to
+a single authoritative worker per project. The 1.0 contract is still open.
+A successful connection tells you which protocol the server accepts.
+It cannot establish support for a particular operation or project profile.
+
+## Pick a deployment
+
+| Capability | Ordinary | Economy |
+| --- | --- | --- |
+| Store layout | Separate data and SQL stores | One managed checkpoint store with separate KV, document and SQL namespaces |
+| KV | Enabled | Enabled by `economy_data_bytes` |
+| Collections | Enabled | Set `economy_documents: true` |
+| SQL | Enabled | Set `economy_sql: true` independently of documents |
+| Packed SQL | Requires the corresponding build and project configuration | Unsupported |
+| Native store encryption | Configure `store_key_file` | Unsupported. Protect the storage volume separately |
+| Fixed KV shards | Explicit layout, with separate administration | Unsupported |
+| Capacity | Per-store log and live-index limits | Shared byte quota, maintenance reservations and temporary copies |
+| Backup | Use a coordinated project backup for both stores | Back up the data log. Restore offline and rebuild its selection |
+| Reclaim | Economy administration does not apply | Project transition, grant zero by default, other requests can receive `busy` |
+
+Do not enable economy mode over existing ordinary data. Do not point an
+ordinary server at a managed economy directory as a rollback procedure.
+Restore a known backup into a separate destination. See the
+[operator checklist](OPERATIONS.md), [profile settings](SELF_HOSTED_SERVER.md#economy-project-data)
+and [economy limits](../deploy/harbor/README.md#economy-sql).
+
+## Clients and wire
+
+| Consumer | Compatibility boundary | Verification |
+| --- | --- | --- |
+| Rust library | Rust 1.85 for library and server builds. Rust 1.89 for SQLite tests and examples. Review struct literals and exhaustive enum matches on each pre-1.0 update. | Locked builds and [change notes](../CHANGELOG.md) |
+| Python and Node | Preserve the call shapes and protocol constants in the 0.8 baseline. Node function length alone cannot constrain optional arguments. | [Signature and wire tests](VERSIONING.md#client-compatibility-fixtures) and [live pairings](UPGRADE_DRILL.md#sdk-pairings) |
+| TLS worker and Harbor ingress | Protocol 1, JSON envelope up to 256 KiB. Sessions can terminate after a refusal. Upgrade both before enabling new calls. | [Request protocol](SELF_HOSTED_SERVER.md#tls-and-request-protocol) |
+| Lens | Requires conditional KV operations for edits. A read followed by a value comparison cannot detect intervening changes that restored identical bytes. | [Packaged client checks](../apps/lens/README.md) |
+| Harbor Web | Imported usage files are snapshots. Live controls require the local bridge. Resolve unknown maintenance outcomes before another attempt. | [Control and import paths](../apps/harbor/README.md) |
+
+A 0.7 client does not gain conditional updates by connecting to a newer
+server. Never fall back to an unconditional edit on rejection. Key paging
+and conditional writes do not apply to fixed-layout KV shards. SQL over
+TLS does not support standalone CREATE INDEX, DROP INDEX or DROP TABLE.
+Check [SQL coverage](SQL_ORACLE.md) before moving a schema.
+
+## Recovery and rollback
+
+1. Preserve the original log identity, witness and checkpoint paths.
+   A file copy that omits Linux extended attributes can lose the V3
+   commit witness. Follow the [format table](VERSIONING.md#independent-compatibility-boundaries)
+   and [stored fixtures](../tests/fixtures/README.md).
+2. Stop writers and reconcile unresolved outcomes. Exercise restore on a
+   disposable copy first. Use [cross-host restore](../benchmarks/results/2026-12-12-cross-host-restore)
+   for a move between incompatible witness formats.
+3. Verify application-visible state before opening admission. Rehearse
+   the [clean upgrade](UPGRADE_DRILL.md) and the
+   [interrupted writer case](UPGRADE_DRILL.md#process-loss-during-the-070-upgrade).
+   Neither covers a physical power interruption.
+
+## Before freezing the contract
+
+Record support decisions for every public Rust feature set and every
+shipped target. Repeat old-reader tests against released assets, review
+every intentional incompatibility, and qualify recovery on the declared
+hardware. Keep unaudited combinations and targets outside the support
+claim. Track acceptance in the [release plan](RELEASE_PLAN.md).

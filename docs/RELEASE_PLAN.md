@@ -136,6 +136,17 @@ The published Linux archive passed independent checksum verification and
 
 ## 0.9.x — compatibility and fault qualification
 
+- [x] Preserve [SDK method and wire fixtures](VERSIONING.md#client-compatibility-fixtures)
+  and record a [compatibility baseline](COMPATIBILITY.md). These cover
+  known clients without freezing every Rust API.
+- [x] Exercise the [0.8.0 candidate](../benchmarks/results/2026-12-12-08-qualification)
+  for fifteen minutes per profile with six clients, a shared disk,
+  restart verification and 60 economy reclaims. Restore each profile
+  directly after killing a released 0.7.0 writer with one reply unread.
+- [x] Check the [surviving client recorder](DURABILITY_OBSERVER.md) with
+  both profiles over loopback. A surviving independent observer and a
+  dedicated test machine are still needed to qualify hardware.
+
 - [x] Exercise [persistent SDK and ingress version skew](UPGRADE_DRILL.md#persistent-sessions-and-harbor-version-skew)
   and previous readers on disposable copies before and after reclaim.
 - [ ] Freeze supported API, SDK, wire and storage contracts. Maintain fixtures
