@@ -113,11 +113,13 @@ you to re-read the key before editing it again. Re-reading shows the stored valu
 so you can decide what to do; neither the token nor the value appears in these
 messages.
 
-### Documents and SQL (0.7)
+### Documents and SQL
 
 Use **Documents** to look up a JSON object by collection name and exact ID.
 Create an empty collection or enter a document to insert, replace or delete.
-A replacement sends the whole object. JSON keys must be unique. Lens rejects
+Actions on a result use its original collection and ID. If you edit the
+lookup fields, run the lookup again to work on the new document. A replacement
+sends the whole object and can overwrite a concurrent change. JSON keys must be unique. Lens rejects
 non-finite numbers and limits the body to 256 KiB. The encoded request must
 also fit the server frame. Configure typed schemas through the SDK.
 
@@ -125,6 +127,8 @@ In **SQL**, enter one statement and optionally a JSON array of positional
 parameters. For example, use `SELECT id FROM items WHERE id = ?` with
 `[42]`. **Run** uses the server-enforced read-only operation. **Run as write**
 shows the full statement, parameters and destination before sending.
+Lens warns when the current statement or parameters differ from those used
+for the displayed result. Editing the query does not run it again.
 Read the current state after an interrupted operation. Do not repeat an
 uncertain write blindly. Changing workspace discards its unsaved editor.
 

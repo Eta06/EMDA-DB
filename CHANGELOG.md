@@ -4,6 +4,11 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 ## [Unreleased]
 
+- Harbor blocks maintenance on stale snapshots and checks wake and reclaim
+  replies before recording completion. Lens keeps actions tied to the
+  original lookup, flags SQL results from previous inputs and distinguishes
+  unconfirmed collection creation from a refusal.
+
 - Ordinary projects can configure `max_live_key_bytes_per_store` for the
   data and SQL stores. Both default to 8 MiB. Recovery also enforces this
   cap, including historical live sets. KV redistribution JSON accepts

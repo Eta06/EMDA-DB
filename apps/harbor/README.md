@@ -33,7 +33,9 @@ Ctrl-C when done. Never forward this loopback port or expose it through a proxy.
 - Reclaim can block the project. Type its exact name to confirm. No automatic
   retries. After an uncertain result, refresh and check the worker before
   deciding whether further action is needed. A refresh alone cannot prove
-  which generation committed.
+  which generation committed. A malformed wake or reclaim receipt counts
+  as an uncertain result. If refresh fails, Harbor keeps the previous
+  snapshot visible and disables both actions until a refresh succeeds.
 - The audit path must be a private regular file owned by the operator.
   A new file is created with mode 0600. Wake and reclaim record the project,
   credential ID, UTC timestamp, operation, request ID and outcome. An entry
