@@ -1,0 +1,88 @@
+[
+  {
+    "asset": "emda-db-0.9.0-alpha.1-x86_64-unknown-linux-gnu.tar.gz",
+    "subject": [
+      {
+        "name": "emda-db-0.9.0-alpha.1-x86_64-unknown-linux-gnu.tar.gz",
+        "digest": {
+          "sha256": "4374a49176470b87f0e23b653e8a1662890a7f9a231b57b367853364e4b4a259"
+        }
+      },
+      {
+        "name": "SHA256SUMS",
+        "digest": {
+          "sha256": "2facd1850b0c2377c9c4d46af4aa55df395494e7f0adb8151ef9c7ccb6ad7624"
+        }
+      }
+    ],
+    "certificate": {
+      "certificateIssuer": "CN=sigstore-intermediate,O=sigstore.dev",
+      "subjectAlternativeName": "https://github.com/Eta06/EMDA-DB/.github/workflows/release.yml@refs/tags/v0.9.0-alpha.1",
+      "issuer": "https://token.actions.githubusercontent.com",
+      "githubWorkflowTrigger": "push",
+      "githubWorkflowSHA": "9905718fead2e1c70c6ba00819c417c216119284",
+      "githubWorkflowName": "Release",
+      "githubWorkflowRepository": "Eta06/EMDA-DB",
+      "githubWorkflowRef": "refs/tags/v0.9.0-alpha.1",
+      "buildSignerURI": "https://github.com/Eta06/EMDA-DB/.github/workflows/release.yml@refs/tags/v0.9.0-alpha.1",
+      "buildSignerDigest": "9905718fead2e1c70c6ba00819c417c216119284",
+      "runnerEnvironment": "github-hosted",
+      "sourceRepositoryURI": "https://github.com/Eta06/EMDA-DB",
+      "sourceRepositoryDigest": "9905718fead2e1c70c6ba00819c417c216119284",
+      "sourceRepositoryRef": "refs/tags/v0.9.0-alpha.1",
+      "sourceRepositoryIdentifier": "1444535382",
+      "sourceRepositoryOwnerURI": "https://github.com/Eta06",
+      "sourceRepositoryOwnerIdentifier": "73996421",
+      "buildConfigURI": "https://github.com/Eta06/EMDA-DB/.github/workflows/release.yml@refs/tags/v0.9.0-alpha.1",
+      "buildConfigDigest": "9905718fead2e1c70c6ba00819c417c216119284",
+      "buildTrigger": "push",
+      "runInvocationURI": "https://github.com/Eta06/EMDA-DB/actions/runs/49017561744/attempts/1",
+      "sourceRepositoryVisibilityAtSigning": "public"
+    },
+    "wrong_tag": "Error: expected SourceRepositoryRef to be refs/tags/v0.8.0, got refs/tags/v0.9.0-alpha.1",
+    "wrong_workflow": "Error: verifying with issuer \"sigstore.dev\""
+  },
+  {
+    "asset": "SHA256SUMS",
+    "subject": [
+      {
+        "name": "emda-db-0.9.0-alpha.1-x86_64-unknown-linux-gnu.tar.gz",
+        "digest": {
+          "sha256": "4374a49176470b87f0e23b653e8a1662890a7f9a231b57b367853364e4b4a259"
+        }
+      },
+      {
+        "name": "SHA256SUMS",
+        "digest": {
+          "sha256": "2facd1850b0c2377c9c4d46af4aa55df395494e7f0adb8151ef9c7ccb6ad7624"
+        }
+      }
+    ],
+    "certificate": {
+      "certificateIssuer": "CN=sigstore-intermediate,O=sigstore.dev",
+      "subjectAlternativeName": "https://github.com/Eta06/EMDA-DB/.github/workflows/release.yml@refs/tags/v0.9.0-alpha.1",
+      "issuer": "https://token.actions.githubusercontent.com",
+      "githubWorkflowTrigger": "push",
+      "githubWorkflowSHA": "9905718fead2e1c70c6ba00819c417c216119284",
+      "githubWorkflowName": "Release",
+      "githubWorkflowRepository": "Eta06/EMDA-DB",
+      "githubWorkflowRef": "refs/tags/v0.9.0-alpha.1",
+      "buildSignerURI": "https://github.com/Eta06/EMDA-DB/.github/workflows/release.yml@refs/tags/v0.9.0-alpha.1",
+      "buildSignerDigest": "9905718fead2e1c70c6ba00819c417c216119284",
+      "runnerEnvironment": "github-hosted",
+      "sourceRepositoryURI": "https://github.com/Eta06/EMDA-DB",
+      "sourceRepositoryDigest": "9905718fead2e1c70c6ba00819c417c216119284",
+      "sourceRepositoryRef": "refs/tags/v0.9.0-alpha.1",
+      "sourceRepositoryIdentifier": "1444535382",
+      "sourceRepositoryOwnerURI": "https://github.com/Eta06",
+      "sourceRepositoryOwnerIdentifier": "73996421",
+      "buildConfigURI": "https://github.com/Eta06/EMDA-DB/.github/workflows/release.yml@refs/tags/v0.9.0-alpha.1",
+      "buildConfigDigest": "9905718fead2e1c70c6ba00819c417c216119284",
+      "buildTrigger": "push",
+      "runInvocationURI": "https://github.com/Eta06/EMDA-DB/actions/runs/49017561744/attempts/1",
+      "sourceRepositoryVisibilityAtSigning": "public"
+    },
+    "wrong_tag": "Error: expected SourceRepositoryRef to be refs/tags/v0.8.0, got refs/tags/v0.9.0-alpha.1",
+    "wrong_workflow": "Error: verifying with issuer \"sigstore.dev\""
+  }
+]

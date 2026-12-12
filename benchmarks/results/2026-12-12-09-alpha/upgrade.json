@@ -1,0 +1,33 @@
+{
+  "released_sha256": "2744a18d65e1249b1cacb2fb77763ab270044b88da759f35ba9144579e87472d",
+  "candidate_sha256": "b06923688cb8075269f9b05a2efa0e136f21ebbb511e409cbac0d44a04b5ec92",
+  "results": [
+    {
+      "project": "ordinary",
+      "signal": "SIGKILL",
+      "last_frame_bytes_sent": 131265,
+      "last_value": {
+        "recovery": "before",
+        "restart": "before"
+      },
+      "preserved_files": 6,
+      "linux_xattrs_checked": 2,
+      "preserved_unchanged": true
+    },
+    {
+      "project": "economy",
+      "signal": "SIGKILL",
+      "last_frame_bytes_sent": 131264,
+      "last_value": {
+        "recovery": "before",
+        "restart": "before",
+        "after_reclaim": "before",
+        "restart_after_reclaim": "before"
+      },
+      "preserved_files": 5,
+      "linux_xattrs_checked": 1,
+      "preserved_unchanged": true
+    }
+  ],
+  "scope": "SIGKILL after TLS sendall, reply unread, server execution point unknown"
+}

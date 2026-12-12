@@ -162,6 +162,11 @@ Track promotion blockers and high-impact limitations in the
 
 - [x] Exercise [persistent SDK and ingress version skew](UPGRADE_DRILL.md#persistent-sessions-and-harbor-version-skew)
   and previous readers on disposable copies before and after reclaim.
+- [x] Repeat mixed traffic on the [published 0.8.0 binary](../benchmarks/results/2026-12-12-08-shipped/endurance)
+  for an hour per profile and verify acknowledged state after restart.
+- [x] Verify the [alpha Linux assets](../benchmarks/results/2026-12-12-09-alpha)
+  with positive and negative provenance checks. Repeat the interrupted
+  upgrade, cross-host restore and external process-loss tests.
 - [ ] Freeze supported API, SDK, wire and storage contracts. Maintain fixtures
   for old readers, upgrades and rollback. Resolve unsupported combinations
   before advertising feature parity.

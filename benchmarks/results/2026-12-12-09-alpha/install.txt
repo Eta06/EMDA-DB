@@ -1,0 +1,19 @@
+emda-db-0.9.0-alpha.1-x86_64-unknown-linux-gnu.tar.gz: OK
+BUILD-INFO.json: OK
+LICENSE: OK
+NOTICE: OK
+README.md: OK
+THIRD_PARTY_LICENSES.txt: OK
+bin/emda-server: OK
+emda-server 0.9.0-alpha.1
+{
+  "binary_sha256": "b06923688cb8075269f9b05a2efa0e136f21ebbb511e409cbac0d44a04b5ec92",
+  "commit": "9905718fead2e1c70c6ba00819c417c216119284",
+  "features": [
+    "packed-sql",
+    "server"
+  ],
+  "source_date_epoch": 1797102311,
+  "target": "x86_64-unknown-linux-gnu",
+  "version": "0.9.0-alpha.1"
+}
