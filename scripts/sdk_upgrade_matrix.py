@@ -4,6 +4,7 @@ from contextlib import ExitStack
 import hashlib
 import importlib.util
 import json
+import os
 from pathlib import Path
 import secrets
 import shutil
@@ -141,7 +142,23 @@ def check(binary, legacy, root, clients, node, ingress=None):
                       "current SDKs" if current else "released SDKs")
 
 
-def check_storage(root, released, candidate, clients):
+def generation_manifest(data):
+    manifest = drill.hash_tree(data)
+    for path in data.rglob("records.log"):
+        with path.open("rb") as source:
+            magic = source.read(8)
+        if magic == b"EMDALOG3":
+            witness = os.getxattr(path, "user.db.commit.v3")
+            manifest[path.relative_to(data).as_posix()]["witness"] = hashlib.sha256(witness).hexdigest()
+    return manifest
+
+
+def check_generation(data, expected):
+    if generation_manifest(data) != expected:
+        raise RuntimeError("generation files or metadata witnesses changed")
+
+
+def check_storage(root, released, candidate, old, new):
     """Use only disposable, stopped copies for the previous reader."""
     root.mkdir(mode=0o700)
     cert, key = drill.generate_self_signed_tls(root / "tls", [])
@@ -184,19 +201,30 @@ def check_storage(root, released, candidate, clients):
                         verify(session, "after")
         print("PASS storage", phase, flush=True)
 
-    old, new = clients[0][1], clients[1][1]
-    original = drill.make_private_dir(root / "original")
-    exercise(original, "seed", released, old)
-    baseline = drill.hash_tree(original)
-    active = shutil.copytree(original, root / "active")
+    # Managed selections contain absolute paths. Only one generation can
+    # occupy that path at a time. A clone opened elsewhere could silently
+    # read the preserved generation's checkpoint instead of its own.
+    active = drill.make_private_dir(root / "active")
+    exercise(active, "seed", released, old)
+    original = active.rename(root / "original")
+    baseline = generation_manifest(original)
+    shutil.copytree(original, active)
+    check_generation(active, baseline)
     for phase in ("upgrade", "reclaim"):
         exercise(active, phase, candidate, new)
-        snapshot = drill.hash_tree(active)
-        clone = shutil.copytree(active, root / (phase + "-copy"))
-        exercise(clone, "old-reader-" + phase, released, old)
-        drill.assert_tree_unchanged(phase, active, snapshot)
-    exercise(shutil.copytree(original, root / "rollback"), "rollback", released, old)
-    drill.assert_tree_unchanged("original", original, baseline)
+        preserved = active.rename(root / (phase + "-preserved"))
+        snapshot = generation_manifest(preserved)
+        shutil.copytree(preserved, active)
+        check_generation(active, snapshot)
+        exercise(active, "old-reader-" + phase, released, old)
+        active.rename(root / (phase + "-read"))
+        check_generation(preserved, snapshot)
+        preserved.rename(active)
+    active.rename(root / "candidate")
+    shutil.copytree(original, active)
+    check_generation(active, baseline)
+    exercise(active, "rollback", released, old)
+    check_generation(original, baseline)
 
 
 def main():
@@ -204,9 +232,18 @@ def main():
     parser.add_argument("released", type=Path)
     parser.add_argument("candidate", type=Path)
     parser.add_argument("--node", default="node")
+    parser.add_argument("--storage-only", type=Path, metavar="RELEASED_PYTHON_SDK",
+                        help="run just storage phases using a trusted, local old emda_db.py")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
+        if args.storage_only:
+            spec = importlib.util.spec_from_file_location("previous_sdk", args.storage_only)
+            old = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(old)
+            check_storage(root / "storage", args.released.resolve(), args.candidate.resolve(),
+                          old, drill.load_sdk(ROOT))
+            return
         clients = []
         for current in (False, True):
             files = []
@@ -226,7 +263,8 @@ def main():
                 print("Worker", "released" if legacy else "candidate", label, flush=True)
                 check(binary.resolve(), legacy or label == "old-ingress", root / (str(legacy) + label),
                       clients, args.node, ingress.resolve() if ingress else None)
-        check_storage(root / "storage", args.released.resolve(), args.candidate.resolve(), clients)
+        check_storage(root / "storage", args.released.resolve(), args.candidate.resolve(),
+                      clients[0][1], clients[1][1])
 
 
 if __name__ == "__main__":

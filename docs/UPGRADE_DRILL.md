@@ -186,8 +186,10 @@ After conditional KV replacement, document replacement and SQL update,
 the old reader must see all three new values on a second stopped copy.
 The drill repeats that read after grant-zero economy reclaim. Finally the
 released server opens a copy of the preserved generation and must see only
-the pre-upgrade values. The script checks that the original and the
-candidate trees remain byte-identical during old-reader checks.
+the pre-upgrade values. Each stopped generation moves aside before the copy takes its original
+absolute path, so a managed selection cannot read the preserved base
+by accident. The script checks file contents and V3 metadata witness
+digests on copies and preserved generations.
 
 All 24 SDK combinations and all six storage phases passed locally on
 macOS arm64 (Python 3.15.2, Node 24) using the following debug builds.
@@ -195,9 +197,24 @@ macOS arm64 (Python 3.15.2, Node 24) using the following debug builds.
 | Version | Server SHA-256 |
 |---|---|
 | v0.7.0 | `3c816587b2c93bff71f0201cf0e621a7f07dabd28bffdd9999c9d47750983e8b` |
-| Candidate, server sources at 711a5095 | `784dac6a284ad6a615713ede1690dcf290fc56a07835f315d1e3f4c51d6b529b` |
+| Candidate, server sources at eee0b4b9 | `2193026b5eb27828aaf843adbc11c2047ee5008220f714dd0d551d9651b3ce54` |
 
-This fixture covers small default-format stores on one host. File hashes
-do not cover extended attributes. No old binary touches the active copy.
+This fixture covers small default-format stores on one host. Only the V3 witness
+is checked among extended attributes. No old binary touches the active copy.
 A preserved generation lacks later writes, so follow the
 [rollback procedure](OPERATIONS.md) before switching traffic.
+
+The six storage phases also passed on Atlas Linux with the published
+v0.7.0 server above and the [unpacked local candidate](../benchmarks/results/2026-12-12-harbor-transfer)
+at 9f34c19c. The candidate binary SHA-256 was
+`138a8b56c49b018ec8d2b2b9fd06b98d9c4bd055cf3a2993ac4d038b8c882ad8`.
+The container had 192 MiB, no swap and no external networking. This subset
+requires only Python with the SDK's TLS support. Use a trusted local
+copy of the earlier SDK because the script imports it directly.
+
+```sh
+tmp=$(mktemp -d)
+git show aad4bbdd:sdk/python/emda_db.py > "$tmp/released.py"
+python3.15 scripts/sdk_upgrade_matrix.py "$released_server" "$candidate_server" \
+  --storage-only "$tmp/released.py"
+```

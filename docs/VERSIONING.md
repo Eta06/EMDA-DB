@@ -25,11 +25,28 @@ Both witness encodings retain the 36-byte `EMDAWIT2` envelope: magic, 16-byte id
 
 An existing zero-byte unwitnessed log no longer opens implicitly: it is indistinguishable from an interrupted initialization or lost contents. After independently verifying that it is meant to be an empty legacy store, `Store::upgrade_empty_legacy(source, destination)` creates a witnessed copy at a new path. It cannot reconstruct lost data and may create a source lock file. A validated backup whose legacy log is zero bytes restores as a newly identified empty V3 store on a supported filesystem, or V2 on the existing unsupported-xattr fallback. This is an intentional restored-format change; nonempty legacy backups retain their legacy format.
 
-Explicit index checkpoints use a separate `EMDAIDX1` file with a record-codec version, witnessed log boundary, historical live-key peak, ordered key/offset entries, log-prefix SHA-256 and file SHA-256. Future writers must increment the checkpoint record-codec version when adding a log record version older checkpoint readers cannot interpret. `checkpoint_to` returns the expected file digest; store it in trusted metadata separately from the checkpoint and provide it when reopening. Checksums are not authentication when an attacker can replace both file and expected digest. Checkpoints are unencrypted derived data, not backups, and can be discarded in favor of full-log replay. Historical peak and optional per-open limits still apply during checkpoint recovery. No stable checkpoint compatibility or automatic migration is promised before release.
+Standard explicit index checkpoints use a separate `EMDAIDX1` file with a record-codec version, witnessed log boundary, historical live-key peak, ordered key/offset entries, log-prefix SHA-256 and file SHA-256. Future writers must increment the checkpoint record-codec version when adding a log record version older checkpoint readers cannot interpret. `checkpoint_to` returns the expected file digest; store it in trusted metadata separately from the checkpoint and provide it when reopening. Checksums are not authentication when an attacker can replace both file and expected digest. Checkpoints are unencrypted derived data, not backups, and can be discarded in favor of full-log replay. Historical peak and optional per-open limits still apply during checkpoint recovery. No stable checkpoint compatibility or automatic migration is promised before release.
 
-Managed checkpoint selection uses a separate `EMDASEL1` file, `checkpoint.selection`, containing a bounded absolute path, the expected checkpoint digest and a SHA-256 checksum. Unknown versions and corrupt files fail closed. This checksum is not authentication: protect the selection and its store directory as trusted metadata separately from checkpoint contents. It is not included in a full-log backup; restoration creates an ordinary store and requires a fresh selection. Checkpoint paths must remain available. Older engine revisions and the ordinary `Store` do not enforce managed selection, so they can leave its suffix beyond managed recovery limits. There is no stable selection-format compatibility or automatic migration promise.
+Managed checkpoint selection without delta runs uses a separate `EMDASEL1` file, `checkpoint.selection`, containing a bounded absolute path, the expected checkpoint digest and a SHA-256 checksum. Unknown versions and corrupt files fail closed. This checksum is not authentication: protect the selection and its store directory as trusted metadata separately from checkpoint contents. It is not included in a full-log backup; restoration creates an ordinary store and requires a fresh selection. Checkpoint paths must remain available. Older engine revisions and the ordinary `Store` do not enforce managed selection, so they can leave its suffix beyond managed recovery limits. There is no stable selection-format compatibility or automatic migration promise.
 
 Automatic checkpointing adds an engine-owned `.emda-auto-checkpoints-v1` directory containing a versioned on/off ownership marker and two checkpoint slots. The managed selection continues to use `EMDASEL1`; the log format is unchanged. Older revisions do not enforce the automatic directory or maintain its slots. The directory and selection are trusted metadata, and there is no stable compatibility, downgrade or automatic migration promise. Full-log backups do not include these derived files.
+
+### Economy and protocol compatibility
+
+| Boundary | Current encoding | Reader and rollback considerations |
+| --- | --- | --- |
+| Economy base | `EMDAIDX1` by default, opt-in `EMDAIDX2` for inline values | Bit 31 in the V2 value length indicates embedded bytes. Readers still need the log. Rebuild or reclaim with inline writing off and verify the resulting format before using a V1-only reader. Changing the flag does not rewrite an existing base. |
+| Managed selection | `EMDASEL1` without runs, `EMDASEL2` with runs | V2 binds the log identity and ordered delta chain. Use a delta-aware reader. Folding the entire chain produces V1 only if no newer runs remain. Both versions use absolute paths. |
+| Delta run | `EMDADLT2` | Holds changed keys and tombstones for one contiguous range of the log. Never drop a run or edit the selection manually to force a downgrade. |
+| TLS request and response | Protocol 1, four-byte big-endian length followed by up to 256 KiB of JSON | The limit applies to the complete encoded envelope. Optional ALPN `emda-session-v1` allows up to 8,192 sequential requests. A protocol number alone cannot establish operation support. |
+
+The [SDK compatibility drill](UPGRADE_DRILL.md#sdk-pairings) tests both
+ingress and worker revisions. Deploy all servers before clients start
+using new operations. Compare-by-value checks the current bytes and
+cannot detect a change that has already been undone. Follow the
+[rollback checklist](OPERATIONS.md#cutover-and-rollback) for acknowledged
+writes. Verified derived files and a witnessed log together describe the
+live store. Keep trusted backups separately.
 
 ## Recording changes
 
