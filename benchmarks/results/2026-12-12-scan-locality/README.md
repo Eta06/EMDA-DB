@@ -42,3 +42,27 @@ python3 scripts/benchmarks/economy_scan_locality.py check benchmarks/results/202
 
 Retain the results before removing the scratch directory. The benchmark
 uses mutable image tags. The recorded binary hashes identify this build.
+
+## Bounded Linux read-ahead during the first reclaim
+
+The [paired run](paired.log) used the baseline at 18731f9d and the same
+source with the Linux reclaim read-ahead change in compact_stream.rs.
+[Runner](paired.py) expects an isolated emda-scanloc-* lab with the two
+economy_index_bench builds in bin/baseline and bin/hints, plus
+bin/scan_locality_probe. Each trial starts from a new fixture prepared
+without a memory cap. Each measured phase uses two CPUs, 64 MiB and no
+swap. Only fixture files receive a cache eviction hint before each phase.
+
+| Order | Reclaim seconds | Physical reads MiB | Reclaim peak RSS MiB | Post-reclaim scan seconds |
+| --- | ---: | ---: | ---: | ---: |
+| Hints | 36.55 | 3996.2 | 12.4 | 0.4515 |
+| Baseline | 342.00 | 4703.3 | 12.3 | 0.5594 |
+| Baseline | 330.02 | 4681.4 | 12.4 | 0.5164 |
+| Hints | 36.42 | 4001.4 | 12.3 | 0.6325 |
+
+Every scan matched the reference SHA-256 over one million entries. No OOM
+events occurred. With up to 32 queued locations the kernel can overlap
+scattered reads. Each value is still read and checked in key order.
+Two pairs on a shared host with overlapping builds do not establish a
+general speedup. Reclaim still blocks the project, reads about 4 GiB
+and needs space for both generations. No change to point reads was tested.

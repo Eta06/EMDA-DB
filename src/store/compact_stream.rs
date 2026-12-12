@@ -93,6 +93,86 @@ fn charge(remaining: &mut Option<u64>, bytes: u64, message: &'static str) -> io:
     Ok(())
 }
 
+// Overlap small scattered disk reads during reclaim. Queue only keys and
+// locations already charged to both budgets. Advice never supplies bytes:
+// GroupedCopy still reads and verifies each value in the original key order.
+#[cfg(target_os = "linux")]
+#[derive(Default)]
+struct ReclaimHints {
+    sample: Option<std::time::Instant>,
+    previous: Option<u64>,
+    samples: usize,
+    scattered: usize,
+    file: Option<std::sync::Arc<File>>,
+    pending: std::collections::VecDeque<(crate::log::LiveKey, crate::log::ValueLocation)>,
+}
+
+#[cfg(target_os = "linux")]
+impl ReclaimHints {
+    fn new(enabled: bool) -> Self {
+        Self {
+            sample: enabled.then(std::time::Instant::now),
+            ..Self::default()
+        }
+    }
+
+    fn enqueue(
+        &mut self,
+        log: &Log,
+        key: &[u8],
+        location: crate::log::ValueLocation,
+        write: &mut impl FnMut(&[u8], crate::log::ValueLocation) -> io::Result<()>,
+    ) -> io::Result<bool> {
+        if let Some(start) = self.sample {
+            if self
+                .previous
+                .replace(location.offset)
+                .is_some_and(|offset| offset.abs_diff(location.offset) > 65536)
+            {
+                self.scattered += 1;
+            }
+            self.samples += 1;
+            if self.samples == 9 {
+                self.sample = None;
+                if self.scattered >= 6 && start.elapsed().as_micros() >= 200 {
+                    self.file = log.scan_file();
+                }
+            }
+        }
+        let Some(file) = &self.file else {
+            return Ok(false);
+        };
+        if location.length() > 4096 {
+            self.flush(write)?;
+            return Ok(false);
+        }
+        if let Some(len) = std::num::NonZeroU64::new(location.length() as u64) {
+            let _ = rustix::fs::fadvise(
+                file.as_ref(),
+                location.offset,
+                Some(len),
+                rustix::fs::Advice::WillNeed,
+            );
+        }
+        if self.pending.len() == 32 {
+            let (key, loc) = self.pending.pop_front().expect("full queue");
+            write(&key, loc)?;
+        }
+        self.pending.push_back((key.into(), location));
+        Ok(true)
+    }
+
+    fn flush(
+        &mut self,
+        write: &mut impl FnMut(&[u8], crate::log::ValueLocation) -> io::Result<()>,
+    ) -> io::Result<()> {
+        for (key, loc) in self.pending.drain(..) {
+            write(&key, loc)?;
+        }
+        Ok(())
+    }
+}
+
 fn copy_live(
     source: &Log,
     view: &RecoveredCheckpointView,
@@ -103,20 +183,34 @@ fn copy_live(
     let mut copy = GroupedCopy::new(target, None)?;
     let mut count = 0_u64;
     let mut hash = Sha256::new();
-    view.visit_entries(None, None, |key, location| {
-        options.charge_source_reads(location.length() as u64)?;
-        reads.charge(location.length() as u64)?;
-        options.charge_target_log(
-            (record::HEADER_SIZE + key.len() + location.length() + record::CHECKSUM_SIZE) as u64,
-        )?;
+    // Only the offline economy exchange owns a stage parent. Other copy
+    // paths retain their existing synchronous read and error ordering.
+    #[cfg(target_os = "linux")]
+    let mut hints = ReclaimHints::new(options.stage_parent.is_some());
+    let mut write = |key: &[u8], location: crate::log::ValueLocation| -> io::Result<()> {
         let mut value = Sha256::new();
         copy.put_log_value(key, source, location, |chunk| value.update(chunk))?;
         hash_entry(&mut hash, key, location.length(), value.finalize().into());
         count = count
             .checked_add(1)
             .ok_or_else(|| io::Error::other("compacted key count overflow"))?;
+        Ok(())
+    };
+    view.visit_entries(None, None, |key, location| {
+        options.charge_source_reads(location.length() as u64)?;
+        reads.charge(location.length() as u64)?;
+        options.charge_target_log(
+            (record::HEADER_SIZE + key.len() + location.length() + record::CHECKSUM_SIZE) as u64,
+        )?;
+        #[cfg(target_os = "linux")]
+        if hints.enqueue(source, key, location, &mut write)? {
+            return Ok(ControlFlow::Continue(()));
+        }
+        write(key, location)?;
         Ok(ControlFlow::Continue(()))
     })?;
+    #[cfg(target_os = "linux")]
+    hints.flush(&mut write)?;
     copy.finish()?;
     Ok((count, hash.finalize().into()))
 }
@@ -200,7 +294,7 @@ fn compact_checkpoint_copy(
 ) -> io::Result<[u8; 32]> {
     let (destination, mut options) = target_path;
     let destination_parent = backup::parent_directory(destination)?;
-    let stage_parent = options.stage_parent.take();
+    let stage_parent = options.stage_parent.clone();
     let parent = stage_parent.as_deref().unwrap_or(destination_parent);
     let mut staging = crate::staging::Stage::directory(parent)?;
     let target = Store::open(staging.path())?;
@@ -283,6 +377,55 @@ fn compact_checkpoint_copy(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn reclaim_hints_keep_copy_order_across_windows_and_large_values() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path()).unwrap();
+        for n in 0..72_u8 {
+            let size = match n {
+                3 => 0,
+                40 => 4097,
+                _ => 64,
+            };
+            store.put(&[n; 32], &vec![n; size]).unwrap();
+        }
+        drop(store);
+        let (log, index) = Log::open(dir.path(), false).unwrap();
+        let mut hints = ReclaimHints {
+            file: Some(std::sync::Arc::new(
+                File::open(dir.path().join("records.log")).unwrap(),
+            )),
+            ..Default::default()
+        };
+        let mut seen = 0_u8;
+        let mut write = |key: &[u8], loc| {
+            assert_eq!(key, &[seen; 32]);
+            let data = log.read(loc)?;
+            assert!(data.iter().all(|byte| *byte == seen));
+            seen += 1;
+            Ok(())
+        };
+        for (key, &loc) in &index {
+            if !hints.enqueue(&log, key, loc, &mut write).unwrap() {
+                assert_eq!(loc.length(), 4097);
+                write(key, loc).unwrap();
+            }
+            assert!(hints.pending.len() <= 32);
+        }
+        hints.flush(&mut write).unwrap();
+        assert_eq!(seen, 72);
+        let (key, &loc) = index.iter().next().unwrap();
+        let mut corrupt = loc;
+        corrupt.checksum ^= 1;
+        let mut verify = |_: &[u8], location| log.read(location).map(drop);
+        assert!(hints.enqueue(&log, key, corrupt, &mut verify).unwrap());
+        assert_eq!(
+            hints.flush(&mut verify).unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+    }
 
     #[test]
     fn private_verification_lock_releases_even_with_duplicate_descriptors() {
