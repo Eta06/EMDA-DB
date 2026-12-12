@@ -119,7 +119,10 @@ covers Python, Node and Rust sessions against a local development server with
 ML-DSA-65 and ECDSA identities. It includes rejection checks for expired
 leaves, incorrect names and unrelated roots. The [Harbor follow-up](../benchmarks/results/2026-12-13-tls-identity/README.md#harbor-follow-up)
 exercises separate ingress and worker issuers and checks rejected writes
-against stored data after a restart. Repeat on the release build
+against stored data after a restart. The [management pilot](../benchmarks/results/2026-12-13-tls-identity/README.md#management-gateway-follow-up)
+checks both mTLS signatures and live rotation and revocation of account
+tokens and data keys. Certificate revocation remains open.
+Repeat on the release build
 and qualify the remaining paths above.
 
 Scope any public claim to the tested component and version. Hybrid session

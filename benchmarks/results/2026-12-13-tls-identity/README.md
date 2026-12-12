@@ -70,3 +70,34 @@ leaf and restarting the worker preserved the original marker, checked both
 directly and through a fresh ingress route. These are controlled restarts.
 Systemd wake, live rotation, revocation, management mTLS, production issuers
 and release binaries remain outside this run.
+
+## Management gateway follow-up
+
+[Management results](management.log) are the management lines from the
+combined pilot above with both `--harbor` and `--management` enabled.
+The local debug binary digest matches the Harbor follow-up. Use Python
+3.15 with OpenSSL 4.1.0 for the recorded TLS alert names.
+
+A Python TLS client used an independent client CA and a clientAuth leaf.
+The real `key-api-tls` process required a management account token in
+addition to the certificate. The pilot checked both signature algorithms
+on each successful exchange. Both ECDSA P-256 and ML-DSA-65 negotiated
+TLS 1.3, X25519MLKEM768 and TLS_AES_256_GCM_SHA384.
+
+For each identity family, the gateway rejected a missing client certificate,
+an unrelated issuer, an expired client leaf, X25519 alone and an AES-128-only
+cipher offer with the expected TLS alerts. A bad token, access to an
+ungranted project and an attempt to grant write access from a read-only
+management grant all failed without changing the data-key policy.
+
+A second live process served the project. The manager issued a read key,
+rotated it and revoked it. The pilot observed each change through the data
+service with 100 ms policy polling, allowing up to five seconds for read
+probes. A refused write left the marker absent. Management account rotation
+and revocation then took effect on new connections without restarting the
+gateway. No mutation was retried.
+
+These checks use ephemeral local issuers and local tokens. They do not
+exercise certificate revocation, in-place certificate replacement, an
+external identity provider or federated token signatures. The gateway
+test client uses Python's TLS API directly.

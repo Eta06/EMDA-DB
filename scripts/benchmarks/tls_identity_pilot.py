@@ -74,7 +74,7 @@ def issue_root(openssl, config, path, key_args):
     return cert, key
 
 
-def issue_identity(openssl, config, directory, key_args):
+def issue_identity(openssl, config, directory, key_args, *, client=False):
     ca, ca_key = issue_root(openssl, config, directory / f"{directory.name}-root", key_args)
     csr, cert, key = (directory / name for name in ("leaf.csr", "leaf.pem", "leaf.key"))
     run(openssl, "genpkey", *key_args, "-out", key)
@@ -93,7 +93,8 @@ def issue_identity(openssl, config, directory, key_args):
          "-not_after", "200102000000Z")
     run(
         openssl, "verify", "-x509_strict", "-check_ss_sig", "-CAfile", ca,
-        "-no-CApath", "-no-CAstore", "-purpose", "sslserver", "-verify_hostname", "localhost", cert,
+        "-no-CApath", "-no-CAstore", "-purpose", "sslclient" if client else "sslserver",
+        *(() if client else ("-verify_hostname", "localhost")), cert,
     )
     return ca, cert, key
 
@@ -376,6 +377,175 @@ def probe_harbor(binary, sdk, label, directory, identity, frontend, sigalg, clie
         exercise(port, "recovered", ca, "localhost")
 
 
+def check_data_keys(sdk, port, ca, manager, request):
+    """Only retry reads during policy propagation. Mutations run exactly once."""
+    import time
+
+    def change(op, **fields):
+        response, _ = request(manager, operation=dict(op=op, id="reader", **fields))
+        if response.get("ok") is not True:
+            raise RuntimeError(f"Data key {op} failed")
+        if op == "revoke":
+            if response["result"] is not None:
+                raise RuntimeError("Unexpected revoke response")
+            return
+        return sdk.Client(host="127.0.0.1", port=port, server_name="localhost", project="alpha",
+                          credential="reader", token=response["result"]["token"], ca_file=str(ca))
+
+    def await_read(client, allowed):
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            try:
+                if client.kv_get("marker") is not None:
+                    raise RuntimeError("Refused write altered the marker")
+                if allowed:
+                    return
+            except sdk.ServerError as error:
+                if error.code != "unauthorized":
+                    raise
+                if not allowed:
+                    return
+            time.sleep(0.03)
+        raise RuntimeError("Data-key change failed to propagate")
+
+    old = change("issue", role="read", expires_unix_seconds=4102444700)
+    await_read(old, True)
+    try:
+        old.kv_put("marker", b"unexpected")
+    except sdk.ServerError as error:
+        if error.code != "forbidden":
+            raise
+    else:
+        raise RuntimeError("Read-only key allowed a write")
+    new = change("rotate", expires_unix_seconds=4102444701)
+    await_read(new, True)
+    await_read(old, False)
+    change("revoke")
+    await_read(new, False)
+
+
+def probe_management(binary, sdk, openssl, directory, identity, key_args, label, sigalg):
+    """Exercise the actual key authority using disposable files and separate issuers."""
+    import socket
+
+    ca, cert, key = identity
+    root = drill.make_private_dir(directory / "management")
+    client_config = root / "client.cnf"
+    client_config.write_text(CERT_CONFIG.replace("serverAuth", "clientAuth"), encoding="ascii")
+    client_ca, client_cert, client_key = issue_identity(
+        openssl, client_config, drill.make_private_dir(root / "operator"), key_args, client=True,
+    )
+    _, other_cert, other_key = issue_identity(
+        openssl, client_config, drill.make_private_dir(root / "untrusted"), key_args, client=True,
+    )
+    policy, accounts, grants, gateway = (root / name for name in (
+        "policy.json", "accounts.json", "grants.json", "gateway.json",
+    ))
+    projects = [drill.build_project_spec(name, os.urandom(32).hex()) for name in ("alpha", "beta")]
+    for spec in projects:
+        del spec["credentials"]
+    config = drill.write_server_config(
+        root / "server.json", data_root=drill.make_private_dir(root / "data"),
+        tls_cert=cert, tls_key=key, projects=projects,
+    )
+
+    def save(path, value):
+        path.write_text(json.dumps(value), encoding="utf-8")
+        path.chmod(0o600)
+
+    save(config, dict(json.loads(config.read_text()), credentials_file=str(policy), credentials_poll_ms=100))
+    save(policy, {"projects": [dict(id=p["id"], credentials=[]) for p in projects]})
+    initial = policy.read_bytes()
+    save(accounts, {"accounts": []})
+    save(grants, {"alpha": "manage_read"})
+    save(gateway, dict(bind="127.0.0.1:0", tls_cert=str(cert), tls_key=str(key),
+                       client_ca=str(client_ca), max_connections=8, timeout_ms=5000))
+    manage = (binary, "key-accounts", config, accounts)
+    token = run(*manage, "issue", "operator", "4102444800", grants)
+    expired = client_cert.with_name("expired.pem")
+
+    def request(secret, *, peer=(client_cert, client_key), project="alpha", operation=None,
+                classical=False, other_cipher=False):
+        ctx = tls_context(ssl.PROTOCOL_TLS_CLIENT)
+        ctx.load_verify_locations(cafile=ca)
+        if classical:
+            ctx.set_groups("X25519")
+        if other_cipher:
+            ctx.set_ciphersuites("TLS_AES_128_GCM_SHA256")
+        if peer:
+            ctx.load_cert_chain(*peer)
+        body = json.dumps(dict(account="operator", token=secret, project=project,
+                               operation=operation or {"op": "list"})).encode()
+        with socket.create_connection(("127.0.0.1", port), timeout=5) as sock:
+            with ctx.wrap_socket(sock, server_hostname="localhost") as stream:
+                stream.sendall(len(body).to_bytes(4, "big") + body)
+                # TLS 1.3 client authentication can fail on the first read.
+                with stream.makefile("rb") as incoming:
+                    header = incoming.read(4)
+                    size = int.from_bytes(header, "big")
+                    if len(header) != 4 or not 0 < size <= 1024 * 1024:
+                        raise RuntimeError("Invalid management response frame")
+                    response = incoming.read(size)
+                    if len(response) != size:
+                        raise RuntimeError("Truncated management response")
+                details = tls_details(stream, sigalg)
+                if stream.client_sigalg() != sigalg:
+                    raise RuntimeError(f"Unexpected client signature: {stream.client_sigalg()}")
+                return json.loads(response), details
+
+    def expect(secret, error=None, **options):
+        response, details = request(secret, **options)
+        expected = {"ok": False, "error": error} if error else {"ok": True, "result": []}
+        if response != expected:
+            raise RuntimeError(f"Unexpected management outcome, expected {error or 'empty list'}")
+        return details
+
+    with ExitStack() as stack:
+        proc = subprocess.Popen(
+            [binary, "key-api-tls", config, accounts, policy, gateway],
+            stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, umask=0o077,
+        )
+        stack.callback(drill.stop_server, proc, "management")
+        port = drill.wait_ready_port(proc)
+        details = expect(token)
+        print(f"PASSED {label} management mTLS: {details}, client_sigalg={sigalg}, list")
+        for case, options, reason in (
+            ("no certificate", {"peer": None}, "TLSV13_ALERT_CERTIFICATE_REQUIRED"),
+            ("untrusted issuer", {"peer": (other_cert, other_key)}, "TLSV1_ALERT_UNKNOWN_CA"),
+            ("expired leaf", {"peer": (expired, client_key)}, "TLS_ALERT_CERTIFICATE_EXPIRED"),
+            ("classical only", {"classical": True}, "TLS_ALERT_HANDSHAKE_FAILURE"),
+            ("AES-128 only", {"other_cipher": True}, "TLS_ALERT_HANDSHAKE_FAILURE"),
+        ):
+            try:
+                request(token, **options)
+            except ssl.SSLError as error:
+                if error.reason != reason:
+                    raise
+                print(f"REJECTED {label} management {case} (expected): {reason}")
+            else:
+                raise RuntimeError(f"Management accepted {case}")
+        expect(os.urandom(32).hex(), "unauthorized")
+        expect(token, "forbidden", project="beta")
+        expect(token, "forbidden", operation=dict(op="issue", id="writer", role="write",
+                                                  expires_unix_seconds=4102444700))
+        if policy.read_bytes() != initial:
+            raise RuntimeError("Rejected requests changed the project policy")
+        print(f"REJECTED {label} management invalid token, other project and writer grant (expected)")
+        _, data_port = drill.start_server(stack, binary, config, "management data", [])
+        check_data_keys(sdk, data_port, ca, token, request)
+        expect(token)
+        print(f"PASSED {label} live data-key issue, read-only access, rotation and revocation")
+        final_policy = policy.read_bytes()
+        rotated = run(*manage, "rotate", "operator", "4102444801")
+        expect(token, "unauthorized")
+        expect(rotated)
+        run(*manage, "revoke", "operator")
+        expect(rotated, "unauthorized")
+        if policy.read_bytes() != final_policy:
+            raise RuntimeError("Account changes altered the data-key policy")
+        print(f"PASSED {label} management grants, live token rotation and revocation, data-key policy preserved")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
@@ -387,6 +557,7 @@ def main():
     parser.add_argument("--node", help="also require this Node executable to pass SDK checks")
     parser.add_argument("--rust-client", type=Path, help="path to the tls_identity_client example")
     parser.add_argument("--harbor", action="store_true", help="also test a real ingress and economy worker")
+    parser.add_argument("--management", action="store_true", help="exercise the mutual TLS key gateway")
     args = parser.parse_args()
     clients = []
     if args.node:
@@ -430,6 +601,8 @@ def main():
             server_ok = probe_server(binary, sdk, label, case_dir, identity, wrong_ca, sigalg, experimental, clients)
             if server_ok:
                 check_expiry(binary, sdk, label, case_dir, identity, clients)
+                if args.management:
+                    probe_management(binary, sdk, openssl, case_dir, identity, key_args, label, sigalg)
                 if args.harbor:
                     front = drill.make_private_dir(case_dir / "ingress")
                     frontend = issue_identity(openssl, config, front, key_args)
