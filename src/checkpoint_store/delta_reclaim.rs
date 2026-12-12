@@ -717,20 +717,20 @@ impl CheckpointStore {
     fn live_record_bytes(&self) -> io::Result<(u64, u64, u64, u64)> {
         let threshold = crate::checkpoint::inline_threshold();
         let (mut count, mut bytes, mut key_bytes, mut small) = (0_u64, 0_u64, 0_u64, 0_u64);
-        let mut after: Option<Vec<u8>> = None;
-        loop {
-            let page = self.scan(after.as_deref(), None, 1024)?;
-            let Some(last) = page.last() else { break };
-            for (key, value) in &page {
+        // The merged index already identifies the winning version and length.
+        // Copy still reads and validates every value before publication.
+        self.read()?
+            .view
+            .visit_entries(None, None, |key, location| {
+                let len = location.length();
                 count += 1;
                 key_bytes += key.len() as u64;
-                bytes += (HEADER_SIZE + key.len() + value.len() + CHECKSUM_SIZE) as u64;
-                if value.len() <= threshold {
-                    small += value.len() as u64;
+                bytes += (HEADER_SIZE + key.len() + len + CHECKSUM_SIZE) as u64;
+                if len <= threshold {
+                    small += len as u64;
                 }
-            }
-            after = Some(last.0.clone());
-        }
+                Ok(std::ops::ControlFlow::Continue(()))
+            })?;
         Ok((count, bytes, key_bytes, small))
     }
 }

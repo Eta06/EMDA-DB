@@ -529,3 +529,66 @@ fn malformed_marker_fields_do_not_authorize_cleanup_or_panic() {
         assert!(Marker::decode(&body).is_err());
     }
 }
+
+#[test]
+fn measured_record_sizes_match_materialized_values_across_fold_and_overlay() {
+    let root = tempfile::tempdir().unwrap();
+    let path = managed(root.path());
+    churn(&path);
+    let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+    let threshold = crate::checkpoint::inline_threshold();
+    for fold in [false, true] {
+        if fold {
+            store.fold_deltas_into_base().unwrap();
+            store.delete(b"seed").unwrap();
+        }
+        for len in [0, threshold, threshold + 1] {
+            store
+                .put(format!("size-{len}").as_bytes(), &vec![1; len])
+                .unwrap();
+        }
+        let rows = store.scan(None, None, 1024).unwrap();
+        let mut expected = (0u64, 0u64, 0u64, 0u64);
+        for (key, value) in rows {
+            expected.0 += 1;
+            expected.1 += (HEADER_SIZE + key.len() + value.len() + CHECKSUM_SIZE) as u64;
+            expected.2 += key.len() as u64;
+            if value.len() <= threshold {
+                expected.3 += value.len() as u64;
+            }
+        }
+        assert_eq!(store.live_record_bytes().unwrap(), expected);
+    }
+}
+
+#[test]
+fn sizing_without_value_reads_still_refuses_a_damaged_source_before_exchange() {
+    let root = tempfile::tempdir().unwrap();
+    let path = managed(root.path());
+    let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+    let value = b"unique-overlay-value-to-corrupt";
+    store.put(b"live", value).unwrap();
+    let log = path.join("records.log");
+    let selection = path.join("checkpoint.selection");
+    let original = fs::read(&selection).unwrap();
+    let mut bytes = fs::read(&log).unwrap();
+    let pos = bytes.windows(value.len()).position(|w| w == value).unwrap();
+    bytes[pos] ^= 1;
+    use std::io::{Seek, SeekFrom};
+    let mut file = fs::OpenOptions::new().write(true).open(&log).unwrap();
+    file.seek(SeekFrom::Start(pos as u64)).unwrap();
+    file.write_all(&bytes[pos..pos + 1]).unwrap();
+    file.sync_all().unwrap();
+    drop(file);
+    assert_eq!(store.live_record_bytes().unwrap().0, 2);
+    let previous = path.with_file_name("data.reclaim");
+    let error = store
+        .reclaim_delta(&previous, 0)
+        .err()
+        .expect("a damaged log must not be published")
+        .1;
+    assert_eq!(error.kind(), io::ErrorKind::InvalidData, "{error}");
+    assert_eq!(fs::read(&log).unwrap(), bytes);
+    assert_eq!(fs::read(&selection).unwrap(), original);
+    assert!(!previous.exists());
+}
