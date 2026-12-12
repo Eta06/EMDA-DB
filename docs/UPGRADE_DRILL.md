@@ -146,10 +146,11 @@ and restart. This exercise used the default witness mode.
 
 ## SDK pairings
 
-[The upgrade matrix](../scripts/sdk_upgrade_matrix.py) takes a v0.7.0
-binary and a candidate binary, each on the local machine. It reads the
-released client sources directly from commit `aad4bbdd` in the Git object
-database. Run from a full clone with Python 3.15, Node 24 and hybrid TLS.
+[The upgrade matrix](../scripts/sdk_upgrade_matrix.py) takes a released
+binary and a candidate binary on the local machine. It reads client
+sources from commit `aad4bbdd` for 0.7.0 (default) or `09d5af8e` for
+`--released-version 0.8.0`. The [alpha trials](../benchmarks/results/2026-12-12-09-alpha)
+cover both baselines. Run from a full clone with Python 3.15, Node 24 and hybrid TLS.
 
 ```sh
 python3.15 scripts/sdk_upgrade_matrix.py "$released_server" "$candidate_server"

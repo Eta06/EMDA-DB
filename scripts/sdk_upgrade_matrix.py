@@ -1,4 +1,4 @@
-"""Exercise v0.7.0 and current Python and Node SDKs on both server builds."""
+"""Exercise released and current Python and Node SDKs on both server builds."""
 import argparse
 from contextlib import ExitStack
 import hashlib
@@ -18,12 +18,15 @@ import tempfile
 import upgrade_drill as drill
 
 ROOT = Path(__file__).resolve().parents[1]
-BASE = "aad4bbdd7c3c544437975aa98c326b8f0464f9bc"
+BASES = {
+    "0.7.0": "aad4bbdd7c3c544437975aa98c326b8f0464f9bc",
+    "0.8.0": "09d5af8ed21d9321fe5eb7a0a1f674ba11cda18b",
+}
 
 NODE = """
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-const {module, current, legacy, ca, ...options} = JSON.parse(readFileSync(0, 'utf8'));
+const {module, current, legacy, conditional, ca, ...options} = JSON.parse(readFileSync(0, 'utf8'));
 const {Client, ServerError, ConnectError} = await import(module);
 const c = new Client({...options, ca: readFileSync(ca)});
 const key = current ? "new/🐈" : "old/🐈";
@@ -32,7 +35,7 @@ assert.deepEqual(await c.kvGet(key), bytes);
 assert.deepEqual((await c.kvKeys(key)).keys, [key]);
 assert.equal((await c.documentGet('items', key)).name, key);
 assert.deepEqual((await c.sqlRead('SELECT label FROM items WHERE label = ?', [key])).rows, [[key]]);
-if (current) {
+if (conditional) {
   const session = await c.openSession();
   const attempt = () => session.kvCompareDelete(key, bytes);
   if (legacy) {
@@ -89,7 +92,7 @@ def launch_ingress(stack, binary, root, ca, projects, routes):
     return drill.wait_ready_port(proc)
 
 
-def check(binary, legacy, root, clients, node, ingress=None):
+def check(binary, legacy, root, clients, node, ingress=None, *, released_conditional):
     root.mkdir(mode=0o700)
     drill.generate_self_signed_tls(root / "tls", [])
     ca = root / "tls/cert.pem"
@@ -115,7 +118,8 @@ def check(binary, legacy, root, clients, node, ingress=None):
                     c.document_insert("items", key, {"name": key})
                     c.sql("INSERT INTO items VALUES (?)", [key])
                     c.kv_put(key, b"\x00\xff")
-                    if current:
+                    conditional = current or released_conditional
+                    if conditional:
                         try:
                             c.kv_compare_put(key, b"\x00\xff", b"changed")
                         except sdk.ServerError as error:
@@ -131,7 +135,7 @@ def check(binary, legacy, root, clients, node, ingress=None):
                             if legacy or c.kv_get(key) != b"changed":
                                 raise RuntimeError("unexpected conditional update")
                             c.kv_compare_put(key, b"changed", b"\x00\xff")
-                payload = dict(module=module.as_uri(), current=current, legacy=legacy,
+                payload = dict(module=module.as_uri(), current=current, legacy=legacy, conditional=conditional,
                                host="127.0.0.1", port=port, serverName="localhost", project=project,
                                credential="operator", token=token, ca=str(ca))
                 subprocess.run([node, "--input-type=module", "-e", NODE],
@@ -232,7 +236,10 @@ def main():
     parser.add_argument("released", type=Path)
     parser.add_argument("candidate", type=Path)
     parser.add_argument("--node", default="node")
-    parser.add_argument("--storage-only", type=Path, metavar="RELEASED_PYTHON_SDK",
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--released-version", choices=BASES,
+                      help="SDK baseline matching the released binary (default 0.7.0)")
+    mode.add_argument("--storage-only", type=Path, metavar="RELEASED_PYTHON_SDK",
                         help="run just storage phases using a trusted, local old emda_db.py")
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as tmp:
@@ -244,13 +251,18 @@ def main():
             check_storage(root / "storage", args.released.resolve(), args.candidate.resolve(),
                           old, drill.load_sdk(ROOT))
             return
+        version = args.released_version or "0.7.0"
+        base = BASES[version]
+        released_conditional = version != "0.7.0"
+        if subprocess.check_output([args.released.resolve(), "--version"], text=True).strip() != f"emda-server {version}":
+            parser.error(f"expected a released {version} server")
         clients = []
         for current in (False, True):
             files = []
             for source, suffix in [("sdk/python/emda_db.py", ".py"), ("sdk/node/index.js", ".mjs")]:
                 path = root / (("current" if current else "released") + suffix)
                 path.write_bytes((ROOT / source).read_bytes() if current else subprocess.check_output(
-                    ["git", "show", f"{BASE}:{source}"], cwd=ROOT))
+                    ["git", "show", f"{base}:{source}"], cwd=ROOT))
                 files.append(path)
             spec = importlib.util.spec_from_file_location(files[0].stem, files[0])
             sdk = importlib.util.module_from_spec(spec)
@@ -261,8 +273,10 @@ def main():
             for label, ingress in [("direct", None), ("old-ingress", args.released),
                                    ("new-ingress", args.candidate)]:
                 print("Worker", "released" if legacy else "candidate", label, flush=True)
-                check(binary.resolve(), legacy or label == "old-ingress", root / (str(legacy) + label),
-                      clients, args.node, ingress.resolve() if ingress else None)
+                reject_conditional = not released_conditional and (legacy or label == "old-ingress")
+                check(binary.resolve(), reject_conditional, root / (str(legacy) + label),
+                      clients, args.node, ingress.resolve() if ingress else None,
+                      released_conditional=released_conditional)
         check_storage(root / "storage", args.released.resolve(), args.candidate.resolve(),
                       clients[0][1], clients[1][1])
 
