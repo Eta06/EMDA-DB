@@ -86,3 +86,88 @@ fn ordinary_writes_and_checkpoint_updates_survive_reopen() -> Result<(), Box<dyn
     check_quantity(&SqlDatabase::new(docs), 2)?;
     Ok(())
 }
+
+#[cfg(feature = "remote-client")]
+#[test]
+fn remote_client_constructs_typed_operations() -> Result<(), Box<dyn std::error::Error>> {
+    use database_engine::remote::{Client, ClientOptions, Operation};
+    use std::time::Duration;
+
+    let _client = Client::new(
+        ClientOptions {
+            address: "127.0.0.1:443".parse()?,
+            server_name: "localhost".into(),
+            project: "app".into(),
+            credential: "reader".into(),
+            token: "00".repeat(32),
+            timeout: Duration::from_secs(1),
+        },
+        rustls::RootCertStore::empty(),
+    )?;
+    assert_eq!(
+        serde_json::to_value(Operation::kv_put("order/42", &[0, 15, 255])?)?,
+        json!({"op": "kv_put", "key": "order/42", "value_hex": "000fff"})
+    );
+    assert_eq!(
+        serde_json::to_value(Operation::sql_read(
+            "SELECT quantity FROM inventory WHERE id = ?",
+            &[SqlValue::Integer(7)],
+        )?)?,
+        json!({
+            "op": "sql_read",
+            "statement": "SELECT quantity FROM inventory WHERE id = ?",
+            "params": [7],
+        })
+    );
+    Ok(())
+}
+
+#[cfg(feature = "packed-sql")]
+#[test]
+fn packed_sql_projection_supports_downstream_queries() -> Result<(), Box<dyn std::error::Error>> {
+    let root = tempfile::tempdir()?;
+    let store = Store::open(root.path().join("store"))?;
+    let sql = SqlDatabase::new(DocumentDatabase::new(&store));
+    sql.execute(
+        "CREATE TABLE events (id INTEGER PRIMARY KEY, n INTEGER NOT NULL)",
+        &[],
+    )?;
+    for start in (0..1025).step_by(200) {
+        let rows = (start..(start + 200).min(1025))
+            .map(|id| format!("({id},1)"))
+            .collect::<Vec<_>>()
+            .join(",");
+        sql.execute(&format!("INSERT INTO events VALUES {rows}"), &[])?;
+    }
+
+    assert!(sql.enable_packed_scans("events", &root.path().join("events.pack"), [51; 32])?);
+    assert_eq!(
+        sql.execute("SELECT n FROM events WHERE id = 7", &[])?,
+        SqlOutcome::Rows {
+            columns: vec!["n".into()],
+            rows: vec![vec![SqlValue::Integer(1)]],
+        }
+    );
+    assert_eq!(sql.packed_scan_publication_error(), None);
+    Ok(())
+}
+
+#[cfg(feature = "encrypted-backup")]
+#[test]
+fn encrypted_backup_verifies_and_restores() -> Result<(), Box<dyn std::error::Error>> {
+    let root = tempfile::tempdir()?;
+    let store = Store::open(root.path().join("store"))?;
+    store.put(b"order/42", b"shipped")?;
+    let archive = root.path().join("backup.emda");
+    let key = [73; 32];
+    store.backup_encrypted_detailed(&archive, &key, Default::default())?;
+    assert!(Store::verify_encrypted_backup(&archive, &key, u64::MAX)? > 0);
+
+    let restored = root.path().join("restored");
+    Store::restore_encrypted_detailed(&archive, &restored, &key, Default::default())?;
+    assert_eq!(
+        Store::open(restored)?.get(b"order/42")?,
+        Some(b"shipped".to_vec())
+    );
+    Ok(())
+}

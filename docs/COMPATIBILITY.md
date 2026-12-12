@@ -39,9 +39,11 @@ three optional library features below can be combined independently.
 | `server` | Worker binary and fixed KV shard support. Includes `remote-client` and `encrypted-backup` |
 
 Run `bash scripts/check_feature_matrix.sh 1.85.0` with the minimum Rust
-toolchain installed. It checks eight library combinations and the server
-with and without packed SQL. Linux CI and the release workflow use this
-check. It does not run the resulting binaries.
+toolchain and stable installed. It checks eight library combinations
+and the server with and without packed SQL. For each combination it also
+compiles the downstream consumer tests on stable, since the SQLite test
+dependencies require Rust 1.89 or later. CI and the release workflow
+execute the tests with the packaged feature set separately.
 
 The [Rust consumer test](../tests/public_consumer.rs) compiles downstream
 calls for conditional KV writes, document changes and parameterized SQL
