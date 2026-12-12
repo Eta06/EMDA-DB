@@ -1,8 +1,22 @@
 import { Button, Dropdown, Label, Meter } from "@heroui/react";
-import { useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { formatPercent, tone } from "./model.js";
 
 const THEMES = { system: "System", light: "Light", dark: "Dark" };
+
+// Call before an action removes or disables its trigger. Only recover focus
+// if the browser dropped it and the user hasn't already moved elsewhere.
+export function useFocusRecovery(targetId, ready = true) {
+  const pending = useRef(false);
+  useEffect(() => {
+    if (!pending.current || !ready) return;
+    pending.current = false;
+    if (document.activeElement === document.body) {
+      document.getElementById(targetId)?.focus();
+    }
+  });
+  return () => { pending.current = document.activeElement !== document.body; };
+}
 
 /** Two piers with a berth between them, drawn as an H. */
 export function HarborMark() {

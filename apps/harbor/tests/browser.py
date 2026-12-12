@@ -169,19 +169,27 @@ def exercise(browser, width, scheme, screenshots):
     assert rows.count() == 5 and rows.first.get_attribute("data-project-id") == "free-catalog-kv"
     assert rows.locator(".project-art").count() == 5
 
+    # A disappearing button should leave focus on the nearest useful control.
+    page.get_by_role("button", name="Dismiss").press("Enter")
+    page.locator("#project-search:focus").wait_for()
+    page.locator("#status-filter").focus()
+
     # Search, filter, sort, keyboard navigation, and detail drawer.
     page.keyboard.press("/")
     search = page.locator("#project-search")
     assert search.evaluate("e => e === document.activeElement")
     search.fill("no-such-project")
     page.locator(".empty-art").wait_for()
+    page.get_by_role("button", name="Reset filters").press("Enter")
+    page.locator("#project-search:focus").wait_for()
     search.fill("sandbox")
     assert rows.count() == 1 and "staging-sandbox" in rows.inner_text()
     page.keyboard.press("Escape")
     page.locator("#status-filter").click()
     page.get_by_role("menuitemradio").filter(has_text="Critical").click()
     assert rows.count() == 1
-    page.locator("#reset-filters-btn").click()
+    page.locator("#reset-filters-btn").press("Enter")
+    page.locator("#project-search:focus").wait_for()
     assert rows.count() == 5
     page.locator("th.col-project").click()
     assert rows.first.get_attribute("data-project-id") == "eu-billing-sql"
@@ -204,7 +212,8 @@ def exercise(browser, width, scheme, screenshots):
         if tab == "JSON":
             assert "economy_data" in json.loads(panel.inner_text())
         check_viewport(page, width)
-    page.locator("#detail-next").click()
+    page.locator("#detail-next").press("Enter")
+    assert "harbor-ledger, project 3 of 5" in sheet.get_by_role("status").text_content()
     assert sheet.get_attribute("data-project") == "harbor-ledger"
     page.locator("#detail-previous").click()
     assert sheet.get_attribute("data-project") == "free-catalog-kv"
@@ -226,13 +235,15 @@ def exercise(browser, width, scheme, screenshots):
     search.fill("")
 
     # Clear removes all projects and returns to onboarding.
-    page.locator("#clear-imported-btn").click()
+    page.locator("#clear-imported-btn").press("Enter")
+    page.locator("#empty-import-btn:focus").wait_for()
     page.locator("#import-dropzone").wait_for()
     assert rows.count() == 0
 
     # Native file picker import + second snapshot drag-and-drop for comparison.
     picker = page.locator('input[type="file"]').first
     picker.set_input_files(FIXTURES / "multi-project-snapshot.json")
+    page.locator("#project-search:focus").wait_for()
     page.wait_for_function("""() => ['alpha','beta'].every(id => document.body.innerText.includes(id))
         && !document.body.innerText.includes('free-catalog-kv')""")
     check_viewport(page, width)
@@ -259,7 +270,7 @@ def exercise(browser, width, scheme, screenshots):
     if screenshots:
         page.wait_for_timeout(600)
         page.screenshot(path=screenshots / f"compare-{scheme}-{width}.png")
-    page.locator("#detail-next").click()
+    page.locator("#detail-next").press("Enter")
     assert "Not comparable" in comparison.inner_text()
     page.keyboard.press("Escape")
     sheet.wait_for(state="hidden")
@@ -529,10 +540,12 @@ def exercise_live(browser, width, scheme, screenshots):
     # Attempt a forced second click while in flight to confirm double-submit guard.
     page.locator("#live-wake-btn").click(force=True)
     assert len(page.evaluate("window.__harborMock.calls")) == 1
+    page.locator("#appearance").focus()
     page.evaluate('() => window.__harborMock.resolveDeferred("wake-1", { storage: "open" })')
     page.wait_for_function('() => document.getElementById("live-workspace")?.getAttribute("data-storage-state") === "open"')
     calls = page.evaluate("window.__harborMock.calls")
     assert [c["op"] for c in calls] == ["wake", "refresh"], calls
+    page.locator("#appearance:focus").wait_for()
     assert page.locator("#live-wake-btn").is_disabled()
     assert page.locator('#live-feedback[role="status"]').is_visible()
 
@@ -547,6 +560,9 @@ def exercise_live(browser, width, scheme, screenshots):
     assert "busy" in dialog_text.lower()
     page.locator("#reclaim-dialog:focus-within").wait_for()
     confirm_input = page.locator("#reclaim-confirm-input")
+    description = confirm_input.evaluate("""el => el.getAttribute("aria-describedby").split(/ +/)
+        .map(id => document.getElementById(id).textContent).join(" ")""")
+    assert "Blocking operation" in description and "Must match" in description, description
     confirm_btn = page.locator("#reclaim-confirm-btn")
     assert confirm_btn.is_disabled()
     for wrong in ("live-eco", "LIVE-ECO-01", "live-eco-01 ", " live-eco-01"):
@@ -599,6 +615,7 @@ def exercise_live(browser, width, scheme, screenshots):
     }""")
     page.locator("#live-refresh-btn").click()
     page.locator('#live-feedback[role="alert"]').wait_for()
+    page.locator("#live-refresh-btn:focus").wait_for()
     assert page.locator("#live-error-code").inner_text() == "timeout"
     assert workspace.get_attribute("data-stale") == "true"
     assert page.locator("#live-stale-badge").is_visible()
@@ -672,6 +689,7 @@ def exercise_live(browser, width, scheme, screenshots):
     caution.wait_for()
     assert caution.get_attribute("role") == "alert"
     check_accessibility(page, "ambiguous write")
+    page.locator("#live-caution-refresh-btn:focus").wait_for()
     assert page.locator("#live-outcome-unknown-code").inner_text() == "outcome_unknown"
     assert workspace.get_attribute("data-outcome-unknown") == "true"
     assert page.locator("#live-wake-btn").is_disabled()
@@ -774,7 +792,8 @@ def exercise_live_initial_failure(browser):
     # Manual refresh recovers cleanly.
     payload = make_live_refresh_payload(project="recovered-01", storage="open", economy=True)
     page.evaluate("p => window.__harborMock.enqueueResolve(p)", payload)
-    page.locator("#live-empty-refresh-btn").click()
+    page.locator("#live-empty-refresh-btn").press("Enter")
+    page.locator("#live-refresh-btn:focus").wait_for()
     page.locator("#live-workspace").wait_for()
     assert page.locator("#live-project-name").inner_text() == "recovered-01"
     assert page.locator("#live-workspace").get_attribute("data-stale") == "false"
@@ -805,6 +824,7 @@ def exercise_live_initial_failure(browser):
     page.locator("#reclaim-confirm-btn").click()
     page.locator("#reclaim-dialog").wait_for(state="hidden")
     page.locator("#live-outcome-unknown").wait_for()
+    page.locator("#live-caution-refresh-btn:focus").wait_for()
     assert page.locator("#live-outcome-unknown-code").inner_text() == "outcome_unknown"
     assert page.locator("#live-reclaim-btn").is_disabled()
     assert page.locator("#live-wake-btn").is_disabled()

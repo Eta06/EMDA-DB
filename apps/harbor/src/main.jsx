@@ -9,7 +9,7 @@ import {
   sortRecords, STATUS_LABELS, STATUSES,
 } from "./model.js";
 import { Onboarding } from "./onboarding.jsx";
-import { AppearanceMenu, HarborMark, Icon, Status } from "./parts.jsx";
+import { AppearanceMenu, HarborMark, Icon, Status, useFocusRecovery } from "./parts.jsx";
 import { ProjectTable } from "./table.jsx";
 
 const MAX_LISTED_ERRORS = 10;
@@ -105,6 +105,7 @@ function App() {
   const [feedback, setFeedback] = useState(null);
   const [dragging, setDragging] = useState(false);
   const [session, setSession] = useState(0);
+  const recoverFocus = useFocusRecovery(records.length ? "project-search" : "empty-import-btn");
   const fileInput = useRef(null);
   const importRun = useRef(0);
   const dragDepth = useRef(0);
@@ -121,7 +122,13 @@ function App() {
   }, [records, query, status, sort]);
   const filtered = query.trim() !== "" || status !== "all";
 
+  function dismissFeedback() {
+    recoverFocus();
+    setFeedback(null);
+  }
+
   function resetFilters() {
+    recoverFocus();
     setQuery("");
     setStatus("all");
   }
@@ -232,7 +239,7 @@ function App() {
         search.select();
       } else if (event.key === "Escape") {
         if (event.target === search && query) return; // The field clears itself.
-        if (feedback) setFeedback(null);
+        if (feedback) dismissFeedback();
         else if (filtered) resetFilters();
       }
     }
@@ -276,7 +283,7 @@ function App() {
           <p id="summary">{summarize(records)}</p>
         </div>
 
-        {feedback && <Feedback feedback={feedback} onDismiss={() => setFeedback(null)} />}
+        {feedback && <Feedback feedback={feedback} onDismiss={dismissFeedback} />}
 
         {records.length === 0 ? (
           <Onboarding

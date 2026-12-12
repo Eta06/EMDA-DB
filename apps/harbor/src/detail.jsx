@@ -323,7 +323,10 @@ export function ProjectDetail({ records, project, page, onClose, onPage, onSelec
                       onPress={() => step(position + 1)}>
                       <Icon name="down" />
                     </Button>
-                    <span>{position + 1} of {records.length}</span>
+                    <span role="status" aria-atomic="true">
+                      <span className="sr-only">{record.project}, project </span>
+                      {position + 1} of {records.length}
+                    </span>
                   </div>
                   {!narrow && (
                     <CloseButton id="detail-close" aria-label="Close project" onPress={onClose} />

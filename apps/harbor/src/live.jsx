@@ -9,7 +9,7 @@ import {
   STORAGE_STATE_DESCRIPTIONS, STORAGE_STATES,
 } from "./live-model.js";
 import { formatBytes, formatCaptured } from "./model.js";
-import { AppearanceMenu, HarborMark, Icon, Status } from "./parts.jsx";
+import { AppearanceMenu, HarborMark, Icon, Status, useFocusRecovery } from "./parts.jsx";
 
 function StorageStatusBadge({ storage }) {
   const label = STORAGE_STATES[storage] ?? "Unknown";
@@ -148,7 +148,7 @@ function ReclaimDialog({
                 <code className="live-inline-code">{project}</code>
                 {economy ? ` (currently ${formatBytes(economy.used_bytes)} of ${formatBytes(economy.limit_bytes)})` : ""}.
               </p>
-              <div className="live-dialog-notice" role="note">
+              <div id="reclaim-warning" className="live-dialog-notice" role="note">
                 <Icon name="warning" />
                 <p>
                   <strong>Blocking operation (grant 0).</strong> New storage requests for this
@@ -158,6 +158,7 @@ function ReclaimDialog({
               </div>
               <div className="live-dialog-field">
                 <TextField
+                  aria-describedby="reclaim-warning"
                   fullWidth
                   value={value}
                   onChange={onChange}
@@ -235,9 +236,20 @@ export function LiveApp({ transport }) {
   const canWake = canMutate && snapshot.status.storage === "closed";
   const canReclaim = canMutate && hasEconomy;
 
+  const recoverFocus = useFocusRecovery(
+    outcomeUnknown ? "live-caution-refresh-btn" : "live-refresh-btn",
+    !busy && !reclaimOpen,
+  );
+
+  function dismissFeedback() {
+    recoverFocus();
+    setFeedback(null);
+  }
+
   async function executeRefresh({ isMount = false } = {}) {
     if (inFlightRef.current) return;
     inFlightRef.current = true;
+    if (!isMount) recoverFocus();
     setActiveOp("refresh");
     const wasRecovering = Boolean(staleRef.current || outcomeUnknownRef.current);
     try {
@@ -291,6 +303,7 @@ export function LiveApp({ transport }) {
   async function handleWake() {
     if (inFlightRef.current || !canWake) return;
     inFlightRef.current = true;
+    recoverFocus();
     setActiveOp("wake");
     try {
       validateWakeOutcome(await transport.request("wake"));
@@ -363,6 +376,7 @@ export function LiveApp({ transport }) {
 
     const confirmation = reclaimInput;
     inFlightRef.current = true;
+    recoverFocus();
     setActiveOp("reclaim");
 
     let reclaimSummary;
@@ -454,7 +468,7 @@ export function LiveApp({ transport }) {
         return;
       }
       if (event.key === "Escape" && feedback) {
-        setFeedback(null);
+        dismissFeedback();
       }
     }
     document.addEventListener("keydown", onKeyDown, true);
@@ -576,7 +590,7 @@ export function LiveApp({ transport }) {
           />
         )}
 
-        {feedback && <LiveFeedback feedback={feedback} onDismiss={() => setFeedback(null)} />}
+        {feedback && <LiveFeedback feedback={feedback} onDismiss={dismissFeedback} />}
 
         {!snapshot ? (
           activeOp === "refresh" ? (

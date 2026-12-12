@@ -265,8 +265,11 @@ the test process loads axe-core. The shipped app does not include it.
 The check covers onboarding, the project list, each detail tab, the live
 workspace with simulated replies, reclaim confirmation and an ambiguous
 write result. It runs across five viewport and color scheme combinations.
-The keyboard checks also require focus to enter the confirmation dialog
-and return to the project row when the detail sheet closes.
+The keyboard checks cover focus after import, filter reset, Clear, and
+closing project details. Live checks cover confirmation focus, the warning
+associated with the confirmation field, and focus on manual refresh after
+an uncertain operation. A delayed reply must preserve focus if the operator
+has already moved to another control.
 
 Automation fails on reported violations in the WCAG 2.0 and 2.1 A/AA
 and 2.2 AA rule groups. Incomplete results still need human review.
