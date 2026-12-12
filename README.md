@@ -7,7 +7,7 @@
 
 [![CI](https://github.com/Eta06/EMDA-DB/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Eta06/EMDA-DB/actions/workflows/ci.yml)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
-[![Version 0.7.0, experimental](https://img.shields.io/badge/version-0.7.0%20experimental-orange.svg)](https://github.com/Eta06/EMDA-DB/releases/tag/v0.7.0)
+[![Version 0.8.0, experimental](https://img.shields.io/badge/version-0.8.0%20experimental-orange.svg)](https://github.com/Eta06/EMDA-DB/releases/tag/v0.8.0)
 [![MSRV 1.85](https://img.shields.io/badge/rust-1.85%2B-informational.svg)](Cargo.toml)
 
 EMDA-DB is a Rust database for **macOS and Linux**, available as an embedded

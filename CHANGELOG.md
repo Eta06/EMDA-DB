@@ -4,6 +4,8 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 ## [Unreleased]
 
+## [0.8.0] - 2026-12-12
+
 ### Added
 
 - Ordinary projects can configure `max_live_key_bytes_per_store` for the
@@ -48,7 +50,6 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
   parameters return `invalid_request`. These checks can precede authentication.
 - Python and Node check acknowledgements for ordinary KV and document
   mutations and retire malformed sessions without retrying writes.
-
 - Harbor blocks maintenance on stale snapshots and checks wake and reclaim
   replies before recording completion. Lens keeps actions tied to the
   original lookup, flags SQL results from previous inputs and distinguishes
@@ -63,6 +64,25 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
   Node close the session on malformed KV values. Rust, Python and Node
   sessions retire on `invalid_request` and `unsupported_version` to avoid
   sending later writes on a connection the peer may have closed.
+
+- Lens supports keyboard navigation out of multiline editors and marks
+  uncertain SQL writes for read-only verification. Harbor includes notices
+  for the JavaScript packages actually bundled with the application.
+
+### Limitations
+
+- This experimental release does not establish a performance lead.
+  See the [mixed KV comparison](https://github.com/Eta06/EMDA-DB/tree/v0.8.0/benchmarks/results/2026-12-12-kv-wide)
+  for latency, CPU, storage and memory costs. The default economy profile
+  still trails SQLite on the 64 MiB embedded base read test.
+- The [mixed service trial](https://github.com/Eta06/EMDA-DB/tree/v0.8.0/benchmarks/results/2026-12-12-mixed-soak)
+  covers five minutes per profile on ext4. Economy returned busy during
+  maintenance. The ordinary worker exhausted 64 MiB with data on tmpfs.
+  A killed process or a lost connection can leave write outcomes unknown.
+  Inspect state before retrying.
+- Process termination and restart tests do not qualify physical power
+  failure. Lens requires a local build, Python and compatible TLS libraries.
+  Its local signature does not provide Developer ID signing or notarization.
 
 ## [0.7.0] - 2026-12-12
 
