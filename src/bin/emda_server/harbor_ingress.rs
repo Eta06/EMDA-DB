@@ -11,7 +11,7 @@ use rustls::pki_types::{CertificateDer, ServerName, pem::PemObject};
 use rustls::{ClientConfig, ClientConnection, RootCertStore, StreamOwned};
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
-use std::io::{self, Read};
+use std::io;
 use std::net::SocketAddr;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::os::unix::net::UnixStream;
@@ -159,35 +159,33 @@ impl Ingress {
         }
     }
 
-    pub fn read_admitted(&self, stream: &mut impl Read) -> io::Result<Result<Admitted, Failure>> {
-        Ok(protocol::read_frame(stream)?.and_then(|body| {
-            let request = protocol::parse_request(&body)?;
-            if request.version != protocol::VERSION {
-                return Err(Failure::UnsupportedVersion);
+    pub fn admit(&self, body: Vec<u8>) -> Result<Admitted, Failure> {
+        let request = protocol::parse_request(&body)?;
+        if request.version != protocol::VERSION {
+            return Err(Failure::UnsupportedVersion);
+        }
+        {
+            let book = self.credentials.read();
+            let credential =
+                authenticate(&book, &request.project, &request.credential, &request.token)?;
+            if self.groups.contains_key(&request.project) {
+                credential.authorize_kv(&request.operation)?;
             }
-            {
-                let book = self.credentials.read();
-                let credential =
-                    authenticate(&book, &request.project, &request.credential, &request.token)?;
-                if self.groups.contains_key(&request.project) {
-                    credential.authorize_kv(&request.operation)?;
-                }
-            }
-            if let Some(group) = self.groups.get(&request.project) {
-                return group.admit(request);
-            }
-            let route = Arc::clone(
-                self.routes
-                    .get(&request.project)
-                    .ok_or(Failure::Unauthorized)?,
-            );
-            let permit = route.admission.enter().ok_or(Failure::Busy)?;
-            Ok(Admitted {
-                route,
-                body,
-                permit,
-            })
-        }))
+        }
+        if let Some(group) = self.groups.get(&request.project) {
+            return group.admit(request);
+        }
+        let route = Arc::clone(
+            self.routes
+                .get(&request.project)
+                .ok_or(Failure::Unauthorized)?,
+        );
+        let permit = route.admission.enter().ok_or(Failure::Busy)?;
+        Ok(Admitted {
+            route,
+            body,
+            permit,
+        })
     }
 
     pub fn watch_layouts(&self) -> io::Result<Option<kv_routes::Watcher>> {

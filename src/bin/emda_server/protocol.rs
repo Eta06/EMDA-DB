@@ -1,5 +1,6 @@
 use database_engine::{CollectionSchema, SqlOutcome, SqlValue};
-use serde::{Deserialize, Serialize};
+use serde::de::{IgnoredAny, SeqAccess, Visitor};
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Value, json};
 use std::io::{self, Read, Write};
 
@@ -7,13 +8,13 @@ pub use database_engine::remote::{MAX_FRAME_BYTES as MAX_FRAME, PROTOCOL_VERSION
 
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
-pub struct Request {
+pub struct Request<O = Operation> {
     pub version: u16,
     pub project: String,
     pub credential: String,
     pub token: String,
     pub kv_layout: Option<String>,
-    pub operation: Operation,
+    pub operation: O,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -135,11 +136,94 @@ impl Failure {
     }
 }
 
-pub fn read_request(stream: &mut impl Read) -> io::Result<Result<Request, Failure>> {
-    Ok(read_frame(stream)?.and_then(|body| parse_request(&body)))
+// Serde buffers internally tagged enums before decoding variant fields.
+// Inspect parameter arrays directly on the JSON stream before Operation can
+// materialize them. Other fields (including document arrays) are skipped.
+#[derive(Deserialize)]
+struct ParameterCheck {
+    #[serde(default, rename = "params", deserialize_with = "check_params")]
+    over_limit: bool,
+}
+
+struct Scalar;
+
+impl<'de> Deserialize<'de> for Scalar {
+    fn deserialize<D: Deserializer<'de>>(decoder: D) -> Result<Self, D::Error> {
+        struct ScalarVisitor;
+
+        impl Visitor<'_> for ScalarVisitor {
+            type Value = Scalar;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("a scalar SQL parameter")
+            }
+
+            fn visit_unit<E>(self) -> Result<Scalar, E> {
+                Ok(Scalar)
+            }
+
+            fn visit_bool<E>(self, _: bool) -> Result<Scalar, E> {
+                Ok(Scalar)
+            }
+
+            fn visit_i64<E>(self, _: i64) -> Result<Scalar, E> {
+                Ok(Scalar)
+            }
+
+            fn visit_u64<E>(self, _: u64) -> Result<Scalar, E> {
+                Ok(Scalar)
+            }
+
+            fn visit_f64<E>(self, _: f64) -> Result<Scalar, E> {
+                Ok(Scalar)
+            }
+
+            fn visit_str<E>(self, _: &str) -> Result<Scalar, E> {
+                Ok(Scalar)
+            }
+        }
+
+        decoder.deserialize_any(ScalarVisitor)
+    }
+}
+
+fn check_params<'de, D: Deserializer<'de>>(decoder: D) -> Result<bool, D::Error> {
+    struct Params;
+
+    impl<'de> Visitor<'de> for Params {
+        type Value = bool;
+
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("an array of scalar SQL parameters")
+        }
+
+        fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<bool, A::Error> {
+            for _ in 0..256 {
+                if seq.next_element::<Scalar>()?.is_none() {
+                    return Ok(false);
+                }
+            }
+            let mut excess = false;
+            while seq.next_element::<IgnoredAny>()?.is_some() {
+                excess = true;
+            }
+            Ok(excess)
+        }
+    }
+
+    decoder.deserialize_seq(Params)
 }
 
 pub fn parse_request(body: &[u8]) -> Result<Request, Failure> {
+    // JSON arrays always have a literal opening bracket, even with escaped
+    // field names. Avoid a second parse for ordinary KV traffic.
+    if body.contains(&b'[') {
+        let check: Request<ParameterCheck> =
+            serde_json::from_slice(body).map_err(|_| Failure::InvalidRequest)?;
+        if check.operation.over_limit {
+            return Err(Failure::Limit);
+        }
+    }
     serde_json::from_slice(body).map_err(|_| Failure::InvalidRequest)
 }
 
@@ -311,6 +395,64 @@ pub fn sql_result(outcome: SqlOutcome) -> Result<Value, Failure> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn request(operation: &str) -> Result<Request, Failure> {
+        let body = format!(
+            r#"{{"version":1,"project":"p","credential":"c","token":"t","operation":{operation}}}"#
+        );
+        assert!(body.len() <= MAX_FRAME);
+        parse_request(body.as_bytes())
+    }
+
+    #[test]
+    fn sql_parameter_check_preserves_scalars_and_statement_limits() {
+        let mut params = vec![Value::Null; 256];
+        params[..6].clone_from_slice(&[
+            json!(true),
+            json!(i64::MIN),
+            json!(i64::MAX),
+            json!(-1.25),
+            json!("é".repeat(2048)),
+            json!("\\[quoted]"),
+        ]);
+        for op in ["sql", "sql_read"] {
+            let wire = format!(
+                r#"{{"params":{},"statement":"SELECT ?","op":"{op}"}}"#,
+                json!(params)
+            );
+            let parsed = request(&wire).unwrap();
+            assert_eq!(
+                serde_json::to_value(parsed.operation).unwrap()["params"],
+                json!(params)
+            );
+            let omitted = format!(r#"{{"op":"{op}","statement":"SELECT 1"}}"#);
+            let parsed = request(&omitted).unwrap();
+            assert_eq!(
+                serde_json::to_value(parsed.operation).unwrap()["params"],
+                json!([])
+            );
+        }
+    }
+
+    #[test]
+    fn sql_parameter_check_rejects_excess_or_nested_values_without_truncating() {
+        for op in ["sql", "sql_read"] {
+            for count in [257, 120_000] {
+                let wire = format!(
+                    r#"{{"p\u0061rams":[{}0],"statement":"DELETE FROM t","op":"{op}"}}"#,
+                    "0,".repeat(count - 1)
+                );
+                assert_eq!(request(&wire).err(), Some(Failure::Limit));
+            }
+            for nested in ["[0]", "{}", r#"{"value":1}"#] {
+                let wire = format!(r#"{{"op":"{op}","statement":"SELECT ?","params":[{nested}]}}"#);
+                assert_eq!(request(&wire).err(), Some(Failure::InvalidRequest));
+            }
+        }
+        let doc =
+            r#"{"op":"document_insert","collection":"c","id":"1","document":{"params":[[1],{}]}}"#;
+        assert!(request(doc).is_ok());
+    }
 
     #[test]
     fn hex_decoder_accepts_only_complete_lowercase_pairs() {

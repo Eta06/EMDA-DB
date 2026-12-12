@@ -314,16 +314,20 @@ impl Server {
                 Backend::Harbor(_) => deadline.min(Instant::now() + Duration::from_secs(5)),
             };
             let mut input = prefix.chain(&mut stream);
-            let mut close = index == MAX_SESSION_REQUESTS;
+            let frame = protocol::read_frame(&mut input)?;
+            // A rejected length leaves the stream unaligned. An excessive
+            // parameter count is a Limit on an already consumed frame.
+            let mut close = index == MAX_SESSION_REQUESTS || frame.is_err();
             let reply = match &self.backend {
                 Backend::Local(hosted) => {
-                    let request = protocol::read_request(&mut input)?;
+                    let request = frame.and_then(|body| protocol::parse_request(&body));
                     if index > 1 && self.handlers.is_stopping() {
                         return send_tls_reply(&mut stream, &[], true);
                     }
-                    close |= !request
-                        .as_ref()
-                        .is_ok_and(|r| r.version == protocol::VERSION);
+                    close |= match &request {
+                        Ok(request) => request.version != protocol::VERSION,
+                        Err(error) => !matches!(error, Failure::Limit),
+                    };
                     Reply::local(protocol::response_frame(request.and_then(|request| {
                         if request.version != protocol::VERSION {
                             return Err(Failure::UnsupportedVersion);
@@ -338,13 +342,13 @@ impl Server {
                 Backend::Harbor(ingress) => {
                     // Authenticate and resolve each frame independently. Never hold a
                     // route permit or a worker connection across the idle interval.
-                    let admitted = ingress.read_admitted(&mut input)?;
+                    let admitted = frame.and_then(|body| ingress.admit(body));
                     if index > 1 && self.handlers.is_stopping() {
                         return send_tls_reply(&mut stream, &[], true);
                     }
                     close |= matches!(
                         admitted,
-                        Err(Failure::InvalidRequest | Failure::UnsupportedVersion | Failure::Limit)
+                        Err(Failure::InvalidRequest | Failure::UnsupportedVersion)
                     );
                     match admitted {
                         Ok(request) => request.forward(deadline)?,

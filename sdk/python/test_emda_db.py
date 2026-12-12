@@ -237,6 +237,10 @@ class ClientTest(unittest.TestCase):
                         Client(**(options | {"server_name": "wrong.example"})).project_status()
                     self.check_session_frames(options, other_token)
                     with client.open_session() as session:
+                        with self.assertRaisesRegex(ServerError, "^limit$"):
+                            session.request({"op": "sql_read", "statement": "SELECT ?", "params": [0] * 257})
+                        self.assertIsNone(session.kv_get("after-parameter-limit"))
+                    with client.open_session() as session:
                         session.kv_put("python-session", b"saved")
                         self.assertEqual(session.kv_get("python-session"), b"saved")
                         with self.assertRaises(ValueError):
@@ -375,6 +379,10 @@ class ClientTest(unittest.TestCase):
                     Client(**(remote | {"credential": "other-admin", "token": "04" * 32})).document_get("people", "1")
                 self.check_unknown_outcome(root / "offline.sock", other_client, client,
                                            options["ca_file"], key)
+                with client.open_session() as session:
+                    with self.assertRaisesRegex(ServerError, "^limit$"):
+                        session.request({"op": "sql_read", "statement": "SELECT ?", "params": [0] * 257})
+                    self.assertIsNone(session.kv_get("after-parameter-limit"))
                 with client.open_session() as session:
                     session.kv_put("routed", b"\xca\xfe")
                     # max_in_flight=1; an idle session must not retain a permit.
