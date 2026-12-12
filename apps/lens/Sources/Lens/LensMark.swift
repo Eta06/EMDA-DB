@@ -48,7 +48,7 @@ struct LensScan: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     private static let rows: [(x: CGFloat, y: CGFloat, width: CGFloat)] = [
-        (12, 20, 64), (12, 36, 46), (12, 52, 72), (12, 68, 38),
+        (8, 14, 70), (8, 29, 92), (8, 44, 84), (8, 59, 96), (8, 74, 52),
     ]
 
     var body: some View {
@@ -56,8 +56,8 @@ struct LensScan: View {
         TimelineView(.animation(minimumInterval: nil, paused: !moving)) { timeline in
             let time = timeline.date.timeIntervalSinceReferenceDate
             let center = moving
-                ? CGPoint(x: 56 + 26 * sin(time * 2.2), y: 42 + 14 * sin(time * 3.1))
-                : CGPoint(x: 62, y: 42)
+                ? CGPoint(x: 52 + 26 * sin(time * 2.2), y: 42 + 14 * sin(time * 3.1))
+                : CGPoint(x: 64, y: 44)
             Canvas { context, _ in draw(in: context, lens: center) }
         }
         .frame(width: 112, height: 88)

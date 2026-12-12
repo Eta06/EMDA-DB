@@ -127,7 +127,7 @@ private struct ProfileRow<Actions: View>: View {
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
         HStack(spacing: 10) {
-            Image(systemName: connected ? "bolt.horizontal.fill" : "server.rack")
+            Image(systemName: connected ? "checkmark.circle.fill" : "server.rack")
                 .contentTransition(.symbolEffect(.replace))
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(selected || connected ? Theme.accent : Theme.secondary)

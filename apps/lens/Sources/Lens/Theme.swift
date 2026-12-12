@@ -92,6 +92,11 @@ enum Theme {
 
     static let nsText = NSColor(text)
 
+    /// Placeholder text, readable in both themes yet lighter than a value.
+    static func prompt(_ text: String) -> Text {
+        Text(text).foregroundStyle(tertiary.opacity(0.85))
+    }
+
     // The brand tile looks the same in both themes.
     static let brandTop = Color(hex: 0x7CF3C8)
     static let brandBottom = Color(hex: 0x1FA98A)

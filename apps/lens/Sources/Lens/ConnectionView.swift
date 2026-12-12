@@ -87,16 +87,24 @@ struct ConnectionView: View {
     private var title: some View {
         VStack(alignment: .leading, spacing: 3) {
             HStack(spacing: 8) {
-                TextField("", text: binding(\.name), prompt: Text("Connection name"))
-                    .textFieldStyle(.plain)
+                // The hidden text sizes the field, so the pencil sits right after the name.
+                Text(profile.name.isEmpty ? "Connection name" : profile.name)
+                    .lineLimit(1)
+                    .padding(.trailing, 6)
+                    .hidden()
+                    .overlay {
+                        TextField("", text: binding(\.name), prompt: Text("Connection name"))
+                            .textFieldStyle(.plain)
+                            .autocorrectionDisabled()
+                            .focused($focus, equals: .name)
+                            .accessibilityLabel("Connection name")
+                    }
                     .font(.system(size: 24, weight: .semibold))
-                    .autocorrectionDisabled()
-                    .focused($focus, equals: .name)
-                    .accessibilityLabel("Connection name")
                 Image(systemName: "pencil")
                     .font(.system(size: 13, weight: .medium))
                     .foregroundStyle(focus == .name || nameHovered.value ? Theme.accent : Theme.tertiary)
                     .accessibilityHidden(true)
+                Spacer(minLength: 0)
             }
             .padding(.bottom, 3)
             .overlay(alignment: .bottom) {
@@ -112,7 +120,7 @@ struct ConnectionView: View {
             .motion(Motion.quick, value: focus == .name)
             .motion(Motion.quick, value: nameHovered.value)
 
-            Text("Fill in both steps to browse this project’s keys. Nothing is written to the server.")
+            Text("Fill in both steps to read values from this project. Nothing is written to the server.")
                 .font(.system(size: 13))
                 .foregroundStyle(Theme.secondary)
         }
@@ -157,7 +165,7 @@ struct ConnectionView: View {
         let count = session.token.trimmed.count
         let valid = Validation.isToken(session.token.trimmed)
         return HStack(spacing: 8) {
-            SecureField("", text: $session.token, prompt: Text("64 hexadecimal characters"))
+            SecureField("", text: $session.token, prompt: Theme.prompt("64 hexadecimal characters"))
                 .textFieldStyle(.plain)
                 .font(.system(size: 13))
                 .focused($focus, equals: .token)
@@ -230,7 +238,7 @@ struct ConnectionView: View {
     }
 
     private func input(_ title: String, _ id: ProfileField, text: Binding<String>, prompt: String) -> some View {
-        TextField("", text: text, prompt: Text(prompt))
+        TextField("", text: text, prompt: Theme.prompt(prompt))
             .textFieldStyle(.plain)
             .font(.system(size: 13, design: .monospaced))
             .autocorrectionDisabled()
@@ -379,6 +387,7 @@ private struct RouteLink: View {
         ZStack {
             HorizontalLine().stroke(
                 Theme.tertiary.opacity(0.45), style: StrokeStyle(lineWidth: 1.5, lineCap: .round, dash: [1, 5]))
+                .opacity(ready ? 0 : 1)
             HorizontalLine()
                 .trim(from: 0, to: ready ? 1 : 0)
                 .stroke(Theme.accent.opacity(connecting ? 0.35 : 1), style: StrokeStyle(lineWidth: 2, lineCap: .round))

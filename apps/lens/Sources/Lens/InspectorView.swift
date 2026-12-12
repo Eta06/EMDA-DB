@@ -78,7 +78,7 @@ struct InspectorView: View {
             Image(systemName: "magnifyingglass")
                 .font(.system(size: 14, weight: .medium))
                 .foregroundStyle(keyFocused ? Theme.accent : Theme.tertiary)
-            TextField("", text: $draft.value, prompt: Text("Exact key, for example users/42"))
+            TextField("", text: $draft.value, prompt: Theme.prompt("Exact key, for example users/42"))
                 .textFieldStyle(.plain)
                 .font(.system(size: 14, design: .monospaced))
                 .autocorrectionDisabled()
