@@ -28,6 +28,8 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
   key per entry. Full checkpoint maintenance uses a reusable buffer and
   leaves the point cache available for queries. Inline checkpoints validate
   value lengths before allocation and account for payloads in block planning.
+- Rust callers matching every variant of `remote::Operation` must handle
+  `KvComparePut` and `KvCompareDelete` when upgrading from 0.7.0.
 - Lens requires conditional KV edits. Python and Node clients can create
   keys if absent and replace or delete values if their bytes still match.
   Conditional edits require both read and write permission. A scoped
@@ -64,7 +66,6 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
   Node close the session on malformed KV values. Rust, Python and Node
   sessions retire on `invalid_request` and `unsupported_version` to avoid
   sending later writes on a connection the peer may have closed.
-
 - Lens supports keyboard navigation out of multiline editors and marks
   uncertain SQL writes for read-only verification. Harbor includes notices
   for the JavaScript packages actually bundled with the application.
