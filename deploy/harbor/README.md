@@ -83,9 +83,9 @@ not fit returns `limit` and applies nothing. Plan for these differences:
 
 - Every document mutation has its own log append and synchronization. Group
   commit covers KV writes only.
-- The reclaim reserve keeps counting a replaced document version until a
-  reclaim or a background fold. Repeated replacements therefore reach `limit`
-  sooner than comparable KV overwrites in some workloads.
+- The default reclaim reserve counts the final value per key in a document
+  batch. A replacement still grows the log. Reclaim recovers obsolete log
+  space, and inline values can require additional space until a fold.
 - A delete appends to the log and can also return `limit`. Reclaim and retry.
   If nothing is reclaimable and the delete still fails, raise
   `economy_data_bytes` and restart the worker.
@@ -724,3 +724,51 @@ through sending the response. The default on a shared ingress is half the
 global connection limit. A saturated project returns `busy` before
 opening the router socket. Unauthenticated TLS connections still share
 the listener's connection budget.
+
+## Restore economy data from an encrypted backup
+
+An economy backup is `emda-server encrypted-backup` of the stopped project's
+`data/` directory. `encrypted-restore` returns every KV entry and document as
+a plain log, but economy mode also needs a managed checkpoint selection.
+`rebuild-economy-data` creates it.
+
+Run both commands as the worker's service account, with the worker stopped.
+The restored project directory must be private (mode `0700`) and its `data/`
+directory must not exist yet. Do not pass `--store-key-file`; economy data has
+no store encryption.
+
+```sh
+install -d -m 700 /srv/emda/restored/free-123
+emda-server encrypted-restore free-123.emda \
+  /srv/emda/restored/free-123/data /etc/emda/keys/archive.key
+emda-server rebuild-economy-data /srv/emda/restored/free-123/data
+```
+
+Then point the economy project at the restored project directory, start it,
+and check known records before routing clients to it.
+
+The command accepts only a private directory holding exactly `records.log`,
+`commit.state` and `store.lock`, with a commit boundary equal to the log
+length. It verifies the whole log, writes `base.emda-cp` and
+`checkpoint.selection`, and leaves the three restored files unchanged. It
+refuses symlinks, hard links, other content, an existing selection, a held
+store lock, a reclaim marker, native encrypted logs, damaged data and
+unacknowledged tails. It repairs nothing.
+
+If it fails or is interrupted, keep the archive, discard the restored `data/`
+directory and restore again. A second run on the same directory is refused.
+
+Limitations:
+
+- Nothing else may open the directory between the restore and the end of the
+  rebuild. The initial checks release the store lock before the engine takes
+  it again.
+- Temporary spill files can use up to eight times the log length plus 1 MiB
+  inside `data/`, in addition to the new checkpoint.
+- Key buffering is limited to 4,096 keys or 1 MiB per chunk. This is not a
+  total process memory limit, and the command has not been measured under
+  the 64 MiB worker cap.
+- The log is read several times, so the run time grows with its length.
+- The rebuilt store has one base checkpoint and no delta runs, so its disk
+  usage can differ from the source. `economy_data_bytes` must hold the log
+  and the checkpoint. If writes return `limit`, reclaim or raise the quota.

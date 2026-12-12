@@ -16,8 +16,10 @@ pub mod key_api;
 mod economy_document_tests;
 #[path = "keys.rs"]
 pub mod keys;
+mod rebuild_economy;
 mod request_cpu;
 mod usage;
+pub(crate) use rebuild_economy::rebuild_economy_data;
 
 /// Only one economy reclaim runs per process, so tests that make the request
 /// take turns.

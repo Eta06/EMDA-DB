@@ -728,6 +728,15 @@ fn main() -> ExitCode {
                 }
             };
         }
+        if command == "rebuild-economy-data" {
+            return match project::rebuild_economy_data(rest) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(error) => {
+                    eprintln!("emda-server rebuild-economy-data: {error}");
+                    ExitCode::FAILURE
+                }
+            };
+        }
         #[cfg(feature = "packed-sql")]
         if command == "prepare-packed-sql" {
             return match project::prepare_packed_sql(rest) {

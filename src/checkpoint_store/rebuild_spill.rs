@@ -114,6 +114,7 @@ pub(super) const MAX_REBUILD_MERGE_FAN_IN: usize = 32;
 
 #[derive(Clone, Copy, Debug)]
 pub(super) struct SpillLimits {
+    pub(super) clean_restore_only: bool,
     pub(super) max_chunk_keys: usize,
     pub(super) max_chunk_key_bytes: usize,
     pub(super) max_spill_bytes: u64,
@@ -138,6 +139,7 @@ impl SpillLimits {
         max_operations: u64,
     ) -> io::Result<Self> {
         let limits = Self {
+            clean_restore_only: false,
             max_chunk_keys,
             max_chunk_key_bytes,
             max_spill_bytes,

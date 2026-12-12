@@ -149,6 +149,7 @@ impl CheckpointStore {
             checkpoint_limits,
             None,
             BoundedRebuildReadLimits::default(),
+            false,
         )
     }
 
@@ -171,6 +172,7 @@ impl CheckpointStore {
             checkpoint_limits,
             Some(max_spill_read_bytes),
             BoundedRebuildReadLimits::default(),
+            false,
         )
     }
 
@@ -193,6 +195,25 @@ impl CheckpointStore {
             checkpoint_limits,
             max_spill_read_bytes,
             read_limits,
+            false,
+        )
+    }
+
+    /// Initialize a fresh selection on a restored plain log. Unlike a
+    /// repair, this must never adopt a tail or replace an existing selection.
+    #[doc(hidden)]
+    pub fn rebuild_restored_economy_data(
+        path: &Path,
+        limits: BoundedFullRebuildLimits,
+    ) -> Result<[u8; 32], crate::ManagedRebuildFailure> {
+        Self::rebuild_full_with_limits(
+            path,
+            &path.join("base.emda-cp"),
+            limits,
+            crate::CheckpointViewLimits::default(),
+            None,
+            BoundedRebuildReadLimits::default(),
+            true,
         )
     }
 
@@ -203,6 +224,7 @@ impl CheckpointStore {
         checkpoint_limits: crate::CheckpointViewLimits,
         max_spill_read_bytes: Option<u64>,
         read_limits: BoundedRebuildReadLimits,
+        clean_restore_only: bool,
     ) -> Result<[u8; 32], crate::ManagedRebuildFailure> {
         crate::publication_outcome::track_managed_rebuild(|tracker| {
             checkpoint_limits.validate()?;
@@ -213,6 +235,7 @@ impl CheckpointStore {
                 limits.max_merge_fan_in,
                 limits.max_operations,
             )?;
+            spill.clean_restore_only = clean_restore_only;
             spill.max_spill_read_bytes = max_spill_read_bytes;
             spill.max_log_bytes = Some(limits.max_log_bytes);
             spill.max_source_log_read_bytes = read_limits.max_source_log_read_bytes;
@@ -929,6 +952,12 @@ impl CheckpointStore {
         // A valid selection may name a missing checkpoint; the caller-supplied
         // base, not that selection, is the trusted input.
         let initial_selection = selection::load(&path)?;
+        if limits.clean_restore_only && initial_selection.is_some() {
+            return Err(io::Error::new(
+                io::ErrorKind::AlreadyExists,
+                "selection already exists",
+            ));
+        }
         let check_selection = || selection::require_unchanged(&path, &initial_selection);
         crate::checkpoint::require_available_destination(&destination)?;
         let (view, mut replayed, base_key_bytes) = match base {
@@ -977,6 +1006,13 @@ impl CheckpointStore {
             }
         };
         require_admitted_log_length(admitted_log_length, length)?;
+        // Use the engine's validated boundary while holding the rebuild
+        // lock. On Linux commit.state may only be the V3 identity anchor.
+        if limits.clean_restore_only && witness != length {
+            return Err(crate::record::invalid_data(
+                "commit boundary does not match the restored log",
+            ));
+        }
         if prefix > witness || witness > length {
             return Err(crate::record::invalid_data(
                 "checkpoint boundary is outside the witnessed log",
