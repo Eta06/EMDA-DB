@@ -114,6 +114,12 @@ does not establish a break of full AES-256-GCM.
 | Economy data | Encrypted archives restore to plain logs. | Enforce an encrypted volume for active files, restores and staging. Rehearse recovery with the archive key stored separately. Verify fail-closed behavior when the volume is absent. |
 | Distribution | [Linux provenance verification](LINUX_RELEASE.md) binds artifacts to the workflow and revision. | Inventory signer, timestamp and root algorithms. Require independent verification of any additional post-quantum signature before claiming quantum-resistant distribution. |
 
+The [direct TLS identity pilot](../benchmarks/results/2026-12-13-tls-identity/README.md)
+covers Python and Node sessions against a local development server with
+ML-DSA-65 and ECDSA identities. It includes rejection checks for expired
+leaves, incorrect names and unrelated roots. Repeat on the release build
+and qualify the remaining paths above.
+
 Scope any public claim to the tested component and version. Hybrid session
 confidentiality alone says nothing about the authenticity of future releases.
 

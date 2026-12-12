@@ -1,0 +1,35 @@
+// The local Python pilot supplies temporary trust roots and credentials on stdin.
+import { readFileSync } from 'node:fs';
+import { Client, ConnectError } from '../../sdk/node/index.js';
+
+const { port, project, token, ca, wrongCa, label, expired } = JSON.parse(readFileSync(0, 'utf8'));
+const options = {
+  host: '127.0.0.1', port, project, token, credential: 'operator',
+  serverName: 'localhost', ca: readFileSync(ca), timeoutMs: 5000,
+};
+console.log(`Node ${process.version} / OpenSSL ${process.versions.openssl}`);
+if (!expired) {
+  const session = await new Client(options).openSession();
+  try {
+    const status = await session.projectStatus();
+    if (status.storage !== 'open') throw new Error('Unexpected storage status');
+    console.log(`PASSED ${label} Node SDK authenticated project_status=open`);
+  } finally {
+    session.close();
+  }
+}
+for (const [name, override, expected] of expired ? [
+  ['expired leaf', {}, 'CERT_HAS_EXPIRED'],
+] : [
+  ['wrong root', { ca: readFileSync(wrongCa) }, 'UNABLE_TO_VERIFY_LEAF_SIGNATURE'],
+  ['wrong name', { serverName: 'wrong-name.invalid' }, 'ERR_TLS_CERT_ALTNAME_INVALID'],
+]) {
+  try {
+    const unexpected = await new Client({ ...options, ...override }).openSession();
+    unexpected.close();
+    throw new Error(`Accepted ${name}`);
+  } catch (error) {
+    if (!(error instanceof ConnectError) || error.cause?.code !== expected) throw error;
+    console.log(`REJECTED ${label} Node SDK ${name} (expected): ${expected}`);
+  }
+}
