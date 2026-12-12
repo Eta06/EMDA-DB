@@ -20,6 +20,17 @@ def require(condition, label):
         raise RuntimeError(label)
 
 
+def reject(binary, destination, expected_error, *args):
+    attempt = subprocess.run([binary, *args], capture_output=True, umask=0o077)
+    stderr = attempt.stderr.decode("utf-8", errors="replace")
+    require(attempt.returncode == 1,
+            f"archive rejection returned {attempt.returncode}, expected 1")
+    require(expected_error in stderr,
+            f"archive rejection lacked {expected_error!r}: {stderr.strip()}")
+    require(not os.path.lexists(destination),
+            "damaged or unauthorized archive published a destination")
+
+
 def projects(binary, root, phase):
     sdk = drill.load_sdk(Path(__file__).resolve().parents[1])
     # The two servers use independent TLS identities and access tokens.
@@ -81,11 +92,7 @@ def execute(opts, root):
     def command(*args):
         subprocess.run([binary, *args], check=True, stdout=subprocess.PIPE, umask=0o077)
 
-    def reject(destination, *args):
-        attempt = subprocess.run([binary, *args], capture_output=True, umask=0o077)
-        require(attempt.returncode == 1 and not os.path.lexists(destination),
-                "damaged or unauthorized archive did not fail before publication")
-
+    refused = []
     portable = ["--new-witness", "v2"] if opts.new_witness else []
     if opts.phase == "create":
         archive.mkdir(mode=0o700)
@@ -100,17 +107,40 @@ def execute(opts, root):
         command("encrypted-verify", economy, key, "67108864")
         store_key = drill.write_random_key(root / "store.key")
         # Corrupt private copies, leaving the original archives untouched.
-        damaged_pair = shutil.copytree(ordinary, root / "bad-pair")
-        damaged_data = shutil.copyfile(economy, root / "bad-data")
-        for member in (damaged_pair / "sql.emda", damaged_data):
+        negative_checks = []
+        for name in ("manifest", "data.emda", "sql.emda"):
+            damaged_pair = shutil.copytree(ordinary, root / f"bad-{name}")
+            member = damaged_pair / name
             contents = bytearray(member.read_bytes())
             contents[len(contents) // 2] ^= 1
             member.write_bytes(contents)
+            destination = data / f"refused-{name}"
+            expected = "project archive manifest authentication failed" if name == "manifest" else \
+                "encrypted backup authentication or cryptography failed"
+            negative_checks.append((name, destination, expected,
+                ("encrypted-project-restore", damaged_pair, destination, key,
+                 "67108864", "201326592", "--store-key-file", store_key)))
+        damaged_data = shutil.copyfile(economy, root / "bad-economy.emda")
+        contents = bytearray(damaged_data.read_bytes())
+        contents[len(contents) // 2] ^= 1
+        damaged_data.write_bytes(contents)
+        destination = data / "refused-economy.emda"
+        negative_checks.append(("economy.emda", destination,
+            "encrypted backup authentication or cryptography failed",
+            ("encrypted-restore", damaged_data, destination, key, *portable)))
         wrong_key = drill.write_random_key(root / "wrong.key")
-        for pair, single, archive_key in [(damaged_pair, damaged_data, key), (ordinary, economy, wrong_key)]:
-            reject(data / "ordinary", "encrypted-project-restore", pair, data / "ordinary",
-                   archive_key, "67108864", "201326592", "--store-key-file", store_key)
-            reject(data / "refused", "encrypted-restore", single, data / "refused", archive_key, *portable)
+        destination = data / "refused-wrong-project-key"
+        negative_checks.append(("wrong project key", destination,
+            "project archive manifest authentication failed",
+            ("encrypted-project-restore", ordinary, destination, wrong_key,
+             "67108864", "201326592", "--store-key-file", store_key)))
+        destination = data / "refused-wrong-economy-key"
+        negative_checks.append(("wrong economy key", destination,
+            "encrypted backup authentication or cryptography failed",
+            ("encrypted-restore", economy, destination, wrong_key, *portable)))
+        for label, destination, expected, args in negative_checks:
+            reject(binary, destination, expected, *args)
+            refused.append(label)
         command("encrypted-project-restore", ordinary, data / "ordinary", key, "67108864",
                 "201326592", "--store-key-file", store_key)
         (data / "economy").mkdir(mode=0o700)
@@ -121,7 +151,7 @@ def execute(opts, root):
         require(before == drill.hash_tree(archive), "archive content changed")
     return dict(phase=opts.phase, new_witness=opts.new_witness, system=platform.system(), arch=platform.machine(),
                 server=hashlib.sha256(binary.read_bytes()).hexdigest(),
-                archives=drill.hash_tree(archive), refused=4 if opts.phase == "verify" else 0, status="pass")
+                archives=drill.hash_tree(archive), refused=len(refused), status="pass")
 
 
 if __name__ == "__main__":

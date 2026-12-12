@@ -1,4 +1,4 @@
-"""Recover a killed v0.7.0 writer's stopped copy with a candidate server.
+"""Recover a killed released writer's stopped copy with a candidate server.
 
 Uses private throwaway storage and loopback TLS. The last write is sent
 without reading its reply. Its server-side execution point is unknown.
@@ -169,7 +169,7 @@ def run(released, candidate):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("released", type=Path, help="trusted v0.7.0 emda-server")
+    parser.add_argument("released", type=Path, help="trusted released emda-server")
     parser.add_argument("candidate", type=Path, help="trusted candidate emda-server")
     args = parser.parse_args()
     print(json.dumps(run(args.released.resolve(strict=True), args.candidate.resolve(strict=True)), indent=2))

@@ -5,6 +5,8 @@ import json
 import os
 from pathlib import Path
 import secrets
+import signal
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -234,7 +236,15 @@ class ObserverTest(unittest.TestCase):
         runs = {}
         for action in ("record", "verify"):
             with ExitStack() as stack:
-                _, port = drill.start_server(stack, Path(os.environ["EMDA_SERVER"]), config, action, [])
+                binary = Path(os.environ["EMDA_SERVER"])
+                if action == "record":
+                    writer = stack.enter_context(subprocess.Popen(
+                        [binary, config], stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
+                        stderr=subprocess.PIPE, text=True, umask=0o077))
+                    stack.callback(lambda: writer.kill() if writer.poll() is None else None)
+                    port = drill.wait_ready_port(writer)
+                else:
+                    _, port = drill.start_server(stack, binary, config, action, [])
                 for profile, token in tokens.items():
                     path = self.root / (profile + ".log")
                     flags = [action, "--project", "durability-test-" + profile, "--profile", profile,
@@ -252,4 +262,8 @@ class ObserverTest(unittest.TestCase):
                     else:
                         self.assertEqual(report["run_id"], runs[profile])
                         self.assertEqual((report["present"], report["absent"]), (4, 4))
+                if action == "record":
+                    # No graceful shutdown may flush the candidate's ACKs.
+                    writer.kill()
+                    self.assertEqual(writer.wait(timeout=10), -signal.SIGKILL)
         self.assertNotEqual(runs["ordinary"], runs["economy"])

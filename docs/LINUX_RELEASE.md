@@ -92,10 +92,15 @@ and calls `scripts/package_linux_release.py build`. Before upload, it unpacks
 the server and tests it over TLS, including eight Harbor projects with
 separate workers in a loopback-only container. The drill injects lost claim
 replies and worker process loss. A local provider substitutes for physical
-volume fencing. The unpacked binary must also pass the TLS restart
-observer and recover both profiles after the published 0.8.0 server is
-killed with an unread reply. The workflow pins that older archive by
-SHA-256 and fails if either drill is skipped.
+volume fencing. The worker writes a fresh KV, document and SQL revision
+after transfer and must recover it after SIGKILL. The unpacked server
+must also recover its own acknowledged writes after SIGKILL and recover
+both profiles after the published 0.8.0 server is killed with an unread
+reply. The workflow pins that older archive by SHA-256 and rejects
+skipped drills. Both profiles must pass a same-host encrypted backup and
+restore using the packaged binary, including offline economy rebuild.
+These checks do not establish hardware power-loss behaviour or cross-host
+compatibility.
 
 Once the build matrix and minimum Rust version checks pass, a separate
 GitHub-hosted job downloads the tested artifact, checks its checksum file

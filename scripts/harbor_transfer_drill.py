@@ -224,6 +224,7 @@ def exercise(tenant, port, gate):
         require(future.result(timeout=12) == dict(owner="alpha", epoch=3), "return move")
     tenant.verify(client, 1)
     require(client.kv_get("drain") == tenant.name.encode(), "drain lost a committed write")
+    tenant.write(client, 2)
     tenant.crash()
     try:
         client.kv_get("items")
@@ -232,7 +233,7 @@ def exercise(tenant, port, gate):
     else:
         raise RuntimeError("dead worker answered")
     require(tenant.router.endpoint is None, "dead endpoint retained")
-    tenant.verify(client, 1)
+    tenant.verify(client, 2)
     require(client.kv_get("drain") == tenant.name.encode(), "process loss lost the drain write")
     return dict(project=tenant.name, cold_seed_ms=cold_ms, starts=tenant.starts, audit=tenant.audit)
 
@@ -406,7 +407,7 @@ def main():
             for row in results:
                 row["overload"] = reports[row["project"]]
         with ThreadPoolExecutor(args.tenants) as pool:
-            list(pool.map(lambda t: t.verify(t.client(port), 1), tenants))
+            list(pool.map(lambda t: t.verify(t.client(port), 2), tenants))
         for t in tenants:
             require([(w, e) for w, e, _ in t.starts] ==
                     [("alpha", 1), ("beta", 2), ("alpha", 3), ("alpha", 3), ("alpha", 3)],
