@@ -109,6 +109,9 @@ The published Linux archive passed independent checksum verification and
   independently. Default economy still trails SQLite on the 64 MiB base test.
 - [x] Exercise [128 projects on one worker](../benchmarks/results/2026-12-12-project-bursts/max-projects)
   with two queue sizes, concurrent wakes, stalled clients and restart.
+- [x] Verify a [200,000-key preload and 128,000 mixed operations](../benchmarks/results/2026-12-12-kv-wide)
+  on both profiles and four other engines. This is one timed round per
+  profile, with client-inclusive resource bounds.
 - [ ] Exercise large datasets, skew, deletions, repeated updates, compaction
   and sustained mixed traffic. Measure SQLite, PostgreSQL, Redis and MongoDB
   against comparable workloads. Pin builds and disclose durability, transport,
@@ -119,6 +122,8 @@ The published Linux archive passed independent checksum verification and
   [Stalled TLS replies](../benchmarks/results/2026-12-12-harbor-transfer#stalled-tls-responses)
   retain the project slot and leave neighboring projects available.
   This covers the local provider only.
+- [x] Stop [128 open projects](../benchmarks/results/2026-12-12-project-bursts/max-projects#shutdown-with-all-projects-open)
+  on one worker and verify all KV, document and SQL fixtures after restart.
 - [ ] Validate memory and worker admission at fleet scale including correlated
   wakes, overload, stalled clients, shutdown and noisy neighbors. Test ownership
   transfer with failure injection.

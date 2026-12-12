@@ -49,3 +49,30 @@ for slots in 128 4; do
     --projects 128 --pages 4 --pressure --queued-wakes "$slots" > "q$slots.json" || exit 1
 done
 ```
+
+## Shutdown with all projects open
+
+[Raw report](open-shutdown.json) from Atlas on Linux, using the release
+build of `18879dc3` with `server,packed-sql`, two CPUs, 64 MiB, swap off
+and `MALLOC_ARENA_MAX=2`. A separate client loaded 64 ordinary and 64
+economy projects sequentially. Each held a KV marker, four 64 KiB binary
+values, a document and an SQL row. The client verified all data and
+observed every project open before each stop. The idle timeout was 120 s.
+
+| Phase | Open | Economy worker joins | Docker stop ms | Pre-stop peak MiB |
+|---|---:|---:|---:|---:|
+| Load | 128 | 64 | 98.46 | 42.63 |
+| Restart and read back | 128 | 64 | 92.55 | 7.81 |
+
+Both containers exited with code zero. No worker stop records appeared
+before SIGTERM. Each emitted 64 records after worker join with zero
+worker errors. This counts records without identifying individual projects.
+Stop timings include Docker control overhead. Neither pre-stop cgroup
+sample reported an OOM. Cache charges can stay with a prior cgroup across
+restart. No clients were still writing at shutdown. This complements the
+concurrent pressure tests above and does not exercise host power loss.
+
+```sh
+python3 scripts/benchmarks/kv_competitors/fleet.py target/release/emda-server \
+  --open-shutdown --projects 128 --pages 4
+```

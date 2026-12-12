@@ -23,6 +23,16 @@ class MaintenanceArgsTest(unittest.TestCase):
 
 
 class FleetArgsTest(unittest.TestCase):
+    def test_shutdown_evidence(self):
+        self.assertTrue(fleet.parse_args(["server", "--open-shutdown"]).open_shutdown)
+        with redirect_stderr(StringIO()), self.assertRaises(SystemExit):
+            fleet.parse_args(["server", "--pressure", "--open-shutdown"])
+        line = 'ECONOMY_STATS {"worker_errors":0}\n'
+        self.assertEqual(fleet.joined_workers("ready\n" + line * 2, 2), 2)
+        for bad in ("", line * 2, line.replace("0", "1"), "ECONOMY_STATS {"):
+            with self.assertRaises((RuntimeError, ValueError)):
+                fleet.joined_workers(bad, 1)
+
     def test_profiles_and_queue_bounds(self):
         args = fleet.parse_args(["server"])
         self.assertEqual((args.projects, args.pages, args.queued_wakes), (24, 0, 4))

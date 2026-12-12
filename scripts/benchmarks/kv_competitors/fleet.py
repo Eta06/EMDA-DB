@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import secrets
+import subprocess
 import sys
 import tempfile
 import threading
@@ -58,6 +59,7 @@ def drive(phase):
             time.sleep(.05)
     closed()
     ids = range(len(tokens))
+    shutdown = os.environ.get("OPEN_SHUTDOWN") == "1"
     if phase == "load":
         for i in ids:
             with connect(i).open_session() as session:
@@ -69,7 +71,17 @@ def drive(phase):
                 session.sql("CREATE TABLE items (id INTEGER PRIMARY KEY, tenant INTEGER)")
                 session.sql("INSERT INTO items VALUES (1, ?)", [i])
                 verify(i, session)
-        closed()
+        if not shutdown:
+            closed()
+    if shutdown:
+        if phase == "restart":
+            for i in ids:
+                with connect(i).open_session() as session:
+                    verify(i, session)
+        states = [connect(i).project_status()["storage"] for i in ids]
+        check(set(states) == {"open"}, "not all projects open before SIGTERM")
+        print(json.dumps(dict(open_projects=len(states), verified=len(states))))
+        return
     for i in ids:
         try:
             connect(i, (i+1) % len(tokens)).kv_get("items")
@@ -175,8 +187,16 @@ def drive(phase):
     print(json.dumps(report))
 
 
-def run(binary, folder, pressure, projects=24, pages=0, queued=4):
-    from docker_lab import PY, ROOT, docker, sample, setup_emda
+def joined_workers(output, expected):
+    stats = [json.loads(line.removeprefix("ECONOMY_STATS "))
+             for line in output.splitlines() if line.startswith("ECONOMY_STATS ")]
+    if len(stats) != expected or any(item["worker_errors"] != 0 for item in stats):
+        raise RuntimeError("missing, repeated or failed maintenance worker shutdown")
+    return len(stats)
+
+
+def run(binary, folder, pressure, projects=24, pages=0, queued=4, open_shutdown=False):
+    from docker_lab import PY, ROOT, check_oom, docker, sample, setup_emda
     server, _ = setup_emda(folder, "economy", binary)
     cfg = folder / "config"
     obj = json.loads(cfg.read_text())
@@ -186,7 +206,7 @@ def run(binary, folder, pressure, projects=24, pages=0, queued=4):
                max_queued_wakes=queued, max_total_wake_weight=2)
     for i, token in enumerate(tokens):
         config = json.loads(json.dumps(project))
-        config.update(id=f"t{i}", idle_timeout_ms=500, wake_weight=1+i%2)
+        config.update(id=f"t{i}", idle_timeout_ms=120000 if open_shutdown else 500, wake_weight=1+i%2)
         if i%2:
             config.update(economy_documents=True, economy_sql=True)
         else:
@@ -200,18 +220,25 @@ def run(binary, folder, pressure, projects=24, pages=0, queued=4):
         cid = docker("run", "-d", "--network=none", "--cpus=2", "--memory=64m",
                      "--memory-swap=64m", *server)
         try:
-            result = docker("run", "--rm", "--network", f"container:{cid}", "-e", f"PAGES={pages}", "-e", "TRIAL_TOKENS", "-e", f"PRESSURE={int(pressure)}",
+            result = docker("run", "--rm", "--network", f"container:{cid}", "-e", f"PAGES={pages}", "-e", f"OPEN_SHUTDOWN={int(open_shutdown)}",
+                            "-e", "TRIAL_TOKENS", "-e", f"PRESSURE={int(pressure)}",
                             "-v", f"{folder}/cert:/ca:ro", "-v", f"{ROOT}/sdk/python:/sdk:ro",
                             "-v", f"{Path(__file__).resolve()}:/drive.py:ro", "-e", "PYTHONPATH=/sdk",
                             PY, "python", "-B", "/drive.py", "client", phase,
                             env=dict(os.environ, TRIAL_TOKENS=json.dumps(tokens)))
             sample_after = sample(cid)
-            if "oom 0" not in sample_after["memory.events"].splitlines():
-                raise RuntimeError("unexpected OOM")
+            check_oom("fleet", sample_after)
+            if open_shutdown:
+                joined_workers(docker("logs", cid, stderr=subprocess.STDOUT), 0)
+            start = time.monotonic()
             docker("stop", "--time", "15", cid)
+            elapsed = time.monotonic() - start
             if docker("inspect", "-f", "{{.State.ExitCode}}", cid) != "0":
                 raise RuntimeError("unclean shutdown")
             report[phase] = dict(result=json.loads(result), cgroup=sample_after)
+            if open_shutdown:
+                count = joined_workers(docker("logs", cid, stderr=subprocess.STDOUT), projects // 2)
+                report[phase].update(stop_ms=round(elapsed * 1000, 2), joined_workers=count)
         finally:
             docker("rm", "-fv", cid)
     if pressure:
@@ -224,7 +251,10 @@ def run(binary, folder, pressure, projects=24, pages=0, queued=4):
 def parse_args(argv):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
-    parser.add_argument("--pressure", action="store_true",
+    modes = parser.add_mutually_exclusive_group()
+    modes.add_argument("--open-shutdown", action="store_true",
+                       help="stop with all projects open, count worker joins and verify after restart")
+    modes.add_argument("--pressure", action="store_true",
                         help="stress the first 24 projects after all-project wake checks")
     parser.add_argument("--queued-wakes", type=int, default=4)
     parser.add_argument("--projects", type=int, default=24)
@@ -245,4 +275,4 @@ if __name__ == "__main__":
         args = parse_args(sys.argv[1:])
         with tempfile.TemporaryDirectory() as temporary:
             run(args.binary.resolve(strict=True), Path(temporary), args.pressure, args.projects, args.pages,
-                args.queued_wakes)
+                args.queued_wakes, args.open_shutdown)
