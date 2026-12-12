@@ -1,9 +1,9 @@
-//! Linux-only economy-profile measurement: one fixture per engine, then
+//! Economy-profile measurement (resource counters require Linux): one fixture per engine, then
 //! separate processes for cold/warm reads, durable single-key writes with
 //! automatic rollover, and exact verification after reopen.
 //!
-//! usage: economy_index_bench <store|checkpoint|sqlite> <dir> <keys>
-//!          <prepare|read|write-same|write-distinct|verify>
+//! usage: economy_index_bench <store|checkpoint|economy|sqlite> <dir> <keys>
+//!          <prepare|read|cache-read|write-same|write-distinct|verify>
 //!
 //! Keys are 16 bytes, values 64 bytes. Writes are single durable operations
 //! from one client. `write-same` updates a hot set of 1,000 keys and
@@ -1029,11 +1029,49 @@ fn reclaim(kind: &str, dir: &Path) -> R<()> {
     Ok(())
 }
 
+/// Portable warm page-cache comparison. Check every returned value against
+/// the pristine fixture and expose block hit counts alongside latency.
+fn cache_read(dir: &Path, keys: usize) -> R<()> {
+    let Engine::Economy(store, _worker) = open_economy(dir, false)? else {
+        unreachable!()
+    };
+    for (phase, count) in [("warmup", keys), ("wide", keys), ("hot", 64)] {
+        let mut rng = Rng(0x5eed_0003);
+        let mut latency = Vec::with_capacity(READS);
+        let before = store.checkpoint_memory_status()?.block_cache;
+        let start = Instant::now();
+        for _ in 0..READS {
+            let n = rng.next(count);
+            let k = key(n);
+            let t = Instant::now();
+            let got = store.get(&k)?;
+            latency.push(t.elapsed().as_secs_f64() * 1e6);
+            if got.as_deref() != Some(&[(n % 251) as u8; VALUE_BYTES][..]) {
+                return Err(format!("incorrect value for {n}").into());
+            }
+        }
+        let elapsed = start.elapsed().as_secs_f64();
+        let after = store.checkpoint_memory_status()?.block_cache;
+        latency.sort_unstable_by(f64::total_cmp);
+        println!(
+            "{}",
+            serde_json::json!({
+                "phase":phase,"reads":READS,"keys":keys,"active_keys":count,
+                "hits":after.hits-before.hits,"misses":after.misses-before.misses,
+                "cache_bytes":after.cached_bytes,"limit_bytes":after.limit_bytes,
+                "reads_s":READS as f64 / elapsed,"p50_us":latency[READS/2-1],
+                "p99_us":latency[READS*99/100-1]
+            })
+        );
+    }
+    Ok(())
+}
+
 fn main() -> R<()> {
     let a: Vec<String> = std::env::args().collect();
     if a.len() != 5 {
         return Err(
-            "usage: economy_index_bench <store|checkpoint|sqlite> <dir> <keys> <phase>".into(),
+            "usage: economy_index_bench <store|checkpoint|economy|sqlite> <dir> <keys> <phase>".into(),
         );
     }
     let (kind, dir, keys) = (a[1].as_str(), Path::new(&a[2]), a[3].parse::<usize>()?);
@@ -1048,6 +1086,7 @@ fn main() -> R<()> {
         "churn-worker" => churn_worker(dir, keys),
         "verify-churn" => verify_churn(dir, keys),
         "read" => read(kind, dir, keys),
+        "cache-read" if kind == "economy" => cache_read(dir, keys),
         "read-base" => read_base(kind, dir, keys),
         name @ ("write-same" | "write-distinct" | "maint") => write(kind, dir, keys, name),
         "verify-maint" => verify_with(kind, dir, keys, &["maint"]),
