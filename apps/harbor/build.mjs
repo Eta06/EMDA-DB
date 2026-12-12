@@ -1,7 +1,7 @@
 // Builds src/ into assets/harbor.js and assets/harbor.css.
 // Run with: npm ci && npm run build
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -13,7 +13,9 @@ const out = join(root, "assets");
 const staged = join(root, "node_modules", ".harbor.css");
 mkdirSync(out, { recursive: true });
 
-await esbuild.build({
+const { metafile, outputFiles } = await esbuild.build({
+  metafile: true,
+  write: false,
   absWorkingDir: root,
   entryPoints: ["src/main.jsx"],
   outfile: join(out, "harbor.js"),
@@ -40,19 +42,45 @@ const font = readFileSync(
 ).toString("base64");
 const css = readFileSync(staged, "utf8");
 if (!css.includes("geist.woff2")) throw new Error("font placeholder missing from CSS");
+rmSync(staged);
+
+// CSS imports and the inlined font are outside esbuild's JavaScript graph.
+const packages = new Set([
+  "node_modules/@heroui/styles",
+  "node_modules/tailwindcss",
+  "node_modules/@fontsource-variable/geist",
+]);
+for (const { inputs } of Object.values(metafile.outputs)) {
+  for (const [path, { bytesInOutput }] of Object.entries(inputs)) {
+    if (!bytesInOutput) continue;
+    const parts = path.split("/");
+    // Use the actual installed copy when npm nests multiple versions.
+    const index = parts.lastIndexOf("node_modules");
+    if (index === -1) continue;
+    const end = index + (parts[index + 1].startsWith("@") ? 3 : 2);
+    packages.add(parts.slice(0, end).join("/"));
+  }
+}
+
+const notices = [...packages].sort().map((path) => {
+  const dir = join(root, path);
+  const { name, version, license } = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
+  const files = readdirSync(dir).filter((file) => /^(license|licence|copying|notice)(\..*)?$/i.test(file)).sort();
+  if (!files.some((file) => /^(license|licence|copying)\b/i.test(file))) {
+    throw new Error(`Missing license for ${path}`);
+  }
+  const texts = files.map((file) => {
+    const text = readFileSync(join(dir, file), "utf8").trim();
+    if (!text) throw new Error(`Empty notice in ${path}/${file}`);
+    return text;
+  });
+  return `${name} ${version} (${license})\n\n${texts.join("\n\n")}\n`;
+});
+
+// Validate notices before replacing any shipped asset.
+writeFileSync(join(out, "LICENSES.txt"), notices.join(`\n${"-".repeat(72)}\n\n`));
+writeFileSync(join(out, "harbor.js"), outputFiles[0].contents);
 writeFileSync(
   join(out, "harbor.css"),
   css.replace(/url\(["']?geist\.woff2["']?\)/, `url(data:font/woff2;base64,${font})`),
 );
-rmSync(staged);
-
-// Bundled packages require their notices to travel with the build.
-const notices = [
-  "@heroui/react", "@heroui/styles", "react", "react-dom", "react-aria",
-  "react-aria-components", "tailwindcss", "tailwind-variants", "@fontsource-variable/geist",
-].map((name) => {
-  const dir = join(root, "node_modules", name);
-  const { version, license } = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
-  return `${name} ${version} (${license})\n\n${readFileSync(join(dir, "LICENSE"), "utf8").trim()}\n`;
-});
-writeFileSync(join(out, "LICENSES.txt"), notices.join(`\n${"-".repeat(72)}\n\n`));
