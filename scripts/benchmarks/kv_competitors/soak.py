@@ -5,8 +5,8 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import sys
 import random
-import tempfile
 import threading
 import time
 
@@ -171,6 +171,9 @@ def run(args, folder):
     from docker_lab import PY, ROOT, docker, check_oom, sample, setup_emda
     binary = Path(args.binary).resolve(strict=True)
     server, token = setup_emda(folder, args.profile, binary)
+    if args.arenas is not None:
+        # Before Docker image and command, alongside the volume arguments.
+        server[:0] = ["-e", f"MALLOC_ARENA_MAX={args.arenas}"]
     config = folder / "config"
     obj = json.loads(config.read_text())
     project = obj["projects"][0]
@@ -180,10 +183,25 @@ def run(args, folder):
         project.update(data_log_bytes=1 << 30, sql_log_bytes=1 << 30)
     config.write_text(json.dumps(obj))
     report = dict(binary=hashlib.sha256(binary.read_bytes()).hexdigest(),
+                  memory_mib=args.memory_mib, arenas=2 if args.profile == "economy" else args.arenas,
                   profile=args.profile, keys=args.keys, cycles=args.cycles, interval=args.interval)
     for phase in ("load", "restart"):
-        cid = docker("run", "-d", "--network=none", "--cpus=2", "--memory=64m",
-                     "--memory-swap=64m", *server)
+        cid = docker("run", "-d", "--network=none", "--cpus=2", f"--memory={args.memory_mib}m",
+                     f"--memory-swap={args.memory_mib}m", *server)
+        history = []
+        done = threading.Event()
+
+        def observe():
+            begin = time.monotonic()
+            while not done.wait(10):
+                snapshot = sample(cid)
+                stats = dict(line.split() for line in snapshot["memory.stat"].splitlines())
+                history.append(dict(seconds=round(time.monotonic() - begin, 1),
+                                    peak=int(snapshot["memory.peak"]), anon=int(stats["anon"]),
+                                    file=int(stats["file"]), kernel=int(stats["kernel"])))
+
+        pool = ThreadPoolExecutor(max_workers=1)
+        monitor = pool.submit(observe)
         try:
             result = docker("run", "--rm", "--network", f"container:{cid}", "-e", "BENCH_TOKEN",
                             "-v", f"{folder}/cert:/ca:ro", "-v", f"{ROOT}/sdk/python:/sdk:ro",
@@ -192,12 +210,20 @@ def run(args, folder):
                             args.profile, "--phase", phase, "--keys", str(args.keys),
                             "--interval", str(args.interval), "--cycles", str(args.cycles),
                             env=dict(os.environ, BENCH_TOKEN=token))
+            done.set()
+            monitor.result()
             usage = sample(cid)
             check_oom("server", usage)
             docker("stop", "--time", "30", cid)
             require(docker("inspect", "-f", "{{.State.ExitCode}}", cid) == "0", "unclean shutdown")
-            report[phase] = dict(result=json.loads(result), cgroup=usage)
+            report[phase] = dict(result=json.loads(result), cgroup=usage, history=history)
+        except Exception:
+            state = docker("inspect", "-f", "{{.State.Status}} {{.State.ExitCode}} {{.State.OOMKilled}}", cid)
+            print(json.dumps(dict(phase=phase, server=state, history=history)), file=sys.stderr)
+            raise
         finally:
+            done.set()
+            pool.shutdown(wait=True)
             docker("rm", "-fv", cid)
     for name, value in report["restart"]["result"].items():
         require(value == report["load"]["result"][name], "model changed on restart")
@@ -208,11 +234,15 @@ def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary")
     parser.add_argument("profile", choices=("ordinary", "economy"))
+    parser.add_argument("--memory-mib", type=int, choices=(64, 512), default=64)
+    parser.add_argument("--arenas", type=int, choices=(1, 2), help="ordinary glibc arena limit")
     parser.add_argument("--keys", type=int, default=8192)
     parser.add_argument("--cycles", type=int, default=20)
     parser.add_argument("--interval", type=int, default=15)
     parser.add_argument("--phase", choices=("load", "restart"), default="load")
     args = parser.parse_args(argv)
+    if args.arenas is not None and args.profile != "ordinary":
+        parser.error("economy uses a fixed two-arena setting")
     if not 8 <= args.keys <= 16384 or not 1 <= args.cycles <= 120 or not 1 <= args.interval <= 60:
         parser.error("expected 8–16384 keys, 1–120 cycles and 1–60 seconds")
     return args
@@ -223,7 +253,8 @@ if __name__ == "__main__":
     if options.binary == "client":
         client(options)
     else:
-        with tempfile.TemporaryDirectory() as tmp:
+        from docker_lab import disk_scratch
+        with disk_scratch() as tmp:
             root = Path(tmp)
             (root / "state").mkdir(mode=0o700)
             (root / "server").mkdir(mode=0o700)

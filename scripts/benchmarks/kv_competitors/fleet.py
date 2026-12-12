@@ -9,7 +9,6 @@ from pathlib import Path
 import secrets
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 
@@ -273,6 +272,7 @@ if __name__ == "__main__":
         drive(sys.argv[2])
     else:
         args = parse_args(sys.argv[1:])
-        with tempfile.TemporaryDirectory() as temporary:
+        from docker_lab import disk_scratch
+        with disk_scratch() as temporary:
             run(args.binary.resolve(strict=True), Path(temporary), args.pressure, args.projects, args.pages,
                 args.queued_wakes, args.open_shutdown)

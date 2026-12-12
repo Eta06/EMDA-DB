@@ -6,7 +6,6 @@ import hashlib
 import json
 import os
 import sys
-import tempfile
 import threading
 import time
 
@@ -158,5 +157,6 @@ if __name__ == "__main__":
     if options.binary == "client":
         client(options)
     else:
-        with tempfile.TemporaryDirectory() as tmp:
+        from docker_lab import disk_scratch
+        with disk_scratch() as tmp:
             run(Path(options.binary).resolve(strict=True), Path(tmp), options)

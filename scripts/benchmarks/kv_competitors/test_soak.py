@@ -1,12 +1,35 @@
 from contextlib import redirect_stderr
 from io import StringIO
 import unittest
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
+
+from scripts.benchmarks.kv_competitors import docker_lab
 
 from scripts.benchmarks.kv_competitors.soak import operation, parse_args, summary
 
 
 class SoakTest(unittest.TestCase):
+    def test_refuse_ram_backed_storage_before_launch(self):
+        with patch.object(docker_lab.subprocess, "check_output") as stat:
+            for kind in ("tmpfs", "ramfs"):
+                stat.return_value = kind + "\n"
+                with self.assertRaisesRegex(RuntimeError, "TMPDIR"):
+                    docker_lab.disk_scratch()
+            stat.return_value = "ext2/ext3\n"
+            with docker_lab.disk_scratch() as scratch:
+                self.assertTrue(docker_lab.Path(scratch).is_dir())
+            self.assertFalse(docker_lab.Path(scratch).exists())
+
+    def test_container_limits(self):
+        defaults = parse_args(["server", "economy"])
+        self.assertEqual((defaults.memory_mib, defaults.arenas), (64, None))
+        ordinary = parse_args(["server", "ordinary", "--memory-mib", "512", "--arenas", "2"])
+        self.assertEqual((ordinary.memory_mib, ordinary.arenas), (512, 2))
+        for flags in (["economy", "--arenas", "1"], ["ordinary", "--arenas", "0"],
+                      ["ordinary", "--memory-mib", "0"]):
+            with self.subTest(flags=flags), redirect_stderr(StringIO()), self.assertRaises(SystemExit):
+                parse_args(["server", *flags])
+
     def test_bounds_and_percentiles(self):
         for flag, value in [("--keys", 1), ("--keys", 16385), ("--cycles", 0), ("--interval", 61)]:
             with self.subTest(flag=flag), redirect_stderr(StringIO()), self.assertRaises(SystemExit):

@@ -191,3 +191,28 @@ engine. The ordinary CLI accepts `--preload-timeout-seconds` in the range
 1–86400 (default 60). Neither changes request deadlines or retries.
 Each container still has two CPUs and 512 MiB without swap. The SQLite
 process shares this limit with the driver.
+
+## Mixed service and lifecycle trials
+
+On a disposable Linux host, set `TMPDIR` to a private directory on the
+filesystem being tested. The `soak.py`, `maintenance.py`, `fleet.py` and
+`interrupt.py` drivers bind the server data directory from that scratch
+area. They reject tmpfs and ramfs. Without swap, the server can run out of
+memory simply by extending the log on tmpfs. Confirm the mount with
+`df -T "$TMPDIR"` and record the backing device and filesystem.
+The separate `docker_lab.py` comparison driver stages beneath the checkout.
+
+```sh
+export TMPDIR="$(mktemp -d /var/tmp/emda-trial.XXXXXXXX)"
+script=scripts/benchmarks/kv_competitors/soak.py
+python3 "$script" target/release/emda-server ordinary --memory-mib 512 >ordinary.json
+python3 "$script" target/release/emda-server economy >economy.json
+rmdir "$TMPDIR"
+```
+
+The mixed workload defaults to 64 MiB without swap, six clients and 20
+intervals of 15 seconds. The normal deployment unit allows 512 MiB.
+Economy uses two glibc arenas. For an ordinary allocator comparison use
+`--arenas 2`. These switches affect the server container only. The driver
+records memory samples every ten seconds and a final cgroup snapshot.
+Failure diagnostics go to stderr. Keep incomplete runs out of rate summaries.

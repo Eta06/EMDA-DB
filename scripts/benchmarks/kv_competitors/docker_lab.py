@@ -18,6 +18,15 @@ ROOT = Path(__file__).resolve().parents[3]
 ENGINES = ("ordinary", "economy", "redis", "postgres", "mongodb", "sqlite")
 
 
+def disk_scratch():
+    """Reject memory-backed database files in no-swap server trials."""
+    parent = tempfile.gettempdir()
+    kind = subprocess.check_output(["stat", "-f", "-c", "%T", parent], text=True).strip()
+    if kind in ("tmpfs", "ramfs"):
+        raise RuntimeError(f"{parent} uses {kind}. Set TMPDIR to a private disk-backed directory.")
+    return tempfile.TemporaryDirectory(dir=parent)
+
+
 def docker(*args, **kw):
     return subprocess.check_output(["docker", *args], text=True, **kw).strip()
 

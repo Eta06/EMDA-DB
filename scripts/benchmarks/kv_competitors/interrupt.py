@@ -6,7 +6,6 @@ import os
 from pathlib import Path
 import subprocess
 import sys
-import tempfile
 import threading
 import time
 
@@ -162,7 +161,8 @@ if __name__ == "__main__":
     if sys.argv[1] == "client":
         client(sys.argv[2], int(sys.argv[3]))
     elif len(sys.argv) == 3 and sys.argv[2] in ("ordinary", "economy"):
-        with tempfile.TemporaryDirectory() as folder:
+        from docker_lab import disk_scratch
+        with disk_scratch() as folder:
             run(Path(sys.argv[1]).resolve(strict=True), sys.argv[2], Path(folder))
     else:
         raise SystemExit("usage: interrupt.py SERVER ordinary|economy")
