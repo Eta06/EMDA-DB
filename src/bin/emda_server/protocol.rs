@@ -304,9 +304,42 @@ pub fn from_hex(input: &str) -> Option<Vec<u8>> {
     if input.len() % 2 != 0 {
         return None;
     }
-    let mut bytes = Vec::with_capacity(input.len() / 2);
-    for pair in input.as_bytes().chunks_exact(2) {
-        bytes.push(decode_pair(pair)?);
+    // Keep the scalar path for values shorter than 16 decoded bytes.
+    if input.len() < 32 {
+        let mut bytes = Vec::with_capacity(input.len() / 2);
+        for pair in input.as_bytes().chunks_exact(2) {
+            bytes.push(decode_pair(pair)?);
+        }
+        return Some(bytes);
+    }
+
+    fn digit(byte: u8) -> u8 {
+        match byte {
+            b'0'..=b'9' => byte - b'0',
+            b'a'..=b'f' => byte - b'a' + 10,
+            _ => u8::MAX,
+        }
+    }
+
+    // Reduce invalid digits before shifting so either nibble rejects the
+    // input. Bounded chunks let the compiler vectorize the loop while
+    // limiting work after the first malformed pair.
+    const CHUNK_BYTES: usize = 512;
+    let mut bytes = vec![0; input.len() / 2];
+    for (out, text) in bytes
+        .chunks_mut(CHUNK_BYTES)
+        .zip(input.as_bytes().chunks(CHUNK_BYTES * 2))
+    {
+        let mut invalid = 0;
+        for (byte, pair) in out.iter_mut().zip(text.chunks_exact(2)) {
+            let high = digit(pair[0]);
+            let low = digit(pair[1]);
+            invalid |= high | low;
+            *byte = (high << 4) | low;
+        }
+        if invalid == u8::MAX {
+            return None;
+        }
     }
     Some(bytes)
 }
@@ -503,6 +536,8 @@ mod tests {
                 });
                 assert_eq!(from_hex_array::<1>(text), expected.map(|b| [b]));
                 assert_eq!(from_hex(text), expected.map(|b| vec![b]));
+                // Exercise the same pair in the bulk decoder as well.
+                assert_eq!(from_hex(&text.repeat(16)), expected.map(|b| vec![b; 16]));
             }
         }
         for text in ["å", "0", "0f1", "００", "😺"] {
@@ -513,6 +548,26 @@ mod tests {
         assert_eq!(from_hex_array::<32>(&"00".repeat(33)), None);
         let bytes: Vec<u8> = (0..=255).cycle().take(MAX_FRAME / 2).collect();
         assert_eq!(from_hex(&hex(&bytes)), Some(bytes));
+    }
+
+    #[test]
+    fn hex_decoder_rejects_bad_digits_across_chunk_boundaries() {
+        let bytes: Vec<_> = (0..=255u8).cycle().take(1025).collect();
+        let text = hex(&bytes);
+        for n in [15, 16, 17, 511, 512, 513, 1023, 1024, 1025] {
+            assert_eq!(from_hex(&text[..2 * n]).as_deref(), Some(&bytes[..n]));
+            assert!(from_hex(&text[..2 * n - 1]).is_none());
+        }
+        for index in [0, 1, 1022, 1023, 1024, 1025, 2047, 2048, 2049] {
+            for invalid in ["A", "g", ":", "/", " ", "\0"] {
+                let mut bad = text.clone();
+                bad.replace_range(index..=index, invalid);
+                assert!(from_hex(&bad).is_none(), "index {index}, {invalid:?}");
+            }
+        }
+        let mut bad = text;
+        bad.replace_range(1023..1025, "å");
+        assert!(from_hex(&bad).is_none());
     }
 
     #[test]
