@@ -14,9 +14,19 @@ EMDA-DB is a Rust database for **macOS and Linux**, available as an embedded
 library or a standalone network service. Its transactional engine supports
 ordered byte keys, indexed JSON documents, and a documented SQL subset.
 
-**Experimental source version.** Build from source on macOS or Linux.
+**Experimental 0.6.0 source.** Build on macOS or Linux. See the
+[Linux x86_64 package guide](docs/LINUX_RELEASE.md) for the binary archive
+and checksums, and the [upgrade drill](docs/UPGRADE_DRILL.md) for migration
+from 0.5.0 and recovery of an economy project.
 The Rust API and disk formats can change before 1.0. See the
 [versioning and migration policy](docs/VERSIONING.md).
+
+**Server profiles.** Normal projects serve KV, documents and SQL. Economy
+projects use a disk-backed index and a shared data quota. They serve KV and
+optionally [documents](deploy/harbor/README.md#economy-documents). Economy
+projects currently reject SQL and native at-rest encryption. See the
+[64 MiB TLS measurements](benchmarks/results/2026-12-12-economy-documents-64m)
+for a mixed document and KV workload, including concurrent wake behavior.
 
 **[Lens for macOS](apps/lens/README.md)** saves connection profiles and
 reads individual KV entries over TLS. After checking the Swift and Python
@@ -262,7 +272,7 @@ The [scan and contention report](benchmarks/results/2026-12-12-kv-scan-and-conte
 separates default and preallocated runs, includes three clients and
 documents a rejected write optimization.
 
-On main after v0.5.0, the in-memory index stores keys up to 22 bytes
+In 0.6.0, the in-memory index stores keys up to 22 bytes
 inline. With four million 16-byte keys on a Mac, peak process memory
 during index construction fell from 313 to 252 MiB. The
 [paired benchmark](benchmarks/results/2026-12-02-kv-inline-medium-keys/README.md)
