@@ -167,6 +167,11 @@ Track promotion blockers and high-impact limitations in the
 - [x] Verify the [alpha Linux assets](../benchmarks/results/2026-12-12-09-alpha)
   with positive and negative provenance checks. Repeat the interrupted
   upgrade, cross-host restore and external process-loss tests.
+The [published 0.9.0 package](../benchmarks/results/2026-12-13-09-shipped)
+passed provenance, same-host restore and process-loss checks on Linux.
+The [macOS identity measurements](../benchmarks/results/2026-12-13-identity-cost)
+cover direct connections and storage wake with the server running.
+
 - [ ] <!-- acceptance:contracts --> Freeze supported API, SDK, wire and storage contracts. Maintain fixtures
   for old readers, upgrades and rollback. Resolve unsupported combinations
   before advertising feature parity.

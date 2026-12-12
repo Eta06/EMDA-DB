@@ -1,0 +1,2405 @@
+{
+  "server_sha256": "dc8e09c9f6a5037ce372465007032a1f314533075821466f5bf5fdc973a8a4e4",
+  "python": "3.15.2",
+  "openssl": "OpenSSL 4.1.0 23 Oct 2026",
+  "median": {
+    "ordinary/ecdsa_secp256r1_sha256": {
+      "connect_us": 3183.125,
+      "wake_get_us": 8467.3335,
+      "total_us": 10842.729,
+      "warm_get_us": 201.95850000000002,
+      "idle_rss": 7045120.0,
+      "open_rss": 7094272.0,
+      "open_footprint": 2818408.0
+    },
+    "ordinary/mldsa65": {
+      "connect_us": 3734.0415000000003,
+      "wake_get_us": 8930.542000000001,
+      "total_us": 11963.229,
+      "warm_get_us": 199.33350000000002,
+      "idle_rss": 6938624.0,
+      "open_rss": 7045120.0,
+      "open_footprint": 3015040.0
+    },
+    "economy/ecdsa_secp256r1_sha256": {
+      "connect_us": 3295.1665000000003,
+      "wake_get_us": 6419.0205000000005,
+      "total_us": 10231.6665,
+      "warm_get_us": 190.64600000000002,
+      "idle_rss": 7880704.0,
+      "open_rss": 8060928.0,
+      "open_footprint": 3211648.0
+    },
+    "economy/mldsa65": {
+      "connect_us": 3572.7084999999997,
+      "wake_get_us": 7633.833500000001,
+      "total_us": 10963.2295,
+      "warm_get_us": 198.562,
+      "idle_rss": 7733248.0,
+      "open_rss": 7929856.0,
+      "open_footprint": 3309952.0
+    }
+  },
+  "trials": [
+    {
+      "profile": "ordinary",
+      "signature": "ecdsa_secp256r1_sha256",
+      "peak_footprint": 2900328,
+      "samples": [
+        {
+          "connect_us": 3380.916,
+          "wake_get_us": 8455.0,
+          "total_us": 11835.916,
+          "warm_get_us": 194.209,
+          "idle_rss": 6160384,
+          "open_rss": 6438912,
+          "open_footprint": 2195816
+        },
+        {
+          "connect_us": 1173.834,
+          "wake_get_us": 4729.75,
+          "total_us": 5903.584,
+          "warm_get_us": 121.291,
+          "idle_rss": 6455296,
+          "open_rss": 6586368,
+          "open_footprint": 2326888
+        },
+        {
+          "connect_us": 2272.416,
+          "wake_get_us": 4739.75,
+          "total_us": 7012.166,
+          "warm_get_us": 193.917,
+          "idle_rss": 6553600,
+          "open_rss": 6684672,
+          "open_footprint": 2425192
+        },
+        {
+          "connect_us": 3049.083,
+          "wake_get_us": 12516.834,
+          "total_us": 15565.917,
+          "warm_get_us": 212.625,
+          "idle_rss": 6635520,
+          "open_rss": 6717440,
+          "open_footprint": 2457960
+        },
+        {
+          "connect_us": 2087.042,
+          "wake_get_us": 8479.667,
+          "total_us": 10566.709,
+          "warm_get_us": 246.833,
+          "idle_rss": 6717440,
+          "open_rss": 6733824,
+          "open_footprint": 2457960
+        },
+        {
+          "connect_us": 3513.625,
+          "wake_get_us": 10350.041,
+          "total_us": 13863.666,
+          "warm_get_us": 253.792,
+          "idle_rss": 6684672,
+          "open_rss": 6782976,
+          "open_footprint": 2507112
+        },
+        {
+          "connect_us": 3997.541,
+          "wake_get_us": 9584.75,
+          "total_us": 13582.291,
+          "warm_get_us": 266.792,
+          "idle_rss": 6766592,
+          "open_rss": 6881280,
+          "open_footprint": 2605416
+        },
+        {
+          "connect_us": 3652.417,
+          "wake_get_us": 8951.125,
+          "total_us": 12603.542,
+          "warm_get_us": 244.292,
+          "idle_rss": 6832128,
+          "open_rss": 6914048,
+          "open_footprint": 2638184
+        },
+        {
+          "connect_us": 3633.791,
+          "wake_get_us": 9294.334,
+          "total_us": 12928.125,
+          "warm_get_us": 221.166,
+          "idle_rss": 6864896,
+          "open_rss": 6946816,
+          "open_footprint": 2670952
+        },
+        {
+          "connect_us": 2702.916,
+          "wake_get_us": 2971.5,
+          "total_us": 5674.416,
+          "warm_get_us": 136.834,
+          "idle_rss": 6897664,
+          "open_rss": 7028736,
+          "open_footprint": 2752872
+        },
+        {
+          "connect_us": 1887.25,
+          "wake_get_us": 3930.291,
+          "total_us": 5817.541,
+          "warm_get_us": 96.375,
+          "idle_rss": 6979584,
+          "open_rss": 7061504,
+          "open_footprint": 2785640
+        },
+        {
+          "connect_us": 4264.375,
+          "wake_get_us": 5774.542,
+          "total_us": 10038.917,
+          "warm_get_us": 171.167,
+          "idle_rss": 7012352,
+          "open_rss": 7077888,
+          "open_footprint": 2802024
+        },
+        {
+          "connect_us": 2567.708,
+          "wake_get_us": 13414.084,
+          "total_us": 15981.792,
+          "warm_get_us": 177.166,
+          "idle_rss": 7077888,
+          "open_rss": 7077888,
+          "open_footprint": 2802024
+        },
+        {
+          "connect_us": 1694.416,
+          "wake_get_us": 11192.375,
+          "total_us": 12886.791,
+          "warm_get_us": 125.375,
+          "idle_rss": 7028736,
+          "open_rss": 7077888,
+          "open_footprint": 2802024
+        },
+        {
+          "connect_us": 4000.209,
+          "wake_get_us": 6559.25,
+          "total_us": 10559.459,
+          "warm_get_us": 201.625,
+          "idle_rss": 7077888,
+          "open_rss": 7094272,
+          "open_footprint": 2818408
+        },
+        {
+          "connect_us": 3584.875,
+          "wake_get_us": 6203.042,
+          "total_us": 9787.917,
+          "warm_get_us": 202.458,
+          "idle_rss": 7045120,
+          "open_rss": 7094272,
+          "open_footprint": 2818408
+        },
+        {
+          "connect_us": 3718.458,
+          "wake_get_us": 5771.834,
+          "total_us": 9490.292,
+          "warm_get_us": 191.416,
+          "idle_rss": 7045120,
+          "open_rss": 7094272,
+          "open_footprint": 2818408
+        },
+        {
+          "connect_us": 2071.875,
+          "wake_get_us": 11680.583,
+          "total_us": 13752.458,
+          "warm_get_us": 195.667,
+          "idle_rss": 7094272,
+          "open_rss": 7094272,
+          "open_footprint": 2818408
+        },
+        {
+          "connect_us": 2233.541,
+          "wake_get_us": 5340.417,
+          "total_us": 7573.958,
+          "warm_get_us": 106.75,
+          "idle_rss": 7045120,
+          "open_rss": 7110656,
+          "open_footprint": 2834792
+        },
+        {
+          "connect_us": 4090.334,
+          "wake_get_us": 6429.25,
+          "total_us": 10519.584,
+          "warm_get_us": 262.041,
+          "idle_rss": 7110656,
+          "open_rss": 7110656,
+          "open_footprint": 2834792
+        },
+        {
+          "connect_us": 3976.791,
+          "wake_get_us": 5925.417,
+          "total_us": 9902.208,
+          "warm_get_us": 190.5,
+          "idle_rss": 7061504,
+          "open_rss": 7127040,
+          "open_footprint": 2851176
+        },
+        {
+          "connect_us": 4025.458,
+          "wake_get_us": 6554.75,
+          "total_us": 10580.208,
+          "warm_get_us": 238.834,
+          "idle_rss": 7077888,
+          "open_rss": 7127040,
+          "open_footprint": 2851176
+        },
+        {
+          "connect_us": 3175.458,
+          "wake_get_us": 10226.667,
+          "total_us": 13402.125,
+          "warm_get_us": 214.75,
+          "idle_rss": 7077888,
+          "open_rss": 7127040,
+          "open_footprint": 2851176
+        },
+        {
+          "connect_us": 1086.958,
+          "wake_get_us": 7142.583,
+          "total_us": 8229.541,
+          "warm_get_us": 96.667,
+          "idle_rss": 7077888,
+          "open_rss": 7143424,
+          "open_footprint": 2867560
+        },
+        {
+          "connect_us": 1322.75,
+          "wake_get_us": 7775.292,
+          "total_us": 9098.042,
+          "warm_get_us": 136.333,
+          "idle_rss": 7094272,
+          "open_rss": 7143424,
+          "open_footprint": 2867560
+        },
+        {
+          "connect_us": 3004.084,
+          "wake_get_us": 4529.875,
+          "total_us": 7533.959,
+          "warm_get_us": 105.5,
+          "idle_rss": 7094272,
+          "open_rss": 7159808,
+          "open_footprint": 2883944
+        },
+        {
+          "connect_us": 3827.125,
+          "wake_get_us": 10551.708,
+          "total_us": 14378.833,
+          "warm_get_us": 226.042,
+          "idle_rss": 7159808,
+          "open_rss": 7159808,
+          "open_footprint": 2883944
+        },
+        {
+          "connect_us": 3569.916,
+          "wake_get_us": 5293.584,
+          "total_us": 8863.5,
+          "warm_get_us": 156.0,
+          "idle_rss": 7159808,
+          "open_rss": 7159808,
+          "open_footprint": 2883944
+        },
+        {
+          "connect_us": 739.875,
+          "wake_get_us": 3477.375,
+          "total_us": 4217.25,
+          "warm_get_us": 91.542,
+          "idle_rss": 7110656,
+          "open_rss": 7159808,
+          "open_footprint": 2883944
+        },
+        {
+          "connect_us": 2885.417,
+          "wake_get_us": 12605.208,
+          "total_us": 15490.625,
+          "warm_get_us": 159.333,
+          "idle_rss": 7110656,
+          "open_rss": 7159808,
+          "open_footprint": 2883944
+        },
+        {
+          "connect_us": 1834.0,
+          "wake_get_us": 8316.583,
+          "total_us": 10150.583,
+          "warm_get_us": 298.417,
+          "idle_rss": 7159808,
+          "open_rss": 7176192,
+          "open_footprint": 2900328
+        },
+        {
+          "connect_us": 3190.792,
+          "wake_get_us": 9859.166,
+          "total_us": 13049.958,
+          "warm_get_us": 189.75,
+          "idle_rss": 7127040,
+          "open_rss": 7176192,
+          "open_footprint": 2900328
+        }
+      ]
+    },
+    {
+      "profile": "ordinary",
+      "signature": "mldsa65",
+      "peak_footprint": 3129728,
+      "samples": [
+        {
+          "connect_us": 3764.334,
+          "wake_get_us": 5067.375,
+          "total_us": 8831.709,
+          "warm_get_us": 213.833,
+          "idle_rss": 6193152,
+          "open_rss": 6406144,
+          "open_footprint": 2408832
+        },
+        {
+          "connect_us": 4422.708,
+          "wake_get_us": 9648.333,
+          "total_us": 14071.041,
+          "warm_get_us": 227.459,
+          "idle_rss": 6356992,
+          "open_rss": 6520832,
+          "open_footprint": 2507136
+        },
+        {
+          "connect_us": 4501.5,
+          "wake_get_us": 9565.084,
+          "total_us": 14066.584,
+          "warm_get_us": 281.333,
+          "idle_rss": 6488064,
+          "open_rss": 6668288,
+          "open_footprint": 2654592
+        },
+        {
+          "connect_us": 4115.25,
+          "wake_get_us": 6047.25,
+          "total_us": 10162.5,
+          "warm_get_us": 238.542,
+          "idle_rss": 6569984,
+          "open_rss": 6701056,
+          "open_footprint": 2687360
+        },
+        {
+          "connect_us": 2629.292,
+          "wake_get_us": 8655.875,
+          "total_us": 11285.167,
+          "warm_get_us": 198.75,
+          "idle_rss": 6602752,
+          "open_rss": 6701056,
+          "open_footprint": 2687360
+        },
+        {
+          "connect_us": 3728.708,
+          "wake_get_us": 5860.25,
+          "total_us": 9588.958,
+          "warm_get_us": 165.042,
+          "idle_rss": 6602752,
+          "open_rss": 6733824,
+          "open_footprint": 2720128
+        },
+        {
+          "connect_us": 4486.833,
+          "wake_get_us": 5231.958,
+          "total_us": 9718.791,
+          "warm_get_us": 171.792,
+          "idle_rss": 6651904,
+          "open_rss": 6782976,
+          "open_footprint": 2769280
+        },
+        {
+          "connect_us": 4570.75,
+          "wake_get_us": 9560.333,
+          "total_us": 14131.083,
+          "warm_get_us": 235.875,
+          "idle_rss": 6782976,
+          "open_rss": 6832128,
+          "open_footprint": 2802048
+        },
+        {
+          "connect_us": 4565.333,
+          "wake_get_us": 6035.459,
+          "total_us": 10600.792,
+          "warm_get_us": 286.75,
+          "idle_rss": 6733824,
+          "open_rss": 6897664,
+          "open_footprint": 2867584
+        },
+        {
+          "connect_us": 3928.292,
+          "wake_get_us": 9338.417,
+          "total_us": 13266.709,
+          "warm_get_us": 138.5,
+          "idle_rss": 6799360,
+          "open_rss": 6914048,
+          "open_footprint": 2883968
+        },
+        {
+          "connect_us": 4094.708,
+          "wake_get_us": 12526.0,
+          "total_us": 16620.708,
+          "warm_get_us": 286.375,
+          "idle_rss": 6815744,
+          "open_rss": 6946816,
+          "open_footprint": 2916736
+        },
+        {
+          "connect_us": 3502.333,
+          "wake_get_us": 15404.875,
+          "total_us": 18907.208,
+          "warm_get_us": 153.292,
+          "idle_rss": 6848512,
+          "open_rss": 6995968,
+          "open_footprint": 2965888
+        },
+        {
+          "connect_us": 3431.083,
+          "wake_get_us": 8875.459,
+          "total_us": 12306.542,
+          "warm_get_us": 124.5,
+          "idle_rss": 6897664,
+          "open_rss": 7012352,
+          "open_footprint": 2982272
+        },
+        {
+          "connect_us": 3066.417,
+          "wake_get_us": 9887.292,
+          "total_us": 12953.709,
+          "warm_get_us": 166.916,
+          "idle_rss": 6914048,
+          "open_rss": 7012352,
+          "open_footprint": 2982272
+        },
+        {
+          "connect_us": 3770.167,
+          "wake_get_us": 8161.833,
+          "total_us": 11932.0,
+          "warm_get_us": 133.75,
+          "idle_rss": 6914048,
+          "open_rss": 7012352,
+          "open_footprint": 2982272
+        },
+        {
+          "connect_us": 2968.542,
+          "wake_get_us": 5227.292,
+          "total_us": 8195.834,
+          "warm_get_us": 139.0,
+          "idle_rss": 6914048,
+          "open_rss": 7028736,
+          "open_footprint": 2998656
+        },
+        {
+          "connect_us": 3460.208,
+          "wake_get_us": 10073.25,
+          "total_us": 13533.458,
+          "warm_get_us": 177.875,
+          "idle_rss": 6930432,
+          "open_rss": 7045120,
+          "open_footprint": 3015040
+        },
+        {
+          "connect_us": 3492.167,
+          "wake_get_us": 14194.208,
+          "total_us": 17686.375,
+          "warm_get_us": 306.834,
+          "idle_rss": 6946816,
+          "open_rss": 7077888,
+          "open_footprint": 3047808
+        },
+        {
+          "connect_us": 2320.583,
+          "wake_get_us": 8124.625,
+          "total_us": 10445.208,
+          "warm_get_us": 110.375,
+          "idle_rss": 6979584,
+          "open_rss": 7094272,
+          "open_footprint": 3064192
+        },
+        {
+          "connect_us": 4179.5,
+          "wake_get_us": 4534.375,
+          "total_us": 8713.875,
+          "warm_get_us": 99.541,
+          "idle_rss": 6995968,
+          "open_rss": 7094272,
+          "open_footprint": 3064192
+        },
+        {
+          "connect_us": 4686.792,
+          "wake_get_us": 24669.416,
+          "total_us": 29356.208,
+          "warm_get_us": 254.209,
+          "idle_rss": 7094272,
+          "open_rss": 7094272,
+          "open_footprint": 3064192
+        },
+        {
+          "connect_us": 4474.917,
+          "wake_get_us": 6727.791,
+          "total_us": 11202.708,
+          "warm_get_us": 243.667,
+          "idle_rss": 6995968,
+          "open_rss": 7094272,
+          "open_footprint": 3064192
+        },
+        {
+          "connect_us": 4765.417,
+          "wake_get_us": 5508.083,
+          "total_us": 10273.5,
+          "warm_get_us": 182.5,
+          "idle_rss": 6995968,
+          "open_rss": 7094272,
+          "open_footprint": 3064192
+        },
+        {
+          "connect_us": 2443.667,
+          "wake_get_us": 8548.125,
+          "total_us": 10991.792,
+          "warm_get_us": 219.583,
+          "idle_rss": 6995968,
+          "open_rss": 7127040,
+          "open_footprint": 3096960
+        },
+        {
+          "connect_us": 4387.125,
+          "wake_get_us": 5110.416,
+          "total_us": 9497.541,
+          "warm_get_us": 126.209,
+          "idle_rss": 7028736,
+          "open_rss": 7127040,
+          "open_footprint": 3096960
+        },
+        {
+          "connect_us": 4250.417,
+          "wake_get_us": 6105.708,
+          "total_us": 10356.125,
+          "warm_get_us": 216.875,
+          "idle_rss": 7028736,
+          "open_rss": 7143424,
+          "open_footprint": 3113344
+        },
+        {
+          "connect_us": 3471.834,
+          "wake_get_us": 9000.833,
+          "total_us": 12472.667,
+          "warm_get_us": 152.083,
+          "idle_rss": 7045120,
+          "open_rss": 7159808,
+          "open_footprint": 3129728
+        },
+        {
+          "connect_us": 3430.25,
+          "wake_get_us": 5807.917,
+          "total_us": 9238.167,
+          "warm_get_us": 106.917,
+          "idle_rss": 7061504,
+          "open_rss": 7159808,
+          "open_footprint": 3129728
+        },
+        {
+          "connect_us": 4033.333,
+          "wake_get_us": 5480.959,
+          "total_us": 9514.292,
+          "warm_get_us": 161.541,
+          "idle_rss": 7061504,
+          "open_rss": 7159808,
+          "open_footprint": 3129728
+        },
+        {
+          "connect_us": 4242.667,
+          "wake_get_us": 7394.833,
+          "total_us": 11637.5,
+          "warm_get_us": 133.625,
+          "idle_rss": 7061504,
+          "open_rss": 7159808,
+          "open_footprint": 3129728
+        },
+        {
+          "connect_us": 1896.709,
+          "wake_get_us": 9249.541,
+          "total_us": 11146.25,
+          "warm_get_us": 226.75,
+          "idle_rss": 7061504,
+          "open_rss": 7159808,
+          "open_footprint": 3129728
+        },
+        {
+          "connect_us": 4170.417,
+          "wake_get_us": 6181.583,
+          "total_us": 10352.0,
+          "warm_get_us": 199.917,
+          "idle_rss": 7061504,
+          "open_rss": 7159808,
+          "open_footprint": 3129728
+        }
+      ]
+    },
+    {
+      "profile": "ordinary",
+      "signature": "mldsa65",
+      "peak_footprint": 3096960,
+      "samples": [
+        {
+          "connect_us": 3318.584,
+          "wake_get_us": 8668.916,
+          "total_us": 11987.5,
+          "warm_get_us": 150.917,
+          "idle_rss": 6160384,
+          "open_rss": 6438912,
+          "open_footprint": 2441600
+        },
+        {
+          "connect_us": 2181.917,
+          "wake_get_us": 4807.667,
+          "total_us": 6989.584,
+          "warm_get_us": 159.625,
+          "idle_rss": 6422528,
+          "open_rss": 6569984,
+          "open_footprint": 2556288
+        },
+        {
+          "connect_us": 4025.375,
+          "wake_get_us": 11995.834,
+          "total_us": 16021.209,
+          "warm_get_us": 186.875,
+          "idle_rss": 6488064,
+          "open_rss": 6668288,
+          "open_footprint": 2654592
+        },
+        {
+          "connect_us": 3716.834,
+          "wake_get_us": 5282.333,
+          "total_us": 8999.167,
+          "warm_get_us": 203.167,
+          "idle_rss": 6586368,
+          "open_rss": 6701056,
+          "open_footprint": 2687360
+        },
+        {
+          "connect_us": 3096.167,
+          "wake_get_us": 5278.0,
+          "total_us": 8374.167,
+          "warm_get_us": 110.208,
+          "idle_rss": 6602752,
+          "open_rss": 6750208,
+          "open_footprint": 2736512
+        },
+        {
+          "connect_us": 2847.5,
+          "wake_get_us": 34630.292,
+          "total_us": 37477.792,
+          "warm_get_us": 255.417,
+          "idle_rss": 6651904,
+          "open_rss": 6799360,
+          "open_footprint": 2785664
+        },
+        {
+          "connect_us": 3897.125,
+          "wake_get_us": 7651.083,
+          "total_us": 11548.208,
+          "warm_get_us": 213.333,
+          "idle_rss": 6701056,
+          "open_rss": 6848512,
+          "open_footprint": 2834816
+        },
+        {
+          "connect_us": 4577.709,
+          "wake_get_us": 9209.833,
+          "total_us": 13787.542,
+          "warm_get_us": 243.708,
+          "idle_rss": 6750208,
+          "open_rss": 6881280,
+          "open_footprint": 2867584
+        },
+        {
+          "connect_us": 3478.75,
+          "wake_get_us": 16095.708,
+          "total_us": 19574.458,
+          "warm_get_us": 217.75,
+          "idle_rss": 6782976,
+          "open_rss": 6946816,
+          "open_footprint": 2933120
+        },
+        {
+          "connect_us": 2699.291,
+          "wake_get_us": 9410.125,
+          "total_us": 12109.416,
+          "warm_get_us": 104.125,
+          "idle_rss": 6848512,
+          "open_rss": 6963200,
+          "open_footprint": 2949504
+        },
+        {
+          "connect_us": 2607.292,
+          "wake_get_us": 10175.583,
+          "total_us": 12782.875,
+          "warm_get_us": 253.083,
+          "idle_rss": 6864896,
+          "open_rss": 6963200,
+          "open_footprint": 2949504
+        },
+        {
+          "connect_us": 4391.375,
+          "wake_get_us": 6314.542,
+          "total_us": 10705.917,
+          "warm_get_us": 253.541,
+          "idle_rss": 6864896,
+          "open_rss": 6995968,
+          "open_footprint": 2982272
+        },
+        {
+          "connect_us": 3319.125,
+          "wake_get_us": 5559.25,
+          "total_us": 8878.375,
+          "warm_get_us": 94.834,
+          "idle_rss": 6897664,
+          "open_rss": 7012352,
+          "open_footprint": 2998656
+        },
+        {
+          "connect_us": 4280.083,
+          "wake_get_us": 10408.959,
+          "total_us": 14689.042,
+          "warm_get_us": 242.0,
+          "idle_rss": 6914048,
+          "open_rss": 7012352,
+          "open_footprint": 2998656
+        },
+        {
+          "connect_us": 3709.459,
+          "wake_get_us": 9604.375,
+          "total_us": 13313.834,
+          "warm_get_us": 207.916,
+          "idle_rss": 6914048,
+          "open_rss": 7028736,
+          "open_footprint": 3015040
+        },
+        {
+          "connect_us": 5480.041,
+          "wake_get_us": 10302.917,
+          "total_us": 15782.958,
+          "warm_get_us": 242.75,
+          "idle_rss": 7028736,
+          "open_rss": 7045120,
+          "open_footprint": 3015040
+        },
+        {
+          "connect_us": 4616.5,
+          "wake_get_us": 9602.959,
+          "total_us": 14219.459,
+          "warm_get_us": 261.375,
+          "idle_rss": 6946816,
+          "open_rss": 7061504,
+          "open_footprint": 3031424
+        },
+        {
+          "connect_us": 3712.958,
+          "wake_get_us": 5794.459,
+          "total_us": 9507.417,
+          "warm_get_us": 108.375,
+          "idle_rss": 6963200,
+          "open_rss": 7094272,
+          "open_footprint": 3064192
+        },
+        {
+          "connect_us": 3957.458,
+          "wake_get_us": 8620.417,
+          "total_us": 12577.875,
+          "warm_get_us": 129.667,
+          "idle_rss": 6995968,
+          "open_rss": 7094272,
+          "open_footprint": 3064192
+        },
+        {
+          "connect_us": 3482.417,
+          "wake_get_us": 11999.333,
+          "total_us": 15481.75,
+          "warm_get_us": 109.459,
+          "idle_rss": 6995968,
+          "open_rss": 7094272,
+          "open_footprint": 3064192
+        },
+        {
+          "connect_us": 4005.333,
+          "wake_get_us": 5637.792,
+          "total_us": 9643.125,
+          "warm_get_us": 227.917,
+          "idle_rss": 6995968,
+          "open_rss": 7094272,
+          "open_footprint": 3064192
+        },
+        {
+          "connect_us": 4528.417,
+          "wake_get_us": 10265.041,
+          "total_us": 14793.458,
+          "warm_get_us": 225.209,
+          "idle_rss": 7094272,
+          "open_rss": 7094272,
+          "open_footprint": 3064192
+        },
+        {
+          "connect_us": 3161.792,
+          "wake_get_us": 13862.458,
+          "total_us": 17024.25,
+          "warm_get_us": 232.292,
+          "idle_rss": 6995968,
+          "open_rss": 7094272,
+          "open_footprint": 3064192
+        },
+        {
+          "connect_us": 2720.792,
+          "wake_get_us": 7928.083,
+          "total_us": 10648.875,
+          "warm_get_us": 120.917,
+          "idle_rss": 6995968,
+          "open_rss": 7110656,
+          "open_footprint": 3080576
+        },
+        {
+          "connect_us": 2872.166,
+          "wake_get_us": 9066.792,
+          "total_us": 11938.958,
+          "warm_get_us": 117.125,
+          "idle_rss": 7012352,
+          "open_rss": 7110656,
+          "open_footprint": 3080576
+        },
+        {
+          "connect_us": 3047.042,
+          "wake_get_us": 8985.625,
+          "total_us": 12032.667,
+          "warm_get_us": 236.583,
+          "idle_rss": 7012352,
+          "open_rss": 7127040,
+          "open_footprint": 3096960
+        },
+        {
+          "connect_us": 3575.292,
+          "wake_get_us": 9047.75,
+          "total_us": 12623.042,
+          "warm_get_us": 151.458,
+          "idle_rss": 7028736,
+          "open_rss": 7127040,
+          "open_footprint": 3096960
+        },
+        {
+          "connect_us": 2163.208,
+          "wake_get_us": 9081.625,
+          "total_us": 11244.833,
+          "warm_get_us": 223.75,
+          "idle_rss": 7028736,
+          "open_rss": 7127040,
+          "open_footprint": 3096960
+        },
+        {
+          "connect_us": 4093.041,
+          "wake_get_us": 13323.167,
+          "total_us": 17416.208,
+          "warm_get_us": 232.75,
+          "idle_rss": 7028736,
+          "open_rss": 7127040,
+          "open_footprint": 3096960
+        },
+        {
+          "connect_us": 3739.375,
+          "wake_get_us": 9087.167,
+          "total_us": 12826.542,
+          "warm_get_us": 180.875,
+          "idle_rss": 7028736,
+          "open_rss": 7127040,
+          "open_footprint": 3096960
+        },
+        {
+          "connect_us": 3437.375,
+          "wake_get_us": 5911.709,
+          "total_us": 9349.084,
+          "warm_get_us": 146.416,
+          "idle_rss": 7028736,
+          "open_rss": 7127040,
+          "open_footprint": 3096960
+        },
+        {
+          "connect_us": 4579.5,
+          "wake_get_us": 10509.625,
+          "total_us": 15089.125,
+          "warm_get_us": 218.834,
+          "idle_rss": 7028736,
+          "open_rss": 7127040,
+          "open_footprint": 3096960
+        }
+      ]
+    },
+    {
+      "profile": "ordinary",
+      "signature": "ecdsa_secp256r1_sha256",
+      "peak_footprint": 2867584,
+      "samples": [
+        {
+          "connect_us": 3246.0,
+          "wake_get_us": 9383.333,
+          "total_us": 12629.333,
+          "warm_get_us": 281.792,
+          "idle_rss": 6160384,
+          "open_rss": 6438912,
+          "open_footprint": 2212224
+        },
+        {
+          "connect_us": 1917.0,
+          "wake_get_us": 9536.291,
+          "total_us": 11453.291,
+          "warm_get_us": 166.042,
+          "idle_rss": 6438912,
+          "open_rss": 6537216,
+          "open_footprint": 2294144
+        },
+        {
+          "connect_us": 2442.666,
+          "wake_get_us": 8323.75,
+          "total_us": 10766.416,
+          "warm_get_us": 127.667,
+          "idle_rss": 6504448,
+          "open_rss": 6635520,
+          "open_footprint": 2392448
+        },
+        {
+          "connect_us": 2295.875,
+          "wake_get_us": 5058.666,
+          "total_us": 7354.541,
+          "warm_get_us": 213.375,
+          "idle_rss": 6586368,
+          "open_rss": 6701056,
+          "open_footprint": 2457984
+        },
+        {
+          "connect_us": 1774.167,
+          "wake_get_us": 9904.417,
+          "total_us": 11678.584,
+          "warm_get_us": 235.208,
+          "idle_rss": 6701056,
+          "open_rss": 6766592,
+          "open_footprint": 2523520
+        },
+        {
+          "connect_us": 3747.959,
+          "wake_get_us": 6401.958,
+          "total_us": 10149.917,
+          "warm_get_us": 211.667,
+          "idle_rss": 6717440,
+          "open_rss": 6799360,
+          "open_footprint": 2556288
+        },
+        {
+          "connect_us": 2829.209,
+          "wake_get_us": 8643.666,
+          "total_us": 11472.875,
+          "warm_get_us": 140.0,
+          "idle_rss": 6799360,
+          "open_rss": 6864896,
+          "open_footprint": 2605440
+        },
+        {
+          "connect_us": 2157.0,
+          "wake_get_us": 8762.042,
+          "total_us": 10919.042,
+          "warm_get_us": 203.042,
+          "idle_rss": 6815744,
+          "open_rss": 6897664,
+          "open_footprint": 2638208
+        },
+        {
+          "connect_us": 3557.375,
+          "wake_get_us": 9530.584,
+          "total_us": 13087.959,
+          "warm_get_us": 308.541,
+          "idle_rss": 6864896,
+          "open_rss": 6930432,
+          "open_footprint": 2670976
+        },
+        {
+          "connect_us": 3984.458,
+          "wake_get_us": 10202.583,
+          "total_us": 14187.041,
+          "warm_get_us": 241.625,
+          "idle_rss": 6881280,
+          "open_rss": 6963200,
+          "open_footprint": 2703744
+        },
+        {
+          "connect_us": 3666.875,
+          "wake_get_us": 14252.667,
+          "total_us": 17919.542,
+          "warm_get_us": 222.0,
+          "idle_rss": 6914048,
+          "open_rss": 6995968,
+          "open_footprint": 2736512
+        },
+        {
+          "connect_us": 3664.834,
+          "wake_get_us": 6161.333,
+          "total_us": 9826.167,
+          "warm_get_us": 202.292,
+          "idle_rss": 6946816,
+          "open_rss": 7012352,
+          "open_footprint": 2752896
+        },
+        {
+          "connect_us": 3432.542,
+          "wake_get_us": 9871.5,
+          "total_us": 13304.042,
+          "warm_get_us": 199.125,
+          "idle_rss": 6963200,
+          "open_rss": 7028736,
+          "open_footprint": 2769280
+        },
+        {
+          "connect_us": 3951.292,
+          "wake_get_us": 5429.583,
+          "total_us": 9380.875,
+          "warm_get_us": 171.375,
+          "idle_rss": 7028736,
+          "open_rss": 7045120,
+          "open_footprint": 2785664
+        },
+        {
+          "connect_us": 3000.334,
+          "wake_get_us": 9878.666,
+          "total_us": 12879.0,
+          "warm_get_us": 277.584,
+          "idle_rss": 7045120,
+          "open_rss": 7045120,
+          "open_footprint": 2785664
+        },
+        {
+          "connect_us": 2866.75,
+          "wake_get_us": 9077.333,
+          "total_us": 11944.083,
+          "warm_get_us": 216.333,
+          "idle_rss": 6995968,
+          "open_rss": 7061504,
+          "open_footprint": 2802048
+        },
+        {
+          "connect_us": 3155.584,
+          "wake_get_us": 4523.291,
+          "total_us": 7678.875,
+          "warm_get_us": 150.084,
+          "idle_rss": 7012352,
+          "open_rss": 7077888,
+          "open_footprint": 2818432
+        },
+        {
+          "connect_us": 3138.833,
+          "wake_get_us": 8814.958,
+          "total_us": 11953.791,
+          "warm_get_us": 204.834,
+          "idle_rss": 7028736,
+          "open_rss": 7094272,
+          "open_footprint": 2834816
+        },
+        {
+          "connect_us": 2553.459,
+          "wake_get_us": 5456.583,
+          "total_us": 8010.042,
+          "warm_get_us": 191.875,
+          "idle_rss": 7045120,
+          "open_rss": 7094272,
+          "open_footprint": 2834816
+        },
+        {
+          "connect_us": 4101.25,
+          "wake_get_us": 5324.5,
+          "total_us": 9425.75,
+          "warm_get_us": 219.5,
+          "idle_rss": 7045120,
+          "open_rss": 7094272,
+          "open_footprint": 2834816
+        },
+        {
+          "connect_us": 2769.292,
+          "wake_get_us": 4666.083,
+          "total_us": 7435.375,
+          "warm_get_us": 142.083,
+          "idle_rss": 7094272,
+          "open_rss": 7094272,
+          "open_footprint": 2834816
+        },
+        {
+          "connect_us": 3543.083,
+          "wake_get_us": 6350.25,
+          "total_us": 9893.333,
+          "warm_get_us": 270.125,
+          "idle_rss": 7045120,
+          "open_rss": 7094272,
+          "open_footprint": 2834816
+        },
+        {
+          "connect_us": 2702.375,
+          "wake_get_us": 12640.208,
+          "total_us": 15342.583,
+          "warm_get_us": 245.125,
+          "idle_rss": 7045120,
+          "open_rss": 7094272,
+          "open_footprint": 2834816
+        },
+        {
+          "connect_us": 3797.792,
+          "wake_get_us": 6113.166,
+          "total_us": 9910.958,
+          "warm_get_us": 203.667,
+          "idle_rss": 7045120,
+          "open_rss": 7110656,
+          "open_footprint": 2851200
+        },
+        {
+          "connect_us": 3734.625,
+          "wake_get_us": 9153.125,
+          "total_us": 12887.75,
+          "warm_get_us": 190.667,
+          "idle_rss": 7061504,
+          "open_rss": 7110656,
+          "open_footprint": 2851200
+        },
+        {
+          "connect_us": 3219.583,
+          "wake_get_us": 17232.042,
+          "total_us": 20451.625,
+          "warm_get_us": 257.542,
+          "idle_rss": 7061504,
+          "open_rss": 7110656,
+          "open_footprint": 2851200
+        },
+        {
+          "connect_us": 2013.375,
+          "wake_get_us": 15591.833,
+          "total_us": 17605.208,
+          "warm_get_us": 259.083,
+          "idle_rss": 7061504,
+          "open_rss": 7127040,
+          "open_footprint": 2867584
+        },
+        {
+          "connect_us": 4028.25,
+          "wake_get_us": 5628.583,
+          "total_us": 9656.833,
+          "warm_get_us": 198.917,
+          "idle_rss": 7077888,
+          "open_rss": 7127040,
+          "open_footprint": 2867584
+        },
+        {
+          "connect_us": 4046.625,
+          "wake_get_us": 15730.5,
+          "total_us": 19777.125,
+          "warm_get_us": 169.875,
+          "idle_rss": 7077888,
+          "open_rss": 7127040,
+          "open_footprint": 2867584
+        },
+        {
+          "connect_us": 3069.292,
+          "wake_get_us": 13642.708,
+          "total_us": 16712.0,
+          "warm_get_us": 234.292,
+          "idle_rss": 7077888,
+          "open_rss": 7127040,
+          "open_footprint": 2867584
+        },
+        {
+          "connect_us": 3911.5,
+          "wake_get_us": 6538.417,
+          "total_us": 10449.917,
+          "warm_get_us": 192.875,
+          "idle_rss": 7077888,
+          "open_rss": 7127040,
+          "open_footprint": 2867584
+        },
+        {
+          "connect_us": 4121.708,
+          "wake_get_us": 10103.167,
+          "total_us": 14224.875,
+          "warm_get_us": 238.625,
+          "idle_rss": 7077888,
+          "open_rss": 7127040,
+          "open_footprint": 2867584
+        }
+      ]
+    },
+    {
+      "profile": "economy",
+      "signature": "ecdsa_secp256r1_sha256",
+      "peak_footprint": 3244416,
+      "samples": [
+        {
+          "connect_us": 3767.541,
+          "wake_get_us": 13365.875,
+          "total_us": 17133.416,
+          "warm_get_us": 260.167,
+          "idle_rss": 7012352,
+          "open_rss": 7340032,
+          "open_footprint": 2507136
+        },
+        {
+          "connect_us": 3512.375,
+          "wake_get_us": 5081.792,
+          "total_us": 8594.167,
+          "warm_get_us": 170.125,
+          "idle_rss": 7208960,
+          "open_rss": 7471104,
+          "open_footprint": 2638208
+        },
+        {
+          "connect_us": 2841.208,
+          "wake_get_us": 8754.167,
+          "total_us": 11595.375,
+          "warm_get_us": 259.417,
+          "idle_rss": 7290880,
+          "open_rss": 7585792,
+          "open_footprint": 2752896
+        },
+        {
+          "connect_us": 2256.25,
+          "wake_get_us": 8417.584,
+          "total_us": 10673.834,
+          "warm_get_us": 172.791,
+          "idle_rss": 7405568,
+          "open_rss": 7634944,
+          "open_footprint": 2802048
+        },
+        {
+          "connect_us": 3310.625,
+          "wake_get_us": 5515.708,
+          "total_us": 8826.333,
+          "warm_get_us": 158.5,
+          "idle_rss": 7454720,
+          "open_rss": 7700480,
+          "open_footprint": 2867584
+        },
+        {
+          "connect_us": 3417.375,
+          "wake_get_us": 5058.25,
+          "total_us": 8475.625,
+          "warm_get_us": 166.667,
+          "idle_rss": 7520256,
+          "open_rss": 7766016,
+          "open_footprint": 2933120
+        },
+        {
+          "connect_us": 3586.625,
+          "wake_get_us": 4747.917,
+          "total_us": 8334.542,
+          "warm_get_us": 213.292,
+          "idle_rss": 7585792,
+          "open_rss": 7815168,
+          "open_footprint": 2982272
+        },
+        {
+          "connect_us": 2348.792,
+          "wake_get_us": 8225.5,
+          "total_us": 10574.292,
+          "warm_get_us": 156.583,
+          "idle_rss": 7634944,
+          "open_rss": 7831552,
+          "open_footprint": 2998656
+        },
+        {
+          "connect_us": 2780.209,
+          "wake_get_us": 8804.708,
+          "total_us": 11584.917,
+          "warm_get_us": 207.583,
+          "idle_rss": 7651328,
+          "open_rss": 7880704,
+          "open_footprint": 3047808
+        },
+        {
+          "connect_us": 3047.5,
+          "wake_get_us": 8755.083,
+          "total_us": 11802.583,
+          "warm_get_us": 158.417,
+          "idle_rss": 7700480,
+          "open_rss": 7946240,
+          "open_footprint": 3113344
+        },
+        {
+          "connect_us": 3573.083,
+          "wake_get_us": 5275.167,
+          "total_us": 8848.25,
+          "warm_get_us": 189.0,
+          "idle_rss": 7766016,
+          "open_rss": 7962624,
+          "open_footprint": 3129728
+        },
+        {
+          "connect_us": 2523.166,
+          "wake_get_us": 4137.917,
+          "total_us": 6661.083,
+          "warm_get_us": 103.875,
+          "idle_rss": 7782400,
+          "open_rss": 8028160,
+          "open_footprint": 3195264
+        },
+        {
+          "connect_us": 2807.958,
+          "wake_get_us": 8377.459,
+          "total_us": 11185.417,
+          "warm_get_us": 130.25,
+          "idle_rss": 8011776,
+          "open_rss": 8044544,
+          "open_footprint": 3195264
+        },
+        {
+          "connect_us": 4027.916,
+          "wake_get_us": 5645.959,
+          "total_us": 9673.875,
+          "warm_get_us": 200.791,
+          "idle_rss": 7864320,
+          "open_rss": 8060928,
+          "open_footprint": 3211648
+        },
+        {
+          "connect_us": 3663.0,
+          "wake_get_us": 6443.5,
+          "total_us": 10106.5,
+          "warm_get_us": 196.458,
+          "idle_rss": 7880704,
+          "open_rss": 8060928,
+          "open_footprint": 3211648
+        },
+        {
+          "connect_us": 2763.0,
+          "wake_get_us": 7632.375,
+          "total_us": 10395.375,
+          "warm_get_us": 195.916,
+          "idle_rss": 7880704,
+          "open_rss": 8060928,
+          "open_footprint": 3211648
+        },
+        {
+          "connect_us": 3102.584,
+          "wake_get_us": 8484.333,
+          "total_us": 11586.917,
+          "warm_get_us": 166.75,
+          "idle_rss": 7880704,
+          "open_rss": 8060928,
+          "open_footprint": 3211648
+        },
+        {
+          "connect_us": 2767.083,
+          "wake_get_us": 5205.875,
+          "total_us": 7972.958,
+          "warm_get_us": 108.084,
+          "idle_rss": 7880704,
+          "open_rss": 8077312,
+          "open_footprint": 3228032
+        },
+        {
+          "connect_us": 3706.209,
+          "wake_get_us": 6270.916,
+          "total_us": 9977.125,
+          "warm_get_us": 211.75,
+          "idle_rss": 8060928,
+          "open_rss": 8077312,
+          "open_footprint": 3228032
+        },
+        {
+          "connect_us": 2881.792,
+          "wake_get_us": 10773.125,
+          "total_us": 13654.917,
+          "warm_get_us": 160.917,
+          "idle_rss": 7897088,
+          "open_rss": 8077312,
+          "open_footprint": 3228032
+        },
+        {
+          "connect_us": 4117.25,
+          "wake_get_us": 8353.708,
+          "total_us": 12470.958,
+          "warm_get_us": 137.375,
+          "idle_rss": 7897088,
+          "open_rss": 8077312,
+          "open_footprint": 3228032
+        },
+        {
+          "connect_us": 2502.083,
+          "wake_get_us": 15396.084,
+          "total_us": 17898.167,
+          "warm_get_us": 171.791,
+          "idle_rss": 7897088,
+          "open_rss": 8077312,
+          "open_footprint": 3228032
+        },
+        {
+          "connect_us": 2990.125,
+          "wake_get_us": 11322.959,
+          "total_us": 14313.084,
+          "warm_get_us": 120.208,
+          "idle_rss": 7897088,
+          "open_rss": 8077312,
+          "open_footprint": 3228032
+        },
+        {
+          "connect_us": 3706.417,
+          "wake_get_us": 5415.625,
+          "total_us": 9122.042,
+          "warm_get_us": 200.833,
+          "idle_rss": 7897088,
+          "open_rss": 8077312,
+          "open_footprint": 3228032
+        },
+        {
+          "connect_us": 3316.167,
+          "wake_get_us": 5427.042,
+          "total_us": 8743.209,
+          "warm_get_us": 177.791,
+          "idle_rss": 7897088,
+          "open_rss": 8077312,
+          "open_footprint": 3228032
+        },
+        {
+          "connect_us": 2995.167,
+          "wake_get_us": 9914.916,
+          "total_us": 12910.083,
+          "warm_get_us": 148.0,
+          "idle_rss": 7897088,
+          "open_rss": 8077312,
+          "open_footprint": 3228032
+        },
+        {
+          "connect_us": 3671.667,
+          "wake_get_us": 5443.958,
+          "total_us": 9115.625,
+          "warm_get_us": 170.208,
+          "idle_rss": 7897088,
+          "open_rss": 8077312,
+          "open_footprint": 3228032
+        },
+        {
+          "connect_us": 2243.792,
+          "wake_get_us": 11240.833,
+          "total_us": 13484.625,
+          "warm_get_us": 137.375,
+          "idle_rss": 7897088,
+          "open_rss": 8077312,
+          "open_footprint": 3228032
+        },
+        {
+          "connect_us": 2897.416,
+          "wake_get_us": 8892.917,
+          "total_us": 11790.333,
+          "warm_get_us": 137.625,
+          "idle_rss": 7897088,
+          "open_rss": 8077312,
+          "open_footprint": 3228032
+        },
+        {
+          "connect_us": 3627.792,
+          "wake_get_us": 5305.333,
+          "total_us": 8933.125,
+          "warm_get_us": 250.708,
+          "idle_rss": 7897088,
+          "open_rss": 8077312,
+          "open_footprint": 3228032
+        },
+        {
+          "connect_us": 2468.917,
+          "wake_get_us": 5597.041,
+          "total_us": 8065.958,
+          "warm_get_us": 144.625,
+          "idle_rss": 7897088,
+          "open_rss": 8077312,
+          "open_footprint": 3228032
+        },
+        {
+          "connect_us": 3728.084,
+          "wake_get_us": 6394.541,
+          "total_us": 10122.625,
+          "warm_get_us": 197.125,
+          "idle_rss": 7897088,
+          "open_rss": 8077312,
+          "open_footprint": 3228032
+        }
+      ]
+    },
+    {
+      "profile": "economy",
+      "signature": "mldsa65",
+      "peak_footprint": 3408256,
+      "samples": [
+        {
+          "connect_us": 3415.958,
+          "wake_get_us": 8259.5,
+          "total_us": 11675.458,
+          "warm_get_us": 271.708,
+          "idle_rss": 6914048,
+          "open_rss": 7225344,
+          "open_footprint": 2621824
+        },
+        {
+          "connect_us": 3691.417,
+          "wake_get_us": 4556.833,
+          "total_us": 8248.25,
+          "warm_get_us": 231.042,
+          "idle_rss": 7258112,
+          "open_rss": 7372800,
+          "open_footprint": 2752896
+        },
+        {
+          "connect_us": 2889.084,
+          "wake_get_us": 8998.708,
+          "total_us": 11887.792,
+          "warm_get_us": 181.583,
+          "idle_rss": 7208960,
+          "open_rss": 7487488,
+          "open_footprint": 2867584
+        },
+        {
+          "connect_us": 3455.667,
+          "wake_get_us": 5378.583,
+          "total_us": 8834.25,
+          "warm_get_us": 96.167,
+          "idle_rss": 7307264,
+          "open_rss": 7569408,
+          "open_footprint": 2949504
+        },
+        {
+          "connect_us": 1943.542,
+          "wake_get_us": 7670.375,
+          "total_us": 9613.917,
+          "warm_get_us": 201.667,
+          "idle_rss": 7389184,
+          "open_rss": 7602176,
+          "open_footprint": 2982272
+        },
+        {
+          "connect_us": 2975.792,
+          "wake_get_us": 8381.958,
+          "total_us": 11357.75,
+          "warm_get_us": 101.25,
+          "idle_rss": 7421952,
+          "open_rss": 7602176,
+          "open_footprint": 2982272
+        },
+        {
+          "connect_us": 3208.208,
+          "wake_get_us": 6506.125,
+          "total_us": 9714.333,
+          "warm_get_us": 151.583,
+          "idle_rss": 7438336,
+          "open_rss": 7700480,
+          "open_footprint": 3080576
+        },
+        {
+          "connect_us": 4518.75,
+          "wake_get_us": 14396.833,
+          "total_us": 18915.583,
+          "warm_get_us": 251.542,
+          "idle_rss": 7684096,
+          "open_rss": 7716864,
+          "open_footprint": 3096960
+        },
+        {
+          "connect_us": 4270.75,
+          "wake_get_us": 5329.834,
+          "total_us": 9600.584,
+          "warm_get_us": 237.708,
+          "idle_rss": 7536640,
+          "open_rss": 7782400,
+          "open_footprint": 3162496
+        },
+        {
+          "connect_us": 3151.209,
+          "wake_get_us": 5949.416,
+          "total_us": 9100.625,
+          "warm_get_us": 184.709,
+          "idle_rss": 7602176,
+          "open_rss": 7831552,
+          "open_footprint": 3211648
+        },
+        {
+          "connect_us": 3841.125,
+          "wake_get_us": 9918.041,
+          "total_us": 13759.166,
+          "warm_get_us": 203.125,
+          "idle_rss": 7651328,
+          "open_rss": 7847936,
+          "open_footprint": 3228032
+        },
+        {
+          "connect_us": 3182.666,
+          "wake_get_us": 6562.834,
+          "total_us": 9745.5,
+          "warm_get_us": 280.666,
+          "idle_rss": 7667712,
+          "open_rss": 7897088,
+          "open_footprint": 3277184
+        },
+        {
+          "connect_us": 3487.667,
+          "wake_get_us": 7597.292,
+          "total_us": 11084.959,
+          "warm_get_us": 154.333,
+          "idle_rss": 7716864,
+          "open_rss": 7897088,
+          "open_footprint": 3277184
+        },
+        {
+          "connect_us": 2553.792,
+          "wake_get_us": 11726.25,
+          "total_us": 14280.042,
+          "warm_get_us": 157.291,
+          "idle_rss": 7716864,
+          "open_rss": 7929856,
+          "open_footprint": 3309952
+        },
+        {
+          "connect_us": 3923.583,
+          "wake_get_us": 5135.834,
+          "total_us": 9059.417,
+          "warm_get_us": 237.166,
+          "idle_rss": 7749632,
+          "open_rss": 7929856,
+          "open_footprint": 3309952
+        },
+        {
+          "connect_us": 3464.5,
+          "wake_get_us": 5174.25,
+          "total_us": 8638.75,
+          "warm_get_us": 118.334,
+          "idle_rss": 7749632,
+          "open_rss": 7929856,
+          "open_footprint": 3309952
+        },
+        {
+          "connect_us": 4029.833,
+          "wake_get_us": 9852.584,
+          "total_us": 13882.417,
+          "warm_get_us": 240.041,
+          "idle_rss": 7913472,
+          "open_rss": 7946240,
+          "open_footprint": 3326336
+        },
+        {
+          "connect_us": 1945.208,
+          "wake_get_us": 8293.959,
+          "total_us": 10239.167,
+          "warm_get_us": 159.0,
+          "idle_rss": 7766016,
+          "open_rss": 7946240,
+          "open_footprint": 3326336
+        },
+        {
+          "connect_us": 4572.292,
+          "wake_get_us": 10334.291,
+          "total_us": 14906.583,
+          "warm_get_us": 339.334,
+          "idle_rss": 7766016,
+          "open_rss": 7946240,
+          "open_footprint": 3326336
+        },
+        {
+          "connect_us": 4575.125,
+          "wake_get_us": 8950.583,
+          "total_us": 13525.708,
+          "warm_get_us": 221.958,
+          "idle_rss": 7766016,
+          "open_rss": 7962624,
+          "open_footprint": 3342720
+        },
+        {
+          "connect_us": 4434.25,
+          "wake_get_us": 6297.333,
+          "total_us": 10731.583,
+          "warm_get_us": 215.625,
+          "idle_rss": 7782400,
+          "open_rss": 7979008,
+          "open_footprint": 3359104
+        },
+        {
+          "connect_us": 3325.458,
+          "wake_get_us": 11643.625,
+          "total_us": 14969.083,
+          "warm_get_us": 183.167,
+          "idle_rss": 7962624,
+          "open_rss": 7979008,
+          "open_footprint": 3359104
+        },
+        {
+          "connect_us": 4771.666,
+          "wake_get_us": 5350.417,
+          "total_us": 10122.083,
+          "warm_get_us": 182.792,
+          "idle_rss": 7798784,
+          "open_rss": 7979008,
+          "open_footprint": 3359104
+        },
+        {
+          "connect_us": 2989.459,
+          "wake_get_us": 5157.958,
+          "total_us": 8147.417,
+          "warm_get_us": 134.792,
+          "idle_rss": 7798784,
+          "open_rss": 7995392,
+          "open_footprint": 3375488
+        },
+        {
+          "connect_us": 3773.334,
+          "wake_get_us": 8816.125,
+          "total_us": 12589.459,
+          "warm_get_us": 163.625,
+          "idle_rss": 7815168,
+          "open_rss": 8011776,
+          "open_footprint": 3391872
+        },
+        {
+          "connect_us": 3871.625,
+          "wake_get_us": 4309.25,
+          "total_us": 8180.875,
+          "warm_get_us": 111.875,
+          "idle_rss": 7831552,
+          "open_rss": 8011776,
+          "open_footprint": 3391872
+        },
+        {
+          "connect_us": 4379.041,
+          "wake_get_us": 6195.792,
+          "total_us": 10574.833,
+          "warm_get_us": 199.333,
+          "idle_rss": 7831552,
+          "open_rss": 8011776,
+          "open_footprint": 3391872
+        },
+        {
+          "connect_us": 3488.041,
+          "wake_get_us": 5717.75,
+          "total_us": 9205.791,
+          "warm_get_us": 132.584,
+          "idle_rss": 7831552,
+          "open_rss": 8011776,
+          "open_footprint": 3391872
+        },
+        {
+          "connect_us": 3699.667,
+          "wake_get_us": 9567.042,
+          "total_us": 13266.709,
+          "warm_get_us": 203.208,
+          "idle_rss": 7831552,
+          "open_rss": 8011776,
+          "open_footprint": 3391872
+        },
+        {
+          "connect_us": 2535.208,
+          "wake_get_us": 8776.792,
+          "total_us": 11312.0,
+          "warm_get_us": 156.125,
+          "idle_rss": 7831552,
+          "open_rss": 8011776,
+          "open_footprint": 3391872
+        },
+        {
+          "connect_us": 4676.291,
+          "wake_get_us": 6678.292,
+          "total_us": 11354.583,
+          "warm_get_us": 215.708,
+          "idle_rss": 7831552,
+          "open_rss": 8011776,
+          "open_footprint": 3391872
+        },
+        {
+          "connect_us": 4153.959,
+          "wake_get_us": 8921.833,
+          "total_us": 13075.792,
+          "warm_get_us": 215.958,
+          "idle_rss": 7831552,
+          "open_rss": 8011776,
+          "open_footprint": 3391872
+        }
+      ]
+    },
+    {
+      "profile": "economy",
+      "signature": "mldsa65",
+      "peak_footprint": 3342720,
+      "samples": [
+        {
+          "connect_us": 2711.833,
+          "wake_get_us": 11627.625,
+          "total_us": 14339.458,
+          "warm_get_us": 163.542,
+          "idle_rss": 6897664,
+          "open_rss": 7192576,
+          "open_footprint": 2589056
+        },
+        {
+          "connect_us": 4330.625,
+          "wake_get_us": 9195.042,
+          "total_us": 13525.667,
+          "warm_get_us": 250.5,
+          "idle_rss": 7045120,
+          "open_rss": 7323648,
+          "open_footprint": 2720128
+        },
+        {
+          "connect_us": 2517.083,
+          "wake_get_us": 12240.459,
+          "total_us": 14757.542,
+          "warm_get_us": 198.666,
+          "idle_rss": 7159808,
+          "open_rss": 7405568,
+          "open_footprint": 2802048
+        },
+        {
+          "connect_us": 4791.833,
+          "wake_get_us": 6303.958,
+          "total_us": 11095.791,
+          "warm_get_us": 204.709,
+          "idle_rss": 7241728,
+          "open_rss": 7487488,
+          "open_footprint": 2883968
+        },
+        {
+          "connect_us": 3451.208,
+          "wake_get_us": 5256.0,
+          "total_us": 8707.208,
+          "warm_get_us": 152.792,
+          "idle_rss": 7307264,
+          "open_rss": 7503872,
+          "open_footprint": 2900352
+        },
+        {
+          "connect_us": 3483.333,
+          "wake_get_us": 4946.667,
+          "total_us": 8430.0,
+          "warm_get_us": 163.791,
+          "idle_rss": 7487488,
+          "open_rss": 7618560,
+          "open_footprint": 2998656
+        },
+        {
+          "connect_us": 3498.583,
+          "wake_get_us": 5714.25,
+          "total_us": 9212.833,
+          "warm_get_us": 271.0,
+          "idle_rss": 7438336,
+          "open_rss": 7667712,
+          "open_footprint": 3047808
+        },
+        {
+          "connect_us": 4492.5,
+          "wake_get_us": 9969.958,
+          "total_us": 14462.458,
+          "warm_get_us": 135.375,
+          "idle_rss": 7487488,
+          "open_rss": 7700480,
+          "open_footprint": 3080576
+        },
+        {
+          "connect_us": 3542.25,
+          "wake_get_us": 8282.625,
+          "total_us": 11824.875,
+          "warm_get_us": 154.583,
+          "idle_rss": 7520256,
+          "open_rss": 7749632,
+          "open_footprint": 3129728
+        },
+        {
+          "connect_us": 3871.875,
+          "wake_get_us": 5772.792,
+          "total_us": 9644.667,
+          "warm_get_us": 178.333,
+          "idle_rss": 7569408,
+          "open_rss": 7782400,
+          "open_footprint": 3162496
+        },
+        {
+          "connect_us": 4020.917,
+          "wake_get_us": 5181.792,
+          "total_us": 9202.709,
+          "warm_get_us": 163.25,
+          "idle_rss": 7602176,
+          "open_rss": 7815168,
+          "open_footprint": 3195264
+        },
+        {
+          "connect_us": 3900.0,
+          "wake_get_us": 8808.209,
+          "total_us": 12708.209,
+          "warm_get_us": 160.041,
+          "idle_rss": 7634944,
+          "open_rss": 7864320,
+          "open_footprint": 3244416
+        },
+        {
+          "connect_us": 4865.75,
+          "wake_get_us": 10532.208,
+          "total_us": 15397.958,
+          "warm_get_us": 233.0,
+          "idle_rss": 7684096,
+          "open_rss": 7880704,
+          "open_footprint": 3260800
+        },
+        {
+          "connect_us": 3636.167,
+          "wake_get_us": 5734.917,
+          "total_us": 9371.084,
+          "warm_get_us": 225.458,
+          "idle_rss": 7700480,
+          "open_rss": 7880704,
+          "open_footprint": 3260800
+        },
+        {
+          "connect_us": 3293.833,
+          "wake_get_us": 12504.0,
+          "total_us": 15797.833,
+          "warm_get_us": 264.667,
+          "idle_rss": 7700480,
+          "open_rss": 7913472,
+          "open_footprint": 3293568
+        },
+        {
+          "connect_us": 3064.083,
+          "wake_get_us": 5920.125,
+          "total_us": 8984.208,
+          "warm_get_us": 199.625,
+          "idle_rss": 7733248,
+          "open_rss": 7913472,
+          "open_footprint": 3293568
+        },
+        {
+          "connect_us": 2894.958,
+          "wake_get_us": 8643.375,
+          "total_us": 11538.333,
+          "warm_get_us": 194.917,
+          "idle_rss": 7733248,
+          "open_rss": 7913472,
+          "open_footprint": 3293568
+        },
+        {
+          "connect_us": 2349.292,
+          "wake_get_us": 4715.958,
+          "total_us": 7065.25,
+          "warm_get_us": 201.209,
+          "idle_rss": 7733248,
+          "open_rss": 7913472,
+          "open_footprint": 3293568
+        },
+        {
+          "connect_us": 2062.875,
+          "wake_get_us": 5540.792,
+          "total_us": 7603.667,
+          "warm_get_us": 219.833,
+          "idle_rss": 7733248,
+          "open_rss": 7929856,
+          "open_footprint": 3309952
+        },
+        {
+          "connect_us": 2628.0,
+          "wake_get_us": 8393.167,
+          "total_us": 11021.167,
+          "warm_get_us": 195.292,
+          "idle_rss": 7749632,
+          "open_rss": 7929856,
+          "open_footprint": 3309952
+        },
+        {
+          "connect_us": 4475.0,
+          "wake_get_us": 6193.709,
+          "total_us": 10668.709,
+          "warm_get_us": 211.125,
+          "idle_rss": 7913472,
+          "open_rss": 7946240,
+          "open_footprint": 3326336
+        },
+        {
+          "connect_us": 4075.042,
+          "wake_get_us": 10119.541,
+          "total_us": 14194.583,
+          "warm_get_us": 215.834,
+          "idle_rss": 7766016,
+          "open_rss": 7946240,
+          "open_footprint": 3326336
+        },
+        {
+          "connect_us": 2467.667,
+          "wake_get_us": 8480.5,
+          "total_us": 10948.167,
+          "warm_get_us": 184.625,
+          "idle_rss": 7766016,
+          "open_rss": 7946240,
+          "open_footprint": 3326336
+        },
+        {
+          "connect_us": 3603.167,
+          "wake_get_us": 12401.917,
+          "total_us": 16005.084,
+          "warm_get_us": 244.958,
+          "idle_rss": 7766016,
+          "open_rss": 7946240,
+          "open_footprint": 3326336
+        },
+        {
+          "connect_us": 4665.916,
+          "wake_get_us": 5592.875,
+          "total_us": 10258.791,
+          "warm_get_us": 199.584,
+          "idle_rss": 7766016,
+          "open_rss": 7946240,
+          "open_footprint": 3326336
+        },
+        {
+          "connect_us": 1915.084,
+          "wake_get_us": 9063.208,
+          "total_us": 10978.292,
+          "warm_get_us": 174.833,
+          "idle_rss": 7766016,
+          "open_rss": 7946240,
+          "open_footprint": 3326336
+        },
+        {
+          "connect_us": 2236.916,
+          "wake_get_us": 5303.75,
+          "total_us": 7540.666,
+          "warm_get_us": 155.584,
+          "idle_rss": 7766016,
+          "open_rss": 7946240,
+          "open_footprint": 3326336
+        },
+        {
+          "connect_us": 3708.5,
+          "wake_get_us": 5027.542,
+          "total_us": 8736.042,
+          "warm_get_us": 167.125,
+          "idle_rss": 7766016,
+          "open_rss": 7946240,
+          "open_footprint": 3326336
+        },
+        {
+          "connect_us": 4808.625,
+          "wake_get_us": 5593.625,
+          "total_us": 10402.25,
+          "warm_get_us": 224.917,
+          "idle_rss": 7766016,
+          "open_rss": 7946240,
+          "open_footprint": 3326336
+        },
+        {
+          "connect_us": 2642.208,
+          "wake_get_us": 12575.792,
+          "total_us": 15218.0,
+          "warm_get_us": 250.167,
+          "idle_rss": 7766016,
+          "open_rss": 7946240,
+          "open_footprint": 3326336
+        },
+        {
+          "connect_us": 4116.833,
+          "wake_get_us": 6082.0,
+          "total_us": 10198.833,
+          "warm_get_us": 191.084,
+          "idle_rss": 7766016,
+          "open_rss": 7946240,
+          "open_footprint": 3326336
+        },
+        {
+          "connect_us": 4450.709,
+          "wake_get_us": 12056.625,
+          "total_us": 16507.334,
+          "warm_get_us": 198.458,
+          "idle_rss": 7766016,
+          "open_rss": 7946240,
+          "open_footprint": 3326336
+        }
+      ]
+    },
+    {
+      "profile": "economy",
+      "signature": "ecdsa_secp256r1_sha256",
+      "peak_footprint": 3260800,
+      "samples": [
+        {
+          "connect_us": 2323.541,
+          "wake_get_us": 5700.0,
+          "total_us": 8023.541,
+          "warm_get_us": 212.792,
+          "idle_rss": 7012352,
+          "open_rss": 7323648,
+          "open_footprint": 2490752
+        },
+        {
+          "connect_us": 3021.417,
+          "wake_get_us": 5361.916,
+          "total_us": 8383.333,
+          "warm_get_us": 190.417,
+          "idle_rss": 7192576,
+          "open_rss": 7454720,
+          "open_footprint": 2621824
+        },
+        {
+          "connect_us": 4082.208,
+          "wake_get_us": 5816.584,
+          "total_us": 9898.792,
+          "warm_get_us": 230.791,
+          "idle_rss": 7274496,
+          "open_rss": 7553024,
+          "open_footprint": 2720128
+        },
+        {
+          "connect_us": 3623.666,
+          "wake_get_us": 9466.334,
+          "total_us": 13090.0,
+          "warm_get_us": 132.708,
+          "idle_rss": 7372800,
+          "open_rss": 7618560,
+          "open_footprint": 2785664
+        },
+        {
+          "connect_us": 3481.875,
+          "wake_get_us": 5305.084,
+          "total_us": 8786.959,
+          "warm_get_us": 199.333,
+          "idle_rss": 7438336,
+          "open_rss": 7684096,
+          "open_footprint": 2851200
+        },
+        {
+          "connect_us": 2948.417,
+          "wake_get_us": 6157.333,
+          "total_us": 9105.75,
+          "warm_get_us": 214.5,
+          "idle_rss": 7520256,
+          "open_rss": 7716864,
+          "open_footprint": 2883968
+        },
+        {
+          "connect_us": 2743.292,
+          "wake_get_us": 8006.875,
+          "total_us": 10750.167,
+          "warm_get_us": 90.791,
+          "idle_rss": 7536640,
+          "open_rss": 7766016,
+          "open_footprint": 2933120
+        },
+        {
+          "connect_us": 4087.375,
+          "wake_get_us": 6695.708,
+          "total_us": 10783.083,
+          "warm_get_us": 213.708,
+          "idle_rss": 7585792,
+          "open_rss": 7798784,
+          "open_footprint": 2965888
+        },
+        {
+          "connect_us": 3844.792,
+          "wake_get_us": 10364.916,
+          "total_us": 14209.708,
+          "warm_get_us": 247.959,
+          "idle_rss": 7618560,
+          "open_rss": 7880704,
+          "open_footprint": 3047808
+        },
+        {
+          "connect_us": 3855.0,
+          "wake_get_us": 9927.292,
+          "total_us": 13782.292,
+          "warm_get_us": 204.25,
+          "idle_rss": 7700480,
+          "open_rss": 7962624,
+          "open_footprint": 3129728
+        },
+        {
+          "connect_us": 1736.541,
+          "wake_get_us": 5480.709,
+          "total_us": 7217.25,
+          "warm_get_us": 215.75,
+          "idle_rss": 7798784,
+          "open_rss": 7979008,
+          "open_footprint": 3146112
+        },
+        {
+          "connect_us": 3437.75,
+          "wake_get_us": 19912.792,
+          "total_us": 23350.542,
+          "warm_get_us": 240.125,
+          "idle_rss": 7798784,
+          "open_rss": 8011776,
+          "open_footprint": 3178880
+        },
+        {
+          "connect_us": 3949.834,
+          "wake_get_us": 5525.0,
+          "total_us": 9474.834,
+          "warm_get_us": 188.833,
+          "idle_rss": 7831552,
+          "open_rss": 8011776,
+          "open_footprint": 3178880
+        },
+        {
+          "connect_us": 3630.209,
+          "wake_get_us": 5291.625,
+          "total_us": 8921.834,
+          "warm_get_us": 122.291,
+          "idle_rss": 7995392,
+          "open_rss": 8044544,
+          "open_footprint": 3195264
+        },
+        {
+          "connect_us": 1724.584,
+          "wake_get_us": 5424.75,
+          "total_us": 7149.334,
+          "warm_get_us": 156.0,
+          "idle_rss": 7864320,
+          "open_rss": 8060928,
+          "open_footprint": 3211648
+        },
+        {
+          "connect_us": 3665.916,
+          "wake_get_us": 5525.917,
+          "total_us": 9191.833,
+          "warm_get_us": 261.5,
+          "idle_rss": 7880704,
+          "open_rss": 8060928,
+          "open_footprint": 3211648
+        },
+        {
+          "connect_us": 4282.875,
+          "wake_get_us": 6057.833,
+          "total_us": 10340.708,
+          "warm_get_us": 248.25,
+          "idle_rss": 7880704,
+          "open_rss": 8093696,
+          "open_footprint": 3244416
+        },
+        {
+          "connect_us": 2520.25,
+          "wake_get_us": 8454.709,
+          "total_us": 10974.959,
+          "warm_get_us": 200.75,
+          "idle_rss": 7913472,
+          "open_rss": 8093696,
+          "open_footprint": 3244416
+        },
+        {
+          "connect_us": 3496.0,
+          "wake_get_us": 5693.416,
+          "total_us": 9189.416,
+          "warm_get_us": 181.834,
+          "idle_rss": 8077312,
+          "open_rss": 8093696,
+          "open_footprint": 3244416
+        },
+        {
+          "connect_us": 3367.209,
+          "wake_get_us": 5687.625,
+          "total_us": 9054.834,
+          "warm_get_us": 182.083,
+          "idle_rss": 7913472,
+          "open_rss": 8093696,
+          "open_footprint": 3244416
+        },
+        {
+          "connect_us": 3989.167,
+          "wake_get_us": 8402.5,
+          "total_us": 12391.667,
+          "warm_get_us": 205.666,
+          "idle_rss": 7913472,
+          "open_rss": 8093696,
+          "open_footprint": 3244416
+        },
+        {
+          "connect_us": 3533.958,
+          "wake_get_us": 5505.25,
+          "total_us": 9039.208,
+          "warm_get_us": 206.0,
+          "idle_rss": 7913472,
+          "open_rss": 8093696,
+          "open_footprint": 3244416
+        },
+        {
+          "connect_us": 2732.167,
+          "wake_get_us": 5954.208,
+          "total_us": 8686.375,
+          "warm_get_us": 190.875,
+          "idle_rss": 8077312,
+          "open_rss": 8093696,
+          "open_footprint": 3244416
+        },
+        {
+          "connect_us": 1577.708,
+          "wake_get_us": 4415.917,
+          "total_us": 5993.625,
+          "warm_get_us": 116.042,
+          "idle_rss": 8077312,
+          "open_rss": 8093696,
+          "open_footprint": 3244416
+        },
+        {
+          "connect_us": 3279.708,
+          "wake_get_us": 8834.583,
+          "total_us": 12114.291,
+          "warm_get_us": 129.459,
+          "idle_rss": 7913472,
+          "open_rss": 8093696,
+          "open_footprint": 3244416
+        },
+        {
+          "connect_us": 1828.667,
+          "wake_get_us": 5573.083,
+          "total_us": 7401.75,
+          "warm_get_us": 219.834,
+          "idle_rss": 7913472,
+          "open_rss": 8093696,
+          "open_footprint": 3244416
+        },
+        {
+          "connect_us": 4159.667,
+          "wake_get_us": 6495.167,
+          "total_us": 10654.834,
+          "warm_get_us": 245.25,
+          "idle_rss": 7913472,
+          "open_rss": 8093696,
+          "open_footprint": 3244416
+        },
+        {
+          "connect_us": 3183.666,
+          "wake_get_us": 8794.292,
+          "total_us": 11977.958,
+          "warm_get_us": 212.708,
+          "idle_rss": 8077312,
+          "open_rss": 8093696,
+          "open_footprint": 3244416
+        },
+        {
+          "connect_us": 2798.292,
+          "wake_get_us": 8875.583,
+          "total_us": 11673.875,
+          "warm_get_us": 191.833,
+          "idle_rss": 7913472,
+          "open_rss": 8093696,
+          "open_footprint": 3244416
+        },
+        {
+          "connect_us": 3038.416,
+          "wake_get_us": 10222.375,
+          "total_us": 13260.791,
+          "warm_get_us": 191.959,
+          "idle_rss": 7913472,
+          "open_rss": 8093696,
+          "open_footprint": 3244416
+        },
+        {
+          "connect_us": 3646.958,
+          "wake_get_us": 9543.292,
+          "total_us": 13190.25,
+          "warm_get_us": 233.458,
+          "idle_rss": 7913472,
+          "open_rss": 8093696,
+          "open_footprint": 3244416
+        },
+        {
+          "connect_us": 1962.833,
+          "wake_get_us": 12184.917,
+          "total_us": 14147.75,
+          "warm_get_us": 120.5,
+          "idle_rss": 8077312,
+          "open_rss": 8093696,
+          "open_footprint": 3244416
+        }
+      ]
+    }
+  ]
+}
