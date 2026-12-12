@@ -137,6 +137,7 @@ class OperationMethods {
     const result = await this.request({ op: 'kv_get', key }, kvLayout);
     if (result === null) return result;
     if (typeof result !== 'string' || result.length % 2 || !/^[0-9a-f]*$/.test(result)) {
+      if (this instanceof Session) this.close();
       throw new ResponseUnknownError('Invalid EMDA-DB KV response');
     }
     return Buffer.from(result, 'hex');

@@ -424,3 +424,22 @@ test('kvKeys never retries on ConnectError, ServerError, or truncated frames', a
   await assert.rejects(brokenSession.kvKeys(), ConnectError);
   assert.equal(truncCalls, 2);
 });
+
+test('kvGet accepts large canonical values and retires malformed sessions without retry', async () => {
+  const large = Buffer.alloc(130816, 0xab);
+  for (const value of [null, Buffer.alloc(0), large]) {
+    const client = new StubClient(() => frameJson({ ok: true, result: value?.toString('hex') ?? null }));
+    const { session, socket } = client.openStubSession();
+    assert.deepEqual(await session.kvGet('key'), value);
+    assert.equal(socket.destroyed, false);
+    session.close();
+  }
+  for (const result of ['ff ', 'AA', 'a', '00\n', '0g', 0, {}, large.toString('hex') + 'zz']) {
+    const client = new StubClient(() => frameJson({ ok: true, result }));
+    const { session, socket } = client.openStubSession();
+    await assert.rejects(session.kvGet('key'), ResponseUnknownError);
+    assert.equal(socket.destroyed, true);
+    await assert.rejects(session.kvGet('key'), ConnectError);
+    assert.equal(socket.writes.length, 1);
+  }
+});
