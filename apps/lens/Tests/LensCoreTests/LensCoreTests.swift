@@ -1,0 +1,212 @@
+import Foundation
+import Testing
+
+@testable import LensCore
+
+private let token = String(repeating: "ab", count: 32)
+
+/// A profile that passes validation; the test source file stands in for a CA file.
+private func validProfile() -> ConnectionProfile {
+    ConnectionProfile(
+        name: "Local", host: "127.0.0.1", serverName: "localhost", caFile: #filePath, project: "app")
+}
+
+/// Holds each request until the test answers it, in any order.
+private actor ManualBridge: BridgeClient {
+    private(set) var requests: [BridgeRequest] = []
+    private var waiting: [Int: CheckedContinuation<BridgeResponse, Never>] = [:]
+
+    func send(_ request: BridgeRequest) async throws -> BridgeResponse {
+        requests.append(request)
+        let index = requests.count - 1
+        return await withCheckedContinuation { waiting[index] = $0 }
+    }
+
+    func answer(_ index: Int, _ response: BridgeResponse) async {
+        while waiting[index] == nil { await Task.yield() }
+        waiting.removeValue(forKey: index)?.resume(returning: response)
+    }
+
+    func waitForRequests(_ count: Int) async {
+        while requests.count < count { await Task.yield() }
+    }
+}
+
+@MainActor
+private func connectedSession(_ bridge: ManualBridge) async -> SessionModel {
+    let session = SessionModel(bridge: bridge)
+    session.token = token
+    session.connect(validProfile())
+    await bridge.answer(0, BridgeResponse(ok: true))
+    await session.settle()
+    return session
+}
+
+@Suite struct ValidationTests {
+    @Test func acceptsACompleteProfile() {
+        #expect(Validation.problems(in: validProfile(), token: token).isEmpty)
+    }
+
+    @Test func reportsEveryInvalidField() {
+        let problems = Validation.problems(
+            in: ConnectionProfile(host: "db.example", port: "70000", credential: " "), token: "abc")
+        #expect(Set(problems.keys) == [.host, .port, .serverName, .caFile, .project, .credential, .token])
+    }
+
+    @Test func requestUsesTheBridgeNames() throws {
+        let request = BridgeRequest(
+            op: .get, host: "::1", port: 7443, serverName: "localhost", caFile: "/ca", project: "app",
+            credential: "operator", apiKey: token, key: "k")
+        let object = try #require(
+            JSONSerialization.jsonObject(with: JSONEncoder().encode(request)) as? [String: Any])
+        #expect(Set(object.keys) == ["op", "host", "port", "server_name", "ca_file", "project",
+                                     "credential", "api_key", "key"])
+        #expect(object["port"] as? Int == 7443)
+    }
+
+    @Test func pythonResolution() {
+        let override = BridgeCommand.resolve(
+            environment: ["EMDA_LENS_PYTHON": "/custom/python"], script: "/b.py", isExecutable: { _ in true })
+        #expect(override == BridgeCommand(executable: "/custom/python", arguments: ["-I", "/b.py"]))
+        let homebrew = BridgeCommand.resolve(environment: [:], script: "/b.py", isExecutable: { _ in true })
+        #expect(homebrew.executable == "/opt/homebrew/bin/python3.15")
+        let path = BridgeCommand.resolve(environment: [:], script: "/b.py", isExecutable: { _ in false })
+        #expect(path == BridgeCommand(executable: "/usr/bin/env", arguments: ["python3", "-I", "/b.py"]))
+        #expect(BridgeCommand.sourceScript.hasSuffix("/apps/lens/bridge.py"))
+    }
+}
+
+@MainActor
+@Suite struct ProfileStoreTests {
+    @Test func savesProfilesWithoutSecretsAndReloads() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let file = directory.appendingPathComponent("profiles.json")
+
+        let store = ProfileStore(fileURL: file)
+        var profile = store.selected
+        profile.name = "Staging"
+        store.update(profile)
+        store.duplicateSelected()
+
+        let text = try String(contentsOf: file, encoding: .utf8)
+        #expect(!text.contains("token") && !text.contains("api_key"))
+        #expect(ProfileStore(fileURL: file).profiles.map(\.name) == ["Staging", "Staging copy"])
+        let mode = try FileManager.default.attributesOfItem(atPath: file.path)[.posixPermissions] as? Int
+        #expect(mode == 0o600)
+    }
+
+    @Test func keepsAnUnreadableFileAndAlwaysHasAProfile() throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        let file = directory.appendingPathComponent("profiles.json")
+        try Data("not json".utf8).write(to: file)
+
+        let store = ProfileStore(fileURL: file)
+        #expect(store.storageError != nil)
+        #expect(try FileManager.default.contentsOfDirectory(atPath: directory.path).count == 1)
+        store.deleteSelected()
+        #expect(store.profiles.count == 1)
+    }
+}
+
+@MainActor
+@Suite(.timeLimit(.minutes(1))) struct SessionTests {
+    @Test func connectsAndForgetsTheTypedToken() async {
+        let bridge = ManualBridge()
+        let session = await connectedSession(bridge)
+        #expect(session.connectedProfileID != nil)
+        #expect(session.token.isEmpty)
+    }
+
+    @Test func showsAFailureWithoutEchoingTheToken() async {
+        let bridge = ManualBridge()
+        let session = SessionModel(bridge: bridge)
+        session.token = token
+        session.connect(validProfile())
+        await bridge.answer(0, BridgeResponse(ok: false, error: "bad \(token)"))
+        await session.settle()
+        #expect(session.phase == .disconnected)
+        #expect(session.connectionError == "bad ••••")
+    }
+
+    @Test func ignoresAConnectionThatWasCancelled() async {
+        let bridge = ManualBridge()
+        let session = SessionModel(bridge: bridge)
+        session.token = token
+        session.connect(validProfile())
+        await bridge.waitForRequests(1)
+        session.cancelConnecting()
+        await bridge.answer(0, BridgeResponse(ok: true))
+        await session.settle()
+        #expect(session.phase == .disconnected)
+    }
+
+    @Test func aNewerLookupWinsOverAStaleOne() async {
+        let bridge = ManualBridge()
+        let session = await connectedSession(bridge)
+        session.inspect("first")
+        await bridge.waitForRequests(2)
+        session.inspect("second")
+        await bridge.waitForRequests(3)
+        await bridge.answer(2, BridgeResponse(ok: true, value: "new"))
+        await session.settle()
+        await bridge.answer(1, BridgeResponse(ok: true, value: "stale"))
+        for _ in 0..<50 { await Task.yield() }
+        guard case .found(let key, let value, _) = session.lookup else {
+            Issue.record("expected a value, got \(session.lookup)")
+            return
+        }
+        #expect(key == "second" && value == "new")
+    }
+
+    @Test func distinguishesMissingAndIgnoresRepliesAfterDisconnect() async {
+        let bridge = ManualBridge()
+        let session = await connectedSession(bridge)
+        session.inspect("absent")
+        await bridge.answer(1, BridgeResponse(ok: true))
+        await session.settle()
+        #expect(session.lookup == .missing(key: "absent"))
+
+        session.inspect("late")
+        await bridge.waitForRequests(3)
+        session.disconnect()
+        await bridge.answer(2, BridgeResponse(ok: true, value: "late"))
+        await session.settle()
+        #expect(session.lookup == .idle && session.phase == .disconnected)
+    }
+}
+
+/// Exercises the real process plumbing with a shell stub standing in for Python.
+@Suite struct ProcessBridgeTests {
+    private let request = BridgeRequest(
+        op: .connect, host: "127.0.0.1", port: 1, serverName: "s", caFile: "/c", project: "p",
+        credential: "c", apiKey: token)
+
+    private func stub(_ script: String, timeout: TimeInterval = 10) -> ProcessBridge {
+        ProcessBridge(command: BridgeCommand(executable: "/bin/sh", arguments: ["-c", script]), timeout: timeout)
+    }
+
+    @Test func sendsTheRequestOnStdin() async throws {
+        let response = try await stub(#"grep -q '"api_key"' && echo '{"ok":true,"value":"x"}'"#).send(request)
+        #expect(response == BridgeResponse(ok: true, value: "x"))
+    }
+
+    @Test func reportsGarbageEarlyExitAndTimeout() async {
+        await #expect(throws: BridgeFailure.self) { try await stub("exit 3").send(request) }
+        await #expect(throws: BridgeFailure("The request timed out.")) {
+            try await stub("exec sleep 30", timeout: 0.3).send(request)
+        }
+    }
+
+    @Test func cancellationStopsTheChild() async {
+        let bridge = stub("exec sleep 30")
+        let started = Date()
+        let task = Task { try await bridge.send(request) }
+        try? await Task.sleep(for: .milliseconds(200))
+        task.cancel()
+        await #expect(throws: CancellationError.self) { try await task.value }
+        #expect(Date().timeIntervalSince(started) < 10)
+    }
+}
