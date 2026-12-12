@@ -470,6 +470,16 @@ Use the issued PEM chain as `tls_cert` and the matching key as `tls_key`.
 Named-curve encoding lets the server match the certificate and private key
 at startup. Some certificate tools emit explicit curve parameters by default.
 
+For planned rotation to a new trust anchor, distribute the combined trust
+bundle to clients first. Check that they can still read through the old
+endpoint. Stage the matching new chain and private key, drain requests,
+then restart the listener with both paths updated. Reconnect and verify
+the expected name, hybrid group and cipher with the new trust bundle.
+Remove the old anchor after all endpoints have moved and verify a client
+trusting only the old anchor can no longer connect. Renewing a leaf under
+the same CA does not invalidate the old leaf. Handle compromise separately
+through the issuer's revocation and incident response procedures.
+
 By default each TLS connection accepts one request and emits at most one
 response. Encode both as a four-byte unsigned big-endian length followed by that many UTF-8 JSON
 bytes. Both bodies are bounded at 256 KiB. The request contains `version: 1`,

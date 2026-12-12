@@ -4405,3 +4405,70 @@ fn ingress_requires_hybrid_tls_before_forwarding_to_worker() {
         }
     }
 }
+
+#[test]
+fn tls_leaf_rotation_preserves_hybrid_policy_and_rejects_retired_trust() {
+    let mut original = Fixture::new();
+    let next = Fixture::with_certificate_key(&[
+        "ec",
+        "-pkeyopt",
+        "ec_paramgen_curve:prime256v1",
+        "-pkeyopt",
+        "ec_param_enc:named_curve",
+    ]);
+    let config = original.dir.path().join("server.json");
+    let mut settings: Value = serde_json::from_slice(&fs::read(&config).unwrap()).unwrap();
+    let read = |fixture: &Fixture, server: &Running| {
+        assert_eq!(
+            fixture.send(
+                server,
+                "alpha",
+                "admin",
+                ADMIN,
+                json!({"op":"kv_get","key":"rotate"})
+            ),
+            json!({"ok":true,"result":"cafe"})
+        );
+    };
+    let reject = |fixture: &Fixture, server: &Running| {
+        let mut client = fixture.connection(server, false);
+        let err = client.conn.complete_io(&mut client.sock).unwrap_err();
+        assert!(
+            matches!(
+                err.get_ref()
+                    .and_then(|e| e.downcast_ref::<rustls::Error>()),
+                Some(rustls::Error::InvalidCertificate(_))
+            ),
+            "{err:?}"
+        );
+    };
+    let old = original.start();
+    assert_eq!(
+        original.send(
+            &old,
+            "alpha",
+            "admin",
+            ADMIN,
+            json!({"op":"kv_put","key":"rotate","value_hex":"cafe"})
+        )["ok"],
+        true
+    );
+    reject(&next, &old);
+    let retired = original.tls.clone();
+    original
+        .tls
+        .add(CertificateDer::from_pem_file(next.dir.path().join("cert.pem")).unwrap())
+        .unwrap();
+    read(&original, &old);
+    drop(old);
+
+    settings["tls_key"] = json!(next.dir.path().join("key.pem"));
+    settings["tls_cert"] = json!(next.dir.path().join("cert.pem"));
+    fs::write(config, settings.to_string()).unwrap();
+    let rotated = original.start();
+    read(&original, &rotated);
+    read(&next, &rotated);
+    original.tls = retired;
+    reject(&original, &rotated);
+    assert_handshake_refused(next.connection(&rotated, true));
+}
