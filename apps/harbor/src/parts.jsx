@@ -1,6 +1,8 @@
-import { Meter } from "@heroui/react";
-import { useSyncExternalStore } from "react";
+import { Button, Dropdown, Label, Meter } from "@heroui/react";
+import { useState, useSyncExternalStore } from "react";
 import { formatPercent, tone } from "./model.js";
+
+const THEMES = { system: "System", light: "Light", dark: "Dark" };
 
 /** Two piers with a berth between them, drawn as an H. */
 export function HarborMark() {
@@ -30,7 +32,41 @@ const ICONS = {
   shield: "M8 1.75 13 3.75v4c0 3.2-2.1 5.45-5 6.5-2.9-1.05-5-3.3-5-6.5v-4L8 1.75Z",
   copy: "M5.5 5.5h7.75v7.75H5.5zM3.25 10.5H2.75v-7.75h7.75v.5",
   check: "M3.25 8.5 6.5 11.75 12.75 4.5",
+  refresh: "M13.25 8A5.25 5.25 0 1 1 11.7 4.3L13.5 6m0-3.25V6h-3.25",
+  wake: "M8 2v5.25M4.65 4.25a5.25 5.25 0 1 0 6.7 0",
+  reclaim: "M2.75 5.5 8 2.5l5.25 3L8 8.5 2.75 5.5ZM2.75 8.75 8 11.75l5.25-3M2.75 11.75 8 14.5l5.25-2.75",
+  warning: "M8 2.25 14 13H2L8 2.25ZM8 6.25v3M8 11.25h.01",
 };
+
+export function AppearanceMenu() {
+  const [theme, setTheme] = useState(window.HarborTheme.get);
+  return (
+    <Dropdown>
+      <Button id="appearance" isIconOnly variant="ghost" aria-label={`Appearance: ${THEMES[theme]}`}>
+        <Icon name={theme} />
+      </Button>
+      <Dropdown.Popover placement="bottom end" className="menu-popover">
+        <Dropdown.Menu
+          aria-label="Appearance"
+          selectionMode="single"
+          disallowEmptySelection
+          selectedKeys={[theme]}
+          onSelectionChange={([next]) => {
+            setTheme(next);
+            window.HarborTheme.set(next);
+          }}
+        >
+          {Object.entries(THEMES).map(([id, label]) => (
+            <Dropdown.Item key={id} id={id} textValue={label}>
+              <Dropdown.ItemIndicator />
+              <Label>{label}</Label>
+            </Dropdown.Item>
+          ))}
+        </Dropdown.Menu>
+      </Dropdown.Popover>
+    </Dropdown>
+  );
+}
 
 export function Icon({ name }) {
   return (

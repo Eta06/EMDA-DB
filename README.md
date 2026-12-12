@@ -30,14 +30,18 @@ Economy projects reject native at-rest encryption. See the
 for a mixed document and KV workload, including concurrent wake behavior.
 
 **[Lens for macOS](apps/lens/README.md)** saves connection profiles and
-reads individual KV entries over TLS. After checking the Swift and Python
+browses KV entries over TLS. Text edits and deletes require confirmation.
+Concurrent writes can overwrite each other. Read a key again after an
+uncertain result. After checking the Swift and Python
 requirements, use `./apps/lens/run.sh` or build a local, relocatable
 `Lens.app` with `./apps/lens/package.sh`.
 
 **[Harbor Web](apps/harbor/README.md)** opens locally with
 `open apps/harbor/index.html` on macOS. Import local usage snapshots or drop two
 exports from the same project to compare storage and memory. The browser
-needs no server credentials.
+needs no server credentials. For live status, usage, wake and audited
+reclaim, run the [local operator process](apps/harbor/README.md#live-operator-mode-07-onward)
+with a project admin credential.
 
 See the [release plan through 1.0.0-rc.1](docs/RELEASE_PLAN.md) for the
 delivery order and acceptance criteria.

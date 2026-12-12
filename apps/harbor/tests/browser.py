@@ -263,6 +263,480 @@ def exercise(browser, width, scheme, screenshots):
     print(f"PASS {scheme} {width}px")
 
 
+def install_mock_harbor_live(page):
+    """Install a controllable window.HarborLive mock before Harbor boots."""
+    page.add_init_script(
+        """(() => {
+            const calls = [];
+            const queue = [];
+            const deferred = new Map();
+            let seq = 0;
+
+            window.__harborMock = {
+                calls,
+                enqueueResolve(value) {
+                    queue.push({ kind: "resolve", value });
+                },
+                enqueueReject(message, code) {
+                    queue.push({ kind: "reject", message, code });
+                },
+                enqueueDeferred(tag) {
+                    queue.push({ kind: "deferred", tag });
+                },
+                resolveDeferred(tag, value) {
+                    const entry = deferred.get(tag);
+                    if (!entry) throw new Error(`No deferred request for tag: ${tag}`);
+                    deferred.delete(tag);
+                    entry.resolve(value);
+                },
+                rejectDeferred(tag, message, code) {
+                    const entry = deferred.get(tag);
+                    if (!entry) throw new Error(`No deferred request for tag: ${tag}`);
+                    deferred.delete(tag);
+                    const err = new Error(message);
+                    err.code = code;
+                    entry.reject(err);
+                },
+                hasDeferred(tag) {
+                    return deferred.has(tag);
+                },
+                resetCalls() {
+                    calls.length = 0;
+                },
+            };
+
+            window.HarborLive = Object.freeze({
+                request(op, confirmation) {
+                    const entry = { id: ++seq, op };
+                    if (arguments.length > 1) entry.confirmation = confirmation;
+                    calls.push(entry);
+                    const next = queue.shift();
+                    if (!next) {
+                        const err = new Error(`Unexpected live request: ${op}`);
+                        err.code = "unexpected_request";
+                        return Promise.reject(err);
+                    }
+                    if (next.kind === "resolve") {
+                        return Promise.resolve(next.value);
+                    }
+                    if (next.kind === "reject") {
+                        const err = new Error(next.message);
+                        err.code = next.code;
+                        return Promise.reject(err);
+                    }
+                    return new Promise((resolve, reject) => {
+                        deferred.set(next.tag, { resolve, reject });
+                    });
+                },
+            });
+        })();"""
+    )
+
+
+def make_live_refresh_payload(
+    *,
+    project="live-eco-01",
+    storage="closed",
+    idle_timeout_ms=300000,
+    economy=True,
+    economy_used=246513664,
+    captured_at="2026-12-12T12:00:00Z",
+):
+    usage = {
+        "data": {
+            "records_file_bytes": 6291456,
+            "records_allocated_bytes": 6295552,
+            "log_limit_bytes": 8388608,
+        },
+        "sql": {
+            "records_file_bytes": 0 if economy else 4194304,
+            "records_allocated_bytes": 0 if economy else 4198400,
+            "log_limit_bytes": 1048576 if economy else 33554432,
+        },
+        "volume": None,
+        "worker": {
+            "user_cpu_microseconds": 18420900,
+            "system_cpu_microseconds": 3142600,
+            "resident_bytes": 41287680,
+            "peak_resident_bytes": 56623104,
+        },
+        "request_cpu": {
+            "cpu_microseconds": 14910420,
+            "sampled_requests": 84210,
+        },
+    }
+    if economy:
+        usage["economy_data"] = {
+            "limit_bytes": 268435456,
+            "used_bytes": economy_used,
+            "diagnostics": {
+                "index_cache_hits": 318420,
+                "index_cache_misses": 12490,
+                "index_cache_bytes": 7340032,
+                "index_cache_limit_bytes": 8388608,
+                "worker_read_bytes": 618659840,
+                "worker_write_bytes": 342884352,
+                "worker_merges": 19,
+                "worker_folds": 7,
+            },
+        }
+    return {
+        "project": project,
+        "status": {
+            "storage": storage,
+            "idle_timeout_ms": idle_timeout_ms,
+        },
+        "usage": usage,
+        "captured_at": captured_at,
+    }
+
+
+def exercise_live(browser, width, scheme, screenshots):
+    context = browser.new_context(
+        viewport={"width": width, "height": 844},
+        color_scheme=scheme,
+        reduced_motion="reduce" if width <= 400 else "no-preference",
+        offline=True,
+    )
+    page = context.new_page()
+    page.set_default_timeout(4000)
+    failures = []
+    page.on("pageerror", lambda e: failures.append(str(e)))
+
+    def check_request(request):
+        if urlsplit(request.url).scheme not in {"file", "data", "blob"}:
+            failures.append(f"Unexpected external request to {urlsplit(request.url).hostname}")
+
+    page.on("request", check_request)
+    install_mock_harbor_live(page)
+
+    initial_closed = make_live_refresh_payload(
+        project="live-eco-01",
+        storage="closed",
+        idle_timeout_ms=300000,
+        economy=True,
+        economy_used=246513664,
+        captured_at="2026-12-12T12:00:00Z",
+    )
+    page.add_init_script(
+        f"window.__harborMock.enqueueResolve({json.dumps(initial_closed)});"
+    )
+
+    page.goto((APP / "index.html").as_uri())
+    workspace = page.locator("#live-workspace")
+    workspace.wait_for()
+    page.evaluate("document.fonts.ready")
+    check_viewport(page, width)
+
+    # Mount must issue strictly one refresh and omit all offline import UI.
+    page.wait_for_timeout(150)
+    calls = page.evaluate("window.__harborMock.calls")
+    assert calls == [{"id": 1, "op": "refresh"}], f"Expected single mount refresh, got {calls}"
+    assert page.locator("#live-mode-badge").is_visible()
+    assert page.locator("#live-project-name").inner_text() == "live-eco-01"
+    assert workspace.get_attribute("data-storage-state") == "closed"
+    assert workspace.get_attribute("data-stale") == "false"
+    assert page.locator("#live-idle-timeout").inner_text() == "5m"
+    assert page.locator("#import-trigger-btn").count() == 0
+    assert page.locator("#usage-file-input").count() == 0
+    assert page.locator("#import-dropzone").count() == 0
+    assert page.locator("#project-list").count() == 0
+    assert page.locator("#live-wake-btn").is_enabled()
+    assert page.locator("#live-reclaim-btn").is_enabled()
+    if width <= 400:
+        assert page.locator(".coast").evaluate("el => !el.getAnimations({subtree:true}).length")
+
+    if screenshots:
+        screenshots.mkdir(parents=True, exist_ok=True)
+        page.wait_for_timeout(350)
+        page.screenshot(path=screenshots / f"live-{scheme}-{width}.png", full_page=True)
+
+    # Theme switching works identically in live mode.
+    for label in ("Dark", "Light", "System"):
+        page.locator("#appearance").click()
+        page.get_by_role("menuitemradio", name=label).click()
+        page.get_by_role("menu").wait_for(state="hidden")
+        target = scheme if label == "System" else label.lower()
+        page.wait_for_function("mode => document.documentElement.dataset.theme === mode", arg=target)
+
+    # Reused usage detail tabs all work cleanly without overflow.
+    usage_panel = page.locator("#live-usage-panel")
+    for tab in ("Storage", "Compute", "JSON", "Overview"):
+        usage_panel.get_by_role("tab", name=tab).click()
+        panel = usage_panel.locator('[role="tabpanel"]:visible')
+        assert panel.inner_text().strip()
+        if tab == "JSON":
+            parsed = json.loads(panel.inner_text())
+            assert parsed["economy_data"]["used_bytes"] == 246513664
+        check_viewport(page, width)
+
+    # Wake on closed: prevents double submit, disables controls while in flight, and explicitly refreshes.
+    page.evaluate("""() => {
+        window.__harborMock.resetCalls();
+        window.__harborMock.enqueueDeferred("wake-1");
+    }""")
+    refreshed_open = make_live_refresh_payload(
+        project="live-eco-01",
+        storage="open",
+        idle_timeout_ms=300000,
+        economy=True,
+        economy_used=246513664,
+        captured_at="2026-12-12T12:01:00Z",
+    )
+    page.evaluate("payload => window.__harborMock.enqueueResolve(payload)", refreshed_open)
+    page.locator("#live-wake-btn").click()
+    page.wait_for_function('() => window.__harborMock.hasDeferred("wake-1")')
+    assert page.locator("#live-wake-btn").is_disabled()
+    assert page.locator("#live-refresh-btn").is_disabled()
+    assert page.locator("#live-reclaim-btn").is_disabled()
+    # Attempt a forced second click while in flight to confirm double-submit guard.
+    page.locator("#live-wake-btn").click(force=True)
+    assert len(page.evaluate("window.__harborMock.calls")) == 1
+    page.evaluate('() => window.__harborMock.resolveDeferred("wake-1", { storage: "open" })')
+    page.wait_for_function('() => document.getElementById("live-workspace")?.getAttribute("data-storage-state") === "open"')
+    calls = page.evaluate("window.__harborMock.calls")
+    assert [c["op"] for c in calls] == ["wake", "refresh"], calls
+    assert page.locator("#live-wake-btn").is_disabled()
+    assert page.locator('#live-feedback[role="status"]').is_visible()
+
+    # Reclaim confirmation requires exact typed project name, blocks double submit, and refreshes.
+    page.locator("#live-reclaim-btn").click()
+    dialog = page.locator("#reclaim-dialog")
+    dialog.wait_for()
+    dialog_text = dialog.inner_text()
+    assert "blocking" in dialog_text.lower()
+    assert "grant 0" in dialog_text.lower()
+    confirm_input = page.locator("#reclaim-confirm-input")
+    confirm_btn = page.locator("#reclaim-confirm-btn")
+    assert confirm_btn.is_disabled()
+    for wrong in ("live-eco", "LIVE-ECO-01", "live-eco-01 ", " live-eco-01"):
+        confirm_input.fill(wrong)
+        assert confirm_btn.is_disabled(), f"Expected disabled confirm button for {wrong!r}"
+    confirm_input.fill("live-eco-01")
+    assert confirm_btn.is_enabled()
+    if screenshots and width == 1360 and scheme == "light":
+        page.wait_for_timeout(250)
+        page.screenshot(path=screenshots / f"live-reclaim-dialog-{scheme}-{width}.png")
+
+    refreshed_reclaimed = make_live_refresh_payload(
+        project="live-eco-01",
+        storage="open",
+        idle_timeout_ms=300000,
+        economy=True,
+        economy_used=134217728,
+        captured_at="2026-12-12T12:02:00Z",
+    )
+    page.evaluate("""payload => {
+        window.__harborMock.resetCalls();
+        window.__harborMock.enqueueDeferred("reclaim-1");
+        window.__harborMock.enqueueResolve(payload);
+    }""", refreshed_reclaimed)
+    confirm_btn.click()
+    page.wait_for_function('() => window.__harborMock.hasDeferred("reclaim-1")')
+    assert confirm_btn.is_disabled()
+    assert page.locator("#reclaim-cancel-btn").is_disabled()
+    # Pressing Escape or forcing a second submit while blocking must not dismiss or double-submit.
+    page.keyboard.press("Escape")
+    assert dialog.is_visible()
+    confirm_btn.click(force=True)
+    assert len(page.evaluate("window.__harborMock.calls")) == 1
+    page.evaluate('() => window.__harborMock.resolveDeferred("reclaim-1", { old_bytes: 246513664, new_bytes: 134217728 })')
+    dialog.wait_for(state="hidden")
+    page.wait_for_function('() => document.getElementById("live-workspace")?.getAttribute("data-busy") === "false"')
+    calls = page.evaluate("window.__harborMock.calls")
+    assert calls[0]["op"] == "reclaim" and calls[0]["confirmation"] == "live-eco-01", calls
+    assert calls[1]["op"] == "refresh", calls
+    assert "Reclaimed" in page.locator('#live-feedback[role="status"]').inner_text()
+    assert "128 MiB" in usage_panel.inner_text()
+
+    # Refresh failure preserves prior snapshot labeled as stale and never auto-retries.
+    page.evaluate("""() => {
+        window.__harborMock.resetCalls();
+        window.__harborMock.enqueueReject("Operator socket timed out.", "timeout");
+    }""")
+    page.locator("#live-refresh-btn").click()
+    page.locator('#live-feedback[role="alert"]').wait_for()
+    assert page.locator("#live-error-code").inner_text() == "timeout"
+    assert workspace.get_attribute("data-stale") == "true"
+    assert page.locator("#live-stale-badge").is_visible()
+    assert page.locator("#live-stale-banner").is_visible()
+    assert "128 MiB" in usage_panel.inner_text()
+    # Dismissing alert keeps stale badge/banner visible until a refresh succeeds.
+    page.keyboard.press("Escape")
+    page.locator("#live-feedback").wait_for(state="hidden")
+    assert page.locator("#live-stale-badge").is_visible()
+    assert page.locator("#live-stale-banner").is_visible()
+    page.wait_for_timeout(150)
+    assert len(page.evaluate("window.__harborMock.calls")) == 1
+
+    # outcome_unknown displays prominent caution, disables mutations, and requires manual refresh.
+    refreshed_closed_again = make_live_refresh_payload(
+        project="live-eco-01",
+        storage="closed",
+        idle_timeout_ms=None,
+        economy=True,
+        economy_used=134217728,
+        captured_at="2026-12-12T12:03:00Z",
+    )
+    page.evaluate("""payload => {
+        window.__harborMock.resetCalls();
+        window.__harborMock.enqueueResolve(payload);
+    }""", refreshed_closed_again)
+    page.locator("#live-refresh-btn").click()
+    page.wait_for_function('() => document.getElementById("live-workspace")?.getAttribute("data-stale") === "false"')
+    assert page.locator("#live-idle-timeout").inner_text() == "Disabled"
+    assert page.locator("#live-wake-btn").is_enabled()
+
+    page.evaluate("""() => {
+        window.__harborMock.resetCalls();
+        window.__harborMock.enqueueReject("Connection lost before confirmation.", "outcome_unknown");
+    }""")
+    page.locator("#live-wake-btn").click()
+    caution = page.locator("#live-outcome-unknown")
+    caution.wait_for()
+    assert caution.get_attribute("role") == "alert"
+    assert page.locator("#live-outcome-unknown-code").inner_text() == "outcome_unknown"
+    assert workspace.get_attribute("data-outcome-unknown") == "true"
+    assert page.locator("#live-wake-btn").is_disabled()
+    assert page.locator("#live-reclaim-btn").is_disabled()
+    # Escape must not dismiss outcome_unknown caution.
+    page.keyboard.press("Escape")
+    assert caution.is_visible()
+    check_viewport(page, width)
+    if screenshots and width in (1280, 390):
+        page.wait_for_timeout(250)
+        page.screenshot(path=screenshots / f"live-caution-{scheme}-{width}.png", full_page=True)
+
+    # A failed refresh during outcome_unknown keeps the caution lock active and labels snapshot stale.
+    page.evaluate('() => window.__harborMock.enqueueReject("Still unreachable.", "unreachable")')
+    page.locator("#live-caution-refresh-btn").click()
+    page.locator('#live-feedback[role="alert"]').wait_for()
+    assert caution.is_visible()
+    assert workspace.get_attribute("data-stale") == "true"
+    assert page.locator("#live-wake-btn").is_disabled()
+    assert page.locator("#live-reclaim-btn").is_disabled()
+    page.wait_for_timeout(150)
+    assert [c["op"] for c in page.evaluate("window.__harborMock.calls")] == ["wake", "refresh"]
+
+    # Successful manual refresh clears outcome_unknown and stale state, and updates storage state.
+    refreshed_transitioning = make_live_refresh_payload(
+        project="live-eco-01",
+        storage="transitioning",
+        idle_timeout_ms=45000,
+        economy=True,
+        economy_used=134217728,
+        captured_at="2026-12-12T12:04:00Z",
+    )
+    page.evaluate("payload => window.__harborMock.enqueueResolve(payload)", refreshed_transitioning)
+    page.locator("#live-caution-refresh-btn").click()
+    caution.wait_for(state="hidden")
+    assert workspace.get_attribute("data-outcome-unknown") == "false"
+    assert workspace.get_attribute("data-stale") == "false"
+    assert workspace.get_attribute("data-storage-state") == "transitioning"
+    assert page.locator("#live-idle-timeout").inner_text() == "45s"
+    assert page.locator("#live-wake-btn").is_disabled()
+    assert page.locator("#live-reclaim-btn").is_enabled()
+
+    # Non-economy project omits reclaim action completely.
+    non_economy = make_live_refresh_payload(
+        project="standard-log-01",
+        storage="closed",
+        idle_timeout_ms=60000,
+        economy=False,
+        captured_at="2026-12-12T12:05:00Z",
+    )
+    page.evaluate("payload => window.__harborMock.enqueueResolve(payload)", non_economy)
+    page.locator("#live-refresh-btn").click()
+    page.wait_for_function('() => document.getElementById("live-project-name")?.textContent === "standard-log-01"')
+    assert page.locator("#live-reclaim-btn").count() == 0
+    assert page.locator("#live-reclaim-unavailable").is_visible()
+    assert page.locator("#live-wake-btn").is_enabled()
+
+    # Post-mutation refresh failure keeps prior usage labeled stale.
+    page.evaluate("""() => {
+        window.__harborMock.resetCalls();
+        window.__harborMock.enqueueResolve({ storage: "open" });
+        window.__harborMock.enqueueReject("Refresh timed out after wake.", "refresh_timeout");
+    }""")
+    page.locator("#live-wake-btn").click()
+    page.locator('#live-feedback[role="alert"]').wait_for()
+    assert page.locator("#live-error-code").inner_text() == "refresh_timeout"
+    assert workspace.get_attribute("data-stale") == "true"
+    assert page.locator("#live-stale-badge").is_visible()
+    assert [c["op"] for c in page.evaluate("window.__harborMock.calls")] == ["wake", "refresh"]
+
+    # Zero persistence beyond theme.
+    assert page.evaluate("sessionStorage.length === 0")
+    assert page.evaluate("""Object.values(localStorage).every(
+        value => ['system', 'dark', 'light'].includes(value))""")
+
+    context.close()
+    assert not failures, failures
+    print(f"PASS live {scheme} {width}px")
+
+
+def exercise_live_initial_failure(browser):
+    """Initial mount refresh failure shows empty error state without auto-retrying, then recovers."""
+    context = browser.new_context(viewport={"width": 1280, "height": 844}, color_scheme="light", offline=True)
+    page = context.new_page()
+    page.set_default_timeout(4000)
+    failures = []
+    page.on("pageerror", lambda e: failures.append(str(e)))
+    install_mock_harbor_live(page)
+    page.add_init_script('window.__harborMock.enqueueReject("Operator server unavailable.", "daemon_offline");')
+
+    page.goto((APP / "index.html").as_uri())
+    page.locator("#live-empty-error").wait_for()
+    page.locator('#live-feedback[role="alert"]').wait_for()
+    assert page.locator("#live-error-code").inner_text() == "daemon_offline"
+    page.wait_for_timeout(150)
+    calls = page.evaluate("window.__harborMock.calls")
+    assert [c["op"] for c in calls] == ["refresh"], calls
+
+    # Manual refresh recovers cleanly.
+    payload = make_live_refresh_payload(project="recovered-01", storage="open", economy=True)
+    page.evaluate("p => window.__harborMock.enqueueResolve(p)", payload)
+    page.locator("#live-empty-refresh-btn").click()
+    page.locator("#live-workspace").wait_for()
+    assert page.locator("#live-project-name").inner_text() == "recovered-01"
+    assert page.locator("#live-workspace").get_attribute("data-stale") == "false"
+
+    # Reclaim failure with normal error closes dialog, clears confirmation input, and reports code.
+    page.locator("#live-reclaim-btn").click()
+    page.locator("#reclaim-dialog").wait_for()
+    page.locator("#reclaim-confirm-input").fill("recovered-01")
+    page.evaluate("""() => {
+        window.__harborMock.resetCalls();
+        window.__harborMock.enqueueReject("Store busy with maintenance.", "busy");
+    }""")
+    page.locator("#reclaim-confirm-btn").click()
+    page.locator("#reclaim-dialog").wait_for(state="hidden")
+    page.locator('#live-feedback[role="alert"]').wait_for()
+    assert page.locator("#live-error-code").inner_text() == "busy"
+    assert page.locator("#live-workspace").get_attribute("data-outcome-unknown") == "false"
+
+    # Reclaim failure with outcome_unknown shows prominent caution and locks reclaim/wake until refresh.
+    page.locator("#live-reclaim-btn").click()
+    page.locator("#reclaim-dialog").wait_for()
+    assert page.locator("#reclaim-confirm-input").input_value() == ""
+    page.locator("#reclaim-confirm-input").fill("recovered-01")
+    page.evaluate("""() => {
+        window.__harborMock.resetCalls();
+        window.__harborMock.enqueueReject("Reclaim stream interrupted.", "outcome_unknown");
+    }""")
+    page.locator("#reclaim-confirm-btn").click()
+    page.locator("#reclaim-dialog").wait_for(state="hidden")
+    page.locator("#live-outcome-unknown").wait_for()
+    assert page.locator("#live-outcome-unknown-code").inner_text() == "outcome_unknown"
+    assert page.locator("#live-reclaim-btn").is_disabled()
+    assert page.locator("#live-wake-btn").is_disabled()
+    assert [c["op"] for c in page.evaluate("window.__harborMock.calls")] == ["reclaim"]
+
+    context.close()
+    assert not failures, failures
+    print("PASS live initial-failure and reclaim-error recovery")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--screenshots", type=Path)
@@ -271,6 +745,9 @@ def main():
         browser = playwright.chromium.launch(executable_path=os.environ.get("CHROME_BIN"))
         for width, scheme in [(1360, "light"), (1280, "dark"), (768, "light"), (390, "dark"), (360, "light")]:
             exercise(browser, width, scheme, args.screenshots)
+        for width, scheme in [(1360, "light"), (1280, "dark"), (768, "light"), (390, "dark"), (360, "light")]:
+            exercise_live(browser, width, scheme, args.screenshots)
+        exercise_live_initial_failure(browser)
         browser.close()
 
 

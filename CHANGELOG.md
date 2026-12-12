@@ -6,6 +6,11 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 ### Added
 
+- Harbor Web can connect to a single project through a local operator
+  process. Inspect status and usage, wake storage and confirm a grant-zero
+  reclaim with a local audit log. Offline snapshot comparison remains available.
+- Lens can browse keys and create, edit or delete text values with explicit
+  confirmation. Writes are unconditional. Re-read after an uncertain result.
 - Opt in to SQL on economy projects with `economy_sql`. Tables, indexes
   and the catalog use a dedicated namespace within the shared quota.
   Document transactions now reserve the additional prefix

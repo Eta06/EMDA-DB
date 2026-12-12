@@ -1,8 +1,58 @@
 # Harbor Web — Projects Usage Console
 
-An offline React and HeroUI console for inspecting `emda-server` `project_usage` JSON snapshots.
+Inspect local usage snapshots offline, or connect a single project through
+the local operator process. The two modes share the React and HeroUI views.
 
-## Quickstart
+## Live operator mode (0.7 onward)
+
+Run from a trusted checkout in a private interactive terminal on macOS or
+Linux. Use Python 3.15 with hybrid TLS support, a trusted CA and an unscoped
+project admin. Point the client at a running worker to inspect sleeping
+storage without starting its systemd service. Connecting through ingress
+can start a stopped worker.
+
+```sh
+python3.15 -I scripts/harbor_live.py --host 127.0.0.1 --port 8443 \
+  --server-name worker.example.org --ca-file /path/to/ca.pem \
+  --project alpha --credential operator --audit "$HOME/harbor-alpha.jsonl"
+```
+
+Enter the token at the prompt. Open the private link in a trusted browser.
+The link grants control of this project while the process runs. Keep it out
+of shared terminals, screenshots and browser sync. The fragment is removed
+on load. Reloading requires opening the original link. Stop the process with
+Ctrl-C when done. Never forward this loopback port or expose it through a proxy.
+
+- The database token stays in the local process. The browser receives a
+  temporary capability for the fixed project. It can refresh status and
+  usage, wake storage, or request economy reclaim with zero extra quota.
+  It cannot supply server paths, select another tenant or issue data queries.
+- Status and usage are separate samples. Refresh does not extend the idle
+  deadline. Wake starts a new interval. To change the interval, edit
+  `idle_timeout_ms` in the worker configuration and restart it.
+- Reclaim can block the project. Type its exact name to confirm. No automatic
+  retries. After an uncertain result, refresh and check the worker before
+  deciding whether further action is needed. A refresh alone cannot prove
+  which generation committed.
+- The audit path must be a private regular file owned by the operator.
+  A new file is created with mode 0600. Wake and reclaim record the project,
+  credential ID, UTC timestamp, operation, request ID and outcome. An entry
+  with only a start record is unresolved. The file is local, mutable and
+  requires operator-managed rotation and protection.
+
+Run the transport tests against a built server from the repository root.
+
+```sh
+EMDA_SERVER="$PWD/target/debug/emda-server" python3.15 -m unittest scripts/tests/test_harbor_live.py
+
+# Include the live browser drill with local Chrome installed.
+EMDA_SERVER="$PWD/target/debug/emda-server" HARBOR_BROWSER=1 \
+  CHROME_BIN='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' \
+  uv run --no-project --python 3.15 --with playwright python -m unittest scripts.tests.test_harbor_live
+```
+
+
+## Offline quickstart
 
 Open `index.html` directly in a browser via `file://`—no build step, local server, or package install is required:
 
@@ -69,7 +119,7 @@ sort. Space left refers to the resource shown under Highest usage.
 - `Enter` — Open the focused project
 - `Esc` — Close a panel or menu, clear the search field, dismiss notifications or reset filters
 
-### Security & privacy boundaries
+### Offline security & privacy boundaries
 
 - **Zero network activity**: No `fetch`, `XMLHttpRequest`, `WebSocket`, CDN fonts, or remote assets.
 - **Text rendering** — React displays imported strings and JSON as text. Application components never inject imported HTML.

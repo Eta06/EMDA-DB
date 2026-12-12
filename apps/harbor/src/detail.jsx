@@ -234,6 +234,33 @@ function Json({ record }) {
 
 const PAGES = { Overview, Storage, Compute, JSON: Json };
 
+export function UsageTabs({ record, page, onPage, className = "detail-tabs", direction }) {
+  return (
+    <Tabs variant="secondary" className={className} selectedKey={page} onSelectionChange={onPage}>
+      <Tabs.ListContainer>
+        <Tabs.List aria-label="Project details">
+          {Object.keys(PAGES).map((name) => (
+            <Tabs.Tab key={name} id={name}>
+              <Icon name={name} />
+              {name}
+              <Tabs.Indicator />
+            </Tabs.Tab>
+          ))}
+        </Tabs.List>
+      </Tabs.ListContainer>
+      <div className="detail-body live-usage-body" key={`${page}:${record.project}`}>
+        {Object.entries(PAGES).map(([name, Page]) => (
+          <Tabs.Panel key={name} id={name}>
+            <div className="detail-page" data-direction={direction}>
+              <Page record={record} />
+            </div>
+          </Tabs.Panel>
+        ))}
+      </div>
+    </Tabs>
+  );
+}
+
 function Source({ record }) {
   return (
     <>

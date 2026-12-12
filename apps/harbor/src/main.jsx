@@ -3,50 +3,20 @@ import { Alert, Button, CloseButton, Dropdown, Kbd, Label, SearchField } from "@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ProjectDetail } from "./detail.jsx";
+import { LiveApp } from "./live.jsx";
 import {
   formatBytes, formatInteger, matchesSearch, mergeSnapshots, plural, readSnapshots,
   sortRecords, STATUS_LABELS, STATUSES,
 } from "./model.js";
 import { Onboarding } from "./onboarding.jsx";
-import { HarborMark, Icon, Status } from "./parts.jsx";
+import { AppearanceMenu, HarborMark, Icon, Status } from "./parts.jsx";
 import { ProjectTable } from "./table.jsx";
 
 const MAX_LISTED_ERRORS = 10;
-const THEMES = { system: "System", light: "Light", dark: "Dark" };
 
 function hasDraggedFiles(event) {
   const types = event.dataTransfer?.types;
   return Boolean(types && Array.from(types).includes("Files"));
-}
-
-function AppearanceMenu() {
-  const [theme, setTheme] = useState(window.HarborTheme.get);
-  return (
-    <Dropdown>
-      <Button id="appearance" isIconOnly variant="ghost" aria-label={`Appearance: ${THEMES[theme]}`}>
-        <Icon name={theme} />
-      </Button>
-      <Dropdown.Popover placement="bottom end" className="menu-popover">
-        <Dropdown.Menu
-          aria-label="Appearance"
-          selectionMode="single"
-          disallowEmptySelection
-          selectedKeys={[theme]}
-          onSelectionChange={([next]) => {
-            setTheme(next);
-            window.HarborTheme.set(next);
-          }}
-        >
-          {Object.entries(THEMES).map(([id, label]) => (
-            <Dropdown.Item key={id} id={id} textValue={label}>
-              <Dropdown.ItemIndicator />
-              <Label>{label}</Label>
-            </Dropdown.Item>
-          ))}
-        </Dropdown.Menu>
-      </Dropdown.Popover>
-    </Dropdown>
-  );
 }
 
 function StatusFilter({ counts, status, onChange }) {
@@ -399,4 +369,7 @@ function App() {
   );
 }
 
-createRoot(document.getElementById("root")).render(<App />);
+const liveTransport = typeof window.HarborLive?.request === "function" ? window.HarborLive : null;
+createRoot(document.getElementById("root")).render(
+  liveTransport ? <LiveApp transport={liveTransport} /> : <App />,
+);

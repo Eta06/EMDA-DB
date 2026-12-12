@@ -64,6 +64,7 @@ jobs:
         run: |
           (cd sdk/node && npm test)
           (cd sdk/python && uv run --managed-python --no-project --python 3.15 python -m unittest -v)
+          EMDA_SERVER="$PWD/target/debug/emda-server" uv run --managed-python --no-project --python 3.15 python -m unittest -v scripts.tests.test_harbor_live
       - name: Verify Linux project process isolation
         if: matrix.toolchain == 'stable'
         run: bash scripts/tests/systemd_project_isolation.sh target/debug/emda-server
