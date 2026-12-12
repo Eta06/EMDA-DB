@@ -1,0 +1,75 @@
+# Delivery plan from 0.5.0 to 1.0.0-rc.1
+
+The released baseline is 0.5.0. This is the delivery order for the
+[engineering roadmap](ROADMAP.md). An item remains open until its acceptance
+evidence is recorded. A version number does not establish production readiness.
+
+## 0.6.0 — usable projects and recovery
+
+- [ ] Serve document collection creation, inserts, lookups, replacements
+  and deletes on an explicitly enabled economy project. Test credentials,
+  collection scope, schema rejection, quota, KV isolation, reclaim and reopen.
+  Existing KV-only projects retain their configured access.
+- [ ] Exercise SQL, documents and KV on an ordinary TLS project through
+  sleep, wake and restart. Compare acknowledged state with a separate model.
+  Test a refused request and a concurrent wake. Verify idle resource release.
+- [ ] Package a relocatable Lens application for macOS. Test a real connection
+  after moving the bundle and verify that saved profiles contain no tokens.
+- [ ] Ship Harbor Web with real project data only. Provide an empty first
+  launch, import and comparison of actual worker exports, no embedded
+  credentials, and responsive light and dark layouts.
+- [ ] Run a clean install, 0.5 upgrade and restore, SDK compatibility tests,
+  release workflow checks and a resource-limited Linux run. Record unsupported
+  combinations and migration steps in the release notes.
+- [ ] Publish the release with reproducible artifacts, checksums and links
+  to measured results. Record which operating systems were exercised.
+
+## 0.7.0 — connected operations
+
+- [ ] Add a live Harbor control path for authenticated status, usage, wake,
+  idle policy and audited maintenance with tenant isolation and recovery.
+- [ ] Provide Lens with bounded KV browsing and edits, document CRUD and a
+  SQL workspace. Require explicit destructive actions. Preserve ambiguous
+  write outcomes instead of silently retrying.
+- [ ] Run SQL on both profiles with independent catalogs, data isolation,
+  quota accounting, bounded result sizes and restart tests. Exercise the
+  same API through SDKs. Compare query results against an independent oracle.
+- [ ] Prove resource limits under concurrent TLS traffic, recovery and
+  sustained updates. Measure client delays during maintenance and idle cost.
+
+## 0.8.x — scale and operational readiness
+
+- [ ] Exercise large datasets, skew, deletions, repeated updates, compaction
+  and sustained mixed traffic. Measure SQLite, PostgreSQL, Redis and MongoDB
+  against comparable workloads. Pin builds and disclose durability, transport,
+  dataset and cache state. Publish latency distributions, throughput, CPU,
+  peak memory, disk traffic and correctness in the same reports.
+- [ ] Validate memory and worker admission at fleet scale including correlated
+  wakes, overload, stalled clients, shutdown and noisy neighbors. Test encrypted
+  backup, off-host restore and ownership transfer with failure injection.
+- [ ] Document upgrade, recovery, credential rotation, monitoring, operator
+  escalation and an explicit rollback path for every supported profile.
+
+## 0.9.x — compatibility and fault qualification
+
+- [ ] Freeze supported API, SDK, wire and storage contracts. Maintain fixtures
+  for old readers, upgrades and rollback. Resolve unsupported combinations
+  before advertising feature parity.
+- [ ] Run long mixed-load tests, crash and corruption matrices, disk exhaustion,
+  directory sync errors, fuzzing, independent restore and controlled physical
+  power-loss tests on dedicated hardware. Process kills cover only process loss.
+- [ ] Complete accessibility, signed distribution, dependency and security
+  review. Track unresolved defects and performance regressions by severity.
+
+## 1.0.0-rc.1 — candidate acceptance
+
+- [ ] Rehearse the documented installation and upgrade from released artifacts
+  on clean supported systems. Repeat end-to-end and recovery checks against
+  those binaries. Publish provenance, compatibility matrix and remaining risks.
+- [ ] Require no unresolved data-loss, isolation, misleading-success or
+  release-blocking defects. Require evidence for every supported production
+  workflow including both profiles. Hold the candidate if evidence is missing.
+
+Targeted tests accompany each change. Run broader suites at release boundaries.
+Keep exploratory probes, generated examples and synthetic data out of the
+production user journey. Release commits and tags come from reviewed main.

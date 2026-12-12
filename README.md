@@ -21,6 +21,9 @@ checking the Swift and Python requirements.
 `open apps/harbor/index.html` on macOS. Inspect sample projects or import
 your own usage snapshots. No server credentials are needed in the browser.
 
+See the [release plan through 1.0.0-rc.1](docs/RELEASE_PLAN.md) for the
+delivery order and acceptance criteria.
+
 ## Quick start
 
 With Rust 1.85 or newer:
