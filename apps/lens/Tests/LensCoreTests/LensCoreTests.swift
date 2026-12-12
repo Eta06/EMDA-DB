@@ -72,7 +72,30 @@ private func connectedSession(_ bridge: ManualBridge) async -> SessionModel {
         #expect(homebrew.executable == "/opt/homebrew/bin/python3.15")
         let path = BridgeCommand.resolve(environment: [:], script: "/b.py", isExecutable: { _ in false })
         #expect(path == BridgeCommand(executable: "/usr/bin/env", arguments: ["python3", "-I", "/b.py"]))
-        #expect(BridgeCommand.sourceScript.hasSuffix("/apps/lens/bridge.py"))
+        let pythonOrg = BridgeCommand.resolve(
+            environment: [:], script: "/b.py", isExecutable: { $0.hasPrefix("/Library/") })
+        #expect(pythonOrg.executable == BridgeCommand.installedPythons[2])
+    }
+
+    @Test func anAppUsesOnlyItsOwnBridge() {
+        let app = URL(fileURLWithPath: "/x/.build/Lens.app")
+        let executable = app.appendingPathComponent("Contents/MacOS/Lens")
+        #expect(BridgeCommand.script(bundle: app, executable: executable, fileExists: { _ in true })
+            == "/x/.build/Lens.app/Contents/Resources/bridge.py")
+        #expect(BridgeCommand.script(
+            bundle: app, executable: executable, fileExists: { $0 == "/x/bridge.py" }) == nil)
+    }
+
+    @Test func aSwiftPMBuildFindsTheBridgeBesideItsBuildDirectory() {
+        let executable = URL(fileURLWithPath: "/repo/lens/.build/out/Products/Debug/Lens")
+        let directory = executable.deletingLastPathComponent()
+        #expect(BridgeCommand.script(bundle: directory, executable: executable, fileExists: { _ in true })
+            == "/repo/lens/bridge.py")
+        #expect(BridgeCommand.script(bundle: directory, executable: executable, fileExists: { _ in false }) == nil)
+        let elsewhere = URL(fileURLWithPath: "/usr/local/bin/Lens")
+        #expect(BridgeCommand.script(
+            bundle: elsewhere.deletingLastPathComponent(), executable: elsewhere,
+            fileExists: { _ in true }) == nil)
     }
 }
 
@@ -191,6 +214,10 @@ private func connectedSession(_ bridge: ManualBridge) async -> SessionModel {
     @Test func sendsTheRequestOnStdin() async throws {
         let response = try await stub(#"grep -q '"api_key"' && echo '{"ok":true,"value":"x"}'"#).send(request)
         #expect(response == BridgeResponse(ok: true, value: "x"))
+    }
+
+    @Test func reportsAMissingBridge() async {
+        await #expect(throws: BridgeFailure.self) { try await ProcessBridge(command: nil).send(request) }
     }
 
     @Test func reportsGarbageEarlyExitAndTimeout() async {

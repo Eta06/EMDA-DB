@@ -10,6 +10,8 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
+# test_app.sh points this at the copy inside a relocated Lens.app.
+BRIDGE = os.getenv("EMDA_LENS_BRIDGE", Path(__file__).with_name("bridge.py"))
 sys.path.insert(0, str(ROOT / "sdk" / "python"))
 from emda_db import Client
 from test_emda_db import ready_port
@@ -62,13 +64,14 @@ class LensBridgeTest(unittest.TestCase):
                         req = {**endpoint, "credential": "read", "api_key": tokens["read"],
                                "op": op, **fields}
                         result = subprocess.run(
-                            [sys.executable, "-I", Path(__file__).with_name("bridge.py")],
+                            [sys.executable, "-I", BRIDGE],
                             input=json.dumps(req), text=True, capture_output=True,
                             check=True, timeout=10,
                         )
                         self.assertNotIn(req["api_key"], result.stdout + result.stderr)
                         return json.loads(result.stdout)
 
+                    self.assertEqual(call("check"), {"ok": True})
                     self.assertTrue(call("connect")["ok"])
                     self.assertFalse(call("connect", api_key="00" * 32)["ok"])
                     self.assertFalse(call("connect", server_name="other.invalid")["ok"])

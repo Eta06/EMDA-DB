@@ -10,7 +10,9 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
   share the KV quota and reclaim cycle. Existing economy projects remain
   KV-only unless their configuration enables documents.
 - Lens for macOS with saved connection profiles, read-only KV inspection
-  over TLS, and system, light and dark appearances.
+  over TLS, and system, light and dark appearances. The relocatable macOS
+  app bundles the bridge, SDK and Finder icon. It needs a compatible
+  Python 3.15 installation and uses an ad-hoc signature for local testing.
 - Harbor Web for offline project usage snapshots with local JSON import,
   a sortable HeroUI project table, responsive detail panel, light and dark
   themes, illustrated project types, quota breakdowns, worker metrics and

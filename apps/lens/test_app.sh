@@ -1,0 +1,71 @@
+#!/bin/sh
+# Package Lens, move it out of the checkout and test it there.
+# Needs target/debug/emda-server (or EMDA_SERVER) for the bridge tests.
+set -eu
+cd "$(dirname "$0")"
+lens="$(pwd -P)"
+checkout="$(cd ../.. && pwd -P)"
+python="${EMDA_LENS_PYTHON:-python3.15}"
+
+./package.sh
+work="$(cd "$(mktemp -d)" && pwd -P)"
+trap 'rm -rf "$work"' EXIT
+ditto dist/Lens.app "$work/moved here/Lens.app"
+app="$work/moved here/Lens.app"
+
+# The relocated app runs with every read of the checkout denied.
+isolated() {
+    (cd / && sandbox-exec -p '(version 1)(allow default)(deny file-read* (subpath (param "CHECKOUT")))' \
+        -D "CHECKOUT=$checkout" "$@")
+}
+if isolated /bin/cat "$lens/bridge.py" >/dev/null 2>&1; then
+    echo "test_app.sh: the sandbox did not block the checkout" >&2
+    exit 1
+fi
+isolated "$app/Contents/MacOS/Lens" --check-runtime
+isolated "$app/Contents/MacOS/Lens" --snapshot-theme light --snapshot "$work/light.png"
+isolated "$app/Contents/MacOS/Lens" --snapshot-theme dark --snapshot "$work/dark.png"
+test -s "$work/light.png"
+test -s "$work/dark.png"
+
+# The Finder icon holds every macOS size, and exporting the artwork is deterministic.
+test "$(plutil -extract CFBundleIconFile raw "$app/Contents/Info.plist")" = Lens
+iconutil -c iconset "$app/Contents/Resources/Lens.icns" -o "$work/bundled.iconset"
+isolated "$app/Contents/MacOS/Lens" --export-icon "$work/first.iconset"
+isolated "$app/Contents/MacOS/Lens" --export-icon "$work/second.iconset"
+diff -r "$work/first.iconset" "$work/second.iconset"
+for points in 16 32 128 256 512; do
+    for scale in 1 2; do
+        name="icon_${points}x${points}.png"
+        if [ "$scale" = 2 ]; then name="icon_${points}x${points}@2x.png"; fi
+        for set in first bundled; do
+            test "$(sips -g pixelWidth "$work/$set.iconset/$name" | awk '/pixelWidth/ {print $2}')" \
+                = "$((points * scale))"
+        done
+    done
+done
+
+# Without its SDK the app fails, even with other copies of emda_db where Python could find
+# them: in the old checkout-relative place inside the app, and in site-packages.
+broken="$work/broken/Lens.app"
+ditto "$app" "$broken"
+"$python" -m venv --without-pip "$work/venv"
+site="$("$work/venv/bin/python" -I -c 'import sysconfig; print(sysconfig.get_path("purelib"))')"
+mkdir -p "$broken/sdk/python"
+cp ../../sdk/python/emda_db.py "$broken/sdk/python/"
+cp ../../sdk/python/emda_db.py "$site/"
+EMDA_LENS_PYTHON="$work/venv/bin/python" "$broken/Contents/MacOS/Lens" --check-runtime
+rm -r "$broken/Contents/Resources/python"
+if EMDA_LENS_PYTHON="$work/venv/bin/python" "$broken/Contents/MacOS/Lens" --check-runtime; then
+    echo "test_app.sh: the app ran without its bundled SDK" >&2
+    exit 1
+fi
+
+# Real TLS server requests through the bridge and SDK inside the moved app.
+EMDA_LENS_BRIDGE="$app/Contents/Resources/bridge.py" "$python" -I -B test_bridge.py
+# Running it must not have changed the bundle.
+codesign --verify --strict "$app"
+if [ -n "${LENS_SNAPSHOT_DIR:-}" ]; then
+    cp "$work/light.png" "$work/dark.png" "$LENS_SNAPSHOT_DIR/"
+fi
+echo "Relocated app passed."

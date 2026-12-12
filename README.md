@@ -19,8 +19,9 @@ The Rust API and disk formats can change before 1.0. See the
 [versioning and migration policy](docs/VERSIONING.md).
 
 **[Lens for macOS](apps/lens/README.md)** saves connection profiles and
-reads individual KV entries over TLS. Run `./apps/lens/run.sh` after
-checking the Swift and Python requirements.
+reads individual KV entries over TLS. After checking the Swift and Python
+requirements, use `./apps/lens/run.sh` or build a local, relocatable
+`Lens.app` with `./apps/lens/package.sh`.
 
 **[Harbor Web](apps/harbor/README.md)** opens locally with
 `open apps/harbor/index.html` on macOS. Inspect sample projects or import

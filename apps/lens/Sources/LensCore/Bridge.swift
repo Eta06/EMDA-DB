@@ -1,7 +1,7 @@
 import Foundation
 
 public struct BridgeRequest: Encodable, Equatable, Sendable {
-    public enum Operation: String, Encodable, Sendable { case connect, get }
+    public enum Operation: String, Encodable, Sendable { case check, connect, get }
 
     public var op: Operation
     public var host: String
@@ -12,6 +12,21 @@ public struct BridgeRequest: Encodable, Equatable, Sendable {
     public var credential: String
     public var apiKey: String
     public var key: String?
+
+    public init(
+        op: Operation, host: String, port: Int, serverName: String, caFile: String,
+        project: String, credential: String, apiKey: String, key: String? = nil
+    ) {
+        self.op = op
+        self.host = host
+        self.port = port
+        self.serverName = serverName
+        self.caFile = caFile
+        self.project = project
+        self.credential = credential
+        self.apiKey = apiKey
+        self.key = key
+    }
 
     enum CodingKeys: String, CodingKey {
         case op, host, port, project, credential, key
@@ -53,26 +68,49 @@ public struct BridgeCommand: Equatable, Sendable {
         self.arguments = arguments
     }
 
-    static let homebrewPython = "/opt/homebrew/bin/python3.15"
+    /// Where Homebrew and python.org install 3.15. An app opened from Finder gets a
+    /// minimal PATH, so these are checked before falling back to `python3`.
+    static let installedPythons = [
+        "/opt/homebrew/bin/python3.15",
+        "/usr/local/bin/python3.15",
+        "/Library/Frameworks/Python.framework/Versions/3.15/bin/python3.15",
+    ]
 
-    /// `apps/lens/bridge.py`, located relative to this source file.
-    public static var sourceScript: String {
-        URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent()  // LensCore
-            .deletingLastPathComponent()  // Sources
-            .deletingLastPathComponent()  // lens
-            .appendingPathComponent("bridge.py").path
+    /// `bridge.py` for the running program, or nil when there is none.
+    public static var runtimeScript: String? {
+        script(bundle: Bundle.main.bundleURL, executable: Bundle.main.executableURL)
     }
 
-    /// `EMDA_LENS_PYTHON`, else Homebrew's Python 3.15, else `python3` on PATH.
+    /// Inside an `.app`, only the copy in `Contents/Resources` is used. A SwiftPM build
+    /// finds `bridge.py` next to the `.build` directory that holds the executable.
+    static func script(
+        bundle: URL, executable: URL?,
+        fileExists: (String) -> Bool = { FileManager.default.fileExists(atPath: $0) }
+    ) -> String? {
+        if bundle.pathExtension == "app" {
+            let path = bundle.appendingPathComponent("Contents/Resources/bridge.py").path
+            return fileExists(path) ? path : nil
+        }
+        var directory = executable?.resolvingSymlinksInPath()
+        while let current = directory, current.pathComponents.count > 1 {
+            directory = current.deletingLastPathComponent()
+            if current.lastPathComponent == ".build" {
+                let path = current.deletingLastPathComponent().appendingPathComponent("bridge.py").path
+                return fileExists(path) ? path : nil
+            }
+        }
+        return nil
+    }
+
+    /// `EMDA_LENS_PYTHON`, else an installed Python 3.15, else `python3` on PATH.
     /// Always isolated (`-I`), so the environment cannot inject modules.
     public static func resolve(
         environment: [String: String] = ProcessInfo.processInfo.environment,
-        script: String = sourceScript,
+        script: String,
         isExecutable: (String) -> Bool = { FileManager.default.isExecutableFile(atPath: $0) }
     ) -> BridgeCommand {
         let override = environment["EMDA_LENS_PYTHON"].flatMap { $0.isEmpty ? nil : $0 }
-        let python = override ?? (isExecutable(homebrewPython) ? homebrewPython : "python3")
+        let python = override ?? installedPythons.first(where: isExecutable) ?? "python3"
         if python.hasPrefix("/") {
             return BridgeCommand(executable: python, arguments: ["-I", script])
         }
@@ -82,22 +120,25 @@ public struct BridgeCommand: Equatable, Sendable {
 
 /// Runs one bridge process per request. The request, token included, goes only through stdin.
 public struct ProcessBridge: BridgeClient {
-    public var command: BridgeCommand
+    public var command: BridgeCommand?
     public var timeout: TimeInterval
     static let maximumResponseBytes = 4 * 1024 * 1024
 
-    public init(command: BridgeCommand = .resolve(), timeout: TimeInterval = 15) {
+    public init(command: BridgeCommand? = BridgeCommand.runtimeScript.map { .resolve(script: $0) }, timeout: TimeInterval = 15) {
         self.command = command
         self.timeout = timeout
     }
 
     public func send(_ request: BridgeRequest) async throws -> BridgeResponse {
+        guard let command else {
+            throw BridgeFailure("Lens could not find bridge.py. Rebuild the app or run it with run.sh.")
+        }
         let body = try JSONEncoder().encode(request)
         let running = RunningProcess()
         return try await withTaskCancellationHandler {
             try await withCheckedThrowingContinuation { continuation in
                 DispatchQueue.global(qos: .userInitiated).async {
-                    continuation.resume(with: Result { try run(body, running) })
+                    continuation.resume(with: Result { try run(command, body, running) })
                 }
             }
         } onCancel: {
@@ -105,7 +146,7 @@ public struct ProcessBridge: BridgeClient {
         }
     }
 
-    private func run(_ body: Data, _ running: RunningProcess) throws -> BridgeResponse {
+    private func run(_ command: BridgeCommand, _ body: Data, _ running: RunningProcess) throws -> BridgeResponse {
         let process = running.process
         let input = Pipe(), output = Pipe()
         process.executableURL = URL(fileURLWithPath: command.executable)

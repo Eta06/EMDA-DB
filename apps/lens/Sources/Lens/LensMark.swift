@@ -33,9 +33,26 @@ struct LensMark: View {
 
     @MainActor
     static func applicationIcon() -> NSImage? {
-        let renderer = ImageRenderer(content: LensMark(size: 412).padding(50))
-        renderer.scale = 2
-        return renderer.nsImage
+        iconImage(pixels: 1024).map { NSImage(cgImage: $0, size: NSSize(width: 512, height: 512)) }
+    }
+
+    /// The app icon, exactly `pixels` square. The Dock and Finder icons both come from here.
+    /// It is drawn into a CoreGraphics context because `ImageRenderer.cgImage` antialiases
+    /// the canvas slightly differently from one process to the next.
+    @MainActor
+    static func iconImage(pixels: Int) -> CGImage? {
+        guard let space = CGColorSpace(name: CGColorSpace.sRGB),
+              let context = CGContext(
+                  data: nil, width: pixels, height: pixels, bitsPerComponent: 8, bytesPerRow: 0,
+                  space: space, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        else { return nil }
+        // The mark with the standard icon margin, on a 512 point canvas.
+        let scale = CGFloat(pixels) / 512
+        ImageRenderer(content: LensMark(size: 412).padding(50)).render(rasterizationScale: scale) { _, draw in
+            context.scaleBy(x: scale, y: scale)
+            draw(context)
+        }
+        return context.makeImage()
     }
 }
 

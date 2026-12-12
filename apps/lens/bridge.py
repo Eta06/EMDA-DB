@@ -5,13 +5,29 @@ from pathlib import Path
 import secrets
 import sys
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "sdk" / "python"))
+# A bridge inside an app uses only the bundled SDK in python/; a checkout uses sdk/python.
+HERE = Path(__file__).resolve().parent
+SDK = HERE / "python" if HERE.parts[-2:] == ("Contents", "Resources") else HERE.parents[1] / "sdk" / "python"
+if not (SDK / "emda_db.py").is_file():
+    # Fail closed: never import another emda_db from elsewhere on sys.path.
+    print(json.dumps({"ok": False, "error": "Lens cannot find its SDK. Rebuild the app."}))
+    sys.exit(1)
+sys.path.insert(0, str(SDK))
+sys.dont_write_bytecode = True  # Importing must not modify the app bundle.
+import emda_db
 from emda_db import Client, ConnectError, ResponseUnknownError, ServerError
 
 
 def execute(request):
-    if not isinstance(request, dict) or request.get("op") not in ("connect", "get"):
+    if not isinstance(request, dict) or request.get("op") not in ("check", "connect", "get"):
         raise ValueError
+    if request["op"] == "check":
+        # No network: build the SDK's own TLS setup, trusting the macOS root bundle.
+        try:
+            emda_db._tls_context("/etc/ssl/cert.pem", session=True)
+        except (OSError, ValueError, AttributeError):
+            return {"ok": False, "error": "This Python build lacks the required TLS features."}
+        return {"ok": True}
     client = Client(
         host=request["host"], port=request["port"], server_name=request["server_name"],
         ca_file=request["ca_file"], project=request["project"],

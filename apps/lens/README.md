@@ -6,9 +6,9 @@ profiles and inspects UTF-8 key/value entries. It never writes to the server.
 ## Requirements
 
 - macOS 14 or later and a Swift 6 toolchain (Xcode or Command Line Tools).
-- Python 3.15 or later with an OpenSSL that supports X25519MLKEM768. Lens talks
-  to the server through [bridge.py](bridge.py), which uses the SDK in
-  [sdk/python](../../sdk/python).
+- Python 3.15 or later with an OpenSSL that supports X25519MLKEM768. It is not
+  bundled, not even in the `.app`. Lens talks to the server through
+  [bridge.py](bridge.py), which uses the SDK in [sdk/python](../../sdk/python).
 - A running EMDA-DB server, its CA certificate, and a project credential ID with
   its 64-digit hex token.
 
@@ -21,16 +21,58 @@ cd apps/lens
 ./run.sh
 ```
 
-Lens picks the interpreter in this order: `EMDA_LENS_PYTHON`,
-`/opt/homebrew/bin/python3.15`, then `python3` on `PATH`. It always runs Python in
-isolated mode (`-I`). The system `/usr/bin/python3` is too old.
+Lens picks the interpreter in this order:
+
+1. `EMDA_LENS_PYTHON`
+2. `/opt/homebrew/bin/python3.15` (Homebrew on Apple silicon)
+3. `/usr/local/bin/python3.15` (Homebrew on Intel, or python.org)
+4. `/Library/Frameworks/Python.framework/Versions/3.15/bin/python3.15` (python.org)
+5. `python3` on `PATH`
+
+It always runs Python in isolated mode (`-I`). The system `/usr/bin/python3` is too old.
 
 ```sh
 EMDA_LENS_PYTHON=/path/to/python3.15 ./run.sh
 ```
 
-The bridge is found next to the sources the app was built from, so keep the
-checkout in place after building.
+A `run.sh` build uses `bridge.py` and the SDK from this checkout. It finds them
+beside the `.build` directory, so do not pass `--scratch-path` elsewhere.
+
+## Build an app
+
+```sh
+cd apps/lens
+./package.sh
+```
+
+This makes a clean release build and writes `dist/Lens.app`. Move it anywhere,
+such as `/Applications`. It carries its own copy of `bridge.py`, the Python SDK,
+`LICENSE` and `NOTICE`, and reads nothing from the checkout. Rebuild to pick up
+changes to any of them. It never uses another copy of the SDK: without the
+bundled one it fails.
+
+`package.sh` renders the Finder icon from the same artwork as the Dock icon, so
+no image file is kept in the repository.
+
+The Mac running the app still needs Python 3.15 from the list above. An app
+opened from Finder does not see your shell's variables or `PATH`. To use another
+interpreter, start it like this:
+
+```sh
+open --env EMDA_LENS_PYTHON=/path/to/python3.15 /Applications/Lens.app
+```
+
+To see which interpreter and bridge an app will use:
+
+```sh
+/Applications/Lens.app/Contents/MacOS/Lens --check-runtime
+```
+
+It starts the bridge once and sets up TLS without connecting anywhere. It runs
+from your shell, so your `PATH` and `EMDA_LENS_PYTHON` apply.
+
+The app is only ad-hoc signed. It has no Developer ID signature and is not
+notarized, so Gatekeeper can block a copy downloaded or received from elsewhere.
 
 ## Use
 
@@ -72,7 +114,14 @@ swift build
 ./test.sh
 ./run.sh --snapshot-theme light --snapshot /tmp/lens-light.png
 ./run.sh --snapshot-theme dark --snapshot /tmp/lens-dark.png
+./test_app.sh
 ```
+
+`test_app.sh` packages the app, copies it to a temporary folder and runs it with
+reads of the checkout blocked (`--check-runtime`, both snapshots and the icon
+export). It checks the icon sizes and that a copy without its SDK fails. It then runs
+the server tests against the moved app's bridge. Set `LENS_SNAPSHOT_DIR` to an
+existing folder to keep the snapshots.
 
 ## Limitations
 
@@ -82,4 +131,8 @@ swift build
 - `host` must be an IP address.
 - Each request starts a Python process and a new TLS connection. "Connected"
   means the last check succeeded, not that a socket is held open.
-- Run from source. There is no signed or bundled `.app`.
+- `package.sh` builds for the host architecture only, not a universal binary.
+- The `.app` has no Developer ID signature, notarization, installer or updater.
+- Python and OpenSSL are not bundled.
+- The `.app` and `run.sh` share saved profiles but remember the appearance
+  choice separately.

@@ -19,8 +19,10 @@ evidence is recorded. A version number does not establish production readiness.
   released store locks, races ten TLS clients across three projects, checks
   isolation and verifies both server exits. This checks store sleep within
   the process. Harbor worker suspension requires a separate systemd drill.
-- [ ] Package a relocatable Lens application for macOS. Test a real connection
+- [x] Package a relocatable Lens application for macOS. Test a real connection
   after moving the bundle and verify that saved profiles contain no tokens.
+  [Relocation and bridge checks](../apps/lens/test_app.sh) passed on
+  Apple silicon with Python 3.15. Local signing does not cover notarization.
 - [ ] Ship Harbor Web with real project data only. Provide an empty first
   launch, import and comparison of actual worker exports, no embedded
   credentials, and responsive light and dark layouts.

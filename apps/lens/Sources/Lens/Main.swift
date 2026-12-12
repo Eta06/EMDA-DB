@@ -7,6 +7,16 @@ enum LensMain {
     @MainActor
     static func main() {
         let arguments = CommandLine.arguments
+        if arguments.contains("--check-runtime") {
+            RuntimeCheck.run()
+        }
+        if arguments.contains("--export-icon") {
+            guard let output = value(after: "--export-icon", in: arguments) else {
+                FileHandle.standardError.write(Data("usage: Lens --export-icon <Lens.iconset>\n".utf8))
+                exit(64)
+            }
+            IconExport.run(to: URL(fileURLWithPath: output))
+        }
         guard arguments.contains("--snapshot") || arguments.contains("--snapshot-theme") else {
             LensApp.main()
             return
