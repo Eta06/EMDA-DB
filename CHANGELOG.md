@@ -4,6 +4,13 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 ## [Unreleased]
 
+## [0.9.0-alpha.1] - 2026-12-12
+
+Experimental qualification build. Use disposable data or verified backups.
+The [risk register](https://github.com/Eta06/EMDA-DB/blob/v0.9.0-alpha.1/docs/RELEASE_RISKS.md)
+lists open production gates. See the [Linux verification instructions](https://github.com/Eta06/EMDA-DB/blob/v0.9.0-alpha.1/docs/LINUX_RELEASE.md#verify-and-install)
+before unpacking the server archive.
+
 ### Added
 
 - The Linux release workflow now requests signed build provenance for
@@ -20,6 +27,28 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
   verified inline values after read admission. A hit skips reading the
   log copy and therefore cannot detect damage to that copy. Full log
   verification remains available. Inline storage stays opt-in.
+
+- Check ten Rust feature combinations with the minimum supported compiler.
+  Benchmark runs can select a pinned server runtime for newer glibc.
+  Matched comparisons reject inconsistent runtime metadata.
+
+### Fixed
+
+- Preserve Harbor keyboard focus during import, maintenance and error
+  recovery. Improve enabled and hover contrast on action buttons.
+- Close oracle test sessions before unrelated requests. A long maintenance
+  phase could leave the following SQL check using an expired connection.
+- The delta kill test now handles an interrupted batch only after checking
+  the exact pending bytes and the witnessed boundary. Server startup
+  continues to reject incomplete records until explicitly repaired.
+
+### Limitations
+
+- No automatic storage migration. The 0.8 protocol and disk formats are
+  unchanged. Signing covers the Linux archive and checksum file only.
+- Physical power loss, long-term endurance, independent security review
+  and notarized macOS distribution remain open. No general performance
+  advantage over other engines has been established.
 
 ## [0.8.0] - 2026-12-12
 

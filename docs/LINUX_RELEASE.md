@@ -28,7 +28,7 @@ For 0.8.0 and earlier, follow the checksum instructions at the release
 tag, for example [the 0.8.0 guide](https://github.com/Eta06/EMDA-DB/blob/v0.8.0/docs/LINUX_RELEASE.md#verify-and-install).
 Those builds do not have signed provenance.
 
-For releases starting with 0.9.0, download the archive and the release's
+For releases starting with 0.9.0-alpha.1, download the archive and the release's
 `SHA256SUMS` to an empty directory. Use an authenticated, current
 [GitHub CLI](https://cli.github.com/manual/gh_attestation_verify) to verify
 both files before extracting anything. Set `version` without the leading
