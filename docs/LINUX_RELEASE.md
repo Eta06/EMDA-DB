@@ -24,13 +24,30 @@ architectures are not supported by this archive. Build from source there.
 
 ## Verify and install
 
-Download the archive and the release's `SHA256SUMS` into one directory, then
-check the archive, unpack it and check its contents. Set `version` to the
-release you downloaded, without the leading `v`.
+For 0.8.0 and earlier, follow the checksum instructions at the release
+tag, for example [the 0.8.0 guide](https://github.com/Eta06/EMDA-DB/blob/v0.8.0/docs/LINUX_RELEASE.md#verify-and-install).
+Those builds do not have signed provenance.
+
+For releases starting with 0.9.0, download the archive and the release's
+`SHA256SUMS` to an empty directory. Use an authenticated, current
+[GitHub CLI](https://cli.github.com/manual/gh_attestation_verify) to verify
+both files before extracting anything. Set `version` without the leading
+`v` and set `commit` to the full commit ID from an independently trusted
+checkout of that release tag. Stop if either verification fails.
 
 ```sh
+set -eu
 version=X.Y.Z
+commit=REPLACE_WITH_TRUSTED_COMMIT_ID
+repo=Eta06/EMDA-DB
 package="emda-db-$version-x86_64-unknown-linux-gnu"
+for asset in "$package.tar.gz" SHA256SUMS; do
+  gh attestation verify "$asset" --repo "$repo" \
+    --signer-workflow "$repo/.github/workflows/release.yml" \
+    --source-ref "refs/tags/v$version" --source-digest "$commit" \
+    --signer-digest "$commit" --deny-self-hosted-runners \
+    --predicate-type https://slsa.dev/provenance/v1
+done
 sha256sum -c SHA256SUMS
 tar -xzf "$package.tar.gz"
 (cd "$package" && sha256sum -c SHA256SUMS)
@@ -39,8 +56,9 @@ cat "$package/BUILD-INFO.json"
 sudo install -m 0755 "$package/bin/emda-server" /usr/local/bin/emda-server
 ```
 
-The checksums detect damaged or mismatched downloads. They are not a signature
-and do not prove who produced the files.
+Checksums detect damaged or mismatched downloads. GitHub's signed build
+provenance binds the file digests to the source commit and release workflow.
+Earlier releases only provide checksums.
 
 ## Run and operate
 
@@ -67,10 +85,19 @@ and calls `scripts/package_linux_release.py build`. Before upload, it unpacks
 the server and tests it over TLS, including eight Harbor projects with
 separate workers in a loopback-only container. The drill injects lost claim
 replies and worker process loss. A local provider substitutes for physical
-volume fencing. The publish job downloads
-that artifact and runs `verify` against its own checkout of the tag before it
-creates the GitHub release. It does not execute the binary. An existing
-release is left unchanged, so assets are not added to or replaced on it.
+volume fencing.
+
+Once the build matrix and minimum Rust version checks pass, a separate
+GitHub-hosted job downloads the tested artifact, checks its checksum file
+and signs build provenance for the archive and external checksum file.
+Only that job has permission to request an identity token and write
+attestations. It has no repository checkout or release write access.
+
+The publish job independently verifies the package against its checkout
+without executing the downloaded binary. It checks the signed provenance
+of both files against the repository, release workflow, tag and commit,
+then confirms that the tag still resolves to that commit before publication.
+Existing releases remain unchanged.
 
 Packaging is deterministic: the same binary, license files, commit and Python
 version give the same archive bytes. This does not claim that compiling the

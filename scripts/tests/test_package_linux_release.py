@@ -6,6 +6,7 @@ import io
 import json
 from pathlib import Path
 import re
+import shutil
 import struct
 import subprocess
 import sys
@@ -239,10 +240,11 @@ class PackageLinuxReleaseTests(unittest.TestCase):
 class ReleaseWorkflowTests(unittest.TestCase):
     def setUp(self):
         text = (REPOSITORY / ".github" / "workflows" / "release.yml").read_text()
-        self.verify_job, self.publish_job = text.split("\n  publish:\n")
+        self.verify_job, rest = text.split("\n  attest:\n")
+        self.attest_job, self.publish_job = rest.split("\n  publish:\n")
         self.text = text
 
-    def test_only_the_publish_job_can_write(self):
+    def test_only_the_publish_job_can_write_contents(self):
         self.assertEqual(self.text.count("contents: write"), 1)
         self.assertIn("contents: write", self.publish_job)
         self.assertNotIn("github.token", self.verify_job)
@@ -251,7 +253,54 @@ class ReleaseWorkflowTests(unittest.TestCase):
         self.assertEqual(len(checkouts), 3)
         for checkout in checkouts:
             self.assertIn("persist-credentials: false", checkout.split("\n      - ", 1)[0])
-        self.assertIn("needs: [verify, production-msrv]", self.publish_job)
+        self.assertIn("needs: [verify, production-msrv]", self.attest_job)
+        self.assertIn("needs: attest", self.publish_job)
+        self.assertIn("attestations: read", self.publish_job)
+
+    def test_only_the_isolated_attest_job_can_sign_the_two_tested_assets(self):
+        for permission in ("id-token: write", "attestations: write"):
+            self.assertEqual(self.text.count(permission), 1)
+            self.assertIn(permission, self.attest_job)
+        self.assertNotIn("actions/checkout", self.attest_job)
+        self.assertNotIn("contents:", self.attest_job)
+        self.assertIn('test "$(git rev-parse HEAD)" = "$GITHUB_SHA"', self.verify_job)
+        steps = ("actions/download-artifact@", 'sha256sum "$archive" | cmp - SHA256SUMS',
+                 "actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6")
+        positions = [self.attest_job.index(step) for step in steps]
+        self.assertEqual(positions, sorted(positions))
+        subjects = self.attest_job.split("subject-path: |", 1)[1].split("create-storage-record:", 1)[0]
+        self.assertEqual([line.strip() for line in subjects.strip().splitlines()], [
+            "${{ runner.temp }}/linux-release/${{ steps.package.outputs.archive }}",
+            "${{ runner.temp }}/linux-release/SHA256SUMS",
+        ])
+        self.assertIn("create-storage-record: false", self.attest_job)
+        for job in (self.verify_job, self.attest_job, self.publish_job):
+            self.assertIn("name: linux-x86_64-release", job)
+
+    @unittest.skipUnless(shutil.which("sha256sum"), "requires the Linux checksum tool")
+    def test_attest_requires_the_exact_archive_checksum(self):
+        step = self.attest_job.split("id: package", 1)[1].split("\n      - name:", 1)[0]
+        script = step.split("run: |", 1)[1]
+        with tempfile.TemporaryDirectory() as directory:
+            output = Path(directory) / "output"
+            archive = Path(directory) / ARCHIVE
+            archive.write_bytes(b"tested")
+            line = f"{hashlib.sha256(archive.read_bytes()).hexdigest()}  {ARCHIVE}\n"
+            env = dict(GITHUB_REF_NAME="v0.1.0", GITHUB_OUTPUT=str(output),
+                       PATH=f"{Path(shutil.which('sha256sum')).parent}:/usr/bin:/bin")
+            for contents, checksum in [(b"tested", line), (b"changed", line), (b"tested", line * 2)]:
+                with self.subTest(contents=contents, checksum=checksum):
+                    archive.write_bytes(contents)
+                    (Path(directory) / "SHA256SUMS").write_text(checksum)
+                    output.write_text("")
+                    result = subprocess.run(["bash", "-c", script], env=env, cwd=directory,
+                                            capture_output=True, text=True, check=False)
+                    if contents == b"tested" and checksum == line:
+                        self.assertEqual(result.returncode, 0, result.stderr)
+                        self.assertEqual(output.read_text(), f"archive={ARCHIVE}\n")
+                    else:
+                        self.assertNotEqual(result.returncode, 0)
+                        self.assertEqual(output.read_text(), "")
 
     def test_actions_are_pinned_to_commits(self):
         uses = re.findall(r"uses: (\S+)", self.text)
@@ -260,10 +309,49 @@ class ReleaseWorkflowTests(unittest.TestCase):
             self.assertRegex(action, r"@[0-9a-f]{40}$")
 
     def test_publish_verifies_before_creating_and_never_builds(self):
-        steps = ("actions/download-artifact@", "package_linux_release.py verify", "gh release create")
+        steps = ("actions/download-artifact@", "package_linux_release.py verify",
+                 "gh attestation verify", "gh api", "gh release create")
         positions = [self.publish_job.index(step) for step in steps]
         self.assertEqual(positions, sorted(positions))
         self.assertNotIn("cargo", self.publish_job)
+
+    def test_provenance_gate_fails_closed_before_release(self):
+        step = self.publish_job.split("Verify signed provenance", 1)[1].split("\n      - name:", 1)[0]
+        script = step.split("run: |", 1)[1]
+        for flag in ('--repo "$GITHUB_REPOSITORY"',
+                     '--signer-workflow "$GITHUB_REPOSITORY/.github/workflows/release.yml"',
+                     '--source-ref "$GITHUB_REF"', '--source-digest "$GITHUB_SHA"',
+                     '--signer-digest "$GITHUB_SHA"', '--deny-self-hosted-runners',
+                     '--predicate-type https://slsa.dev/provenance/v1'):
+            self.assertIn(flag, script)
+        # Execute the workflow shell offline. Neither git nor gh leaves this process.
+        mocks = """
+git() { echo "$CHECKOUT"; }
+gh() {
+  if [[ "$1" == api ]]; then
+    [[ "$2" == "repos/$GITHUB_REPOSITORY/commits/refs%2Ftags%2F$GITHUB_REF_NAME" ]] || return 1
+    echo "$TAG_COMMIT"
+  else
+    [[ "$1 $2" == "attestation verify" ]] || return 1
+    echo "$3"
+    [[ "$3" != "$REJECT" ]]
+  fi
+}
+"""
+        env = dict(GITHUB_SHA=COMMIT, CHECKOUT=COMMIT, TAG_COMMIT=COMMIT,
+                   GITHUB_REF="refs/tags/v0.1.0", GITHUB_REF_NAME="v0.1.0",
+                   GITHUB_WORKSPACE=".", GITHUB_REPOSITORY="owner/repo", REJECT="")
+        for change in ({}, {"REJECT": ARCHIVE}, {"REJECT": "SHA256SUMS"},
+                       {"CHECKOUT": "bad"}, {"TAG_COMMIT": "moved"},
+                       {"GITHUB_REF": "refs/heads/v0.1.0"}):
+            with self.subTest(change=change):
+                result = subprocess.run(["bash", "-c", mocks + script], env=env | change,
+                                        capture_output=True, text=True, check=False)
+                if change:
+                    self.assertNotEqual(result.returncode, 0)
+                else:
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(result.stdout.splitlines(), [ARCHIVE, "SHA256SUMS"])
 
     def test_tls_runs_on_extracted_server_before_upload(self):
         packaging = self.verify_job.split("Package Linux x86_64 release", 1)[1]

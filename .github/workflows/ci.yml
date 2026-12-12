@@ -184,7 +184,7 @@ jobs:
           record_benchmark checkpoint-compaction-smoke python3 scripts/checkpoint_compaction_compare.py --directory "$RUNNER_TEMP" --output "$RUNNER_TEMP/checkpoint-compaction-smoke.json" --rounds 2 --keys 32 --key-bytes 8 --tail-keys 4
       - name: Preserve benchmark smoke attempts
         if: always() && matrix.toolchain == 'stable'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ci-benchmark-smoke
           path: |
@@ -276,7 +276,7 @@ jobs:
           PY
       - name: Preserve the workload attempt
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: writable-recovery-memory-ceiling
           path: ${{ runner.temp }}/benchmark-attempts/writable-recovery-memory-ceiling/
@@ -318,7 +318,7 @@ jobs:
           PY
       - name: Preserve the online handoff attempts
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: online-checkpoint-handoff-memory-ceiling
           path: |
@@ -363,7 +363,7 @@ jobs:
           PY
       - name: Preserve the exit demonstration attempt
         if: always()
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: exit-demonstration-memory-ceiling
           path: ${{ runner.temp }}/benchmark-attempts/exit-demonstration-memory-ceiling/

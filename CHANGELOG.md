@@ -6,6 +6,10 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 ### Added
 
+- The Linux release workflow now requests signed build provenance for
+  both the archive and checksum list. Publication requires verification
+  against the release workflow, tag and exact source commit.
+
 - A disposable KV durability observer records requests and acknowledgements
   to an independent local journal. It checks the recovered state without
   retrying uncertain writes. It does not control power or fault injection.
