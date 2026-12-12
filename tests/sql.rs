@@ -401,7 +401,7 @@ fn crud_statements_types_aliases_coercions_and_prepare_reuse() {
             }
         ));
 
-        // UPDATE reads old row values for all SET assignments and rejects updating PK.
+        // UPDATE reads old row values for all SET assignments.
         assert_eq!(
             db.execute(
                 "UPDATE users SET score = alt_score, alt_score = score, note = 'ok' WHERE id = -9223372036854775808",
@@ -793,6 +793,71 @@ fn text_primary_key_ordering_and_durability_across_reopen() {
 }
 
 #[test]
+fn text_primary_key_moves_update_secondary_indexes_and_roll_back_failures() {
+    for_both_sql(|db| {
+        for sql in [
+            "CREATE TABLE text_moves (k TEXT PRIMARY KEY, bucket TEXT NOT NULL)",
+            "CREATE INDEX text_moves_bucket ON text_moves (bucket)",
+            "INSERT INTO text_moves VALUES ('a', 'one'), ('b', 'two')",
+        ] {
+            db.execute(sql, &[]).unwrap();
+        }
+        assert_eq!(
+            db.execute("UPDATE text_moves SET k = 'moved' WHERE k = 'a'", &[])
+                .unwrap(),
+            SqlOutcome::Updated { rows: 1 }
+        );
+
+        let indexed_row = || SqlOutcome::Rows {
+            columns: vec!["k".into(), "bucket".into()],
+            rows: vec![vec![
+                SqlValue::Text("moved".into()),
+                SqlValue::Text("one".into()),
+            ]],
+        };
+        assert_eq!(
+            db.execute("SELECT k, bucket FROM text_moves WHERE bucket = 'one'", &[])
+                .unwrap(),
+            indexed_row()
+        );
+        assert_eq!(
+            db.execute("SELECT k FROM text_moves WHERE k = 'a'", &[])
+                .unwrap(),
+            SqlOutcome::Rows {
+                columns: vec!["k".into()],
+                rows: vec![],
+            }
+        );
+
+        for sql in [
+            "UPDATE text_moves SET k = 'b' WHERE k = 'moved'",
+            "UPDATE text_moves SET k = NULL WHERE k = 'moved'",
+        ] {
+            assert!(
+                matches!(db.execute(sql, &[]), Err(SqlError::Constraint(_))),
+                "{sql}"
+            );
+        }
+        assert_eq!(
+            db.execute("SELECT k, bucket FROM text_moves WHERE bucket = 'one'", &[])
+                .unwrap(),
+            indexed_row()
+        );
+        assert_eq!(
+            db.execute("SELECT k, bucket FROM text_moves ORDER BY k", &[])
+                .unwrap(),
+            SqlOutcome::Rows {
+                columns: vec!["k".into(), "bucket".into()],
+                rows: vec![
+                    vec![SqlValue::Text("b".into()), SqlValue::Text("two".into())],
+                    vec![SqlValue::Text("moved".into()), SqlValue::Text("one".into()),],
+                ],
+            }
+        );
+    });
+}
+
+#[test]
 fn concurrent_sql_statements_stay_consistent_without_spurious_conflicts() {
     let dir = tempfile::tempdir().unwrap();
     let store = Arc::new(Store::open(dir.path()).unwrap());
@@ -1005,6 +1070,7 @@ fn composite_primary_keys_use_ordered_tuple_ids_and_preserve_atomicity() {
             "INSERT INTO tenant VALUES (NULL, 'a', 1, 'dup')",
             "INSERT INTO tenant (org, alias) VALUES ('miss', 'x')",
             "UPDATE tenant SET seq = 1 WHERE org = 'a' AND seq = -5",
+            "UPDATE tenant SET seq = NULL WHERE org = 'a' AND seq = -5",
         ] {
             assert!(
                 matches!(db.execute(stmt, &[]), Err(SqlError::Constraint(_))),
@@ -1067,6 +1133,8 @@ fn composite_primary_keys_use_ordered_tuple_ids_and_preserve_atomicity() {
         for sql in [
             "SELECT org, seq FROM tenant ORDER BY org, seq",
             "SELECT org, seq FROM tenant WHERE seq = 1 ORDER BY org, seq",
+            "SELECT org, seq FROM tenant WHERE seq = -10",
+            "SELECT org, seq FROM tenant WHERE org = 'a' AND seq = -5",
             "SELECT tenant.org, tenant.seq FROM bin JOIN tenant ON tenant.org = bin.org ORDER BY tenant.org, tenant.seq",
         ] {
             let SqlOutcome::Rows { rows, .. } = db.execute(sql, &[]).unwrap() else {
