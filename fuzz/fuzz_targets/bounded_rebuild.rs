@@ -261,22 +261,21 @@ fn exercise(data: &[u8]) {
         );
     }
 
-    // Exactly two distinct one-byte keys produce two 92-byte runs. Their
-    // merge holds both inputs while writing a 124-byte output and its 16-byte
-    // offset sidecar: the peak is 324 bytes. Exercise both sides of that
-    // boundary, including the temporary bytes that outlive an unlink.
+    // The first one-key run uses 92 bytes plus 8 bytes of temporary offsets.
+    // The final merge streams the second key directly from the dirty chunk.
+    // Exercise both sides of the boundary including the unlinked sidecar.
     if suffix_ops == 2 && distinct == 2 {
         oracle.reject(
             &root.path().join("reject-merge-peak"),
             TINY,
-            323,
+            99,
             suffix_ops,
             "spill byte limit",
         );
         oracle.publish_detailed(
             &root.path().join("rebuilt-merge-peak"),
             TINY,
-            324,
+            100,
             suffix_ops,
         );
     }

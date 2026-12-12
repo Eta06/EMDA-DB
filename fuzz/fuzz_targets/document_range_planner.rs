@@ -172,7 +172,29 @@ fuzz_target!(|data: &[u8]| {
                 intersection_access(comparison(bytes[1]), value(bytes[3]), value(bytes[2])),
             ),
             2 => {
-                let probes = if first == second { 1 } else { 2 };
+                // First is always a strict lower bound. Two lower ranges
+                // nest. Opposite bounds merge only for strict overlap.
+                // For consecutive integers and booleans the exclusive
+                // start of the next value can equal the upper endpoint.
+                let rank = |v: IndexValue| match v {
+                    IndexValue::Null => 0,
+                    IndexValue::Boolean(b) => 2 + i64::from(b),
+                    IndexValue::Integer(n) => 12 + n,
+                    IndexValue::String(s) => match s.as_str() {
+                        "a" => 20,
+                        "a\0z" => 22,
+                        "z" => 24,
+                        _ => unreachable!(),
+                    },
+                };
+                let after = rank(value(bytes[2])) + 1;
+                let upper = rank(value(bytes[3]));
+                let overlaps = match comparison(bytes[1]) {
+                    Comparison::Greater | Comparison::GreaterOrEqual => true,
+                    Comparison::Less => after < upper,
+                    Comparison::LessOrEqual => after < upper + 1,
+                };
+                let probes = if overlaps { 1 } else { 2 };
                 (
                     DocumentFilter::Or(vec![first, second]),
                     DocumentQueryAccess::DisjunctionIndex {

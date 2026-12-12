@@ -186,14 +186,18 @@ fuzz_target!(|data: &[u8]| {
         assert_eq!(scan.plan.matched, matching.len());
         assert_eq!(planned.result.documents, scan.documents);
         assert_eq!(planned.result.plan.matched, scan.plan.matched);
-        let uses_index =
-            !negate && !wrapped && values.iter().all(indexable) && (!partial || guarded);
+        let uses_index = !negate && values.iter().all(indexable) && (!partial || guarded);
         let distinct = values
             .iter()
             .map(|value| serde_json::to_string(value).unwrap())
             .collect::<BTreeSet<_>>()
             .len();
-        let expected_access = if uses_index && partial {
+        let expected_access = if uses_index && wrapped {
+            DocumentQueryAccess::DisjunctionIndex {
+                indexes: vec!["v".into()],
+                probes: distinct,
+            }
+        } else if uses_index && partial {
             DocumentQueryAccess::PartialMembershipIndex {
                 index: "v".into(),
                 probes: distinct,

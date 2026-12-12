@@ -216,7 +216,7 @@ fuzz_target!(|data: &[u8]| {
                     drop(store);
                     assert!(matches!(
                         CheckpointStore::rebuild_managed_selection_detailed(&path, &blocked),
-                        Err(ManagedRebuildFailure::CheckpointOutcomeUnknown(_))
+                        Err(ManagedRebuildFailure::NotPublished(error)) if error.kind() == std::io::ErrorKind::AlreadyExists
                     ));
                     assert_eq!(
                         std::fs::read(&blocked).expect("sentinel after rebuild"),

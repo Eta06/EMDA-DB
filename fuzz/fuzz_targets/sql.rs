@@ -117,6 +117,7 @@ fn fuzz_raw_sql(backend: &Backend, data: &[u8]) {
             max_sort_rows: 64,
             max_groups: 64,
             max_distinct_values: 64,
+            max_subquery_values: 64,
             max_visited_rows: 128,
             max_params: 16,
             max_text_bytes: 256,
@@ -297,7 +298,13 @@ impl Row {
 
     fn set(&mut self, col: Col, value: SqlValue) {
         match col {
-            Col::Id => unreachable!("PK updates are rejected before row mutation"),
+            Col::Id => {
+                self.id = match value {
+                    SqlValue::Integer(n) => Pk::Int(n),
+                    SqlValue::Text(s) => Pk::Text(s),
+                    other => panic!("bad model id value: {other:?}"),
+                };
+            }
             Col::N => {
                 self.n = match value {
                     SqlValue::Null => None,
@@ -344,7 +351,6 @@ impl Row {
 enum ModelError {
     Type,
     Constraint,
-    Unsupported,
     Bounds,
 }
 
@@ -352,7 +358,6 @@ fn assert_expected_error(actual: Result<SqlOutcome, SqlError>, expected: ModelEr
     match (actual, expected) {
         (Err(SqlError::Type(_)), ModelError::Type)
         | (Err(SqlError::Constraint(_)), ModelError::Constraint)
-        | (Err(SqlError::Unsupported { .. }), ModelError::Unsupported)
         | (Err(SqlError::Bounds(_)), ModelError::Bounds) => {}
         (other, exp) => panic!("expected {exp:?} for `{sql}`, got {other:?}"),
     }
@@ -1438,7 +1443,7 @@ fn exec_update_op_with(
 
     let mode = cur.next_or(0) % 6;
     if mode == 0 {
-        // Attempt PK update -> must fail with Unsupported.
+        // Move matching rows to one key, testing atomic conflict rollback.
         let before_params = params.len();
         let (v_sql, v_val) = gen_pk_val(cur, text_pk, &mut params);
         sql.push_str(&format!("id = {v_sql}"));
@@ -1511,13 +1516,9 @@ fn exec_update_op_with(
         }
     }
 
-    // 2. Bind-time assignment checks (PK unsupported, assignment type compatibility).
+    // 2. Bind-time assignment type checks.
     if expected_err.is_none() {
         for (col, rhs) in &assigns {
-            if *col == Col::Id {
-                expected_err = Some(ModelError::Unsupported);
-                break;
-            }
             let target_ty = col.kind(text_pk);
             match rhs {
                 AssignRhs::Col(src) => {
@@ -1601,6 +1602,21 @@ fn exec_update_op_with(
         }
     }
 
+    // Check the final key set before touching the original model. A
+    // no-op move retains its own slot, but two rows cannot share a key.
+    if expected_err.is_none() && assigns.iter().any(|(col, _)| *col == Col::Id) {
+        let mut keys: HashSet<_> = model.keys().cloned().collect();
+        for (old, _) in &staged_updates {
+            assert!(keys.remove(old));
+        }
+        if staged_updates
+            .iter()
+            .any(|(_, row)| !keys.insert(row.id.clone()))
+        {
+            expected_err = Some(ModelError::Constraint);
+        }
+    }
+
     let mut transient_unique_swap = false;
     if expected_err.is_none() && has_unique_n {
         let mut live_n: BTreeMap<Pk, Option<i64>> =
@@ -1650,8 +1666,11 @@ fn exec_update_op_with(
                 rows: staged_updates.len(),
             }
         );
-        for (pk, row) in staged_updates {
-            model.insert(pk, row);
+        for (old, _) in &staged_updates {
+            model.remove(old);
+        }
+        for (_, row) in staged_updates {
+            assert!(model.insert(row.id.clone(), row).is_none());
         }
         Ok(())
     }

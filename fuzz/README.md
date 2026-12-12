@@ -80,3 +80,19 @@ cargo +nightly-2026-11-03 fuzz run --dev --codegen-units 16 retained_recovery \
 The model covers a standalone generation on a running filesystem.
 Authority changes, concurrent writers, and synchronization failures
 have separate tests.
+
+## Fixed-input regression gate
+
+Run `bash scripts/replay_fuzz_regressions.sh` from the repository root.
+Stable Rust builds five targets and replays their checked-in inputs on CI
+and before publishing. This includes four inputs from the
+[December 7 run](https://github.com/Eta06/EMDA-DB/actions/runs/47834323492)
+and a zero-match primary-key update from the local SQL campaign.
+
+The rebuild model charges the unlinked offset table while the last dirty
+chunk streams from memory. A managed rebuild colliding with an existing
+path must fail before publication. The two planner models check coalesced
+ranges and membership probes as well as the query results. The SQL model
+stages key moves, checks the resulting key set and applies the changes only
+on success. This quick replay has no sanitizer coverage or mutations.
+The scheduled nightly campaigns remain necessary.
