@@ -669,6 +669,8 @@ impl RecoveredCheckpointView {
 
     /// Scans recovered keys in bytewise order with exclusive optional bounds.
     /// Each page has the same entry and byte caps as `Store::scan`.
+    /// Like `get`, scans can use verified inline checkpoint values without
+    /// rechecking their log copies. A scan is not a log integrity audit.
     pub fn scan(
         &self,
         after: Option<&[u8]>,
@@ -712,13 +714,18 @@ impl RecoveredCheckpointView {
         let mut read_ahead = crate::log::LogReadAhead::new(&self.base.log);
         #[cfg(target_os = "linux")]
         let mut hints = ScanHints::new(PREFETCH && limit >= 64);
-        self.visit_entries_with_peek(after, before, |key, location, peek| {
+        self.visit_scan_entries(after, before, |key, location, inline, peek| {
             let size = key.len() + location.length();
             if result.len() == limit
                 || bytes + size > MAX_SCAN_BYTES
                 || !admit(key, location.length())
             {
                 return Ok(ControlFlow::Break(()));
+            }
+            if let Some(value) = inline {
+                bytes += size;
+                result.push((key.to_vec(), value.to_vec()));
+                return Ok(ControlFlow::Continue(()));
             }
             #[cfg(target_os = "linux")]
             if hints.queue(&self.base.log, location, &mut result)? {
@@ -767,12 +774,28 @@ impl RecoveredCheckpointView {
             crate::log::LocationPeek<'_>,
         ) -> io::Result<ControlFlow<()>>,
     ) -> io::Result<()> {
+        self.visit_scan_entries(after, before, |key, location, _, peek| {
+            visit(key, location, peek)
+        })
+    }
+
+    fn visit_scan_entries(
+        &self,
+        after: Option<&[u8]>,
+        before: Option<&[u8]>,
+        mut visit: impl FnMut(
+            &[u8],
+            ValueLocation,
+            Option<&[u8]>,
+            crate::log::LocationPeek<'_>,
+        ) -> io::Result<ControlFlow<()>>,
+    ) -> io::Result<()> {
         let mut updates = self.merged_changes(after, before);
         let mut stopped = false;
         self.base.visit_entries_with_peek(
             after,
             before,
-            |base_key, base_location, base_peek| {
+            |base_key, base_location, inline, base_peek| {
                 while updates
                     .peek()
                     .is_some_and(|(key, _)| key.as_ref() < base_key)
@@ -790,11 +813,11 @@ impl RecoveredCheckpointView {
                                     }
                                 }
                             }
-                            if push(base_location) {
+                            if inline.is_none() && push(base_location) {
                                 base_peek(push);
                             }
                         };
-                        if visit(&key, location, &mut peek)?.is_break() {
+                        if visit(&key, location, None, &mut peek)?.is_break() {
                             stopped = true;
                             return Ok(ControlFlow::Break(()));
                         }
@@ -826,7 +849,9 @@ impl RecoveredCheckpointView {
                             base_peek(push);
                         }
                     };
-                    if visit(base_key, location, &mut peek)?.is_break() {
+                    // An overlay or delta hit supersedes both the location and its inline copy.
+                    let value = if from_suffix { None } else { inline };
+                    if visit(base_key, location, value, &mut peek)?.is_break() {
                         stopped = true;
                         return Ok(ControlFlow::Break(()));
                     }
@@ -846,7 +871,7 @@ impl RecoveredCheckpointView {
                             }
                         }
                     };
-                    if visit(&key, location, &mut peek)?.is_break() {
+                    if visit(&key, location, None, &mut peek)?.is_break() {
                         break;
                     }
                 }
@@ -867,7 +892,7 @@ struct ScanHints {
     previous: Option<u64>,
     scattered: usize,
     file: Option<Arc<std::fs::File>>,
-    pending: Vec<ValueLocation>,
+    pending: Vec<(usize, ValueLocation)>,
 }
 
 #[cfg(target_os = "linux")]
@@ -893,7 +918,7 @@ impl ScanHints {
             {
                 self.scattered += 1;
             }
-            if entries.len() == 8 {
+            if entries.len() >= 8 {
                 self.started = None;
                 if self.scattered >= 6 && start.elapsed().as_micros() >= 200 {
                     self.file = log.scan_file();
@@ -918,14 +943,14 @@ impl ScanHints {
         if self.pending.len() == Self::WINDOW {
             self.finish(log, entries)?;
         }
-        self.pending.push(loc);
+        // Inline entries may be interleaved with pending log reads.
+        self.pending.push((entries.len(), loc));
         Ok(true)
     }
 
     fn finish(&mut self, log: &Log, entries: &mut [Entry]) -> io::Result<()> {
-        let start = entries.len() - self.pending.len();
-        for ((_, value), loc) in entries[start..].iter_mut().zip(self.pending.drain(..)) {
-            *value = log.read(loc)?;
+        for (index, loc) in self.pending.drain(..) {
+            entries[index].1 = log.read(loc)?;
         }
         Ok(())
     }
@@ -952,6 +977,11 @@ fn scan_hints_drain_in_order_and_propagate_checksum_errors() {
     ));
     let mut result = Vec::new();
     for (i, &loc) in index.values().enumerate() {
+        // Simulate inline hits amid queued misses, including an empty value.
+        if matches!(i, 2 | 21 | 33 | 69) {
+            result.push((vec![i as u8], log.read(loc).unwrap()));
+            continue;
+        }
         let queued = hints.queue(&log, loc, &mut result).unwrap();
         assert_eq!(queued, i != 67);
         let value = if queued {

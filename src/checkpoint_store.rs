@@ -1187,6 +1187,8 @@ impl CheckpointStore {
     }
 
     /// Reads one ordered page. Separate calls do not form a snapshot.
+    /// Like `get`, scans can use verified inline checkpoint values without
+    /// rechecking their log copies. A scan is not a log integrity audit.
     pub fn scan(
         &self,
         after: Option<&[u8]>,

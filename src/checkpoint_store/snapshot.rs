@@ -291,6 +291,8 @@ impl CheckpointSnapshot<'_> {
     }
 
     /// Reads a stable ordered page. Bounds are exclusive; continue until empty.
+    /// Like `get`, scans can use verified inline checkpoint values without
+    /// rechecking their log copies. A scan is not a log integrity audit.
     pub fn scan(
         &self,
         after: Option<&[u8]>,

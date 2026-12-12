@@ -1050,6 +1050,8 @@ impl CheckpointView {
 
     /// Scans historical keys in bytewise order using exclusive optional bounds.
     /// Each result is capped by `MAX_SCAN_ENTRIES` and `MAX_SCAN_BYTES`.
+    /// Like `get`, scans can use verified inline checkpoint values without
+    /// rechecking their log copies. A scan is not a log integrity audit.
     pub fn scan(
         &self,
         after: Option<&[u8]>,
@@ -1081,13 +1083,18 @@ impl CheckpointView {
         let mut result = Vec::new();
         let mut size = 0_usize;
         let mut read_ahead = crate::log::LogReadAhead::new(&self.log);
-        self.visit_entries_with_peek(after, before, |key, location, peek| {
+        self.visit_entries_with_peek(after, before, |key, location, inline, peek| {
             let bytes = key.len() + location.length();
             if result.len() == limit
                 || size + bytes > MAX_SCAN_BYTES
                 || !admit(key, location.length())
             {
                 return Ok(ControlFlow::Break(()));
+            }
+            if let Some(value) = inline {
+                size += bytes;
+                result.push((key.to_vec(), value.to_vec()));
+                return Ok(ControlFlow::Continue(()));
             }
             let remaining = limit - result.len() - 1;
             let value = read_ahead.read_with_peek(location, |push| {
@@ -1146,12 +1153,13 @@ impl CheckpointView {
         before: Option<&[u8]>,
         mut visit: impl FnMut(&[u8], ValueLocation) -> io::Result<ControlFlow<()>>,
     ) -> io::Result<()> {
-        self.visit_entries_with_peek(after, before, |key, location, _| visit(key, location))
+        self.visit_entries_with_peek(after, before, |key, location, _, _| visit(key, location))
     }
 
     /// Visit verified checkpoint entries while allowing the callback to peek
     /// upcoming value locations in the already-verified current block for
-    /// bounded log read-ahead. Peeking performs no I/O or read-budget charges.
+    /// bounded log read-ahead. Stop peeking at an inline value.
+    /// Peeking performs no I/O or read-budget charges.
     pub(crate) fn visit_entries_with_peek(
         &self,
         after: Option<&[u8]>,
@@ -1159,6 +1167,7 @@ impl CheckpointView {
         mut visit: impl FnMut(
             &[u8],
             ValueLocation,
+            Option<&[u8]>,
             crate::log::LocationPeek<'_>,
         ) -> io::Result<ControlFlow<()>>,
     ) -> io::Result<()> {
@@ -1186,22 +1195,22 @@ impl CheckpointView {
                 None => BlockCursor::new(bytes, self.prefix),
             };
             if lower.is_none() && block_before.is_none() {
-                while let Some((key, location)) = cursor.next()? {
+                while let Some((key, location, inline)) = cursor.next_entry()? {
                     let mut peek = |push: &mut dyn FnMut(ValueLocation) -> bool| {
                         let mut ahead = cursor.clone();
-                        while let Ok(Some((_, next_location))) = ahead.next() {
+                        while let Ok(Some((_, next_location, None))) = ahead.next_entry() {
                             if !push(next_location) {
                                 break;
                             }
                         }
                     };
-                    if visit(key, location, &mut peek)?.is_break() {
+                    if visit(key, location, inline, &mut peek)?.is_break() {
                         return Ok(());
                     }
                 }
                 continue;
             }
-            while let Some((key, location)) = cursor.next()? {
+            while let Some((key, location, inline)) = cursor.next_entry()? {
                 if lower.is_some_and(|bound| key <= bound) {
                     continue;
                 }
@@ -1210,7 +1219,7 @@ impl CheckpointView {
                 }
                 let mut peek = |push: &mut dyn FnMut(ValueLocation) -> bool| {
                     let mut ahead = cursor.clone();
-                    while let Ok(Some((next_key, next_location))) = ahead.next() {
+                    while let Ok(Some((next_key, next_location, None))) = ahead.next_entry() {
                         if block_before.is_some_and(|bound| next_key >= bound) {
                             break;
                         }
@@ -1219,7 +1228,7 @@ impl CheckpointView {
                         }
                     }
                 };
-                if visit(key, location, &mut peek)?.is_break() {
+                if visit(key, location, inline, &mut peek)?.is_break() {
                     return Ok(());
                 }
             }

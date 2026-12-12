@@ -124,6 +124,12 @@ fn newer_versions_shadow_inline_values_and_snapshots_keep_theirs() {
     assert_eq!(store.get(&key(3)).unwrap(), None);
     assert_eq!(snapshot.get(&key(2)).unwrap(), Some(value(2)));
     assert_eq!(snapshot.get(&key(3)).unwrap(), Some(value(3)));
+    let low = key(1);
+    let high = key(5);
+    let old = vec![(key(2), value(2)), (key(3), value(3)), (key(4), value(4))];
+    let updated = vec![(key(2), b"newer".to_vec()), (key(4), value(4))];
+    assert_eq!(snapshot.scan(Some(&low), Some(&high), 64).unwrap(), old);
+    assert_eq!(store.scan(Some(&low), Some(&high), 64).unwrap(), updated);
     drop(snapshot);
     // A run over the inline base, then reopened.
     store.publish_delta().unwrap();
@@ -135,6 +141,7 @@ fn newer_versions_shadow_inline_values_and_snapshots_keep_theirs() {
         Some(&b"newer"[..])
     );
     assert_eq!(reopened.get(&key(3)).unwrap(), None);
+    assert_eq!(reopened.scan(Some(&low), Some(&high), 64).unwrap(), updated);
     // A read set over an inline base value detects a later change.
     let conflict = reopened.transaction_with_read_set(|tx| {
         assert_eq!(tx.get(&key(4))?, Some(value(4)));
@@ -156,7 +163,7 @@ fn inline_reads_do_not_see_later_log_damage_but_reopen_refuses_it() {
     let (_dir, path) = delta_fixture();
     let store = folded_inline(&path);
     let inline_key = key(3); // 63 bytes
-    let large_key = key(5); // 300 bytes
+    let large_key = key(4); // 65 bytes
     let inline_at = store
         .read()
         .unwrap()
@@ -184,6 +191,26 @@ fn inline_reads_do_not_see_later_log_damage_but_reopen_refuses_it() {
         store.get(&large_key).is_err(),
         "a log read checks the value"
     );
+    let expected = vec![(inline_key.clone(), value(3))];
+    let bounds = (key(2), key(4));
+    let lower = Some(bounds.0.as_slice());
+    let upper = Some(bounds.1.as_slice());
+    assert_eq!(store.scan(lower, upper, 64).unwrap(), expected);
+    assert_eq!(
+        store
+            .read()
+            .unwrap()
+            .view
+            .base
+            .scan(lower, upper, 64)
+            .unwrap(),
+        expected
+    );
+    let snapshot = store.snapshot().unwrap();
+    assert_eq!(snapshot.scan(lower, upper, 64).unwrap(), expected);
+    assert!(store.scan(lower, None, 64).is_err());
+    assert!(store.audit_delta_inline_values().is_err());
+    drop(snapshot);
     drop(store);
     assert!(CheckpointStore::open_managed_with_deltas(&path).is_err());
 }

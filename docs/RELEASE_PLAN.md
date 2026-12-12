@@ -91,6 +91,8 @@ The published Linux archive passed independent checksum verification and
   writers and stale expectations for create, update and delete.
 - [x] Measure [one million keys](../benchmarks/results/2026-12-12-scan-locality)
   through reclaim and partial rewrites. Record the bounded read-ahead trial.
+- [x] Verify [ordered scans on an opt-in inline base](../benchmarks/results/2026-12-12-inline-scan)
+  against every expected key and value with a 64 MiB limit.
 - [x] Compare [small mixed KV workloads](../benchmarks/results/2026-12-12-kv-mixed)
   with [concentrated reads and overwrites](../benchmarks/results/2026-12-12-kv-hot)
   and measure [24 projects waking together](../benchmarks/results/2026-12-12-project-bursts).
@@ -111,6 +113,8 @@ The published Linux archive passed independent checksum verification and
   peak memory, disk traffic and correctness in the same reports.
 - [x] Run [eight isolated worker processes](../benchmarks/results/2026-12-12-harbor-transfer)
   with claim reply loss, in-flight drain, process loss, idle and restart.
+  [Stalled TLS replies](../benchmarks/results/2026-12-12-harbor-transfer#stalled-tls-responses)
+  retain the project slot and leave neighboring projects available.
   This covers the local provider only.
 - [ ] Validate memory and worker admission at fleet scale including correlated
   wakes, overload, stalled clients, shutdown and noisy neighbors. Test ownership
