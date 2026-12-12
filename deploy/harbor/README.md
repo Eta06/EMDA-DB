@@ -26,7 +26,8 @@ storage drill for a cross-host transfer.
 
 ## Economy (free tier) workers
 
-Economy projects serve KV requests only, inside 64 MiB with no swap. Install
+Economy projects serve KV requests, and documents when enabled, inside 64 MiB
+with no swap. They never open SQL storage, so SQL requests are refused. Install
 `emda-server-economy@.service` next to the ordinary template; it is the same
 hardened unit with `MemoryMax=64M`, `MemoryHigh=60M`, `MemorySwapMax=0` and
 `MALLOC_ARENA_MAX=2`. Ordinary projects keep `emda-server@.service` and its
@@ -67,6 +68,35 @@ and other projects keep serving):
 A larger `grant_bytes` needs `economy_reclaim_max_grant_bytes` in the
 project's configuration. Optional overrides, normally left unset:
 `economy_group_commit`, `economy_reclaim_reserve` (both default `true`).
+
+### Economy documents
+
+Documents are off by default. Set `"economy_documents": true` next to
+`economy_data_bytes` to serve collection creation and document insert, get,
+replace and delete. Configuration without economy data refuses the setting.
+Roles and scopes apply as on ordinary workers: creating a collection needs an
+unscoped admin credential, and a scoped credential reaches only the
+collections listed in its `document_collections`.
+
+Documents and KV values share one quota and one reclaim. A mutation that does
+not fit returns `limit` and applies nothing. Plan for these differences:
+
+- Every document mutation has its own log append and synchronization. Group
+  commit covers KV writes only.
+- The reclaim reserve keeps counting a replaced document version until a
+  reclaim or a background fold. Repeated replacements therefore reach `limit`
+  sooner than comparable KV overwrites in some workloads.
+- A delete appends to the log and can also return `limit`. Reclaim and retry.
+  If nothing is reclaimable and the delete still fails, raise
+  `economy_data_bytes` and restart the worker.
+- Concurrent changes to the same document can return `conflict`. Read the
+  document again before retrying.
+- Turning the setting off keeps stored documents on disk and in the quota but
+  refuses every document request. Delete unwanted documents first.
+
+Only the byte quota bounds economy data: `data_log_bytes` and
+`max_live_keys_per_store` do not limit it. Memory use under the 64 MiB unit
+limit has not been measured with a document workload.
 
 ## Private fleet controller
 

@@ -6,6 +6,9 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 ### Added
 
+- Opt-in economy document operations with `economy_documents`. Collections
+  share the KV quota and reclaim cycle. Existing economy projects remain
+  KV-only unless their configuration enables documents.
 - Lens for macOS with saved connection profiles, read-only KV inspection
   over TLS, and system, light and dark appearances.
 - Harbor Web for offline project usage snapshots with local JSON import,

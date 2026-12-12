@@ -1476,19 +1476,29 @@ its binding to the witnessed log before replaying the later records.
 Keep the matching log available. The checkpoint contains index keys and
 locations, while an encrypted backup contains the data itself.
 
+## Economy project data
+
+An economy project opens a single checkpoint-backed data store. Set
+`economy_data_bytes` to its total byte quota. KV access is enabled by
+default. To use collections on the same store, add `"economy_documents": true`
+to that project. Existing roles, collection scopes and schemas still apply.
+Only an unscoped admin can create a collection. The server rejects SQL
+requests on this profile and does not open a SQL store. See
+[quota, reclaim and operating limits](../deploy/harbor/README.md#economy-documents).
+
 ## Project sleep and wake
 
 Set `idle_timeout_ms` to 100–86,400,000 for a project to start with its
 stores closed and close them again after inactivity. Omit it or set it
 to `null` for an always-on project. The idle clock starts at the completion
-of the last operation. Active operations hold both store handles until
+of the last operation. Active operations retain the project stores until
 their transaction result is known. The shared listener, credential table
 and idle monitor stay available while project stores are closed. The idle
 monitor waits for the next deadline or a project wake. When all
 sleep-enabled projects are closed, it sleeps until a project opens.
 
 The server authenticates and authorizes an operation before it can wake a
-project. One operation opens and recovers both stores under exclusive locks,
+project. One operation opens and recovers the configured stores under exclusive locks,
 using the same limits configured for warm operation. At most
 `max_concurrent_wakes` cold opens run across the server (between 1 and 128,
 default 2). `max_queued_wakes` (0 to 128, default 0) allows one request per

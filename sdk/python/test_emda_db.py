@@ -2,6 +2,7 @@
 
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
+import fcntl
 import hashlib
 import json
 import os
@@ -445,6 +446,423 @@ class ClientTest(unittest.TestCase):
             self.assertEqual([request["operation"] for request in received], [
                 {"op": "kv_put", "key": "ambiguous", "value_hex": "64617461"},
             ])
+
+    def test_ordinary_and_economy_documents_idle_wake_reclaim_and_restart(self):
+        """Verify ordinary and economy_documents stores across idle close, concurrent wake, grant-0 reclaim, and restart."""
+        default_binary = Path(__file__).resolve().parents[2] / "target/debug/emda-server"
+        binary = os.environ.get("EMDA_SERVER", default_binary)
+        with tempfile.TemporaryDirectory(prefix="emda-economy-e2e-") as scratch, ExitStack() as processes:
+            root = Path(scratch)
+            data_root = root / "projects"
+            data_root.mkdir(mode=0o700)
+            tls_config = root / "tls.cnf"
+            tls_config.write_text(
+                "[req]\ndistinguished_name=dn\nprompt=no\nx509_extensions=extensions\n"
+                "[dn]\nCN=localhost\n[extensions]\nsubjectAltName=DNS:localhost\n"
+                "basicConstraints=critical,CA:FALSE\nkeyUsage=critical,digitalSignature\n"
+                "extendedKeyUsage=serverAuth\n"
+            )
+            cert = root / "cert.pem"
+            key = root / "key.pem"
+            subprocess.run([
+                "openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+                "-config", tls_config, "-keyout", key, "-out", cert,
+            ], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, check=True)
+
+            tokens = {
+                ("ordinary", "operator"): "11" * 32,
+                ("ordinary", "scoped"): "12" * 32,
+                ("ordinary-other", "operator"): "21" * 32,
+                ("economy", "operator"): "31" * 32,
+                ("economy", "scoped"): "32" * 32,
+            }
+
+            def cred(id, role, secret, scope=None):
+                entry = {
+                    "id": id,
+                    "role": role,
+                    "expires_unix_seconds": 4102444800,
+                    "token_sha256": hashlib.sha256(bytes.fromhex(secret)).hexdigest(),
+                }
+                if scope is not None:
+                    entry["scope"] = scope
+                return entry
+
+            ordinary_scope = {
+                "kv_prefixes": {"allowed/": "write"},
+                "document_collections": {"items": "write"},
+                "sql_tables": {"public_rows": "write", "tenant_rows": "write"},
+                "sql_row_filters": {
+                    "tenant_rows": {"column": "tenant", "equals": "t1", "allow_writes": True},
+                },
+            }
+            economy_scope = {
+                "kv_prefixes": {"allowed/": "write"},
+                "document_collections": {"items": "write"},
+            }
+            config_path = root / "server.json"
+            config_path.write_text(json.dumps({
+                "bind": "127.0.0.1:0",
+                "data_root": str(data_root),
+                "tls_cert": str(cert),
+                "tls_key": str(key),
+                "max_connections": 32,
+                "max_concurrent_wakes": 4,
+                "max_queued_wakes": 8,
+                "timeout_ms": 5000,
+                "projects": [
+                    {
+                        "id": "ordinary",
+                        "max_in_flight": 16,
+                        "idle_timeout_ms": 1000,
+                        "max_live_keys_per_store": 256,
+                        "data_log_bytes": 65536,
+                        "sql_log_bytes": 65536,
+                        "credentials": [
+                            cred("operator", "admin", tokens[("ordinary", "operator")]),
+                            cred("scoped", "write", tokens[("ordinary", "scoped")], ordinary_scope),
+                        ],
+                    },
+                    {
+                        "id": "ordinary-other",
+                        "max_in_flight": 16,
+                        "idle_timeout_ms": 1000,
+                        "max_live_keys_per_store": 256,
+                        "data_log_bytes": 65536,
+                        "sql_log_bytes": 65536,
+                        "credentials": [
+                            cred("operator", "admin", tokens[("ordinary-other", "operator")]),
+                        ],
+                    },
+                    {
+                        "id": "economy",
+                        "max_in_flight": 16,
+                        "idle_timeout_ms": 1000,
+                        "max_live_keys_per_store": 512,
+                        "data_log_bytes": 65536,
+                        "sql_log_bytes": 65536,
+                        "economy_data_bytes": 16 * 1024 * 1024,
+                        "economy_documents": True,
+                        "credentials": [
+                            cred("operator", "admin", tokens[("economy", "operator")]),
+                            cred("scoped", "write", tokens[("economy", "scoped")], economy_scope),
+                        ],
+                    },
+                ],
+            }))
+
+            def stop_process(process):
+                if process.poll() is None:
+                    process.terminate()
+                    try:
+                        process.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        process.kill()
+                        process.wait(timeout=5)
+                if process.stdout is not None:
+                    process.stdout.close()
+
+            def start_server():
+                process = subprocess.Popen(
+                    [binary, config_path], stdout=subprocess.PIPE, text=True,
+                )
+                processes.callback(stop_process, process)
+                return process, ready_port(process)
+
+            def make_client(port, project, credential="operator", timeout=5):
+                return Client(
+                    host="127.0.0.1",
+                    port=port,
+                    server_name="localhost",
+                    project=project,
+                    credential=credential,
+                    token=tokens[(project, credential)],
+                    ca_file=cert,
+                    timeout=timeout,
+                )
+
+            def wait_closed(*clients, timeout=10.0):
+                deadline = time.monotonic() + timeout
+                while True:
+                    statuses = [client.project_status()["storage"] for client in clients]
+                    if all(status == "closed" for status in statuses):
+                        return
+                    self.assertLess(
+                        time.monotonic(),
+                        deadline,
+                        f"projects did not close after idle_timeout_ms: {statuses}",
+                    )
+                    time.sleep(0.025)
+
+            def assert_refused_scoped(port, expect_closed):
+                ord_admin = make_client(port, "ordinary")
+                ord_scoped = make_client(port, "ordinary", "scoped")
+                eco_admin = make_client(port, "economy")
+                eco_scoped = make_client(port, "economy", "scoped")
+
+                for fn in (
+                    lambda: ord_scoped.kv_get("denied/key"),
+                    lambda: ord_scoped.kv_put("denied/key", b"x"),
+                    lambda: ord_scoped.document_get("secret_col", "s1"),
+                    lambda: ord_scoped.document_insert("secret_col", "s2", {"v": 1}),
+                    lambda: ord_scoped.sql_read("SELECT * FROM private_rows"),
+                    lambda: ord_scoped.sql("INSERT INTO private_rows VALUES (9, 'bad')"),
+                    lambda: ord_scoped.project_status(),
+                    lambda: eco_scoped.kv_get("denied/key"),
+                    lambda: eco_scoped.kv_put("denied/key", b"x"),
+                    lambda: eco_scoped.document_get("hidden", "1"),
+                    lambda: eco_scoped.document_create("items", {"fields": []}),
+                    lambda: eco_scoped.request({"op": "economy_reclaim", "grant_bytes": 0}),
+                    lambda: eco_scoped.project_status(),
+                ):
+                    with self.assertRaisesRegex(ServerError, "^forbidden$"):
+                        fn()
+
+                if expect_closed:
+                    self.assertEqual(ord_admin.project_status()["storage"], "closed")
+                    self.assertEqual(eco_admin.project_status()["storage"], "closed")
+                else:
+                    with self.assertRaisesRegex(ServerError, "^forbidden$"):
+                        ord_scoped.sql("INSERT INTO tenant_rows VALUES ('t2', 9, 'cross-tenant')")
+
+            def concurrent_wake(port):
+                workers = []
+                for idx in range(4):
+                    workers.append((
+                        "ordinary",
+                        make_client(port, "ordinary"),
+                        (lambda c, i=idx: c.kv_get("plain-keep") if i % 2 == 0 else c.document_get("items", "doc-1")),
+                        (b"v2" if idx % 2 == 0 else {"name": "first-updated"}),
+                    ))
+                for _ in range(2):
+                    workers.append((
+                        "ordinary-other",
+                        make_client(port, "ordinary-other"),
+                        lambda c: c.sql_read("SELECT id, label FROM public_rows ORDER BY id")["rows"],
+                        [[1, "other-project"]],
+                    ))
+                for idx in range(4):
+                    workers.append((
+                        "economy",
+                        make_client(port, "economy"),
+                        (lambda c, i=idx: c.kv_get("same-both") if i % 2 == 0 else c.document_get("items", "same-both")),
+                        (b"kv-alive" if idx % 2 == 0 else {"source": "doc", "v": 2}),
+                    ))
+
+                barrier = threading.Barrier(len(workers), timeout=5)
+
+                def run_worker(project, client, fn, expected):
+                    barrier.wait()
+                    try:
+                        actual = fn(client)
+                    except ServerError as err:
+                        if err.code == "busy":
+                            return project, "busy"
+                        raise
+                    self.assertEqual(actual, expected)
+                    return project, "ok"
+
+                with ThreadPoolExecutor(max_workers=len(workers)) as pool:
+                    futures = [pool.submit(run_worker, *w) for w in workers]
+                    outcomes = [future.result(timeout=10) for future in futures]
+
+                for project in ("ordinary", "ordinary-other", "economy"):
+                    project_outcomes = [status for p, status in outcomes if p == project]
+                    self.assertGreaterEqual(
+                        project_outcomes.count("ok"),
+                        1,
+                        f"expected at least one concurrent wake success for {project}: {outcomes}",
+                    )
+                    self.assertEqual(make_client(port, project).project_status()["storage"], "open")
+
+            def verify_state(port):
+                ord_admin = make_client(port, "ordinary")
+                ord_scoped = make_client(port, "ordinary", "scoped")
+                other_admin = make_client(port, "ordinary-other")
+                eco_admin = make_client(port, "economy")
+                eco_scoped = make_client(port, "economy", "scoped")
+
+                # Ordinary KV, document, and SQL acknowledged state & deleted keys
+                self.assertEqual(ord_admin.kv_get("plain-keep"), b"v2")
+                self.assertIsNone(ord_admin.kv_get("plain-del"))
+                self.assertEqual(ord_scoped.kv_get("allowed/k1"), b"scoped-v1")
+                self.assertEqual(ord_admin.document_get("items", "doc-1"), {"name": "first-updated"})
+                self.assertEqual(ord_scoped.document_get("items", "doc-scoped"), {"by": "scoped"})
+                self.assertEqual(ord_admin.document_get("secret_col", "s1"), {"secret": True})
+                self.assertIsNone(ord_admin.document_get("items", "doc-del"))
+
+                # SQL isolation across projects and scoped row filters
+                self.assertEqual(
+                    ord_admin.sql_read("SELECT id, label FROM public_rows ORDER BY id")["rows"],
+                    [[1, "alpha"]],
+                )
+                self.assertEqual(
+                    other_admin.sql_read("SELECT id, label FROM public_rows ORDER BY id")["rows"],
+                    [[1, "other-project"]],
+                )
+                self.assertEqual(
+                    ord_admin.sql_read("SELECT tenant, id, note FROM tenant_rows ORDER BY id")["rows"],
+                    [["t1", 1, "mine"], ["t2", 2, "theirs"], ["t1", 3, "scoped-mine"]],
+                )
+                self.assertEqual(
+                    ord_scoped.sql_read("SELECT id, note FROM tenant_rows ORDER BY id")["rows"],
+                    [[1, "mine"], [3, "scoped-mine"]],
+                )
+                assert_refused_scoped(port, expect_closed=False)
+
+                # Economy same-ID KV + document state & deleted keys
+                self.assertEqual(eco_admin.kv_get("same-both"), b"kv-alive")
+                self.assertEqual(eco_admin.document_get("items", "same-both"), {"source": "doc", "v": 2})
+                self.assertIsNone(eco_admin.kv_get("same-kv-deleted"))
+                self.assertEqual(eco_admin.document_get("items", "same-kv-deleted"), {"keep": "doc"})
+                self.assertEqual(eco_admin.kv_get("same-doc-deleted"), b"kv-kept")
+                self.assertIsNone(eco_admin.document_get("items", "same-doc-deleted"))
+                self.assertEqual(eco_scoped.kv_get("allowed/eco"), b"scoped-eco")
+                self.assertEqual(eco_scoped.document_get("items", "scoped-eco-doc"), {"ok": True})
+                for idx in range(60):
+                    if idx % 3 == 0:
+                        self.assertIsNone(eco_admin.kv_get(f"churn-{idx}"))
+                    else:
+                        self.assertEqual(eco_admin.kv_get(f"churn-{idx}"), bytes([2]) * 128)
+                for idx in range(12):
+                    if idx % 2 == 0:
+                        self.assertIsNone(eco_admin.document_get("items", f"doc-churn-{idx}"))
+                    else:
+                        self.assertEqual(eco_admin.document_get("items", f"doc-churn-{idx}"), {"round": 2, "idx": idx})
+
+                # Economy SQL remains refused and SQL log never opened
+                with self.assertRaisesRegex(ServerError, "^invalid_operation$"):
+                    eco_admin.sql("CREATE TABLE forbidden_eco (id INT PRIMARY KEY)")
+                with self.assertRaisesRegex(ServerError, "^invalid_operation$"):
+                    eco_admin.sql_read("SELECT 1")
+                self.assertFalse((data_root / "economy" / "sql" / "records.log").exists())
+
+            server1, port1 = start_server()
+            ord_admin = make_client(port1, "ordinary")
+            ord_scoped = make_client(port1, "ordinary", "scoped")
+            other_admin = make_client(port1, "ordinary-other")
+            eco_admin = make_client(port1, "economy")
+            eco_scoped = make_client(port1, "economy", "scoped")
+
+            for client in (ord_admin, other_admin, eco_admin):
+                self.assertEqual(client.project_status()["storage"], "closed")
+            assert_refused_scoped(port1, expect_closed=True)
+
+            # Populate ordinary project (KV, documents, SQL) and ordinary-other (SQL isolation)
+            ord_admin.kv_put("plain-keep", b"v1")
+            ord_admin.kv_put("plain-keep", b"v2")
+            ord_admin.kv_put("plain-del", b"gone")
+            ord_admin.kv_delete("plain-del")
+            ord_scoped.kv_put("allowed/k1", b"scoped-v1")
+
+            ord_admin.document_create("items", {"fields": []})
+            ord_admin.document_create("secret_col", {"fields": []})
+            ord_admin.document_insert("items", "doc-1", {"name": "first"})
+            ord_admin.document_replace("items", "doc-1", {"name": "first-updated"})
+            ord_admin.document_insert("items", "doc-del", {"name": "temp"})
+            ord_admin.document_delete("items", "doc-del")
+            ord_admin.document_insert("secret_col", "s1", {"secret": True})
+            ord_scoped.document_insert("items", "doc-scoped", {"by": "scoped"})
+
+            ord_admin.sql("CREATE TABLE public_rows (id INT PRIMARY KEY, label VARCHAR(64))")
+            ord_admin.sql("CREATE TABLE private_rows (id INT PRIMARY KEY, secret VARCHAR(64))")
+            ord_admin.sql(
+                "CREATE TABLE tenant_rows (tenant VARCHAR(16), id INT, note VARCHAR(64), PRIMARY KEY (tenant, id))"
+            )
+            ord_admin.sql("INSERT INTO public_rows VALUES (1, 'alpha'), (2, 'beta')")
+            ord_admin.sql("DELETE FROM public_rows WHERE id = 2")
+            ord_admin.sql("INSERT INTO private_rows VALUES (1, 'top-secret')")
+            ord_admin.sql("INSERT INTO tenant_rows VALUES ('t1', 1, 'mine'), ('t2', 2, 'theirs')")
+            ord_scoped.sql("INSERT INTO tenant_rows VALUES ('t1', 3, 'scoped-mine')")
+
+            other_admin.sql("CREATE TABLE public_rows (id INT PRIMARY KEY, label VARCHAR(64))")
+            other_admin.sql("INSERT INTO public_rows VALUES (1, 'other-project')")
+
+            # Populate economy project with economy_documents=True and same IDs in KV & documents
+            eco_admin.document_create("items", {"fields": []})
+            eco_admin.document_create("hidden", {"fields": []})
+
+            eco_admin.kv_put("same-both", b"kv-alive")
+            eco_admin.document_insert("items", "same-both", {"source": "doc", "v": 1})
+            eco_admin.document_replace("items", "same-both", {"source": "doc", "v": 2})
+
+            eco_admin.kv_put("same-kv-deleted", b"kv-temp")
+            eco_admin.document_insert("items", "same-kv-deleted", {"keep": "doc"})
+            eco_admin.kv_delete("same-kv-deleted")
+
+            eco_admin.kv_put("same-doc-deleted", b"kv-kept")
+            eco_admin.document_insert("items", "same-doc-deleted", {"keep": "gone"})
+            eco_admin.document_delete("items", "same-doc-deleted")
+
+            eco_scoped.kv_put("allowed/eco", b"scoped-eco")
+            eco_scoped.document_insert("items", "scoped-eco-doc", {"ok": True})
+
+            for round_idx in range(3):
+                payload = bytes([round_idx]) * 128
+                for idx in range(60):
+                    eco_admin.kv_put(f"churn-{idx}", payload)
+                for idx in range(12):
+                    if round_idx == 0:
+                        eco_admin.document_insert("items", f"doc-churn-{idx}", {"round": round_idx, "idx": idx})
+                    else:
+                        eco_admin.document_replace("items", f"doc-churn-{idx}", {"round": round_idx, "idx": idx})
+            for idx in range(0, 60, 3):
+                eco_admin.kv_delete(f"churn-{idx}")
+            for idx in range(0, 12, 2):
+                eco_admin.document_delete("items", f"doc-churn-{idx}")
+
+            # Grant 0 economy reclaim and limit/permission checks
+            with self.assertRaisesRegex(ServerError, "^limit$"):
+                eco_admin.request({"op": "economy_reclaim", "grant_bytes": 1})
+            with self.assertRaisesRegex(ServerError, "^invalid_operation$"):
+                ord_admin.request({"op": "economy_reclaim", "grant_bytes": 0})
+            reclaim_report = eco_admin.request({"op": "economy_reclaim", "grant_bytes": 0})
+            self.assertLess(reclaim_report["new_bytes"], reclaim_report["old_bytes"])
+            self.assertEqual(
+                eco_admin.project_usage()["economy_data"]["used_bytes"],
+                reclaim_report["new_bytes"],
+            )
+            verify_state(port1)
+
+            # Observe idle_timeout_ms storage close, refuse scoped requests while closed, then concurrent wake
+            wait_closed(ord_admin, other_admin, eco_admin)
+            # A status string alone cannot prove that the idle worker has
+            # released its handles. Acquire all previously used stores together.
+            with ExitStack() as locks:
+                for directory in ("ordinary/data", "ordinary/sql", "ordinary-other/sql", "economy/data"):
+                    lock = locks.enter_context((data_root / directory / "store.lock").open("rb"))
+                    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            assert_refused_scoped(port1, expect_closed=True)
+            concurrent_wake(port1)
+            verify_state(port1)
+
+            # Process restart: clean stop, start again, observe closed, concurrent wake, verify state & writes
+            stop_process(server1)
+            self.assertEqual(server1.returncode, 0, "server did not drain cleanly")
+            server2, port2 = start_server()
+            for project in ("ordinary", "ordinary-other", "economy"):
+                self.assertEqual(make_client(port2, project).project_status()["storage"], "closed")
+            assert_refused_scoped(port2, expect_closed=True)
+            concurrent_wake(port2)
+            verify_state(port2)
+
+            ord_restarted = make_client(port2, "ordinary")
+            eco_restarted = make_client(port2, "economy")
+            ord_restarted.sql("INSERT INTO public_rows VALUES (99, 'after-restart')")
+            self.assertEqual(
+                ord_restarted.sql_read("SELECT id, label FROM public_rows ORDER BY id")["rows"],
+                [[1, "alpha"], [99, "after-restart"]],
+            )
+            self.assertEqual(
+                make_client(port2, "ordinary-other").sql_read("SELECT id, label FROM public_rows")["rows"],
+                [[1, "other-project"]],
+            )
+            eco_restarted.kv_put("post-restart", b"fresh")
+            eco_restarted.document_insert("items", "post-restart", {"after": True})
+            self.assertEqual(eco_restarted.kv_get("post-restart"), b"fresh")
+            self.assertEqual(eco_restarted.document_get("items", "post-restart"), {"after": True})
+            stop_process(server2)
+            self.assertEqual(server2.returncode, 0, "restarted server did not drain cleanly")
 
 
 if __name__ == "__main__":

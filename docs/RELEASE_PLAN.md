@@ -6,13 +6,19 @@ evidence is recorded. A version number does not establish production readiness.
 
 ## 0.6.0 — usable projects and recovery
 
-- [ ] Serve document collection creation, inserts, lookups, replacements
+- [x] Serve document collection creation, inserts, lookups, replacements
   and deletes on an explicitly enabled economy project. Test credentials,
   collection scope, schema rejection, quota, KV isolation, reclaim and reopen.
   Existing KV-only projects retain their configured access.
-- [ ] Exercise SQL, documents and KV on an ordinary TLS project through
+  See the [authenticated request tests](../src/bin/emda_server/project/economy_document_tests.rs)
+  and [configuration guide](../deploy/harbor/README.md#economy-documents).
+- [x] Exercise SQL, documents and KV on an ordinary TLS project through
   sleep, wake and restart. Compare acknowledged state with a separate model.
   Test a refused request and a concurrent wake. Verify idle resource release.
+  The [Python integration test](../sdk/python/test_emda_db.py) acquires the
+  released store locks, races ten TLS clients across three projects, checks
+  isolation and verifies both server exits. This checks store sleep within
+  the process. Harbor worker suspension requires a separate systemd drill.
 - [ ] Package a relocatable Lens application for macOS. Test a real connection
   after moving the bundle and verify that saved profiles contain no tokens.
 - [ ] Ship Harbor Web with real project data only. Provide an empty first

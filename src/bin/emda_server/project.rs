@@ -12,10 +12,17 @@ use serde::{Deserialize, Serialize};
 #[path = "key_api.rs"]
 pub mod key_api;
 
+#[cfg(test)]
+mod economy_document_tests;
 #[path = "keys.rs"]
 pub mod keys;
 mod request_cpu;
 mod usage;
+
+/// Only one economy reclaim runs per process, so tests that make the request
+/// take turns.
+#[cfg(test)]
+static RECLAIM_SERIAL: Mutex<()> = Mutex::new(());
 
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -83,13 +90,15 @@ pub struct ProjectConfig {
     max_live_keys_per_store: usize,
     kv_shard: Option<KvShard>,
     /// Economy (free tier) data: a delta-mode store whose log and other
-    /// files share this byte quota. Only KV requests are served; the SQL
+    /// files share this byte quota. Documents require explicit opt-in. The SQL
     /// store is never opened. An empty data directory is prepared on first
     /// open. Setting this turns on the economy defaults below.
     economy_data_bytes: Option<u64>,
     /// Economy only (default on): independent KV writes share one append
     /// and synchronization (each acknowledged only after it).
     economy_group_commit: Option<bool>,
+    /// Allow collection-scoped document operations in this economy store.
+    economy_documents: Option<bool>,
     /// Economy only: reclaim by an admin request is always allowed; this is
     /// the most temporary extra quota an operator may grant it (default 0).
     economy_reclaim_max_grant_bytes: Option<u64>,
@@ -555,6 +564,7 @@ struct ProjectStorage {
     kv_writes: Option<crate::kv_freeze::Gate>,
     economy_data_bytes: Option<u64>,
     economy_group_commit: bool,
+    economy_documents: bool,
     economy_reclaim_max_grant_bytes: Option<u64>,
     economy_reclaim_reserve: bool,
     economy_inline_values: bool,
@@ -1345,7 +1355,8 @@ impl Config {
                     .checked_add(spec.sql_log_bytes)
                     .is_none()
                 || !(1..=1_000_000).contains(&spec.max_live_keys_per_store)
-                || ((spec.economy_group_commit.is_some()
+                || ((spec.economy_documents.is_some()
+                    || spec.economy_group_commit.is_some()
                     || spec.economy_reclaim_max_grant_bytes.is_some()
                     || spec.economy_reclaim_reserve.is_some()
                     || spec.economy_inline_values.is_some())
@@ -1409,6 +1420,7 @@ impl Config {
                 // Economy defaults: group commit, reclaim (no extra quota
                 // unless configured) and the reclaim reserve are on.
                 economy_group_commit: spec.economy_group_commit.unwrap_or(true),
+                economy_documents: spec.economy_documents.unwrap_or(false),
                 economy_reclaim_max_grant_bytes: spec
                     .economy_data_bytes
                     .map(|_| spec.economy_reclaim_max_grant_bytes.unwrap_or(0)),
@@ -1928,15 +1940,20 @@ impl Project {
         {
             return Err(Failure::InvalidOperation);
         }
-        // Economy data serves KV requests only.
-        if self.storage.economy_data_bytes.is_some()
-            && !is_usage
-            && !matches!(
-                request.operation,
-                Operation::KvGet { .. } | Operation::KvPut { .. } | Operation::KvDelete { .. }
-            )
-        {
-            return Err(Failure::InvalidOperation);
+        if self.storage.economy_data_bytes.is_some() {
+            match &request.operation {
+                Operation::ProjectUsage
+                | Operation::KvGet { .. }
+                | Operation::KvPut { .. }
+                | Operation::KvDelete { .. } => {}
+                Operation::DocumentCreate { .. }
+                | Operation::DocumentInsert { .. }
+                | Operation::DocumentGet { .. }
+                | Operation::DocumentReplace { .. }
+                | Operation::DocumentDelete { .. }
+                    if self.storage.economy_documents => {}
+                _ => return Err(Failure::InvalidOperation),
+            }
         }
         let Some(_permit) = self.admission.enter() else {
             self.counters.busy.fetch_add(1, Ordering::Relaxed);
@@ -2024,9 +2041,16 @@ impl Project {
         let lease = self.storage.lease(deadline)?;
         match &lease.stores.kind {
             StoreKind::Plain { data, .. } => execute_data(data, request.operation, deadline),
-            StoreKind::Economy(economy) => {
-                execute_economy_kv(&economy.store, request.operation, deadline)
-            }
+            StoreKind::Economy(economy) => match request.operation {
+                op @ (Operation::KvGet { .. }
+                | Operation::KvPut { .. }
+                | Operation::KvDelete { .. }) => execute_economy_kv(&economy.store, op, deadline),
+                op => execute_document_request(
+                    DocumentDatabase::with_checkpoint_store(&economy.store),
+                    op,
+                    deadline,
+                ),
+            },
         }
     }
 
@@ -2209,15 +2233,7 @@ fn execute_data(store: &Store, op: Operation, deadline: Instant) -> Result<Value
             deadline,
         ),
         operation => {
-            let db = DocumentDatabase::new(store);
-            return db
-                .transaction_detailed(
-                    DocumentTransactionMode::ReadSet,
-                    Some(deadline),
-                    None,
-                    |tx| execute_document(tx, operation),
-                )
-                .map_err(transaction_failure);
+            return execute_document_request(DocumentDatabase::new(store), operation, deadline);
         }
     };
     mutation
@@ -2405,6 +2421,23 @@ fn prepare_economy_store(directory: &Path) -> io::Result<()> {
         .rollover_managed(directory.join("base.emda-cp"))?;
     fs::remove_file(&initial)?;
     Ok(())
+}
+
+fn execute_document_request(
+    db: DocumentDatabase<'_>,
+    operation: Operation,
+    deadline: Instant,
+) -> Result<Value, Failure> {
+    if Instant::now() >= deadline {
+        return Err(Failure::Timeout);
+    }
+    db.transaction_detailed(
+        DocumentTransactionMode::ReadSet,
+        Some(deadline),
+        None,
+        |tx| execute_document(tx, operation),
+    )
+    .map_err(transaction_failure)
 }
 
 fn execute_document(tx: &mut DocumentTransaction<'_, '_>, op: Operation) -> io::Result<Value> {
@@ -2601,6 +2634,7 @@ mod tests {
             kv_shard: None,
             economy_data_bytes: None,
             economy_group_commit: None,
+            economy_documents: None,
             economy_reclaim_max_grant_bytes: None,
             economy_reclaim_reserve: None,
             economy_inline_values: None,
@@ -2650,6 +2684,7 @@ mod tests {
 
     #[test]
     fn economy_reclaim_request_is_admin_only_bounded_single_and_leaves_others_serving() {
+        let _serial = RECLAIM_SERIAL.lock();
         let directory = tempfile::tempdir().unwrap();
         fs::set_permissions(directory.path(), fs::Permissions::from_mode(0o700)).unwrap();
         // "eco" is prepared explicitly; "unapproved" (no grant configured)
@@ -2692,6 +2727,7 @@ mod tests {
             kv_shard: None,
             economy_data_bytes: economy.then_some(64 << 20),
             economy_group_commit: None,
+            economy_documents: None,
             economy_reclaim_max_grant_bytes: grant,
             economy_reclaim_reserve: None,
             economy_inline_values: None,
@@ -2940,6 +2976,7 @@ mod tests {
             kv_writes: None,
             economy_data_bytes: Some(quota),
             economy_group_commit: true,
+            economy_documents: false,
             economy_reclaim_max_grant_bytes: Some(64 << 20),
             economy_reclaim_reserve: false,
             economy_inline_values: false,
@@ -3148,6 +3185,7 @@ mod tests {
             kv_shard: None,
             economy_data_bytes: economy,
             economy_group_commit: None,
+            economy_documents: None,
             economy_reclaim_max_grant_bytes: None,
             economy_reclaim_reserve: None,
             economy_inline_values: None,
@@ -3357,6 +3395,7 @@ mod tests {
             kv_writes: None,
             economy_data_bytes: None,
             economy_group_commit: false,
+            economy_documents: false,
             economy_reclaim_max_grant_bytes: None,
             economy_reclaim_reserve: false,
             economy_inline_values: false,

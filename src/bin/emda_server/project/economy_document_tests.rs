@@ -1,0 +1,585 @@
+//! Documents on economy data (`economy_documents`), driven through
+//! authenticated `Project::execute` on projects opened from a configuration.
+use super::*;
+
+const PROJECT: &str = "free";
+// Credential ids double as the index of their token byte.
+const CREDENTIALS: [&str; 7] = [
+    "owner",
+    "writer",
+    "reader",
+    "notes-writer",
+    "notes-reader",
+    "notes-write-only",
+    "kv-admin",
+];
+
+struct Server {
+    hosted: HostedProjects,
+}
+
+impl Server {
+    fn open(root: &Path, extra: Value) -> io::Result<Self> {
+        let credential = |id: &str| {
+            let secret = CREDENTIALS.iter().position(|name| *name == id).unwrap() as u8 + 1;
+            let role = match id {
+                "owner" | "kv-admin" => "admin",
+                "reader" => "read",
+                "notes-reader" => "read",
+                _ => "write",
+            };
+            let mut value = json!({
+                "id": id,
+                "token_sha256": protocol::hex(&Sha256::digest([secret; 32])),
+                "role": role,
+                "expires_unix_seconds": u64::MAX,
+            });
+            match id {
+                "notes-writer" => {
+                    value["scope"] = json!({"document_collections": {"notes": "write"}});
+                }
+                "notes-reader" => {
+                    value["scope"] = json!({"document_collections": {"notes": "read"}});
+                }
+                "notes-write-only" => {
+                    value["scope"] = json!({"document_collections": {"notes": "write_only"}});
+                }
+                "kv-admin" => value["scope"] = json!({"kv_prefixes": {"k": "write"}}),
+                _ => {}
+            }
+            value
+        };
+        let mut project = json!({
+            "id": PROJECT,
+            "max_in_flight": 4,
+            "data_log_bytes": 4096,
+            "sql_log_bytes": 4096,
+            "max_live_keys_per_store": 128,
+            "credentials": CREDENTIALS.map(credential),
+        });
+        for (key, value) in extra.as_object().unwrap() {
+            project[key] = value.clone();
+        }
+        let config: Config = serde_json::from_value(json!({
+            "bind": "127.0.0.1:0",
+            "data_root": root,
+            "tls_cert": "",
+            "tls_key": "",
+            "max_connections": 8,
+            "timeout_ms": 10_000,
+            "projects": [project],
+        }))?;
+        let hosted = config
+            .open_projects(false)
+            .map_err(|error| io::Error::other(error.to_string()))?;
+        Ok(Self { hosted })
+    }
+
+    fn documents(root: &Path, quota: u64) -> Self {
+        Self::open(
+            root,
+            json!({"economy_data_bytes": quota, "economy_documents": true}),
+        )
+        .unwrap()
+    }
+
+    fn run_until(
+        &self,
+        credential: &str,
+        operation: Operation,
+        deadline: Instant,
+    ) -> Result<Value, Failure> {
+        let secret = CREDENTIALS
+            .iter()
+            .position(|name| *name == credential)
+            .unwrap() as u8
+            + 1;
+        self.hosted.projects[PROJECT].execute(
+            Request {
+                version: protocol::VERSION,
+                project: PROJECT.into(),
+                credential: credential.into(),
+                token: protocol::hex(&[secret; 32]),
+                kv_layout: None,
+                operation,
+            },
+            deadline,
+        )
+    }
+
+    fn run(&self, credential: &str, operation: Operation) -> Result<Value, Failure> {
+        self.run_until(
+            credential,
+            operation,
+            Instant::now() + Duration::from_secs(10),
+        )
+    }
+
+    fn owner(&self, operation: Operation) -> Result<Value, Failure> {
+        self.run("owner", operation)
+    }
+
+    fn used_bytes(&self) -> u64 {
+        self.owner(Operation::ProjectUsage).unwrap()["economy_data"]["used_bytes"]
+            .as_u64()
+            .unwrap()
+    }
+
+    fn reclaim(&self) -> Value {
+        let _serial = RECLAIM_SERIAL.lock();
+        self.owner(Operation::EconomyReclaim { grant_bytes: 0 })
+            .unwrap()
+    }
+}
+
+fn root() -> tempfile::TempDir {
+    let directory = tempfile::tempdir().unwrap();
+    fs::set_permissions(directory.path(), fs::Permissions::from_mode(0o700)).unwrap();
+    directory
+}
+
+fn schema() -> database_engine::CollectionSchema {
+    serde_json::from_value(json!({"fields": [{
+        "path": ["title"],
+        "field_type": "String",
+        "required": true,
+        "nullable": false,
+    }]}))
+    .unwrap()
+}
+
+fn create(collection: &str) -> Operation {
+    Operation::DocumentCreate {
+        collection: collection.into(),
+        schema: schema(),
+    }
+}
+
+fn get(collection: &str, id: &str) -> Operation {
+    Operation::DocumentGet {
+        collection: collection.into(),
+        id: id.into(),
+    }
+}
+
+fn insert(collection: &str, id: &str, document: Value) -> Operation {
+    Operation::DocumentInsert {
+        collection: collection.into(),
+        id: id.into(),
+        document,
+    }
+}
+
+fn replace(collection: &str, id: &str, document: Value) -> Operation {
+    Operation::DocumentReplace {
+        collection: collection.into(),
+        id: id.into(),
+        document,
+    }
+}
+
+fn delete(collection: &str, id: &str) -> Operation {
+    Operation::DocumentDelete {
+        collection: collection.into(),
+        id: id.into(),
+    }
+}
+
+fn kv_put(key: &str, value_hex: &str) -> Operation {
+    Operation::KvPut {
+        key: key.into(),
+        value_hex: value_hex.into(),
+    }
+}
+
+fn kv_get(key: &str) -> Operation {
+    Operation::KvGet { key: key.into() }
+}
+
+fn sql(read_only: bool) -> Operation {
+    let statement = "SELECT 1".to_owned();
+    let params = Vec::new();
+    if read_only {
+        Operation::SqlRead { statement, params }
+    } else {
+        Operation::Sql { statement, params }
+    }
+}
+
+fn note(title: &str) -> Value {
+    json!({"title": title})
+}
+
+fn sized(title: &str, bytes: usize) -> Value {
+    json!({"title": title, "body": "x".repeat(bytes)})
+}
+
+#[test]
+fn economy_serves_only_kv_until_documents_are_enabled() {
+    for setting in [None, Some(false)] {
+        let directory = root();
+        let mut extra = json!({"economy_data_bytes": 8 << 20});
+        if let Some(enabled) = setting {
+            extra["economy_documents"] = json!(enabled);
+        }
+        let server = Server::open(directory.path(), extra).unwrap();
+        assert_eq!(server.owner(kv_put("k", "01")), Ok(Value::Null));
+        assert_eq!(server.owner(kv_get("k")), Ok(json!("01")));
+        let before = server.used_bytes();
+        for operation in [
+            create("notes"),
+            insert("notes", "a", note("a")),
+            get("notes", "a"),
+            replace("notes", "a", note("b")),
+            delete("notes", "a"),
+            sql(false),
+            sql(true),
+        ] {
+            assert_eq!(
+                server.owner(operation),
+                Err(Failure::InvalidOperation),
+                "{setting:?}"
+            );
+        }
+        assert_eq!(server.used_bytes(), before);
+    }
+    // Enabling documents does not enable SQL.
+    let directory = root();
+    let server = Server::documents(directory.path(), 8 << 20);
+    for operation in [sql(false), sql(true)] {
+        assert_eq!(server.owner(operation), Err(Failure::InvalidOperation));
+    }
+    assert!(!directory.path().join("free/sql/records.log").exists());
+}
+
+#[test]
+fn economy_documents_is_refused_without_economy_data() {
+    for enabled in [true, false] {
+        let directory = root();
+        assert!(Server::open(directory.path(), json!({"economy_documents": enabled})).is_err());
+    }
+    assert!(Server::open(root().path(), json!({})).is_ok());
+}
+
+#[test]
+fn economy_documents_keep_role_and_collection_scope_checks() {
+    let directory = root();
+    let server = Server::documents(directory.path(), 8 << 20);
+    for credential in [
+        "writer",
+        "reader",
+        "notes-writer",
+        "notes-reader",
+        "notes-write-only",
+        "kv-admin",
+    ] {
+        assert_eq!(
+            server.run(credential, create("notes")),
+            Err(Failure::Forbidden),
+            "{credential}"
+        );
+    }
+    for collection in ["notes", "other"] {
+        assert_eq!(server.owner(create(collection)), Ok(Value::Null));
+    }
+    for (credential, collection) in [("writer", "other"), ("notes-writer", "notes")] {
+        let id = credential;
+        assert_eq!(
+            server.run(credential, insert(collection, id, note("one"))),
+            Ok(Value::Null)
+        );
+        assert_eq!(
+            server.run(credential, replace(collection, id, note("two"))),
+            Ok(Value::Null)
+        );
+        assert_eq!(server.run(credential, get(collection, id)), Ok(note("two")));
+        assert_eq!(
+            server.run(credential, delete(collection, id)),
+            Ok(json!(true))
+        );
+    }
+    assert_eq!(
+        server.run("notes-write-only", insert("notes", "w", note("w"))),
+        Ok(Value::Null)
+    );
+    assert_eq!(server.run("reader", get("notes", "w")), Ok(note("w")));
+    assert_eq!(server.run("notes-reader", get("notes", "w")), Ok(note("w")));
+    let refused = [
+        ("reader", insert("notes", "x", note("x"))),
+        ("reader", replace("notes", "w", note("x"))),
+        ("reader", delete("notes", "w")),
+        ("notes-reader", insert("notes", "x", note("x"))),
+        ("notes-reader", get("other", "w")),
+        ("notes-writer", get("other", "w")),
+        ("notes-writer", insert("other", "x", note("x"))),
+        ("notes-writer", replace("other", "x", note("x"))),
+        ("notes-writer", delete("other", "x")),
+        ("notes-write-only", get("notes", "w")),
+        ("kv-admin", get("notes", "w")),
+        ("kv-admin", insert("notes", "x", note("x"))),
+    ];
+    for (credential, operation) in refused {
+        assert_eq!(
+            server.run(credential, operation),
+            Err(Failure::Forbidden),
+            "{credential}"
+        );
+    }
+    let project = &server.hosted.projects[PROJECT];
+    assert_eq!(
+        project.execute(
+            Request {
+                version: protocol::VERSION,
+                project: PROJECT.into(),
+                credential: "owner".into(),
+                token: protocol::hex(&[99; 32]),
+                kv_layout: None,
+                operation: get("notes", "w"),
+            },
+            Instant::now() + Duration::from_secs(10),
+        ),
+        Err(Failure::Unauthorized)
+    );
+    assert_eq!(server.owner(get("notes", "x")), Ok(Value::Null));
+    assert_eq!(server.owner(get("notes", "w")), Ok(note("w")));
+}
+
+#[test]
+fn economy_documents_enforce_the_collection_schema() {
+    let directory = root();
+    let server = Server::documents(directory.path(), 8 << 20);
+    assert_eq!(server.owner(create("notes")), Ok(Value::Null));
+    assert_eq!(
+        server.owner(create("notes")),
+        Err(Failure::InvalidOperation)
+    );
+    assert_eq!(
+        server.owner(insert("notes", "a", note("a"))),
+        Ok(Value::Null)
+    );
+    for bad in [json!({}), json!({"title": 1}), json!({"title": null})] {
+        assert_eq!(
+            server.owner(insert("notes", "b", bad.clone())),
+            Err(Failure::InvalidOperation)
+        );
+        assert_eq!(
+            server.owner(replace("notes", "a", bad)),
+            Err(Failure::InvalidOperation)
+        );
+    }
+    assert_eq!(server.owner(get("notes", "a")), Ok(note("a")));
+    assert_eq!(server.owner(get("notes", "b")), Ok(Value::Null));
+    assert_eq!(
+        server.owner(insert("notes", "a", note("again"))),
+        Err(Failure::InvalidOperation)
+    );
+    assert_eq!(
+        server.owner(replace("notes", "missing", note("m"))),
+        Err(Failure::NotFound)
+    );
+    assert_eq!(server.owner(delete("notes", "missing")), Ok(json!(false)));
+    assert_eq!(
+        server.owner(insert("absent", "a", note("a"))),
+        Err(Failure::NotFound)
+    );
+    assert_eq!(
+        server.owner(insert("notes", &"i".repeat(257), note("long"))),
+        Err(Failure::InvalidOperation)
+    );
+}
+
+#[test]
+fn economy_quota_refuses_a_whole_document_mutation_and_reclaim_recovers() {
+    const BODY: usize = 8 * 1024;
+    let directory = root();
+    let server = Server::documents(directory.path(), 1 << 20);
+    assert_eq!(server.owner(create("notes")), Ok(Value::Null));
+    assert_eq!(
+        server.owner(insert("notes", "kept", sized("kept", BODY))),
+        Ok(Value::Null)
+    );
+    // Replacements leave dead records that only a reclaim removes.
+    let mut last = 0;
+    let refusal = loop {
+        match server.owner(replace(
+            "notes",
+            "kept",
+            sized(&format!("v{}", last + 1), BODY),
+        )) {
+            Ok(_) => last += 1,
+            Err(failure) => break failure,
+        }
+        assert!(last < 1000, "the quota must refuse a replacement");
+    };
+    assert_eq!(refusal, Failure::Limit);
+    assert!(last > 0);
+    let current = sized(&format!("v{last}"), BODY);
+    // Refused mutations append nothing.
+    let used = server.used_bytes();
+    assert!(used <= 1 << 20);
+    assert_eq!(
+        server.owner(insert("notes", "refused", sized("refused", BODY))),
+        Err(Failure::Limit)
+    );
+    assert_eq!(
+        server.owner(replace("notes", "kept", sized("refused", BODY))),
+        Err(Failure::Limit)
+    );
+    assert_eq!(server.used_bytes(), used);
+    assert_eq!(server.owner(get("notes", "refused")), Ok(Value::Null));
+    assert_eq!(server.owner(get("notes", "kept")), Ok(current.clone()));
+
+    let report = server.reclaim();
+    assert!(
+        report["new_bytes"].as_u64() < report["old_bytes"].as_u64(),
+        "{report}"
+    );
+    assert_eq!(server.owner(get("notes", "kept")), Ok(current));
+    // A partially applied insert would now answer "already exists".
+    assert_eq!(
+        server.owner(insert("notes", "refused", sized("retried", BODY))),
+        Ok(Value::Null)
+    );
+    assert_eq!(server.owner(delete("notes", "refused")), Ok(json!(true)));
+}
+
+#[test]
+fn economy_documents_and_kv_share_one_quota() {
+    const BODY: usize = 8 * 1024;
+    let directory = root();
+    let server = Server::documents(directory.path(), 1 << 20);
+    assert_eq!(server.owner(create("notes")), Ok(Value::Null));
+    let mut stored = 0;
+    loop {
+        match server.owner(insert("notes", &format!("d{stored}"), sized("d", BODY))) {
+            Ok(_) => stored += 1,
+            Err(failure) => {
+                assert_eq!(failure, Failure::Limit);
+                break;
+            }
+        }
+        assert!(stored < 1000, "the quota must refuse an insert");
+    }
+    assert!(stored > 0);
+    assert_eq!(
+        server.owner(kv_put("k", &"ab".repeat(BODY))),
+        Err(Failure::Limit)
+    );
+    assert_eq!(server.owner(kv_get("k")), Ok(Value::Null));
+    for n in 0..stored {
+        assert_eq!(
+            server.owner(get("notes", &format!("d{n}"))),
+            Ok(sized("d", BODY))
+        );
+    }
+    assert_eq!(
+        server.owner(get("notes", &format!("d{stored}"))),
+        Ok(Value::Null)
+    );
+}
+
+#[test]
+fn economy_document_requests_past_their_deadline_change_nothing() {
+    let directory = root();
+    let server = Server::documents(directory.path(), 8 << 20);
+    assert_eq!(server.owner(create("notes")), Ok(Value::Null));
+    assert_eq!(
+        server.owner(insert("notes", "a", note("a"))),
+        Ok(Value::Null)
+    );
+    let used = server.used_bytes();
+    for operation in [
+        create("late"),
+        insert("notes", "b", note("b")),
+        get("notes", "a"),
+        replace("notes", "a", note("late")),
+        delete("notes", "a"),
+    ] {
+        assert_eq!(
+            server.run_until("owner", operation, Instant::now()),
+            Err(Failure::Timeout)
+        );
+    }
+    assert_eq!(server.used_bytes(), used);
+    assert_eq!(server.owner(get("notes", "a")), Ok(note("a")));
+    assert_eq!(server.owner(get("notes", "b")), Ok(Value::Null));
+    assert_eq!(server.owner(create("late")), Ok(Value::Null));
+}
+
+#[test]
+fn economy_documents_survive_reboot_and_reclaim_apart_from_kv() {
+    let directory = root();
+    // KV keys that spell the document's id, collection and internal key.
+    let lookalikes = ["a", "notes", "\0emda-document\u{1}D\0\u{5}notesa"];
+    let server = Server::documents(directory.path(), 8 << 20);
+    assert_eq!(server.owner(create("notes")), Ok(Value::Null));
+    assert_eq!(
+        server.owner(insert("notes", "a", note("first"))),
+        Ok(Value::Null)
+    );
+    assert_eq!(
+        server.owner(insert("notes", "gone", note("gone"))),
+        Ok(Value::Null)
+    );
+    for key in lookalikes {
+        assert_eq!(server.owner(kv_put(key, "0102")), Ok(Value::Null));
+    }
+    assert_eq!(server.owner(get("notes", "a")), Ok(note("first")));
+    for n in 0..20 {
+        assert_eq!(
+            server.owner(replace("notes", "a", sized(&format!("v{n}"), 4096))),
+            Ok(Value::Null)
+        );
+    }
+    assert_eq!(server.owner(delete("notes", "gone")), Ok(json!(true)));
+    assert_eq!(
+        server.owner(Operation::KvDelete {
+            key: "notes".into()
+        }),
+        Ok(Value::Null)
+    );
+    let check = |server: &Server| {
+        assert_eq!(server.owner(get("notes", "a")), Ok(sized("v19", 4096)));
+        assert_eq!(server.owner(get("notes", "gone")), Ok(Value::Null));
+        for key in lookalikes {
+            let expected = if key == "notes" {
+                Value::Null
+            } else {
+                json!("0102")
+            };
+            assert_eq!(server.owner(kv_get(key)), Ok(expected), "{key:?}");
+        }
+        assert_eq!(
+            server.owner(insert("notes", "bad", json!({}))),
+            Err(Failure::InvalidOperation)
+        );
+    };
+    check(&server);
+    drop(server);
+
+    let server = Server::documents(directory.path(), 8 << 20);
+    check(&server);
+    let report = server.reclaim();
+    assert!(
+        report["new_bytes"].as_u64() < report["old_bytes"].as_u64(),
+        "{report}"
+    );
+    check(&server);
+    drop(server);
+
+    // Switching documents off keeps them on disk while KV serves.
+    let server = Server::open(directory.path(), json!({"economy_data_bytes": 8 << 20})).unwrap();
+    assert_eq!(
+        server.owner(get("notes", "a")),
+        Err(Failure::InvalidOperation)
+    );
+    assert_eq!(server.owner(kv_get("a")), Ok(json!("0102")));
+    drop(server);
+
+    let server = Server::documents(directory.path(), 8 << 20);
+    check(&server);
+    assert_eq!(
+        server.owner(insert("notes", "after", note("after"))),
+        Ok(Value::Null)
+    );
+}
