@@ -12,6 +12,7 @@ from unittest.mock import Mock, patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import durability_observer as observer
+import observer_process_drill as process
 import upgrade_drill as drill
 
 
@@ -61,6 +62,48 @@ class ObserverTest(unittest.TestCase):
             with self.assertRaisesRegex(observer.ObserverError, "unexpected bytes"):
                 observer.verify(self.session, result)
             self.values[self.run.operation(0)[0]] = self.run.operation(0)[2]
+
+    def test_process_drill_requires_transport_loss_and_complete_outcome(self):
+        run = observer.Run(self.run.project, "ordinary", self.run.run_id, 128)
+        transport = observer.sdk.ResponseUnknownError("lost reply")
+        transport.__cause__ = EOFError()
+        for error, reason in ((observer.sdk.ServerError("limit"), "server"),
+                              (observer.sdk.ResponseUnknownError("invalid"), "invalid_reply"),
+                              (transport, "transport")):
+            log = self.root / reason
+            self.session.kv_compare_put.side_effect = [None, error]
+            history = observer.record(self.session, run, log)
+            self.assertEqual((history.acks, history.stop, history.reason), (1, "unknown", reason))
+            report = dict(project=run.project, profile=run.profile, run_id=run.run_id,
+                          acknowledged=history.acks, record_reason=history.reason)
+            if reason != "transport":
+                with self.assertRaisesRegex(RuntimeError, "expected transport"):
+                    process.check_terminal(log, report)
+                continue
+            self.assertEqual(len(process.check_terminal(log, report)), 64)
+            data = log.read_bytes()
+            client = Mock()
+            client.poll.return_value = None
+            with self.assertRaisesRegex(RuntimeError, "already stopped"):
+                process.check_active(client, log)
+            for cut in range(1, len(run.event("unknown", 1)) + 1):
+                log.write_bytes(data[:-cut])
+                with self.assertRaisesRegex(RuntimeError, "incomplete terminal"):
+                    process.check_terminal(log, report)
+            process.check_active(client, log)
+            client.poll.return_value = 1
+            with self.assertRaisesRegex(RuntimeError, "already stopped"):
+                process.check_active(client, log)
+
+    def test_control_pipe_deadline_includes_partial_lines(self):
+        reader, writer = os.pipe()
+        with os.fdopen(reader, "r") as source, os.fdopen(writer, "wb") as sink:
+            sink.write(b"no newline")
+            sink.flush()
+            with self.assertRaises(TimeoutError):
+                process.control_line(source, 100, 0.05)
+        with self.assertRaisesRegex(RuntimeError, "incomplete"):
+            process.control_line(io.StringIO("truncated"), 100, 1)
 
     def test_truncated_records(self):
         data = self.run.header()

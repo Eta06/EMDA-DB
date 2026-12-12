@@ -1,0 +1,21 @@
+{
+  "assets": [
+    {
+      "digest": "sha256:625c1c184c4b18e1a4b49784ede1964fdbbb4ef43c4e007c322a53c2bfdcd094",
+      "name": "emda-db-0.8.0-x86_64-unknown-linux-gnu.tar.gz",
+      "size": 5255352,
+      "url": "https://github.com/Eta06/EMDA-DB/releases/download/v0.8.0/emda-db-0.8.0-x86_64-unknown-linux-gnu.tar.gz"
+    },
+    {
+      "digest": "sha256:683823ae6067fb07aea5caaf76b6a760c28d4711e2f101df09ed0c5ef6ab06f3",
+      "name": "SHA256SUMS",
+      "size": 112,
+      "url": "https://github.com/Eta06/EMDA-DB/releases/download/v0.8.0/SHA256SUMS"
+    }
+  ],
+  "isDraft": false,
+  "isPrerelease": false,
+  "publishedAt": "2026-12-12T18:56:19Z",
+  "tagName": "v0.8.0",
+  "url": "https://github.com/Eta06/EMDA-DB/releases/tag/v0.8.0"
+}

@@ -1,7 +1,7 @@
 """Record or verify a bounded KV drill from a separate surviving TLS client."""
 import argparse
 from contextlib import contextmanager
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 import fcntl
 import getpass
 import hashlib
@@ -91,6 +91,8 @@ class History:
     acks: int
     stop: str
     truncated: bool = False
+    # Live recorder diagnostic only. The v1 journal stores just the outcome.
+    reason: str = field(default="", compare=False)
 
 
 def read_history(journal):
@@ -149,19 +151,23 @@ def record(session, run, path):
                 else:
                     session.kv_compare_put(key, None, after)
             except sdk.ConnectError:
+                reason = "before_send"
                 outcome = "refused"  # SDK guarantees no dispatch
             except sdk.ServerError as error:
+                reason = "server"
                 outcome = "refused" if error.code in {
                     "busy", "forbidden", "unauthorized", "invalid_request", "invalid_operation",
                     "conflict", "rate_limited", "unsupported_version",
                 } else "unknown"
-            except (sdk.ResponseUnknownError, OSError):
+            except (sdk.ResponseUnknownError, OSError) as error:
+                cause = error.__cause__ if isinstance(error, sdk.ResponseUnknownError) else error
+                reason = "transport" if isinstance(cause, (EOFError, OSError)) else "invalid_reply"
                 outcome = "unknown"
             else:
                 outcome = "ack"
             append(journal, run.event(outcome, index))
             if outcome != "ack":
-                return History(run, index, outcome)
+                return History(run, index, outcome, reason=reason)
     return History(run, run.groups * 3, "complete")
 
 
@@ -233,6 +239,7 @@ def main(argv=None):
         run = Run(args.project, args.profile, secrets.token_hex(16), args.groups)
         with client.open_session() as session:
             history = record(session, run, args.oracle)
+        details["record_reason"] = history.reason or "complete"
         success = history.stop == "complete"
     else:
         with oracle(args.oracle, create=False) as journal:

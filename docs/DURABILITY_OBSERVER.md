@@ -138,8 +138,12 @@ empty store. The supervisor only sends SIGKILL to the child it started.
 The observer writes conditional mutations over TLS through a loopback
 SSH tunnel. The controller requests interruption after seeing at least
 8, 37 or 96 ACK lines in separate runs per profile. More operations may
-complete before delivery. The observer must report an uncertain operation
-and verification must account for that operation separately. The test
+complete before delivery. The controller checks the recorder is still running before it sends
+the interrupt. The observer must report transport uncertainty. A server
+error or malformed reply cannot satisfy this check. The closed journal
+must end with the complete unknown record and retain the same SHA-256
+through verification. These stricter rules apply only to this drill.
+The standalone reader can still interpret a truncated journal. The test
 does not observe the precise syscall or persistence boundary at interruption.
 
 After restarting the worker, the observer checks all 256 keys and the

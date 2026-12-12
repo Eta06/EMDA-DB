@@ -1,0 +1,27 @@
+{
+  "arch": "x86_64",
+  "archives": {
+    "economy.emda": {
+      "sha256": "b8c287da5882b95bcce7256831da10d0d6926f2f4210ee14d15bf8a1fc0c1219",
+      "size": 11736
+    },
+    "ordinary/data.emda": {
+      "sha256": "5c59e75c6c17b6a9a3f787555bbf60c12190b98d417b34f192b41f3fe58f43fa",
+      "size": 3492
+    },
+    "ordinary/manifest": {
+      "sha256": "d2564de8b5bc500d5bf9c28663280872969e0114507e679176a35fef2ef53f6f",
+      "size": 120
+    },
+    "ordinary/sql.emda": {
+      "sha256": "af393c63fdf66e88f9ba8c1cdf68225c58aaa053fa25bdfbed7b6e9b5132ad8b",
+      "size": 8496
+    }
+  },
+  "new_witness": null,
+  "phase": "verify",
+  "refused": 4,
+  "server": "2744a18d65e1249b1cacb2fb77763ab270044b88da759f35ba9144579e87472d",
+  "status": "pass",
+  "system": "Linux"
+}

@@ -81,6 +81,13 @@ The published Linux archive passed independent checksum verification and
 
 ## 0.8.x — scale and operational readiness
 
+[Experimental 0.8.0](https://github.com/Eta06/EMDA-DB/releases/tag/v0.8.0)
+at `09d5af8e` passed the [release checks](https://github.com/Eta06/EMDA-DB/actions/runs/49010979744).
+The [downloaded archive](../benchmarks/results/2026-12-12-08-shipped)
+passed the interrupted 0.7.0 upgrade, backward reader, cross-host
+restore and independent observer checks. It requires newer glibc
+symbols than the earlier Debian 12 lab image provides.
+
 - [x] Record [operating procedures](OPERATIONS.md) for upgrade, recovery,
   credentials, monitoring, escalation and rollback for both profiles.
 - [x] Transfer encrypted backups between macOS and Linux, test corrupt
