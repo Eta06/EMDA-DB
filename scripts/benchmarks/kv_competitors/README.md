@@ -258,3 +258,18 @@ Economy uses two glibc arenas. For an ordinary allocator comparison use
 `--arenas 2`. These switches affect the server container only. The driver
 records memory samples every ten seconds and a final cgroup snapshot.
 Failure diagnostics go to stderr. Keep incomplete runs out of rate summaries.
+
+For paired endurance runs add `--cycles 120 --interval 30` to both commands
+and select `--emda-runtime python` for the 0.9.0 Linux package. Use the
+verified binary digest from the extracted package metadata. From the
+repository root, with the two output files in the current directory:
+
+```sh
+python3 scripts/benchmarks/kv_competitors/verify_soak.py ordinary.json economy.json \
+  --binary-sha256 60f1d0c1f1ffc544a6a0d77db87e9e983a7423e8ad91bfd705fba4fcf4f8e9b6
+```
+
+The verifier requires at least one scheduled hour, complete operation
+counts per client, model agreement across restart, one economy reclaim per
+cycle and no OOM events. It checks consistency of supplied reports. Keep
+the execution logs and verify binary provenance separately.

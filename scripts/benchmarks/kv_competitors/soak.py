@@ -167,6 +167,18 @@ def client(args):
     print(json.dumps(report))
 
 
+def require_restart(report):
+    # Only the host loads the verifier. The client container mounts this
+    # file alone and produces one result per phase.
+    if __package__:
+        from .verify_soak import check_verification
+    else:
+        from verify_soak import check_verification
+    load, restart = (check_verification(report[phase]["result"], report["keys"], phase)
+                     for phase in ("load", "restart"))
+    require(load == restart, "model changed on restart")
+
+
 def run(args, folder):
     if __package__:
         from .docker_lab import PY, ROOT, docker, check_oom, check_runtime, sample, setup_emda
@@ -229,8 +241,7 @@ def run(args, folder):
             done.set()
             pool.shutdown(wait=True)
             docker("rm", "-fv", cid)
-    for name, value in report["restart"]["result"].items():
-        require(value == report["load"]["result"][name], "model changed on restart")
+    require_restart(report)
     print(json.dumps(report, indent=2))
 
 

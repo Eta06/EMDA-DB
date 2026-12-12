@@ -8,10 +8,16 @@ from unittest.mock import Mock, patch
 
 from scripts.benchmarks.kv_competitors import docker_lab
 
-from scripts.benchmarks.kv_competitors.soak import operation, parse_args, run, summary
+from scripts.benchmarks.kv_competitors.soak import operation, parse_args, require_restart, run, summary
 
 
 class SoakTest(unittest.TestCase):
+    def test_restart_needs_full_model_proof(self):
+        proof = dict(verified=24, model_sha256="a" * 64, missing=dict(kv=1, document=0, sql=2))
+        for bad in ({}, {"verified": 24}, dict(proof, verified=23), dict(proof, model_sha256="b" * 64)):
+            with self.subTest(bad=bad), self.assertRaises((ValueError, RuntimeError)):
+                require_restart(dict(keys=8, load=dict(result=proof), restart=dict(result=bad)))
+
     def test_refuse_ram_backed_storage_before_launch(self):
         with patch.object(docker_lab.subprocess, "check_output") as stat:
             for kind in ("tmpfs", "ramfs"):
@@ -25,7 +31,9 @@ class SoakTest(unittest.TestCase):
 
     def test_server_runtime_for_load_and_restart(self):
         args = parse_args([__file__, "economy", "--emda-runtime", "python"])
-        responses = ["emda-server 0.8.0"] + ["cid", "{}", "", "0", ""] * 2
+        verification = json.dumps(dict(verified=3 * args.keys, model_sha256="a" * 64,
+                                       missing=dict(kv=1, document=0, sql=2)))
+        responses = ["emda-server 0.8.0"] + ["cid", verification, "", "0", ""] * 2
         with tempfile.TemporaryDirectory() as tmp, redirect_stdout(StringIO()) as output, \
                 patch.object(docker_lab.subprocess, "run"), \
                 patch.object(docker_lab, "sample", return_value={"memory.events": "oom 0\noom_kill 0"}), \

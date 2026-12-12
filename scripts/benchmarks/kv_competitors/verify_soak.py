@@ -1,0 +1,359 @@
+#!/usr/bin/env python3
+"""Offline verifier for paired ordinary and economy endurance soak reports."""
+import argparse
+import json
+import math
+from pathlib import Path
+import re
+import statistics
+import sys
+
+MIB = 1 << 20
+MIN_SECONDS = 3600
+KINDS = ("kv", "document", "sql")
+LANES = tuple(f"{kind}_{worker}" for worker in (0, 1) for kind in KINDS)
+CRUD_ACTIONS = ("read", "insert", "update", "delete")
+ALLOWED_ACTIONS = frozenset((*CRUD_ACTIONS, "busy"))
+BUCKET_KEYS = frozenset(("count", "p50_us", "p99_us", "max_us"))
+VERIFY_KEYS = frozenset(("verified", "missing", "model_sha256"))
+RECLAIM_KEYS = frozenset(("old_bytes", "new_bound_bytes", "new_bytes", "live_keys", "folded_runs"))
+HISTORY_KEYS = frozenset(("seconds", "peak", "anon", "file", "kernel"))
+RUNTIME_KEYS = ("server_runtime", "server_runtime_image", "server_version")
+EXPECTED_MEMORY_MIB = {"ordinary": 512, "economy": 64}
+SHA256_RE = re.compile(r"[0-9a-f]{64}")
+UINT_RE = re.compile(r"[0-9]+")
+VERSION_RE = re.compile(r"emda-server [0-9]+\.[0-9]+\.[0-9]+(?:[-+][0-9A-Za-z.+-]+)?")
+
+
+def require(condition, message):
+    if not condition:
+        raise ValueError(message)
+
+
+def is_int(value):
+    return type(value) is int
+
+
+def is_number(value):
+    return type(value) in (int, float) and math.isfinite(value)
+
+
+def is_sha256(value):
+    return isinstance(value, str) and bool(SHA256_RE.fullmatch(value))
+
+
+def _no_duplicate_keys(pairs):
+    obj = {}
+    for key, value in pairs:
+        if key in obj:
+            raise ValueError(f"duplicate JSON key: {key}")
+        obj[key] = value
+    return obj
+
+
+def _reject_constant(token):
+    raise ValueError(f"invalid JSON constant: {token}")
+
+
+def load_report(path):
+    text = Path(path).read_text(encoding="utf-8")
+    try:
+        data = json.loads(text, object_pairs_hook=_no_duplicate_keys, parse_constant=_reject_constant)
+    except json.JSONDecodeError as error:
+        raise ValueError(f"{path}: invalid JSON: {error}") from error
+    require(isinstance(data, dict), f"{path}: report root must be a JSON object")
+    return data
+
+
+def parse_uint(value, label):
+    require(isinstance(value, str) and bool(UINT_RE.fullmatch(value)), f"invalid {label}")
+    return int(value)
+
+
+def parse_kv_ints(text, label):
+    require(isinstance(text, str) and bool(text.strip()), f"missing {label}")
+    result = {}
+    for line in text.splitlines():
+        parts = line.split()
+        require(len(parts) == 2 and bool(UINT_RE.fullmatch(parts[1])), f"malformed {label} line")
+        key, raw = parts
+        require(key not in result, f"duplicate key {key} in {label}")
+        result[key] = int(raw)
+    return result
+
+
+def check_runtime(report, name):
+    present = [key for key in RUNTIME_KEYS if key in report]
+    if not present:
+        return None
+    require(len(present) == len(RUNTIME_KEYS), f"{name}: incomplete runtime metadata")
+    runtime, image, version = (report[key] for key in RUNTIME_KEYS)
+    require(runtime in ("debian", "python"), f"{name}: invalid server_runtime")
+    require(isinstance(image, str) and bool(re.fullmatch(rf"{runtime}@sha256:[0-9a-f]{{64}}", image)),
+            f"{name}: invalid server_runtime_image")
+    require(isinstance(version, str) and bool(VERSION_RE.fullmatch(version)),
+            f"{name}: invalid server_version")
+    return runtime, image, version
+
+
+def check_verification(result, keys, label):
+    require(isinstance(result, dict), f"{label}: missing result object")
+    for field in VERIFY_KEYS:
+        require(field in result, f"{label}: missing {field}")
+    digest = result["model_sha256"]
+    verified = result["verified"]
+    missing = result["missing"]
+    require(is_sha256(digest), f"{label}: invalid model_sha256")
+    require(is_int(verified) and verified == 3 * keys, f"{label}: verified must equal {3 * keys}")
+    require(isinstance(missing, dict) and set(missing) == set(KINDS),
+            f"{label}: missing counts must cover {', '.join(KINDS)}")
+    for kind in KINDS:
+        count = missing[kind]
+        require(is_int(count) and 0 <= count <= keys, f"{label}: invalid missing count for {kind}")
+    return digest, verified, dict(missing)
+
+
+def check_cgroup(cgroup, memory_mib, label):
+    require(isinstance(cgroup, dict), f"{label}: missing cgroup object")
+    for field in ("cpu.stat", "memory.peak", "memory.stat", "memory.events", "io.stat"):
+        require(field in cgroup, f"{label}: missing cgroup {field}")
+    require(isinstance(cgroup["io.stat"], str), f"{label}: invalid cgroup io.stat")
+
+    cpu = parse_kv_ints(cgroup["cpu.stat"], f"{label} cpu.stat")
+    require("usage_usec" in cpu and cpu["usage_usec"] > 0, f"{label}: missing positive cpu usage_usec")
+
+    peak = parse_uint(cgroup["memory.peak"], f"{label} memory.peak")
+    require(0 < peak <= memory_mib * MIB, f"{label}: memory.peak out of bounds for {memory_mib} MiB limit")
+
+    mem_stat = parse_kv_ints(cgroup["memory.stat"], f"{label} memory.stat")
+    for field in ("anon", "file", "kernel"):
+        require(field in mem_stat, f"{label}: missing {field} in memory.stat")
+
+    events = parse_kv_ints(cgroup["memory.events"], f"{label} memory.events")
+    require("oom" in events and "oom_kill" in events, f"{label}: missing oom counters in memory.events")
+    oom_total = events["oom"] + events["oom_kill"] + events.get("oom_group_kill", 0)
+    require(oom_total == 0, f"{label}: non-zero OOM events: {events}")
+    return peak, oom_total
+
+
+def check_history(history, peak_limit, *, require_non_empty, label):
+    require(isinstance(history, list), f"{label}: history must be a list")
+    if require_non_empty:
+        require(len(history) > 0, f"{label}: history must not be empty")
+    prev_seconds = None
+    prev_peak = 0
+    max_anon = 0
+    max_file = 0
+    max_kernel = 0
+    for idx, sample in enumerate(history):
+        require(isinstance(sample, dict) and set(sample) == HISTORY_KEYS,
+                f"{label}: malformed history sample at {idx}")
+        seconds = sample["seconds"]
+        require(is_number(seconds) and seconds > 0, f"{label}: invalid history seconds at {idx}")
+        if prev_seconds is not None:
+            require(seconds > prev_seconds, f"{label}: non-increasing history timestamp at {idx}")
+        prev_seconds = seconds
+        for field in ("peak", "anon", "file", "kernel"):
+            require(is_int(sample[field]) and sample[field] >= 0,
+                    f"{label}: invalid history {field} at {idx}")
+        require(0 < sample["peak"] <= peak_limit and sample["peak"] >= prev_peak,
+                f"{label}: inconsistent history peak at {idx}")
+        prev_peak = sample["peak"]
+        max_anon = max(max_anon, sample["anon"])
+        max_file = max(max_file, sample["file"])
+        max_kernel = max(max_kernel, sample["kernel"])
+    return max_anon, max_file, max_kernel
+
+
+def check_workers(workers, label):
+    require(isinstance(workers, dict) and set(workers) == set(LANES),
+            f"{label}: workers must contain exactly the six lanes")
+    reads = writes = busy = 0
+    for lane in LANES:
+        ops = workers[lane]
+        require(isinstance(ops, dict), f"{label}: lane {lane} must be an object")
+        require(set(CRUD_ACTIONS).issubset(ops), f"{label}: lane {lane} missing CRUD operations")
+        require(set(ops).issubset(ALLOWED_ACTIONS), f"{label}: lane {lane} has unknown operation")
+        for action, bucket in ops.items():
+            require(isinstance(bucket, dict) and set(bucket) == BUCKET_KEYS,
+                    f"{label}: lane {lane} {action} bucket malformed")
+            require(all(is_int(bucket[k]) for k in BUCKET_KEYS),
+                    f"{label}: lane {lane} {action} bucket values must be integers")
+            require(bucket["count"] > 0, f"{label}: lane {lane} {action} count must be positive")
+            require(0 <= bucket["p50_us"] <= bucket["p99_us"] <= bucket["max_us"],
+                    f"{label}: lane {lane} {action} latency percentiles invalid")
+        reads += ops["read"]["count"]
+        writes += ops["insert"]["count"] + ops["update"]["count"] + ops["delete"]["count"]
+        if "busy" in ops:
+            busy += ops["busy"]["count"]
+    return reads, writes, busy
+
+
+def check_reclaims(reclaims, profile, cycles, label):
+    require(isinstance(reclaims, list), f"{label}: reclaims must be a list")
+    if profile == "ordinary":
+        require(len(reclaims) == 0, f"{label}: ordinary run must not include economy reclaims")
+        return 0, None, None
+    require(len(reclaims) == cycles,
+            f"{label}: economy reclaims count {len(reclaims)} != cycles {cycles}")
+    durations = []
+    for idx, entry in enumerate(reclaims):
+        require(isinstance(entry, dict) and set(entry) == {"seconds", "result"},
+                f"{label}: malformed reclaim entry at {idx}")
+        seconds = entry["seconds"]
+        require(is_number(seconds) and seconds > 0, f"{label}: invalid reclaim seconds at {idx}")
+        durations.append(seconds)
+        result = entry["result"]
+        require(isinstance(result, dict) and set(result) == RECLAIM_KEYS,
+                f"{label}: malformed reclaim result at {idx}")
+        require(all(is_int(result[k]) and result[k] >= 0 for k in RECLAIM_KEYS),
+                f"{label}: invalid reclaim counters at {idx}")
+        require(result["old_bytes"] > 0 and result["new_bytes"] > 0,
+                f"{label}: reclaim byte counts must be positive at {idx}")
+        require(result["new_bytes"] <= result["new_bound_bytes"],
+                f"{label}: reclaim new_bytes exceeded new_bound_bytes at {idx}")
+    return len(reclaims), round(statistics.median(durations) * 1000, 2), round(max(durations) * 1000, 2)
+
+
+def verify_single(report, profile, binary_sha256):
+    require(isinstance(report, dict), f"{profile}: report must be an object")
+    require(report.get("profile") == profile, f"{profile}: unexpected profile")
+    require(is_sha256(report.get("binary")) and report["binary"] == binary_sha256,
+            f"{profile}: binary digest does not match --binary-sha256")
+
+    memory_mib = report.get("memory_mib")
+    expected_mib = EXPECTED_MEMORY_MIB[profile]
+    require(is_int(memory_mib) and memory_mib == expected_mib,
+            f"{profile}: memory_mib must be {expected_mib}")
+
+    require("arenas" in report, f"{profile}: missing arenas")
+    arenas = report["arenas"]
+    if profile == "economy":
+        require(is_int(arenas) and arenas == 2, "economy: arenas must be 2")
+    else:
+        require(arenas is None or (is_int(arenas) and arenas in (1, 2)),
+                "ordinary: arenas must be null, 1, or 2")
+
+    runtime = check_runtime(report, profile)
+
+    keys = report.get("keys")
+    cycles = report.get("cycles")
+    interval = report.get("interval")
+    require(is_int(keys) and keys >= 8, f"{profile}: keys must be an integer >= 8")
+    require(is_int(cycles) and cycles >= 1, f"{profile}: cycles must be an integer >= 1")
+    require(is_int(interval) and interval >= 1, f"{profile}: interval must be an integer >= 1")
+    require(cycles * interval >= MIN_SECONDS,
+            f"{profile}: scheduled duration {cycles * interval}s is below {MIN_SECONDS}s")
+
+    load = report.get("load")
+    restart = report.get("restart")
+    require(isinstance(load, dict), f"{profile}: missing load phase")
+    require(isinstance(restart, dict), f"{profile}: missing restart phase")
+
+    load_res = load.get("result")
+    restart_res = restart.get("result")
+    load_verify = check_verification(load_res, keys, f"{profile}.load")
+    restart_verify = check_verification(restart_res, keys, f"{profile}.restart")
+    require(set(restart_res) == VERIFY_KEYS, f"{profile}.restart: unexpected keys in result")
+    require(load_verify == restart_verify,
+            f"{profile}: load and restart verification disagree")
+
+    elapsed = load_res.get("elapsed_seconds")
+    require(is_number(elapsed) and elapsed >= cycles * interval,
+            f"{profile}: elapsed_seconds must be >= {cycles * interval}")
+
+    reads, writes, busy = check_workers(load_res.get("workers"), f"{profile}.load")
+    reclaim_count, reclaim_median_ms, reclaim_max_ms = check_reclaims(
+        load_res.get("reclaims"), profile, cycles, f"{profile}.load")
+
+    load_peak, load_oom = check_cgroup(load.get("cgroup"), memory_mib, f"{profile}.load")
+    restart_peak, restart_oom = check_cgroup(restart.get("cgroup"), memory_mib, f"{profile}.restart")
+
+    max_anon, max_file, max_kernel = check_history(
+        load.get("history"), load_peak, require_non_empty=True, label=f"{profile}.load")
+    check_history(
+        restart.get("history"), restart_peak, require_non_empty=False, label=f"{profile}.restart")
+
+    summary = {
+        "elapsed_seconds": round(float(elapsed), 2),
+        "memory_mib": memory_mib,
+        "verified": load_verify[1],
+        "reads": reads,
+        "writes": writes,
+        "busy": busy,
+        "reclaims": reclaim_count,
+        "oom_events": load_oom + restart_oom,
+        "memory": {
+            "load_peak_bytes": load_peak,
+            "load_peak_mib": round(load_peak / MIB, 2),
+            "restart_peak_bytes": restart_peak,
+            "restart_peak_mib": round(restart_peak / MIB, 2),
+            "max_anon_bytes": max_anon,
+            "max_anon_mib": round(max_anon / MIB, 2),
+            "max_file_bytes": max_file,
+            "max_file_mib": round(max_file / MIB, 2),
+            "max_kernel_bytes": max_kernel,
+            "max_kernel_mib": round(max_kernel / MIB, 2),
+        },
+    }
+    if profile == "economy":
+        summary["reclaim_median_ms"] = reclaim_median_ms
+        summary["reclaim_max_ms"] = reclaim_max_ms
+    return summary, (keys, cycles, interval), runtime
+
+
+def verify_pair(first, second, binary_sha256):
+    require(is_sha256(binary_sha256), "--binary-sha256 must be a 64-character lowercase hex digest")
+    require(isinstance(first, dict) and isinstance(second, dict), "reports must be JSON objects")
+    by_profile = {}
+    for report in (first, second):
+        profile = report.get("profile")
+        require(profile in ("ordinary", "economy"), "each report must have profile 'ordinary' or 'economy'")
+        require(profile not in by_profile, f"duplicate profile: {profile}")
+        by_profile[profile] = report
+
+    ordinary_summary, ordinary_cfg, ordinary_runtime = verify_single(
+        by_profile["ordinary"], "ordinary", binary_sha256)
+    economy_summary, economy_cfg, economy_runtime = verify_single(
+        by_profile["economy"], "economy", binary_sha256)
+
+    require(ordinary_cfg == economy_cfg, "ordinary and economy keys/cycles/interval do not match")
+    require(ordinary_runtime == economy_runtime, "ordinary and economy server runtimes do not match")
+
+    keys, cycles, interval = ordinary_cfg
+    return {
+        "binary_sha256": binary_sha256,
+        "keys": keys,
+        "cycles": cycles,
+        "interval": interval,
+        "ordinary": ordinary_summary,
+        "economy": economy_summary,
+    }
+
+
+def verify_files(first_path, second_path, binary_sha256):
+    return verify_pair(load_report(first_path), load_report(second_path), binary_sha256)
+
+
+def parse_args(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("reports", nargs=2, type=Path, metavar="REPORT",
+                        help="paired ordinary and economy soak report JSON files")
+    parser.add_argument("--binary-sha256", required=True,
+                        help="expected 64-character lowercase hex SHA-256 of the EMDA binary")
+    return parser.parse_args(argv)
+
+
+def main(argv=None):
+    args = parse_args(argv)
+    try:
+        summary = verify_files(args.reports[0], args.reports[1], args.binary_sha256)
+    except (OSError, ValueError) as error:
+        print(f"error: {error}", file=sys.stderr)
+        return 1
+    print(json.dumps(summary, indent=2))
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

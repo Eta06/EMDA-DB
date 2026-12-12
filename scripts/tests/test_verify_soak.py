@@ -1,0 +1,285 @@
+"""Offline tests for the paired endurance soak report verifier."""
+from contextlib import redirect_stderr, redirect_stdout
+import copy
+from io import StringIO
+import json
+from pathlib import Path
+import subprocess
+import sys
+import tempfile
+import unittest
+
+ROOT = Path(__file__).resolve().parents[2]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+from scripts.benchmarks.kv_competitors.verify_soak import (
+    load_report,
+    main,
+    verify_files,
+    verify_pair,
+)
+
+SCRIPT = ROOT / "scripts/benchmarks/kv_competitors/verify_soak.py"
+SHIPPED_DIR = ROOT / "benchmarks/results/2026-12-12-08-shipped/endurance"
+SHIPPED_ORDINARY = SHIPPED_DIR / "ordinary.json"
+SHIPPED_ECONOMY = SHIPPED_DIR / "economy.json"
+SHIPPED_SHA256 = "2744a18d65e1249b1cacb2fb77763ab270044b88da759f35ba9144579e87472d"
+
+
+class VerifySoakTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.ordinary_base = load_report(SHIPPED_ORDINARY)
+        cls.economy_base = load_report(SHIPPED_ECONOMY)
+
+    def pair(self):
+        return copy.deepcopy(self.ordinary_base), copy.deepcopy(self.economy_base)
+
+    def assert_rejected(self, ordinary, economy, digest=SHIPPED_SHA256, pattern=None):
+        if pattern is None:
+            with self.assertRaises(ValueError):
+                verify_pair(ordinary, economy, digest)
+        else:
+            with self.assertRaisesRegex(ValueError, pattern):
+                verify_pair(ordinary, economy, digest)
+
+    def test_verifies_prior_hour_shipped_reports_in_either_order_and_via_cli(self):
+        forward = verify_files(SHIPPED_ORDINARY, SHIPPED_ECONOMY, SHIPPED_SHA256)
+        reverse = verify_files(SHIPPED_ECONOMY, SHIPPED_ORDINARY, SHIPPED_SHA256)
+        self.assertEqual(forward, reverse)
+
+        self.assertEqual(forward["binary_sha256"], SHIPPED_SHA256)
+        self.assertEqual((forward["keys"], forward["cycles"], forward["interval"]), (8192, 120, 30))
+
+        ordinary = forward["ordinary"]
+        self.assertEqual(ordinary["elapsed_seconds"], 3606.95)
+        self.assertEqual(ordinary["memory_mib"], 512)
+        self.assertEqual(ordinary["verified"], 24576)
+        self.assertEqual((ordinary["reads"], ordinary["writes"], ordinary["busy"]), (4043734, 6067095, 0))
+        self.assertEqual((ordinary["reclaims"], ordinary["oom_events"]), (0, 0))
+        self.assertEqual(ordinary["memory"]["load_peak_mib"], 473.93)
+        self.assertEqual(ordinary["memory"]["max_anon_mib"], 18.77)
+        self.assertEqual(ordinary["memory"]["max_file_mib"], 439.49)
+
+        economy = forward["economy"]
+        self.assertEqual(economy["elapsed_seconds"], 3623.81)
+        self.assertEqual(economy["memory_mib"], 64)
+        self.assertEqual(economy["verified"], 24576)
+        self.assertEqual((economy["reads"], economy["writes"], economy["busy"]), (1699423, 2553255, 11812))
+        self.assertEqual((economy["reclaims"], economy["oom_events"]), (120, 0))
+        self.assertEqual((economy["reclaim_median_ms"], economy["reclaim_max_ms"]), (169.55, 301.53))
+        self.assertEqual(economy["memory"]["load_peak_mib"], 13.18)
+        self.assertEqual(economy["memory"]["max_anon_mib"], 5.7)
+        self.assertEqual(economy["memory"]["max_file_mib"], 3.79)
+
+        proc = subprocess.run(
+            [sys.executable, str(SCRIPT), str(SHIPPED_ECONOMY), str(SHIPPED_ORDINARY),
+             "--binary-sha256", SHIPPED_SHA256],
+            capture_output=True, text=True, check=False,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertEqual(json.loads(proc.stdout), forward)
+
+    def test_profile_pairing_arenas_and_runtime_metadata(self):
+        ordinary, economy = self.pair()
+        self.assert_rejected(ordinary, copy.deepcopy(ordinary), pattern="duplicate profile")
+        self.assert_rejected(copy.deepcopy(economy), economy, pattern="duplicate profile")
+
+        bad_profile, economy = self.pair()
+        del bad_profile["profile"]
+        self.assert_rejected(bad_profile, economy, pattern="profile")
+
+        for mutate in (
+            lambda o, e: e.update(arenas=1),
+            lambda o, e: e.update(arenas=None),
+            lambda o, e: e.update(arenas=True),
+            lambda o, e: e.pop("arenas"),
+            lambda o, e: o.update(arenas=3),
+            lambda o, e: o.update(arenas=False),
+            lambda o, e: o.pop("arenas"),
+        ):
+            ordinary, economy = self.pair()
+            mutate(ordinary, economy)
+            self.assert_rejected(ordinary, economy, pattern="arenas")
+
+        # Matching optional runtime metadata passes; partial or mismatched fails.
+        runtime = {
+            "server_runtime": "python",
+            "server_runtime_image": "python@sha256:" + "a" * 64,
+            "server_version": "emda-server 0.8.0",
+        }
+        ordinary, economy = self.pair()
+        ordinary.update(runtime)
+        self.assert_rejected(ordinary, economy, pattern="runtimes do not match")
+        economy.update(runtime)
+        self.assertEqual(verify_pair(ordinary, economy, SHIPPED_SHA256)["keys"], 8192)
+
+        for mutate in (
+            lambda o, e: e.update(server_version="emda-server 0.8.1"),
+            lambda o, e: e.pop("server_version"),
+            lambda o, e: e.update(server_runtime="debian"),
+            lambda o, e: e.update(server_runtime_image="python@sha256:short"),
+        ):
+            o2, e2 = copy.deepcopy(ordinary), copy.deepcopy(economy)
+            mutate(o2, e2)
+            self.assert_rejected(o2, e2)
+
+    def test_digest_memory_limits_duration_and_alignment(self):
+        ordinary, economy = self.pair()
+        self.assert_rejected(ordinary, economy, digest="0" * 64, pattern="binary digest")
+        self.assert_rejected(ordinary, economy, digest=SHIPPED_SHA256.upper(), pattern="lowercase hex")
+        self.assert_rejected(ordinary, economy, digest="not-a-digest", pattern="lowercase hex")
+
+        mutations = [
+            ("ordinary_missing_binary", lambda o, e: o.pop("binary")),
+            ("economy_wrong_binary", lambda o, e: e.update(binary="f" * 64)),
+            ("ordinary_wrong_mem", lambda o, e: o.update(memory_mib=64)),
+            ("economy_wrong_mem", lambda o, e: e.update(memory_mib=512)),
+            ("ordinary_bool_mem", lambda o, e: o.update(memory_mib=True)),
+            ("economy_missing_mem", lambda o, e: e.pop("memory_mib")),
+            ("peak_exceeds_limit", lambda o, e: e["load"]["cgroup"].update({"memory.peak": str(65 * (1 << 20))})),
+            ("ordinary_short_elapsed", lambda o, e: o["load"]["result"].update(elapsed_seconds=3599.9)),
+            ("economy_nan_elapsed", lambda o, e: e["load"]["result"].update(elapsed_seconds=float("nan"))),
+            ("economy_inf_elapsed", lambda o, e: e["load"]["result"].update(elapsed_seconds=float("inf"))),
+            ("economy_bool_elapsed", lambda o, e: e["load"]["result"].update(elapsed_seconds=True)),
+            ("economy_missing_elapsed", lambda o, e: e["load"]["result"].pop("elapsed_seconds")),
+            ("short_schedule", lambda o, e: (o.update(interval=29), e.update(interval=29))),
+            ("keys_mismatch", lambda o, e: e.update(keys=4096)),
+            ("cycles_mismatch", lambda o, e: o.update(cycles=121)),
+            ("interval_mismatch", lambda o, e: o.update(interval=31)),
+            ("missing_keys", lambda o, e: o.pop("keys")),
+            ("bool_cycles", lambda o, e: o.update(cycles=True)),
+        ]
+        for name, mutate in mutations:
+            with self.subTest(case=name):
+                ordinary, economy = self.pair()
+                mutate(ordinary, economy)
+                self.assert_rejected(ordinary, economy)
+
+    def test_load_and_restart_verification_fields(self):
+        mutations = [
+            ("empty_restart_result", lambda o, e: o["restart"].update(result={})),
+            ("missing_restart_digest", lambda o, e: e["restart"]["result"].pop("model_sha256")),
+            ("missing_restart_verified", lambda o, e: o["restart"]["result"].pop("verified")),
+            ("missing_restart_missing", lambda o, e: e["restart"]["result"].pop("missing")),
+            ("missing_load_digest", lambda o, e: o["load"]["result"].pop("model_sha256")),
+            ("mismatch_digest", lambda o, e: o["restart"]["result"].update(model_sha256="a" * 64)),
+            ("mismatch_missing", lambda o, e: e["restart"]["result"]["missing"].update(kv=0)),
+            ("wrong_verified_count", lambda o, e: (
+                o["load"]["result"].update(verified=24575),
+                o["restart"]["result"].update(verified=24575),
+            )),
+            ("missing_kind_omitted", lambda o, e: (
+                o["load"]["result"]["missing"].pop("sql"),
+                o["restart"]["result"]["missing"].pop("sql"),
+            )),
+            ("missing_kind_extra", lambda o, e: (
+                o["load"]["result"]["missing"].update(extra=0),
+                o["restart"]["result"]["missing"].update(extra=0),
+            )),
+            ("missing_count_bool", lambda o, e: (
+                o["load"]["result"]["missing"].update(kv=False),
+                o["restart"]["result"]["missing"].update(kv=False),
+            )),
+            ("missing_count_oob", lambda o, e: (
+                o["load"]["result"]["missing"].update(kv=8193),
+                o["restart"]["result"]["missing"].update(kv=8193),
+            )),
+            ("extra_restart_field", lambda o, e: o["restart"]["result"].update(extra=1)),
+            ("missing_restart_phase", lambda o, e: o.pop("restart")),
+            ("missing_load_phase", lambda o, e: e.pop("load")),
+        ]
+        for name, mutate in mutations:
+            with self.subTest(case=name):
+                ordinary, economy = self.pair()
+                mutate(ordinary, economy)
+                self.assert_rejected(ordinary, economy)
+
+    def test_six_lanes_complete_crud(self):
+        mutations = [
+            ("missing_lane", lambda o, e: o["load"]["result"]["workers"].pop("sql_1")),
+            ("extra_lane", lambda o, e: o["load"]["result"]["workers"].update(
+                kv_2=copy.deepcopy(o["load"]["result"]["workers"]["kv_0"]))),
+            ("missing_delete", lambda o, e: e["load"]["result"]["workers"]["document_0"].pop("delete")),
+            ("missing_insert", lambda o, e: o["load"]["result"]["workers"]["kv_0"].pop("insert")),
+            ("missing_update", lambda o, e: o["load"]["result"]["workers"]["sql_0"].pop("update")),
+            ("missing_read", lambda o, e: e["load"]["result"]["workers"]["kv_1"].pop("read")),
+            ("unknown_action", lambda o, e: o["load"]["result"]["workers"]["kv_0"].update(
+                error={"count": 1, "p50_us": 1, "p99_us": 1, "max_us": 1})),
+            ("zero_count", lambda o, e: o["load"]["result"]["workers"]["kv_0"]["read"].update(count=0)),
+            ("bool_count", lambda o, e: o["load"]["result"]["workers"]["kv_0"]["read"].update(count=True)),
+            ("inverted_percentiles", lambda o, e: e["load"]["result"]["workers"]["sql_1"]["update"].update(
+                p50_us=999999)),
+            ("missing_bucket_key", lambda o, e: o["load"]["result"]["workers"]["kv_0"]["read"].pop("p99_us")),
+            ("missing_workers", lambda o, e: o["load"]["result"].pop("workers")),
+        ]
+        for name, mutate in mutations:
+            with self.subTest(case=name):
+                ordinary, economy = self.pair()
+                mutate(ordinary, economy)
+                self.assert_rejected(ordinary, economy)
+
+    def test_oom_cgroup_history_and_economy_reclaims(self):
+        mutations = [
+            ("load_oom", lambda o, e: e["load"]["cgroup"].update(
+                {"memory.events": "low 0\nhigh 0\nmax 0\noom 1\noom_kill 0\noom_group_kill 0"})),
+            ("restart_oom_kill", lambda o, e: o["restart"]["cgroup"].update(
+                {"memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 1\noom_group_kill 0"})),
+            ("load_oom_group_kill", lambda o, e: e["load"]["cgroup"].update(
+                {"memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 1"})),
+            ("missing_oom_line", lambda o, e: o["load"]["cgroup"].update({"memory.events": "low 0\nhigh 0"})),
+            ("missing_cgroup", lambda o, e: e["restart"].pop("cgroup")),
+            ("empty_load_history", lambda o, e: o["load"].update(history=[])),
+            ("non_increasing_history", lambda o, e: e["load"]["history"][1].update(
+                seconds=e["load"]["history"][0]["seconds"])),
+            ("decreasing_history_peak", lambda o, e: o["load"]["history"][-1].update(peak=1)),
+            ("history_peak_exceeds_cgroup", lambda o, e: e["load"]["history"][-1].update(
+                peak=int(e["load"]["cgroup"]["memory.peak"]) + 1)),
+            ("missing_restart_history", lambda o, e: o["restart"].pop("history")),
+            ("short_economy_reclaims", lambda o, e: e["load"]["result"]["reclaims"].pop()),
+            ("extra_economy_reclaims", lambda o, e: e["load"]["result"]["reclaims"].append(
+                copy.deepcopy(e["load"]["result"]["reclaims"][-1]))),
+            ("ordinary_unexpected_reclaim", lambda o, e: o["load"]["result"]["reclaims"].append(
+                copy.deepcopy(e["load"]["result"]["reclaims"][0]))),
+            ("missing_reclaims", lambda o, e: e["load"]["result"].pop("reclaims")),
+            ("reclaim_zero_seconds", lambda o, e: e["load"]["result"]["reclaims"][0].update(seconds=0)),
+            ("reclaim_missing_field", lambda o, e: e["load"]["result"]["reclaims"][0]["result"].pop("folded_runs")),
+            ("reclaim_bound_exceeded", lambda o, e: e["load"]["result"]["reclaims"][0]["result"].update(
+                new_bytes=e["load"]["result"]["reclaims"][0]["result"]["new_bound_bytes"] + 1)),
+            ("reclaim_zero_bytes", lambda o, e: e["load"]["result"]["reclaims"][0]["result"].update(new_bytes=0)),
+        ]
+        for name, mutate in mutations:
+            with self.subTest(case=name):
+                ordinary, economy = self.pair()
+                mutate(ordinary, economy)
+                self.assert_rejected(ordinary, economy)
+
+    def test_malformed_json_duplicate_keys_and_cli_errors(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            cases = [
+                ("invalid_json", "{not json"),
+                ("non_object", "[]"),
+                ("duplicate_key", '{"profile": "ordinary", "profile": "economy"}'),
+                ("nan_constant", '{"elapsed_seconds": NaN}'),
+            ]
+            for name, content in cases:
+                with self.subTest(case=name):
+                    bad = root / f"{name}.json"
+                    bad.write_text(content, encoding="utf-8")
+                    with self.assertRaises(ValueError):
+                        load_report(bad)
+
+            stdout = StringIO()
+            stderr = StringIO()
+            with redirect_stdout(stdout), redirect_stderr(stderr):
+                code = main([str(root / "missing.json"), str(SHIPPED_ECONOMY),
+                             "--binary-sha256", SHIPPED_SHA256])
+            self.assertEqual(code, 1)
+            self.assertEqual(stdout.getvalue(), "")
+            self.assertIn("error:", stderr.getvalue())
+
+
+if __name__ == "__main__":
+    unittest.main()
