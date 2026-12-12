@@ -198,7 +198,6 @@ impl CheckpointStore {
             }
             Err(error) => return Err(error.into()),
         };
-        drop(distinct);
         // Refuse a predictably over-budget append before detaching the
         // overlay or encoding. It is charged just before the append.
         if reservation.is_none() {
@@ -232,7 +231,11 @@ impl CheckpointStore {
                 // or (experimental lookup) the newest in the base or runs.
                 released: if self.reserve_lookup() {
                     match state.view.location(key) {
-                        Ok(Some(old)) => LiveSize::put(key.len(), old.length()),
+                        Ok(Some(old)) => LiveSize::replaced(
+                            key.len(),
+                            old.length(),
+                            state.view.overlay.contains_key(key),
+                        ),
                         _ => LiveSize::default(),
                     }
                 } else {
@@ -243,7 +246,10 @@ impl CheckpointStore {
                 },
                 ..LiveChange::default()
             }),
-            // Conservative for batches: nothing is released.
+            Mutation::Batch(batch) if self.reserve_lookup() => {
+                super::delta_quota::batch_live_change(&state.view, batch, distinct.as_slice())?
+            }
+            // Conservative without lookup: nothing is released.
             Mutation::Batch(batch) => LiveChange {
                 added: batch
                     .operations()
@@ -270,6 +276,7 @@ impl CheckpointStore {
                 tombstones_removed: LiveSize::default(),
             },
         };
+        drop(distinct);
         let fold_files = if self.delta_mode {
             self.fold_files_of(&state)
         } else {

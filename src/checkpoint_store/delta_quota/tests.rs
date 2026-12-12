@@ -834,3 +834,395 @@ fn overlay_tombstones_of_base_keys_stay_within_the_fold_bound() {
     );
     assert_bound_covers(&store, "after fold");
 }
+
+// ---- Batch releases under `reserve_lookup` ---------------------------
+
+fn reserved_store(path: &Path, lookup: bool) -> CheckpointStore {
+    let store = CheckpointStore::open_managed_with_deltas(path).unwrap();
+    store.set_delta_quota(Some(u64::MAX / 4)).unwrap();
+    store.set_delta_reclaim_reserve(true).unwrap();
+    store
+        .set_delta_reclaim_reserve_options(true, lookup)
+        .unwrap();
+    store
+}
+
+// The same 8 KiB value rewritten to one key under a 1 MiB quota, as a plain
+// put and as a one-write batch (how a document update commits).
+#[test]
+fn one_write_batches_are_admitted_like_puts_under_a_tight_quota() {
+    let count = |lookup: bool, batch: bool| {
+        let root = tempfile::tempdir().unwrap();
+        let path = managed(root.path());
+        let store = reserved_store(&path, lookup);
+        store.set_delta_quota(Some(1024 * 1024)).unwrap();
+        let value = vec![7_u8; 8 * 1024];
+        let mut writes = 0_u32;
+        let error = loop {
+            let written = if batch {
+                store.write_batch(&[BatchOperation::Put {
+                    key: b"doc",
+                    value: &value,
+                }])
+            } else {
+                store.put(b"doc", &value)
+            };
+            match written {
+                Ok(()) => writes += 1,
+                Err(error) => break error,
+            }
+        };
+        assert!(is_quota(&error), "{error}");
+        assert_invariant(&store);
+        writes
+    };
+    let (puts, batches) = (count(true, false), count(true, true));
+    let (plain_puts, plain_batches) = (count(false, false), count(false, true));
+    eprintln!(
+        "1 MiB quota, 8 KiB rewrites: lookup puts {puts} batches {batches}; \
+         no lookup puts {plain_puts} batches {plain_batches}"
+    );
+    // A batch record only adds its own framing to each write.
+    assert!(batches >= puts - 2, "batches {batches} puts {puts}");
+    // Without lookup the conservative bound stays.
+    assert!(plain_batches < batches * 2 / 3, "{plain_batches}");
+}
+
+type Model = std::collections::BTreeMap<Vec<u8>, Vec<u8>>;
+
+fn contents(store: &CheckpointStore) -> Model {
+    let mut all = Model::new();
+    let mut after: Option<Vec<u8>> = None;
+    loop {
+        let page = store.scan(after.as_deref(), None, 1024).unwrap();
+        let Some(last) = page.last() else { break all };
+        after = Some(last.0.clone());
+        all.extend(page);
+    }
+}
+
+fn model_of_managed() -> Model {
+    (0..100)
+        .map(|n| (format!("k{n:05}").into_bytes(), b"base".to_vec()))
+        .collect()
+}
+
+// A batch over few keys, so that it repeats them: puts of small and large
+// values and deletes, of base keys, new keys and keys that do not exist.
+fn random_batch(next: &mut impl FnMut() -> u64) -> Vec<(Vec<u8>, Option<Vec<u8>>)> {
+    (0..1 + next() % 8)
+        .map(|_| {
+            let key = if next() % 2 == 0 {
+                format!("k{:05}", next() % 12)
+            } else {
+                format!("n{:05}", next() % 12)
+            };
+            let value = (next() % 3 != 0).then(|| vec![next() as u8; (next() % 200) as usize]);
+            (key.into_bytes(), value)
+        })
+        .collect()
+}
+
+fn write(
+    store: &CheckpointStore,
+    model: &mut Model,
+    batch: &[(Vec<u8>, Option<Vec<u8>>)],
+) -> io::Result<()> {
+    let operations: Vec<_> = batch
+        .iter()
+        .map(|(key, value)| match value {
+            Some(value) => BatchOperation::Put { key, value },
+            None => BatchOperation::Delete { key },
+        })
+        .collect();
+    store.write_batch(&operations)?;
+    for (key, value) in batch {
+        match value {
+            Some(value) => model.insert(key.clone(), value.clone()),
+            None => model.remove(key),
+        };
+    }
+    Ok(())
+}
+
+fn generator(mut seed: u64) -> impl FnMut() -> u64 {
+    move || {
+        seed ^= seed << 13;
+        seed ^= seed >> 7;
+        seed ^= seed << 17;
+        seed
+    }
+}
+
+fn assert_bound_is_exact(store: &CheckpointStore, model: &Model, context: &str) {
+    let exact = model
+        .iter()
+        .fold(LiveSize::default(), |live, (key, value)| {
+            live.add(LiveSize::put(key.len(), value.len()))
+        });
+    let quota = status(store);
+    assert_eq!(
+        (
+            quota.live_keys_bound,
+            quota.live_key_bytes_bound,
+            quota.live_record_bytes_bound
+        ),
+        (exact.keys, exact.key_bytes, exact.record_bytes),
+        "{context}"
+    );
+}
+
+// Until a fold, every release is the current version, so the bound equals the
+// live data after every batch, also across runs and under an old snapshot.
+// After folds it may only overcount.
+#[test]
+fn batch_releases_keep_the_bound_exact_until_a_fold_and_covering_after() {
+    let root = tempfile::tempdir().unwrap();
+    let path = managed(root.path());
+    let store = reserved_store(&path, true);
+    let mut model = model_of_managed();
+    let mut next = generator(0x2545_f491_4f6c_dd1d);
+    let mut pinned = None;
+    for step in 0..600_u32 {
+        if step % 90 == 40 {
+            pinned = Some((store.snapshot().unwrap(), model.clone()));
+        }
+        write(&store, &mut model, &random_batch(&mut next)).unwrap();
+        // Few enough runs to stay within one chain until the first fold.
+        if next() % 16 == 0 && store.delta_runs().unwrap() < 6 {
+            store.publish_delta().unwrap();
+        }
+        if step < 300 {
+            assert_bound_is_exact(&store, &model, &format!("step {step}"));
+        } else if step % 25 == 0 && store.delta_runs().unwrap() > 0 {
+            let bound = store.fold_part_of(&store.read().unwrap()).unwrap();
+            store.fold_deltas_into_base().unwrap();
+            assert!(store.read().unwrap().view.base.file_bytes() <= bound);
+        }
+        assert_bound_covers(&store, &format!("step {step}"));
+        if let Some((snapshot, then)) = &pinned {
+            for (key, value) in then.iter().take(3) {
+                assert_eq!(snapshot.get(key).unwrap().as_ref(), Some(value));
+            }
+        }
+    }
+    drop(pinned);
+    assert_eq!(contents(&store), model);
+    drop(store);
+    let store = reserved_store(&path, true);
+    assert_eq!(contents(&store), model);
+    assert_bound_covers(&store, "after reopen");
+}
+
+#[test]
+fn tight_quota_batches_refuse_without_effect_and_reclaim_without_a_grant() {
+    let root = tempfile::tempdir().unwrap();
+    let path = managed(root.path());
+    let store = reserved_store(&path, true);
+    let limit = used(&store) + 300_000;
+    store.set_delta_quota(Some(limit)).unwrap();
+    let mut model = model_of_managed();
+    let mut next = generator(0x9e37_79b9_7f4a_7c15);
+    let mut written = 0_u32;
+    let (refused, error) = loop {
+        let batch = random_batch(&mut next);
+        let before = (status(&store), used(&store));
+        match write(&store, &mut model, &batch) {
+            Ok(()) => written += 1,
+            Err(error) => {
+                assert_eq!((status(&store), used(&store)), before);
+                break (batch, error);
+            }
+        }
+        assert_invariant(&store);
+        if written % 16 == 0 {
+            let _ = store.publish_delta();
+        }
+    };
+    assert!(is_quota(&error), "{error}");
+    assert!(written > 100, "{written}");
+    assert!(write(&store, &mut model, &refused).is_err());
+    assert_eq!(contents(&store), model);
+    let previous = path.with_file_name("store.reclaim");
+    let (store, _) = store
+        .reclaim_delta(&previous, 0)
+        .map_err(|(_, e)| e)
+        .unwrap();
+    assert_eq!(contents(&store), model);
+    store.set_delta_quota(Some(limit)).unwrap();
+    store.set_delta_reclaim_reserve(true).unwrap();
+    store.set_delta_reclaim_reserve_options(true, true).unwrap();
+    write(&store, &mut model, &refused).unwrap();
+    assert_invariant(&store);
+    drop(store);
+    let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+    assert_eq!(contents(&store), model);
+}
+
+// Batches that replace and delete captured keys while a fold builds its base:
+// the bound installed by the fold still covers the data.
+#[test]
+fn batches_during_a_fold_keep_the_bound_covering() {
+    use crate::checkpoint_store::delta_store::{Hooks, MaintenanceBarriers, MaintenanceOutcome};
+    let root = tempfile::tempdir().unwrap();
+    let path = managed(root.path());
+    let store = reserved_store(&path, true);
+    let mut model = model_of_managed();
+    let mut next = generator(0xd1b5_4a32_d192_ed03);
+    for _ in 0..40 {
+        write(&store, &mut model, &random_batch(&mut next)).unwrap();
+    }
+    store.publish_delta().unwrap();
+    for _ in 0..10 {
+        write(&store, &mut model, &random_batch(&mut next)).unwrap();
+    }
+    let mut during = |model: &mut Model| {
+        for _ in 0..30 {
+            write(&store, model, &random_batch(&mut next)).unwrap();
+        }
+        assert_bound_covers(&store, "during fold");
+    };
+    let shared = std::cell::RefCell::new((&mut during, &mut model));
+    let run = || {
+        let (during, model) = &mut *shared.borrow_mut();
+        during(model);
+        Ok(())
+    };
+    let (mut after_capture, mut before_publish) = (run, run);
+    let outcome = store
+        .fold_into_base_with(
+            MaintenanceBarriers {
+                after_capture: &mut after_capture,
+                before_publish: &mut before_publish,
+            },
+            Hooks {
+                before_manifest: || Ok(()),
+                sync_manifest: crate::checkpoint_store::selection::sync_ancestors,
+                before_cleanup: || Ok(()),
+            },
+        )
+        .unwrap();
+    assert!(
+        matches!(outcome, MaintenanceOutcome::Folded { .. }),
+        "{outcome:?}"
+    );
+    assert_bound_covers(&store, "after fold");
+    for _ in 0..100 {
+        write(&store, &mut model, &random_batch(&mut next)).unwrap();
+        assert_bound_covers(&store, "after fold batches");
+    }
+    let limit = used(&store) + status(&store).reclaim_reserve_bytes;
+    store.set_delta_quota(Some(limit)).unwrap();
+    let previous = path.with_file_name("store.reclaim");
+    let (store, _) = store
+        .reclaim_delta(&previous, 0)
+        .map_err(|(_, e)| e)
+        .unwrap();
+    assert_eq!(contents(&store), model);
+}
+
+#[test]
+fn a_conflicting_transaction_releases_nothing() {
+    let root = tempfile::tempdir().unwrap();
+    let path = managed(root.path());
+    let store = reserved_store(&path, true);
+    let mut after_outside_write = None;
+    store
+        .transaction(|transaction| {
+            transaction.get(b"k00001")?;
+            store.put(b"k00001", &[1; 300])?;
+            after_outside_write = Some(status(&store));
+            transaction.delete(b"k00001")?;
+            transaction.delete(b"k00002")
+        })
+        .unwrap_err();
+    assert_eq!(Some(status(&store)), after_outside_write);
+    assert_bound_covers(&store, "after conflict");
+}
+
+// A run that cannot be read fails the batch before anything is appended; the
+// store stays usable for writes whose previous version needs no run read.
+#[test]
+fn a_failed_release_lookup_fails_the_batch_before_the_append() {
+    let root = tempfile::tempdir().unwrap();
+    let path = managed(root.path());
+    let store = reserved_store(&path, true);
+    for i in 0..50_u32 {
+        store.put(format!("n{i:05}").as_bytes(), &[1; 100]).unwrap();
+    }
+    store.publish_delta().unwrap();
+    store.put(b"overlay", b"v").unwrap();
+    store.set_checkpoint_block_cache_limit(0).unwrap();
+    for entry in std::fs::read_dir(&path).unwrap() {
+        let entry = entry.unwrap().path();
+        if entry.extension().is_some_and(|e| e == "emda-run") {
+            let length = std::fs::metadata(&entry).unwrap().len();
+            std::fs::write(&entry, vec![0; length as usize]).unwrap();
+        }
+    }
+    let before = (status(&store), used(&store));
+    let error = store
+        .write_batch(&[
+            BatchOperation::Put {
+                key: b"overlay",
+                value: b"w",
+            },
+            BatchOperation::Delete { key: b"n00025" },
+        ])
+        .unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::InvalidData, "{error}");
+    assert_eq!((status(&store), used(&store)), before);
+    store
+        .write_batch(&[BatchOperation::Put {
+            key: b"overlay",
+            value: b"w",
+        }])
+        .unwrap();
+}
+
+#[test]
+fn overlay_overwrites_keep_inline_base_bytes_reserved_until_fold() {
+    for grouped in [false, true] {
+        let root = tempfile::tempdir().unwrap();
+        let path = managed(root.path());
+        let store = reserved_store(&path, true);
+        store.set_delta_inline_values(true).unwrap();
+        store.set_delta_group_commit(grouped).unwrap();
+        let small = vec![1; crate::checkpoint::inline_threshold()];
+        let large = vec![2; small.len() + 1];
+        for i in 0..32u32 {
+            store.put(&i.to_le_bytes(), &small).unwrap();
+        }
+        store.publish_delta().unwrap();
+        store.fold_deltas_into_base().unwrap();
+        store.put(b"another-run", b"x").unwrap();
+        store.publish_delta().unwrap();
+        for i in 0..32u32 {
+            let key = i.to_le_bytes();
+            if grouped {
+                store
+                    .write_point_detailed_until(
+                        crate::BatchOperation::Put {
+                            key: &key,
+                            value: &large,
+                        },
+                        std::time::Instant::now() + std::time::Duration::from_secs(10),
+                    )
+                    .unwrap();
+            } else {
+                store.put(&key, &large).unwrap();
+            }
+        }
+        let bound = store.fold_part_of(&store.read().unwrap()).unwrap();
+        store.fold_deltas_into_base().unwrap();
+        assert!(store.read().unwrap().view.base.file_bytes() <= bound);
+        drop(store);
+        let reopened = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+        for i in 0..32u32 {
+            assert_eq!(
+                reopened.get(&i.to_le_bytes()).unwrap().as_deref(),
+                Some(large.as_slice())
+            );
+        }
+    }
+}

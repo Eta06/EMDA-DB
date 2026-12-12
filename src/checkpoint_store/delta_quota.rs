@@ -44,6 +44,17 @@ impl LiveSize {
         }
     }
 
+    /// A fold merges base and published runs without the live overlay.
+    /// If the old version comes from disk, its inline bytes can still
+    /// appear in that output even after a newer overlay write.
+    pub(crate) fn replaced(key: usize, value: usize, in_overlay: bool) -> Self {
+        let mut released = Self::put(key, value);
+        if !in_overlay {
+            released.small_value_bytes = 0;
+        }
+        released
+    }
+
     pub(crate) fn add(self, other: Self) -> Self {
         Self {
             keys: self.keys.saturating_add(other.keys),
@@ -137,6 +148,52 @@ impl LiveChange {
             },
         }
     }
+}
+
+/// The live change of a batch when replaced versions are looked up: each
+/// distinct key adds its last write and releases the version it had before
+/// the batch, so earlier writes of a key in the same batch are never counted
+/// (they reach the log only). `keys` are the batch's distinct keys, sorted.
+/// A failed lookup is returned before anything is appended.
+pub(super) fn batch_live_change(
+    view: &crate::recovered_view::RecoveredCheckpointView,
+    batch: crate::record::batch::BatchLayout<'_>,
+    keys: &[&[u8]],
+) -> io::Result<LiveChange> {
+    // Per key, the last write: whether it deletes, and the put it adds.
+    let mut last = Vec::new();
+    last.try_reserve_exact(keys.len())
+        .map_err(|_| io::Error::other("checkpoint batch reserve allocation failed"))?;
+    last.resize(keys.len(), (false, LiveSize::default()));
+    for child in batch.operations() {
+        let (operation, key, value) = child.fields();
+        let index = keys
+            .binary_search(&key)
+            .map_err(|_| io::Error::other("checkpoint batch key is missing"))?;
+        last[index] = match operation {
+            crate::record::Operation::Delete => (true, LiveSize::default()),
+            _ => (false, LiveSize::put(key.len(), value.len())),
+        };
+    }
+    let mut change = LiveChange::default();
+    for (&key, (delete, added)) in keys.iter().zip(last) {
+        let overlay = view.overlay.get(key);
+        let released = view.location(key)?.map_or_else(LiveSize::default, |old| {
+            LiveSize::replaced(key.len(), old.length(), overlay.is_some())
+        });
+        change = change
+            .then(LiveChange {
+                added,
+                released,
+                ..LiveChange::default()
+            })
+            .then(LiveChange::tombstone(
+                delete,
+                key,
+                overlay.map(Option::is_none),
+            ));
+    }
+    Ok(change)
 }
 
 /// How a reservation relates to the reclaim reserve.

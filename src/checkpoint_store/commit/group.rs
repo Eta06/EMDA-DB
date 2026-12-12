@@ -402,7 +402,9 @@ impl CheckpointStore {
                     // Written earlier in this group: that version is replaced.
                     Some(previous) => previous.unwrap_or_default(),
                     None if lookup => match state.view.location(&request.key) {
-                        Ok(Some(old)) => LiveSize::put(request.key.len(), old.length()),
+                        Ok(Some(old)) => {
+                            LiveSize::replaced(request.key.len(), old.length(), prior.is_some())
+                        }
                         _ => LiveSize::default(),
                     },
                     None => match state.view.overlay.get(&request.key[..]) {
