@@ -176,3 +176,28 @@ must return `invalid_request` and leave the bytes intact. Current SDKs
 must refuse further sends locally on that session. A fresh connection
 reads the original value. With both components upgraded, the session
 remains usable after a successful conditional mutation.
+
+### Preserved-generation rollback and reader compatibility
+
+The script also creates a v0.7.0 ordinary project and an economy project with
+documents and SQL enabled. Both have the same name in KV, documents and SQL.
+It stops the old server, hashes the source tree, and upgrades a private copy.
+After conditional KV replacement, document replacement and SQL update,
+the old reader must see all three new values on a second stopped copy.
+The drill repeats that read after grant-zero economy reclaim. Finally the
+released server opens a copy of the preserved generation and must see only
+the pre-upgrade values. The script checks that the original and the
+candidate trees remain byte-identical during old-reader checks.
+
+All 24 SDK combinations and all six storage phases passed locally on
+macOS arm64 (Python 3.15.2, Node 24) using the following debug builds.
+
+| Version | Server SHA-256 |
+|---|---|
+| v0.7.0 | `3c816587b2c93bff71f0201cf0e621a7f07dabd28bffdd9999c9d47750983e8b` |
+| Candidate, server sources at 711a5095 | `784dac6a284ad6a615713ede1690dcf290fc56a07835f315d1e3f4c51d6b529b` |
+
+This fixture covers small default-format stores on one host. File hashes
+do not cover extended attributes. No old binary touches the active copy.
+A preserved generation lacks later writes, so follow the
+[rollback procedure](OPERATIONS.md) before switching traffic.

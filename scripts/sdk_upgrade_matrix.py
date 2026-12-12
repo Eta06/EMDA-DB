@@ -6,6 +6,7 @@ import importlib.util
 import json
 from pathlib import Path
 import secrets
+import shutil
 import socket
 import socketserver
 import sys
@@ -136,6 +137,64 @@ def check(binary, legacy, root, clients, node, ingress=None):
                       "current SDKs" if current else "released SDKs")
 
 
+def check_storage(root, released, candidate, clients):
+    """Use only disposable, stopped copies for the previous reader."""
+    root.mkdir(mode=0o700)
+    cert, key = drill.generate_self_signed_tls(root / "tls", [])
+    tokens = {name: secrets.token_hex(32) for name in ("ordinary", "economy")}
+    ordinary = drill.build_project_spec("ordinary", tokens["ordinary"])
+    economy = drill.build_project_spec("economy", tokens["economy"], economy_bytes=16 << 20)
+    economy.update(economy_sql=True, economy_documents=True)
+
+    def verify(session, version):
+        expected = (version.encode(), {"label": version}, [[version]])
+        actual = (session.kv_get("items"), session.document_get("items", "1"),
+                  session.sql_read("SELECT label FROM items WHERE id = 1")["rows"])
+        if actual != expected:
+            raise RuntimeError(f"generation mismatch: {actual!r} != {expected!r}")
+
+    def exercise(data, phase, binary, sdk):
+        config = drill.write_server_config(root / "config.json", data_root=data,
+            tls_cert=cert, tls_key=key, projects=[ordinary, economy])
+        with ExitStack() as stack:
+            _, port = drill.start_server(stack, binary, config, phase, [])
+            for project, token in tokens.items():
+                client = drill.make_client(sdk, port=port, project=project, token=token, ca_file=cert)
+                with client.open_session() as session:
+                    if phase == "seed":
+                        session.kv_put("items", b"before")
+                        session.document_create("items", {"fields": []})
+                        session.document_insert("items", "1", {"label": "before"})
+                        session.sql("CREATE TABLE items (id INTEGER PRIMARY KEY, label TEXT)")
+                        session.sql("INSERT INTO items VALUES (1, 'before')")
+                    if phase in ("seed", "upgrade", "rollback"):
+                        verify(session, "before")
+                    if phase == "upgrade":
+                        session.kv_compare_put("items", b"before", b"after")
+                        session.document_replace("items", "1", {"label": "after"})
+                        session.sql("UPDATE items SET label = 'after' WHERE id = 1")
+                    if phase == "reclaim" and project == "economy":
+                        session.request({"op": "economy_reclaim", "grant_bytes": 0})
+                if phase not in ("seed", "rollback"):
+                    with client.open_session() as session:
+                        verify(session, "after")
+        print("PASS storage", phase, flush=True)
+
+    old, new = clients[0][1], clients[1][1]
+    original = drill.make_private_dir(root / "original")
+    exercise(original, "seed", released, old)
+    baseline = drill.hash_tree(original)
+    active = shutil.copytree(original, root / "active")
+    for phase in ("upgrade", "reclaim"):
+        exercise(active, phase, candidate, new)
+        snapshot = drill.hash_tree(active)
+        clone = shutil.copytree(active, root / (phase + "-copy"))
+        exercise(clone, "old-reader-" + phase, released, old)
+        drill.assert_tree_unchanged(phase, active, snapshot)
+    exercise(shutil.copytree(original, root / "rollback"), "rollback", released, old)
+    drill.assert_tree_unchanged("original", original, baseline)
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("released", type=Path)
@@ -163,6 +222,7 @@ def main():
                 print("Worker", "released" if legacy else "candidate", label, flush=True)
                 check(binary.resolve(), legacy or label == "old-ingress", root / (str(legacy) + label),
                       clients, args.node, ingress.resolve() if ingress else None)
+        check_storage(root / "storage", args.released.resolve(), args.candidate.resolve(), clients)
 
 
 if __name__ == "__main__":
