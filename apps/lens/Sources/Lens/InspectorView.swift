@@ -108,7 +108,9 @@ struct KeyValuePane: View {
             deleteBusy.value = false
             guard let outcome else { return }
             switch outcome {
-            case .applied: session.inspect(key)
+            case .applied:
+                session.inspect(key)
+                announceMutation("Key deleted.")
             case .indeterminate(let message): session.markUncertain(key: key, message: message)
             case .refused(let message): actionError.value = message
             }
@@ -325,9 +327,8 @@ private struct ValueView: View {
                     Label("Delete", systemImage: "trash").labelStyle(.titleAndIcon)
                 }
                 .buttonStyle(SecondaryButtonStyle(height: 30))
-                .keyboardShortcut(.delete, modifiers: .command)
                 .disabled(busy)
-                .help("Delete this key, with a confirmation (⌘⌫)")
+                .help("Delete this key, with a confirmation")
             }
             .padding(.leading, 16)
             .padding(.trailing, 12)
@@ -536,6 +537,7 @@ private struct ValueEditor: View {
             case .applied:
                 onApplied(target.key)
                 dismiss()
+                announceMutation(creating ? "Key created." : "Value updated.")
             case .indeterminate(let message):
                 onUncertain(target.key, message)
                 dismiss()

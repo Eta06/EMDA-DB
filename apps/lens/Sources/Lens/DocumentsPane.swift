@@ -304,6 +304,7 @@ struct DocumentsPane: View {
                 collection.value = name
                 docID.value = ""
                 focus = .id
+                announceMutation("Collection created.")
                 notice.value = "Created the collection “\(name)”."
             case .refused(let message): actionError.value = message
             case .indeterminate: unconfirmedCollection.value = name
@@ -320,10 +321,13 @@ struct DocumentsPane: View {
             switch outcome {
             case .deleted:
                 state.value = .missing(collection: target.collection, id: target.id)
+                announceMutation("Document deleted.")
                 notice.value = "Deleted “\(target.id)” from “\(target.collection)”."
             case .absent:
                 state.value = .missing(collection: target.collection, id: target.id)
-                notice.value = "No document with that ID existed; nothing was deleted."
+                let message = "Document not found. Nothing was deleted."
+                notice.value = message
+                announceMutation(message)
             case .refused(let message): actionError.value = message
             case .indeterminate(let message): state.value = .uncertain(target: target, message: message)
             }
@@ -399,10 +403,9 @@ private struct DocumentView: View {
                     .help("Overwrite this document, with a confirmation (⌘E)")
                 Button(action: delete) { Label("Delete", systemImage: "trash").labelStyle(.titleAndIcon) }
                     .buttonStyle(SecondaryButtonStyle(height: 30))
-                    .keyboardShortcut(.delete, modifiers: .command)
                     .disabled(busy)
                     .accessibilityLabel("Delete displayed document")
-                    .help("Delete this document, with a confirmation (⌘⌫)")
+                    .help("Delete this document, with a confirmation")
             }
             .padding(.leading, 16)
             .padding(.trailing, 12)
@@ -601,6 +604,7 @@ private struct DocumentEditor: View {
             case .applied:
                 onApplied(DocRef(collection: target.collection, id: target.docID))
                 dismiss()
+                announceMutation(target.insert ? "Document inserted." : "Document replaced.")
             case .indeterminate(let message):
                 onUncertain(message)
                 dismiss()

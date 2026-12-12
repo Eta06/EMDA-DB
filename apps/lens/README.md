@@ -151,14 +151,13 @@ enforced on the server.
 | ⌘[ / ⌘] in Browse | Previous / next page |
 | ⌘R, ⇧⌘C | Refresh or copy the value |
 | ⌘E | Edit the value, or create a missing key |
-| ⌘⌫ | Review deletion of the displayed key or document |
 | ⌘Return in a value or document editor | Open the confirmation dialog |
 | ⇧⌘D | Disconnect |
 
 Selecting another profile disconnects. Tab reaches buttons only when macOS
 Keyboard navigation is turned on in System Settings. Tab and Shift-Tab
-leave multiline editors without changing the draft. In Documents, ⌘⌫
-always refers to the displayed result. To delete a different ID, use the
+leave multiline editors without changing the draft. Use ⌘⌫ for text editing.
+To delete a document by ID, use the
 Delete button next to the lookup controls and review the target in the dialog.
 
 ## Data handling
@@ -197,9 +196,11 @@ Use a disposable project and test credentials for these checks.
   Check that Tab leaves the draft intact, Escape dismisses the confirmation
   without writing, and ⌘[ and ⌘] change pages in Browse.
 - With VoiceOver on, check the certificate picker and token validation hint.
-  Read a document, change the lookup ID, then press ⌘⌫. Verify the dialog
-  names the displayed document and cancel. Compare this with the Delete
-  button for the entered ID.
+  With an existing result displayed, press ⌘⌫ in the key, collection and ID
+  fields. Check that text editing works without a deletion dialog. Use the
+  displayed result’s Delete button and cancel. Verify the target separately
+  for deletion by entered ID. Listen for confirmed saves, deletes, absent
+  documents and SQL row counts. Refusals must never announce success.
 - Change a test key from another client while its editor is open. Confirm
   the stale edit and check that VoiceOver reaches the conflict message and
   the draft stays available. With a simulated unconfirmed response, check

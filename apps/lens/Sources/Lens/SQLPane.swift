@@ -216,7 +216,9 @@ struct SQLPane: View {
             busy.value = false
             switch outcome {
             case .rows(let columns, let rows): state.value = .table(columns: columns, rows: rows, at: Date())
-            case .changed(let count, let status): state.value = .changed(count: count, status: status, at: Date())
+            case .changed(let count, let status):
+                state.value = .changed(count: count, status: status, at: Date())
+                announceMutation(count == 1 ? "1 row changed." : "\(count.formatted()) rows changed.")
             case .refused(let message): state.value = .refused(message: message)
             case .indeterminate(let message): state.value = .uncertain(message: message)
             }
