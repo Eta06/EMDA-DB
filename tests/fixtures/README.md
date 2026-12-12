@@ -39,3 +39,8 @@ The test makes an empty cooperating lock file, checks that the ordinary
 store rejects the format, then opens the retained generation without
 changing its bytes. It appends another batch and verifies the new state
 after reopen. This fixture covers standalone retained generations.
+
+The [0.8.0 economy fixture](economy-v08/README.md) preserves a portable
+V2 log and witness, an inline base, a delta run and both versions of
+the selection manifest. The test rebases paths in disposable copies,
+checks replay from both selections, then writes, reclaims and reopens.
