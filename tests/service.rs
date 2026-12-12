@@ -733,6 +733,93 @@ fn error(code: &str) -> Value {
 }
 
 #[test]
+fn kv_get_frame_budget_precedes_payload_read_in_both_profiles() {
+    use database_engine::{CheckpointStore, Store};
+    use std::os::unix::fs::FileExt;
+
+    const MAX: usize = (256 * 1024 - br#"{"ok":true,"result":""}"#.len()) / 2;
+    let fixture = Fixture::new();
+    let root = fixture.dir.path();
+    let path = root.join("server.json");
+    let mut config: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    config["projects"][0]["data_log_bytes"] = json!(8 << 20);
+    config["projects"][1]["economy_data_bytes"] = json!(64 << 20);
+    fs::write(path, config.to_string()).unwrap();
+    let get = |server: &Running, project: &str, key: &str| {
+        let token = if project == "alpha" { ADMIN } else { OTHER };
+        fixture.send(
+            server,
+            project,
+            "admin",
+            token,
+            json!({"op":"kv_get", "key":key}),
+        )
+    };
+    {
+        let server = fixture.start();
+        for project in ["alpha", "beta"] {
+            assert_eq!(
+                get(&server, project, "missing"),
+                json!({"ok":true,"result":null})
+            );
+        }
+    }
+    let alpha = root.join("projects/alpha/data");
+    let beta = root.join("projects/beta/data");
+    {
+        let ordinary = Store::open(&alpha).unwrap();
+        let economy = CheckpointStore::open_managed_with_deltas(&beta).unwrap();
+        for (key, bytes) in [
+            ("Kempty", vec![]),
+            ("Kexact", vec![0xab; MAX]),
+            ("Kover", vec![0xcd; MAX + 1]),
+        ] {
+            ordinary.put(key.as_bytes(), &bytes).unwrap();
+            economy.put(key.as_bytes(), &bytes).unwrap();
+        }
+        let check = || {
+            assert_eq!(
+                economy.get_bounded(b"Kover", MAX).unwrap_err().kind(),
+                std::io::ErrorKind::QuotaExceeded
+            );
+            assert_eq!(
+                economy.get_bounded(b"Kexact", MAX).unwrap().unwrap().len(),
+                MAX
+            );
+        };
+        check();
+        economy.publish_delta().unwrap();
+        check();
+        economy.fold_deltas_into_base().unwrap();
+        check();
+    }
+    let server = fixture.start();
+    for (project, dir) in [("alpha", alpha), ("beta", beta)] {
+        assert_eq!(get(&server, project, "over"), error("limit"));
+        assert_eq!(
+            get(&server, project, "exact"),
+            json!({"ok":true,"result":"ab".repeat(MAX)})
+        );
+        assert_eq!(
+            get(&server, project, "empty"),
+            json!({"ok":true,"result":""})
+        );
+
+        // Corrupt only disposable payloads after open. A refused read must
+        // never reach log verification, while one that fits must still do so.
+        let log = dir.join("records.log");
+        let bytes = fs::read(&log).unwrap();
+        let file = fs::OpenOptions::new().write(true).open(log).unwrap();
+        for fill in [0xcd, 0xab] {
+            let offset = bytes.windows(32).position(|s| s == [fill; 32]).unwrap();
+            file.write_all_at(&[0], offset as u64).unwrap();
+        }
+        assert_eq!(get(&server, project, "over"), error("limit"));
+        assert_eq!(get(&server, project, "exact"), error("internal"));
+    }
+}
+
+#[test]
 fn remote_roles_project_boundaries_quota_and_reopen() {
     let fixture = Fixture::new();
     let server = fixture.start();

@@ -486,6 +486,11 @@ bytes. Both bodies are bounded at 256 KiB. The request contains `version: 1`,
 `project`, `credential`, `token` and an `operation` object with an `op` field.
 A response is `{"ok":true,"result":...}` or `{"ok":false,"error":"..."}`.
 
+A successful `kv_get` can return at most 131,060 raw bytes after accounting
+for the JSON envelope and hex encoding. Both profiles return `limit` for
+larger values (for example, from an embedded writer) before reading the
+log payload. Such a refusal does not verify the payload checksum.
+
 The standalone server and Harbor ingress (0.7+) support sequential sessions negotiated
 with TLS ALPN `emda-session-v1`. Wait for each response before sending the
 next request. Every frame carries its own credentials and undergoes the

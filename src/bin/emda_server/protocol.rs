@@ -245,6 +245,10 @@ pub fn write_frame(stream: &mut impl Write, body: &[u8]) -> io::Result<()> {
     stream.flush()
 }
 
+const HEX_PREFIX: &[u8] = br#"{"ok":true,"result":""#;
+const HEX_SUFFIX: &[u8] = br#""}"#;
+pub(super) const MAX_KV_REPLY_BYTES: usize = (MAX_FRAME - HEX_PREFIX.len() - HEX_SUFFIX.len()) / 2;
+
 pub fn response_frame(result: Result<Value, Failure>) -> io::Result<Vec<u8>> {
     let response = match result {
         Ok(result) => Response::Success { ok: true, result },
@@ -263,20 +267,18 @@ pub fn response_frame(result: Result<Value, Failure>) -> io::Result<Vec<u8>> {
 
     // KV GET returns lowercase hex, which needs no escaping. Use the
     // bounded serializer for other shapes, short replies and overflow.
-    const PREFIX: &[u8] = br#"{"ok":true,"result":""#;
-    const SUFFIX: &[u8] = br#""}"#;
     if let Some(bytes) = text.filter(|s| {
         s.len() >= 128
-            && s.len() <= MAX_FRAME - PREFIX.len() - SUFFIX.len()
+            && s.len() <= MAX_FRAME - HEX_PREFIX.len() - HEX_SUFFIX.len()
             && s.len() % 2 == 0
             // A non-short-circuiting fold enables vectorized validation.
             && s.iter().fold(true, |valid, &b| {
                 valid & (b.is_ascii_digit() | matches!(b, b'a'..=b'f'))
             })
     }) {
-        body.0.extend_from_slice(PREFIX);
+        body.0.extend_from_slice(HEX_PREFIX);
         body.0.extend_from_slice(bytes);
-        body.0.extend_from_slice(SUFFIX);
+        body.0.extend_from_slice(HEX_SUFFIX);
     } else if serde_json::to_writer(&mut body, &response).is_err() {
         body.0.truncate(4);
         serde_json::to_writer(&mut body, &error_body(Failure::Limit))?;

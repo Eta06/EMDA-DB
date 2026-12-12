@@ -1171,6 +1171,21 @@ impl CheckpointStore {
         self.read()?.view.get(key)
     }
 
+    /// Server point read. Refuse a value that cannot fit the response
+    /// before reading its log payload or allocating a result buffer.
+    #[cfg(feature = "server")]
+    #[doc(hidden)]
+    pub fn get_bounded(&self, key: &[u8], max_bytes: usize) -> io::Result<Option<Vec<u8>>> {
+        record::validate_key(key)?;
+        let _admission = self.direct_reads.acquire()?;
+        self.read()?.view.get_admitted(key, |length| {
+            if length > max_bytes {
+                return Err(io::ErrorKind::QuotaExceeded.into());
+            }
+            Ok(())
+        })
+    }
+
     /// Reads up to 1,024 keys from one captured state, preserving input order
     /// and duplicates. The combined key and value bytes are limited to 32 MiB.
     pub fn get_many(&self, keys: &[&[u8]]) -> io::Result<Vec<Option<Vec<u8>>>> {

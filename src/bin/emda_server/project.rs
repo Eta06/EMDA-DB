@@ -2601,7 +2601,7 @@ fn execute_data(store: &Store, op: Operation, deadline: Instant) -> Result<Value
         }
         Operation::KvGet { key } => {
             let value = store
-                .get(&key_bytes(&key)?)
+                .get_bounded(&key_bytes(&key)?, protocol::MAX_KV_REPLY_BYTES)
                 .map_err(|error| io_failure(&error))?
                 .map_or(Value::Null, |value| protocol::hex(&value).into());
             if Instant::now() >= deadline {
@@ -2653,7 +2653,7 @@ fn execute_economy_kv(
     let mutation = match op {
         Operation::KvGet { key } => {
             let value = store
-                .get(&key_bytes(&key)?)
+                .get_bounded(&key_bytes(&key)?, protocol::MAX_KV_REPLY_BYTES)
                 .map_err(|error| io_failure(&error))?
                 .map_or(Value::Null, |value| protocol::hex(&value).into());
             if Instant::now() >= deadline {

@@ -586,6 +586,24 @@ impl Store {
         self.get_validated(key)
     }
 
+    /// Server point read. Refuse a value that cannot fit the response
+    /// before reading its log payload or allocating a result buffer.
+    #[cfg(feature = "server")]
+    #[doc(hidden)]
+    pub fn get_bounded(&self, key: &[u8], max_bytes: usize) -> io::Result<Option<Vec<u8>>> {
+        record::validate_key(key)?;
+        let _admission = self.direct_reads.acquire()?;
+        let (log, location) = self.current_value(key)?;
+        location
+            .map(|location| {
+                if location.length() > max_bytes {
+                    return Err(io::ErrorKind::QuotaExceeded.into());
+                }
+                log.read(location)
+            })
+            .transpose()
+    }
+
     // Callers have already validated the key. Internal read-modify-write
     // operations use this path so direct-read saturation cannot prevent a
     // separately admitted write from inspecting its current value.
