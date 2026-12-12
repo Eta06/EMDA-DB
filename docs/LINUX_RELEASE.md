@@ -83,12 +83,19 @@ not part of this archive.
 
 ## How the archive is produced
 
+A release tag must point to a commit on main. Its main push must have
+passed CI, macOS, desktop and web, disk exhaustion, filesystem I/O error
+and compound range checks. Verify those runs before pushing the tag.
+
 The release workflow's stable job runs the release checks, builds the server,
 and calls `scripts/package_linux_release.py build`. Before upload, it unpacks
 the server and tests it over TLS, including eight Harbor projects with
 separate workers in a loopback-only container. The drill injects lost claim
 replies and worker process loss. A local provider substitutes for physical
-volume fencing.
+volume fencing. The unpacked binary must also pass the TLS restart
+observer and recover both profiles after the published 0.8.0 server is
+killed with an unread reply. The workflow pins that older archive by
+SHA-256 and fails if either drill is skipped.
 
 Once the build matrix and minimum Rust version checks pass, a separate
 GitHub-hosted job downloads the tested artifact, checks its checksum file
@@ -100,7 +107,11 @@ The publish job independently verifies the package against its checkout
 without executing the downloaded binary. It checks the signed provenance
 of both files against the repository, release workflow, tag and commit,
 then confirms that the tag still resolves to that commit before publication.
-Existing releases remain unchanged.
+Existing releases remain unchanged. Both new publications and reruns
+must have the expected tag and prerelease status, be public, and return
+an archive and checksum file identical to those verified in this run.
+If this final check fails, inspect the remote assets before proceeding.
+The workflow does not delete or replace a published asset.
 
 Packaging is deterministic: the same binary, license files, commit and Python
 version give the same archive bytes. This does not claim that compiling the

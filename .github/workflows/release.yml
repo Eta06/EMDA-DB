@@ -18,10 +18,24 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
+      actions: read
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - name: Require a tagged commit on main
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main
+      - name: Require successful main checks for the release commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs?event=push&branch=main&head_sha=$GITHUB_SHA&per_page=100" |
+            python3 scripts/check_release_ci.py "$GITHUB_SHA" "$GITHUB_REPOSITORY"
       - run: rustup toolchain install 1.85.0 --profile minimal
       - run: bash scripts/check_feature_matrix.sh 1.85.0
 
@@ -121,6 +135,12 @@ jobs:
           (cd "$unpack/$package" && sha256sum -c SHA256SUMS)
           export EMDA_SERVER="$unpack/$package/bin/emda-server"
           cmp target/release/emda-server "$EMDA_SERVER"
+          old="emda-db-0.8.0-x86_64-unknown-linux-gnu"
+          curl -fsSL --retry 3 "https://github.com/Eta06/EMDA-DB/releases/download/v0.8.0/$old.tar.gz" -o "$unpack/previous.tar.gz"
+          echo "625c1c184c4b18e1a4b49784ede1964fdbbb4ef43c4e007c322a53c2bfdcd094  $unpack/previous.tar.gz" | sha256sum -c -
+          tar -xzf "$unpack/previous.tar.gz" -C "$unpack"
+          export EMDA_RELEASED_SERVER="$unpack/$old/bin/emda-server"
+          uv run --managed-python --no-project --python 3.15 python -B scripts/check_packaged_recovery.py
           cd sdk/python
           uv run --managed-python --no-project --python 3.15 python -m unittest -v \
             test_emda_db.ClientTest.test_ordinary_and_economy_documents_idle_wake_reclaim_and_restart \
@@ -215,14 +235,30 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          if gh release view "$GITHUB_REF_NAME" --json tagName >/dev/null 2>&1; then
-            echo "Release already exists; leaving it unchanged."
-            exit 0
+          set -euo pipefail
+          tag="$GITHUB_REF_NAME"
+          archive="emda-db-${tag#v}-x86_64-unknown-linux-gnu.tar.gz"
+          verified="$RUNNER_TEMP/linux-release"
+          prerelease=false
+          if [[ "$tag" == *-* ]]; then
+            prerelease=true
           fi
-          flags=()
-          if [[ "$GITHUB_REF_NAME" == *-* ]]; then
-            flags+=(--prerelease)
+
+          # Include drafts. A failed lookup must never trigger publication.
+          tags=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases?per_page=100" --jq '.[].tag_name')
+          if [[ $'\n'"$tags"$'\n' != *$'\n'"$tag"$'\n'* ]]; then
+            gh release create "$tag" --verify-tag --title "$tag" --notes-file "$RUNNER_TEMP/release-notes.md" \
+              --prerelease="$prerelease" "$verified/$archive" "$verified/SHA256SUMS"
           fi
-          gh release create "$GITHUB_REF_NAME" --verify-tag --title "$GITHUB_REF_NAME" --notes-file "$RUNNER_TEMP/release-notes.md" "${flags[@]}" \
-            "$RUNNER_TEMP/linux-release/emda-db-${GITHUB_REF_NAME#v}-x86_64-unknown-linux-gnu.tar.gz" \
-            "$RUNNER_TEMP/linux-release/SHA256SUMS"
+
+          metadata=$(gh release view "$tag" --json tagName,isDraft,isPrerelease \
+            --jq '[.tagName, .isDraft, .isPrerelease] | @tsv')
+          if [[ "$metadata" != "$tag"$'\tfalse\t'"$prerelease" ]]; then
+            echo "Expected published $tag with prerelease=$prerelease" >&2
+            exit 1
+          fi
+          downloaded=$(mktemp -d)
+          trap 'rm -rf "$downloaded"' EXIT
+          gh release download "$tag" --dir "$downloaded" --pattern "$archive" --pattern SHA256SUMS
+          cmp "$verified/SHA256SUMS" "$downloaded/SHA256SUMS"
+          cmp "$verified/$archive" "$downloaded/$archive"

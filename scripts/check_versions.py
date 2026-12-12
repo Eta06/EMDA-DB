@@ -36,7 +36,7 @@ def check_acceptance(root: Path) -> list[str]:
     errors = []
     seen = set()
     for number, line in enumerate(lines, 1):
-        item = re.fullmatch(r"\s*[-*+] +\[([ xX])\] +(.+)", line)
+        item = re.fullmatch(r"\s*(?:[-*+]|[0-9]+[.)])\s+\[([ xX])\]\s+(.+)", line)
         if item and item[1] == " ":
             label = item[2].partition("--> ")[2] or item[2]
             errors.append(f"{name}:{number}: open item {label}")

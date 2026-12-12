@@ -247,12 +247,17 @@ class ReleaseWorkflowTests(unittest.TestCase):
     def test_only_the_publish_job_can_write_contents(self):
         self.assertEqual(self.text.count("contents: write"), 1)
         self.assertIn("contents: write", self.publish_job)
-        self.assertNotIn("github.token", self.verify_job)
+        self.assertEqual(self.verify_job.count("github.token"), 1)
+        self.assertIn("actions: read", self.verify_job)
+        self.assertIn('python3 scripts/check_release_ci.py "$GITHUB_SHA" "$GITHUB_REPOSITORY"', self.verify_job)
+        self.assertNotIn("github.token", self.verify_job.split("\n  verify:\n", 1)[1])
         self.assertNotIn("secrets.", self.text)
         checkouts = self.text.split("uses: actions/checkout@")[1:]
         self.assertEqual(len(checkouts), 3)
         for checkout in checkouts:
             self.assertIn("persist-credentials: false", checkout.split("\n      - ", 1)[0])
+        self.assertIn('git merge-base --is-ancestor "$GITHUB_SHA" refs/remotes/origin/main', self.verify_job)
+        self.assertIn("fetch-depth: 0", self.verify_job)
         self.assertIn("needs: [verify, production-msrv]", self.attest_job)
         self.assertIn("needs: attest", self.publish_job)
         self.assertIn("attestations: read", self.publish_job)
@@ -357,6 +362,9 @@ gh() {
         packaging = self.verify_job.split("Package Linux x86_64 release", 1)[1]
         steps = ("tar -xzf", 'export EMDA_SERVER="$unpack/$package/bin/emda-server"',
                  'cmp target/release/emda-server "$EMDA_SERVER"',
+                 '625c1c184c4b18e1a4b49784ede1964fdbbb4ef43c4e007c322a53c2bfdcd094  $unpack/previous.tar.gz" | sha256sum -c -',
+                 'tar -xzf "$unpack/previous.tar.gz"', 'export EMDA_RELEASED_SERVER=',
+                 "scripts/check_packaged_recovery.py",
                  "test_emda_db.ClientTest.test_ordinary_and_economy_documents_idle_wake_reclaim_and_restart",
                  "docker run --rm --network=none", '-v "$EMDA_SERVER:/server:ro"',
                  "scripts/harbor_transfer_drill.py /server --tenants 8",

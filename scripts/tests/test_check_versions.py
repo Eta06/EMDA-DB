@@ -51,7 +51,8 @@ class VersionChecks(unittest.TestCase):
             path.unlink(missing_ok=True)
             self.assertIn("RELEASE_PLAN", self.check().stderr)
             for bad in ("", complete.replace("[x]", "[ ]", 1), complete + complete,
-                        complete.replace("contracts", "typo"), complete + "- [ ] Pending drill"):
+                        complete.replace("contracts", "typo"), complete + "- [ ] Pending drill",
+                        complete + "1. [ ] Pending drill", complete + "  2) [ ] Second drill"):
                 with self.subTest(version=version, bad=bad):
                     path.write_text(bad)
                     result = self.check()
