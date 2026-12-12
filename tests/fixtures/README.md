@@ -44,3 +44,7 @@ The [0.8.0 economy fixture](economy-v08/README.md) preserves a portable
 V2 log and witness, an inline base, a delta run and both versions of
 the selection manifest. The test rebases paths in disposable copies,
 checks replay from both selections, then writes, reclaims and reopens.
+
+The [0.8.0 encrypted archive](encrypted-v08/README.md) exercises
+authentication, wrong-key refusal before publication, restore and
+subsequent writes. Its synthetic key is public and only for tests.
