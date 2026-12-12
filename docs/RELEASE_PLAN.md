@@ -64,11 +64,14 @@ reproduced. Use 0.6.1 for the corrected code. The
   [Five TLS suites](SQL_ORACLE.md) passed locally on macOS with Python 3.15
   against both profiles and SQLite. They cover restore, isolation and SQL
   correctness. Concurrency and memory acceptance remain separate.
-- [ ] Prove resource limits under concurrent TLS traffic, recovery and
-  sustained updates. Measure client delays during maintenance and idle cost.
+- [x] Exercise the 64 MiB limit under concurrent TLS traffic, recovery and
+  repeated updates. Measure client delays during maintenance and idle cost.
   [Mixed workload](../benchmarks/results/2026-12-12-economy-sql-64m)
   and [worker suspension](../benchmarks/results/2026-12-12-harbor-auto-idle)
-  cover one project. Sustained update and maintenance latency work continues.
+  cover one project. Six writers overwrote a fixed set of 72 values while
+  five grant-zero reclaims ran. The [result](../benchmarks/results/2026-12-12-economy-sql-64m/maintenance.json)
+  recorded 113 busy replies and 344,906 acknowledgements. Fleet limits,
+  sustained large datasets and long-duration tests remain open below.
 
 ## 0.8.x — scale and operational readiness
 

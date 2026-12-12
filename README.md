@@ -14,9 +14,9 @@ EMDA-DB is a Rust database for **macOS and Linux**, available as an embedded
 library or a standalone network service. Its transactional engine supports
 ordered byte keys, indexed JSON documents, and a documented SQL subset.
 
-**Experimental development branch for 0.7.0.** The latest release is
-[0.6.1](https://github.com/Eta06/EMDA-DB/releases/tag/v0.6.1). Economy SQL,
-Lens editing and live Harbor controls require the **development build.** Build on macOS or Linux. See the
+**Experimental 0.7.0 source.** The [release list](https://github.com/Eta06/EMDA-DB/releases)
+identifies published builds. Use matching client and server versions for economy
+SQL, Lens editing and live Harbor controls. Build on macOS or Linux. See the
 [Linux x86_64 package guide](docs/LINUX_RELEASE.md) for the binary archive
 and checksums, and the [upgrade drill](docs/UPGRADE_DRILL.md) for migration
 from 0.5.0 and recovery of an economy project.
@@ -30,6 +30,11 @@ optionally [documents](deploy/harbor/README.md#economy-documents) and
 Economy projects reject native at-rest encryption. See the
 [64 MiB TLS measurements](benchmarks/results/2026-12-12-economy-documents-64m)
 for a mixed document and KV workload, including concurrent wake behavior.
+See also [all three models under load](benchmarks/results/2026-12-12-economy-sql-64m),
+[full scans before and after reclaim](benchmarks/results/2026-12-12-scan-locality)
+and the [small KV comparison](benchmarks/results/2026-12-12-kv-mixed).
+In that trial PostgreSQL led throughput at one and eight clients. The
+transports and memory accounting differ across engines.
 
 **[Lens for macOS](apps/lens/README.md)** saves connection profiles and
 browses KV entries, edits JSON documents and runs parameterized SQL over

@@ -4,6 +4,12 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-12
+
+Experimental release. Upgrade the server and SDKs together. Back up and
+test recovery before enabling economy SQL. Older workers do not support
+the new operations. Keep a pre-upgrade backup for rollback.
+
 ### Added
 
 - Harbor Web can connect to a single project through a local operator
@@ -36,6 +42,19 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
   Clients must still handle busy responses.
 - Reclaim sizes the compacted log from verified index entries. The copy
   still checks values before publication.
+
+### Limitations
+
+- Economy SQL is opt-in and uses smaller limits than ordinary SQL. A
+  single statement runs per economy project. Online index DDL and DROP
+  TABLE are unavailable over TLS. See [SQL coverage](https://github.com/Eta06/EMDA-DB/blob/v0.7.0/docs/SQL_ORACLE.md).
+- Reclaim can block a project for minutes on a disordered log. See the
+  [scan experiment](https://github.com/Eta06/EMDA-DB/tree/v0.7.0/benchmarks/results/2026-12-12-scan-locality)
+  and [mixed workload](https://github.com/Eta06/EMDA-DB/tree/v0.7.0/benchmarks/results/2026-12-12-economy-sql-64m).
+- Harbor live mode requires the local operator. Lens is built from source,
+  requires Python 3.15 and is signed locally without notarization.
+- The [KV comparison](https://github.com/Eta06/EMDA-DB/tree/v0.7.0/benchmarks/results/2026-12-12-kv-mixed)
+  is a small diagnostic. Production performance and power-loss qualification remain open.
 
 ## [0.6.1] - 2026-12-12
 
