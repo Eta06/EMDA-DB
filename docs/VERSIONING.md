@@ -48,6 +48,26 @@ cannot detect a change that has already been undone. Follow the
 writes. Verified derived files and a witnessed log together describe the
 live store. Keep trusted backups separately.
 
+### Client compatibility fixtures
+
+The [SDK signature baseline](../scripts/tests/fixtures/sdk_api_v08.json)
+comes from the 0.8.0 candidate at `86ae79ad`. The
+[wire baseline](../scripts/tests/fixtures/sdk_wire_v07.json) captures
+protocol 1 requests from the 0.7.0 clients. With Node 24 on PATH, run
+both checks without a server:
+
+```sh
+python3 -m unittest -v scripts.tests.test_sdk_api_contract scripts.tests.test_sdk_wire_compat
+```
+
+The signature check covers Python call shapes, named defaults, exported
+constants, and Node method names and arity. JavaScript arity stops at the
+first default parameter. Keep live TLS checks for behavior, parameter
+types and options. Review additions separately and preserve earlier
+fixtures when intentionally changing the contract. The old wire check
+also verifies that a rejected conditional edit is never retried as an
+unconditional write.
+
 ## Recording changes
 
 Add user-relevant changes to `CHANGELOG.md` under `Unreleased` when making them. Place each entry under a level-three category heading. The release validator recognizes `Added`, `Changed`, `Deprecated`, `Removed`, `Fixed`, `Security`, and `Limitations`. Describe behavior and migration requirements, not only internal commit names. Keep README status and compatibility information current.

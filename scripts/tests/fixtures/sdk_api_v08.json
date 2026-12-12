@@ -1,0 +1,477 @@
+{
+  "commit": "86ae79ada753abb7277bd2463a582fbc368f3f85",
+  "python": {
+    "constants": {
+      "MAX_FRAME_BYTES": 262144,
+      "PROTOCOL_VERSION": 1
+    },
+    "calls": {
+      "Client": {
+        "keyword_only": [
+          "host",
+          "port",
+          "server_name",
+          "project",
+          "credential",
+          "token",
+          "ca_file",
+          "timeout"
+        ],
+        "defaults": {
+          "timeout": "3"
+        }
+      },
+      "Client.document_create": {
+        "positional_or_keyword": [
+          "collection",
+          "schema"
+        ]
+      },
+      "Client.document_delete": {
+        "positional_or_keyword": [
+          "collection",
+          "id"
+        ]
+      },
+      "Client.document_get": {
+        "positional_or_keyword": [
+          "collection",
+          "id"
+        ]
+      },
+      "Client.document_insert": {
+        "positional_or_keyword": [
+          "collection",
+          "id",
+          "document"
+        ]
+      },
+      "Client.document_replace": {
+        "positional_or_keyword": [
+          "collection",
+          "id",
+          "document"
+        ]
+      },
+      "Client.kv_compare_delete": {
+        "positional_or_keyword": [
+          "key",
+          "expected"
+        ]
+      },
+      "Client.kv_compare_put": {
+        "positional_or_keyword": [
+          "key",
+          "expected",
+          "value"
+        ]
+      },
+      "Client.kv_delete": {
+        "positional_or_keyword": [
+          "key"
+        ],
+        "keyword_only": [
+          "kv_layout"
+        ],
+        "defaults": {
+          "kv_layout": "None"
+        }
+      },
+      "Client.kv_get": {
+        "positional_or_keyword": [
+          "key"
+        ],
+        "keyword_only": [
+          "kv_layout"
+        ],
+        "defaults": {
+          "kv_layout": "None"
+        }
+      },
+      "Client.kv_keys": {
+        "positional_or_keyword": [
+          "prefix",
+          "after",
+          "limit"
+        ],
+        "defaults": {
+          "prefix": "''",
+          "after": "None",
+          "limit": "64"
+        }
+      },
+      "Client.kv_put": {
+        "positional_or_keyword": [
+          "key",
+          "value"
+        ],
+        "keyword_only": [
+          "kv_layout"
+        ],
+        "defaults": {
+          "kv_layout": "None"
+        }
+      },
+      "Client.open_session": {},
+      "Client.project_status": {},
+      "Client.project_usage": {},
+      "Client.project_wake": {},
+      "Client.request": {
+        "positional_or_keyword": [
+          "operation"
+        ],
+        "keyword_only": [
+          "kv_layout"
+        ],
+        "defaults": {
+          "kv_layout": "None"
+        }
+      },
+      "Client.sql": {
+        "positional_or_keyword": [
+          "statement",
+          "params"
+        ],
+        "defaults": {
+          "params": "()"
+        }
+      },
+      "Client.sql_read": {
+        "positional_or_keyword": [
+          "statement",
+          "params"
+        ],
+        "defaults": {
+          "params": "()"
+        }
+      },
+      "ConnectError": {
+        "var_positional": [
+          "args"
+        ],
+        "var_keyword": [
+          "kwargs"
+        ]
+      },
+      "PartitionedProject": {
+        "positional_or_keyword": [
+          "shards"
+        ]
+      },
+      "PartitionedProject.document_delete": {
+        "positional_or_keyword": [
+          "collection",
+          "id"
+        ]
+      },
+      "PartitionedProject.document_get": {
+        "positional_or_keyword": [
+          "collection",
+          "id"
+        ]
+      },
+      "PartitionedProject.document_get_many": {
+        "positional_or_keyword": [
+          "collection",
+          "ids"
+        ],
+        "keyword_only": [
+          "timeout",
+          "max_response_bytes"
+        ],
+        "defaults": {
+          "timeout": "10",
+          "max_response_bytes": "1048576"
+        }
+      },
+      "PartitionedProject.document_insert": {
+        "positional_or_keyword": [
+          "collection",
+          "id",
+          "document"
+        ]
+      },
+      "PartitionedProject.document_replace": {
+        "positional_or_keyword": [
+          "collection",
+          "id",
+          "document"
+        ]
+      },
+      "PartitionedProject.sql_on": {
+        "positional_or_keyword": [
+          "partition_key",
+          "statement",
+          "params"
+        ],
+        "defaults": {
+          "params": "()"
+        }
+      },
+      "PartitionedProject.sql_read_all": {
+        "positional_or_keyword": [
+          "statement",
+          "params"
+        ],
+        "defaults": {
+          "params": "()",
+          "timeout": "10",
+          "max_response_bytes": "1048576"
+        },
+        "keyword_only": [
+          "timeout",
+          "max_response_bytes"
+        ]
+      },
+      "ResponseUnknownError": {
+        "var_positional": [
+          "args"
+        ],
+        "var_keyword": [
+          "kwargs"
+        ]
+      },
+      "ServerError": {
+        "positional_or_keyword": [
+          "code"
+        ]
+      },
+      "Session": {
+        "positional_or_keyword": [
+          "client",
+          "stream"
+        ]
+      },
+      "Session.__enter__": {},
+      "Session.__exit__": {
+        "var_positional": [
+          "_"
+        ]
+      },
+      "Session.close": {},
+      "Session.document_create": {
+        "positional_or_keyword": [
+          "collection",
+          "schema"
+        ]
+      },
+      "Session.document_delete": {
+        "positional_or_keyword": [
+          "collection",
+          "id"
+        ]
+      },
+      "Session.document_get": {
+        "positional_or_keyword": [
+          "collection",
+          "id"
+        ]
+      },
+      "Session.document_insert": {
+        "positional_or_keyword": [
+          "collection",
+          "id",
+          "document"
+        ]
+      },
+      "Session.document_replace": {
+        "positional_or_keyword": [
+          "collection",
+          "id",
+          "document"
+        ]
+      },
+      "Session.kv_compare_delete": {
+        "positional_or_keyword": [
+          "key",
+          "expected"
+        ]
+      },
+      "Session.kv_compare_put": {
+        "positional_or_keyword": [
+          "key",
+          "expected",
+          "value"
+        ]
+      },
+      "Session.kv_delete": {
+        "positional_or_keyword": [
+          "key"
+        ],
+        "keyword_only": [
+          "kv_layout"
+        ],
+        "defaults": {
+          "kv_layout": "None"
+        }
+      },
+      "Session.kv_get": {
+        "positional_or_keyword": [
+          "key"
+        ],
+        "keyword_only": [
+          "kv_layout"
+        ],
+        "defaults": {
+          "kv_layout": "None"
+        }
+      },
+      "Session.kv_keys": {
+        "positional_or_keyword": [
+          "prefix",
+          "after",
+          "limit"
+        ],
+        "defaults": {
+          "prefix": "''",
+          "after": "None",
+          "limit": "64"
+        }
+      },
+      "Session.kv_put": {
+        "positional_or_keyword": [
+          "key",
+          "value"
+        ],
+        "keyword_only": [
+          "kv_layout"
+        ],
+        "defaults": {
+          "kv_layout": "None"
+        }
+      },
+      "Session.project_status": {},
+      "Session.project_usage": {},
+      "Session.project_wake": {},
+      "Session.request": {
+        "positional_or_keyword": [
+          "operation"
+        ],
+        "keyword_only": [
+          "kv_layout"
+        ],
+        "defaults": {
+          "kv_layout": "None"
+        }
+      },
+      "Session.sql": {
+        "positional_or_keyword": [
+          "statement",
+          "params"
+        ],
+        "defaults": {
+          "params": "()"
+        }
+      },
+      "Session.sql_read": {
+        "positional_or_keyword": [
+          "statement",
+          "params"
+        ],
+        "defaults": {
+          "params": "()"
+        }
+      },
+      "ShardedKv": {
+        "positional_or_keyword": [
+          "layout",
+          "shards"
+        ]
+      },
+      "ShardedKv.kv_delete": {
+        "positional_or_keyword": [
+          "key"
+        ]
+      },
+      "ShardedKv.kv_get": {
+        "positional_or_keyword": [
+          "key"
+        ]
+      },
+      "ShardedKv.kv_put": {
+        "positional_or_keyword": [
+          "key",
+          "value"
+        ]
+      },
+      "document_partition_index": {
+        "positional_or_keyword": [
+          "collection",
+          "id",
+          "count"
+        ]
+      }
+    }
+  },
+  "node": {
+    "constants": {
+      "MAX_FRAME_BYTES": 262144,
+      "PROTOCOL_VERSION": 1
+    },
+    "classes": [
+      "Client",
+      "ConnectError",
+      "PartitionedProject",
+      "ResponseUnknownError",
+      "ServerError",
+      "Session",
+      "ShardedKv"
+    ],
+    "calls": {
+      "Client": 1,
+      "Client.request": 2,
+      "Client.openSession": 0,
+      "Client.projectStatus": 0,
+      "Client.projectWake": 0,
+      "Client.projectUsage": 0,
+      "Client.kvKeys": 0,
+      "Client.kvGet": 2,
+      "Client.kvPut": 3,
+      "Client.kvComparePut": 3,
+      "Client.kvCompareDelete": 2,
+      "Client.kvDelete": 2,
+      "Client.documentCreate": 2,
+      "Client.documentGet": 2,
+      "Client.documentInsert": 3,
+      "Client.documentReplace": 3,
+      "Client.documentDelete": 2,
+      "Client.sql": 1,
+      "Client.sqlRead": 1,
+      "ConnectError": 0,
+      "PartitionedProject": 1,
+      "PartitionedProject.documentGet": 2,
+      "PartitionedProject.documentInsert": 3,
+      "PartitionedProject.documentReplace": 3,
+      "PartitionedProject.documentDelete": 2,
+      "PartitionedProject.documentGetMany": 3,
+      "PartitionedProject.sqlOn": 2,
+      "PartitionedProject.sqlReadAll": 1,
+      "ResponseUnknownError": 0,
+      "ServerError": 1,
+      "Session": 3,
+      "Session.request": 2,
+      "Session.close": 0,
+      "Session.projectStatus": 0,
+      "Session.projectWake": 0,
+      "Session.projectUsage": 0,
+      "Session.kvKeys": 0,
+      "Session.kvGet": 2,
+      "Session.kvPut": 3,
+      "Session.kvComparePut": 3,
+      "Session.kvCompareDelete": 2,
+      "Session.kvDelete": 2,
+      "Session.documentCreate": 2,
+      "Session.documentGet": 2,
+      "Session.documentInsert": 3,
+      "Session.documentReplace": 3,
+      "Session.documentDelete": 2,
+      "Session.sql": 1,
+      "Session.sqlRead": 1,
+      "ShardedKv": 2,
+      "ShardedKv.kvGet": 1,
+      "ShardedKv.kvPut": 2,
+      "ShardedKv.kvDelete": 1,
+      "documentPartitionIndex": 3
+    }
+  }
+}
