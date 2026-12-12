@@ -45,12 +45,16 @@ class VersionChecks(unittest.TestCase):
         path = self.root / "docs/RELEASE_PLAN.md"
         path.parent.mkdir()
         complete = "".join(f"- [x] <!-- acceptance:{key} --> Checked with evidence.\n"
-                           for key in ("contracts", "durability", "distribution", "upgrade", "production"))
+                           for key in ("contracts", "durability", "cryptography", "distribution", "upgrade", "production"))
+        crypto = "- [x] <!-- acceptance:cryptography --> Checked with evidence.\n"
+        self.assertIn(crypto, complete)
         for version in ("1.0.0-rc.1", "1.0.0"):
             self.populate(version)
             path.unlink(missing_ok=True)
             self.assertIn("RELEASE_PLAN", self.check().stderr)
-            for bad in ("", complete.replace("[x]", "[ ]", 1), complete + complete,
+            for bad in ("", complete.replace(crypto, ""),
+                        complete.replace(crypto, crypto.replace("[x]", "[ ]")),
+                        complete.replace("[x]", "[ ]", 1), complete + complete,
                         complete.replace("contracts", "typo"), complete + "- [ ] Pending drill",
                         complete + "1. [ ] Pending drill", complete + "  2) [ ] Second drill"):
                 with self.subTest(version=version, bad=bad):

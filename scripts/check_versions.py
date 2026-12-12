@@ -23,7 +23,7 @@ def lock_version(data: bytes) -> str:
     return versions[0]
 
 
-ACCEPTANCE = {"contracts", "durability", "distribution", "upgrade", "production"}
+ACCEPTANCE = {"contracts", "durability", "cryptography", "distribution", "upgrade", "production"}
 
 
 def check_acceptance(root: Path) -> list[str]:

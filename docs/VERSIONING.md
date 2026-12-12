@@ -93,7 +93,8 @@ Before preparing a 1.0.0 release candidate or the final release, run
 `python3 scripts/check_versions.py --check-1-0`. The normal metadata
 check in the release workflow applies the same check automatically
 to 1.0.0 and its RC tags. The [release plan](RELEASE_PLAN.md) must have
-no open items. Preserve the five acceptance markers when editing it.
+no open items. Preserve all six acceptance markers, including the
+[cryptography review](PROJECT_ISOLATION.md#post-quantum-migration-checks).
 Close each item only after reviewing the linked evidence for the target
 platforms and recording any remaining limitations. This check detects
 missing markers or incomplete tasks. It cannot validate the experiments

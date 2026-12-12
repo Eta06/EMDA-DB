@@ -172,7 +172,18 @@ Track promotion blockers and high-impact limitations in the
   before advertising feature parity.
 - [ ] <!-- acceptance:durability --> Run long mixed-load tests, crash and corruption matrices, disk exhaustion,
   directory sync errors, fuzzing, independent restore and controlled physical
-  power-loss tests on dedicated hardware. Process kills cover only process loss.
+  power-loss tests on dedicated hardware. Recheck ordinary and economy
+  writes with an independent ACK observer and record hardware, filesystem,
+  binary digest and recovery results. The [Pi 5 physical cut](../benchmarks/results/2026-11-26-physical-power-cut)
+  verified 497 ordinary batches on 45e457c6. It predates the candidate.
+  Process kills cover only process loss.
+- [ ] <!-- acceptance:cryptography --> Qualify the [post-quantum migration checks](PROJECT_ISOLATION.md#post-quantum-migration-checks)
+  on the candidate. Verify hybrid TLS and downgrade refusal on direct, Harbor
+  and management paths. Exercise certificate and key rotation, encrypted
+  volume enforcement and backup recovery. Record ML-DSA interoperability,
+  issuer and release-signing support, remaining classical dependencies,
+  handshake cost, wake latency and peak RAM. Require independent review
+  of the evidence before making any post-quantum claim.
 - [ ] <!-- acceptance:distribution --> Complete accessibility, signed distribution, dependency and security
   review. Track unresolved defects and performance regressions by severity.
 
