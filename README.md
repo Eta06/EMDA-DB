@@ -24,8 +24,9 @@ requirements, use `./apps/lens/run.sh` or build a local, relocatable
 `Lens.app` with `./apps/lens/package.sh`.
 
 **[Harbor Web](apps/harbor/README.md)** opens locally with
-`open apps/harbor/index.html` on macOS. Inspect sample projects or import
-your own usage snapshots. No server credentials are needed in the browser.
+`open apps/harbor/index.html` on macOS. Import local usage snapshots or drop two
+exports from the same project to compare storage and memory. The browser
+needs no server credentials.
 
 See the [release plan through 1.0.0-rc.1](docs/RELEASE_PLAN.md) for the
 delivery order and acceptance criteria.

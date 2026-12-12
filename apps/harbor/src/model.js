@@ -1,5 +1,4 @@
 const Schema = window.HarborSchema;
-const { SAMPLE_PROJECTS } = window.HarborSampleData;
 
 export const {
   MAX_IMPORT_BYTES,
@@ -22,11 +21,6 @@ export const STATUS_LABELS = {
 function hydrate(record) {
   return { ...record, analysis: Schema.analyzeUsage(record.usage) };
 }
-
-export const samples = SAMPLE_PROJECTS.flatMap((entry) => {
-  const checked = Schema.validateUsageObject(entry.usage, entry.project);
-  return checked.ok ? [hydrate({ ...entry, usage: checked.usage, isSample: true })] : [];
-});
 
 export function plural(count, noun) {
   return `${formatInteger(count)} ${noun}${count === 1 ? "" : "s"}`;

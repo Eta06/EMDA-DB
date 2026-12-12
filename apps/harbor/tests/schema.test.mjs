@@ -5,6 +5,7 @@ import { fileURLToPath } from "node:url";
 
 const testsDir = path.dirname(fileURLToPath(import.meta.url));
 const harborDir = path.resolve(testsDir, "..");
+const fixturesDir = path.join(testsDir, "fixtures");
 
 function loadBrowserScript(relativePath, sandbox) {
   const source = fs.readFileSync(path.join(harborDir, relativePath), "utf8");
@@ -14,10 +15,8 @@ function loadBrowserScript(relativePath, sandbox) {
 
 const sandbox = {};
 loadBrowserScript("schema.js", sandbox);
-loadBrowserScript("sample-data.js", sandbox);
 
 const Schema = sandbox.HarborSchema;
-const SampleData = sandbox.HarborSampleData;
 
 let passed = 0;
 let failed = 0;
@@ -102,7 +101,20 @@ test("accepts protocol response envelope with full optional fields", () => {
   assert.equal(analysis.status, "critical");
   assert.equal(analysis.hasEconomy, true);
   assert.equal(analysis.hasRequestCpu, true);
-  assert.equal(analysis.profile, "Economy KV");
+  assert.equal(analysis.profile, "Economy");
+});
+
+test("economy pressure excludes ordinary log limits", () => {
+  const usage = {
+    data: { records_file_bytes: 7319, records_allocated_bytes: 8192, log_limit_bytes: 4096 },
+    sql: { records_file_bytes: 0, records_allocated_bytes: 0, log_limit_bytes: 4096 },
+    economy_data: { used_bytes: 9376, limit_bytes: 16777216 },
+    volume: null, worker: null,
+  };
+  const analysis = Schema.analyzeUsage(usage);
+  assert.equal(analysis.status, "nominal");
+  assert.deepEqual(analysis.meters.map(m => m.key), ["economy_data"]);
+  assert.equal(analysis.peakMeter.ratio, 9376 / 16777216);
 });
 
 test("rejects emda-server error envelope with server failure code", () => {
@@ -202,14 +214,16 @@ test("classifies elevated and nominal thresholds accurately", () => {
   assert.equal(nominal.status, "nominal");
 });
 
-test("all bundled sample projects pass strict emda-server Usage validation", () => {
-  assert.ok(SampleData.SAMPLE_PROJECTS.length >= 4);
+test("test-only sample bundle fixture passes strict validation and covers all statuses", () => {
+  const text = fs.readFileSync(path.join(fixturesDir, "sample-bundle.json"), "utf8");
+  const parsed = Schema.parseUsageImport(text, "sample-bundle.json");
+  assert.equal(parsed.ok, true, (parsed.errors || []).join("; "));
+  assert.equal(parsed.format, "bundle");
+  assert.equal(parsed.records.length, 5);
   const statuses = new Set();
-  for (const sample of SampleData.SAMPLE_PROJECTS) {
-    assert.equal(Schema.validateProjectId(sample.project), true, sample.project);
-    const checked = Schema.validateUsageObject(sample.usage, sample.project);
-    assert.equal(checked.ok, true, `${sample.project}: ${(checked.errors || []).join("; ")}`);
-    statuses.add(Schema.analyzeUsage(checked.usage).status);
+  for (const record of parsed.records) {
+    assert.equal(Schema.validateProjectId(record.project), true, record.project);
+    statuses.add(Schema.analyzeUsage(record.usage).status);
   }
   assert.deepEqual(
     [...statuses].sort(),
@@ -217,9 +231,9 @@ test("all bundled sample projects pass strict emda-server Usage validation", () 
   );
 });
 
-test("example JSON fixtures pass parseUsageImport cleanly", () => {
+test("test-only single and multi-project JSON fixtures pass parseUsageImport cleanly", () => {
   const singleText = fs.readFileSync(
-    path.join(harborDir, "examples/single-project-usage.json"),
+    path.join(fixturesDir, "single-project-usage.json"),
     "utf8"
   );
   const single = Schema.parseUsageImport(singleText, "single-project-usage.json");
@@ -228,7 +242,7 @@ test("example JSON fixtures pass parseUsageImport cleanly", () => {
   assert.equal(single.records.length, 1);
 
   const bundleText = fs.readFileSync(
-    path.join(harborDir, "examples/multi-project-snapshot.json"),
+    path.join(fixturesDir, "multi-project-snapshot.json"),
     "utf8"
   );
   const bundle = Schema.parseUsageImport(bundleText, "multi-project-snapshot.json");
@@ -239,8 +253,8 @@ test("example JSON fixtures pass parseUsageImport cleanly", () => {
 
 test("application sources use text rendering and only persist the theme", () => {
   const sources = [
-    "index.html", "theme.js", "sample-data.js", "schema.js",
-    ...fs.readdirSync(path.join(harborDir, "src")).map(name => "src/" + name),
+    "index.html", "theme.js", "schema.js",
+    ...fs.readdirSync(path.join(harborDir, "src")).map((name) => "src/" + name),
   ];
   for (const file of sources) {
     let source = fs.readFileSync(path.join(harborDir, file), "utf8");
@@ -259,11 +273,41 @@ test("application sources use text rendering and only persist the theme", () => 
   }
 });
 
+test("shipped app omits sample mode, sample-data.js, examples/, and fake projects", () => {
+  assert.equal(fs.existsSync(path.join(harborDir, "sample-data.js")), false);
+  assert.equal(fs.existsSync(path.join(harborDir, "examples")), false);
+
+  const shippedFiles = [
+    "index.html",
+    "theme.js",
+    "schema.js",
+    "assets/harbor.js",
+    "assets/harbor.css",
+    ...fs.readdirSync(path.join(harborDir, "src")).map((name) => "src/" + name),
+  ];
+  const forbidden = [
+    "HarborSampleData",
+    "SAMPLE_PROJECTS",
+    "sample-data.js",
+    "free-catalog-kv",
+    "telemetry-ingest",
+    "harbor-ledger",
+    "eu-billing-sql",
+    "staging-sandbox",
+  ];
+  for (const file of shippedFiles) {
+    const content = fs.readFileSync(path.join(harborDir, file), "utf8");
+    for (const token of forbidden) {
+      assert.equal(content.includes(token), false, `${file} must not reference ${token}`);
+    }
+  }
+});
+
 test("file:// entry loads local, prebuilt assets and disallows network connections", () => {
   const html = fs.readFileSync(path.join(harborDir, "index.html"), "utf8");
   assert.match(html, /connect-src 'none'/);
   assert.doesNotMatch(html, /type\s*=\s*["']module["']/i);
-  for (const file of ["assets/harbor.js", "assets/harbor.css", "theme.js", "schema.js", "sample-data.js"]) {
+  for (const file of ["assets/harbor.js", "assets/harbor.css", "theme.js", "schema.js"]) {
     assert.ok(html.includes("./" + file), file);
     assert.ok(fs.statSync(path.join(harborDir, file)).size > 0, file);
   }

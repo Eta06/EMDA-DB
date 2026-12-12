@@ -23,9 +23,13 @@ evidence is recorded. A version number does not establish production readiness.
   after moving the bundle and verify that saved profiles contain no tokens.
   [Relocation and bridge checks](../apps/lens/test_app.sh) passed on
   Apple silicon with Python 3.15. Local signing does not cover notarization.
-- [ ] Ship Harbor Web with real project data only. Provide an empty first
+- [x] Ship Harbor Web with real project data only. Provide an empty first
   launch, import and comparison of actual worker exports, no embedded
   credentials, and responsive light and dark layouts.
+  The [browser checks](../apps/harbor/tests/browser.py) passed at five widths.
+  Offline Chrome opened ordinary and economy TLS exports in both themes.
+  Two exports from the same economy project showed 33.7 KiB before reclaim
+  and 9.16 KiB after, with unavailable memory readings left unreported.
 - [ ] Run a clean install, 0.5 upgrade and restore, SDK compatibility tests,
   release workflow checks and a resource-limited Linux run. Record unsupported
   combinations and migration steps in the release notes.

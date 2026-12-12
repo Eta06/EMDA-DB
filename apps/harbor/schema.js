@@ -626,20 +626,24 @@
         ratio: volRatio,
       });
     }
-    meters.push({
-      key: "data",
-      label: "Data log",
-      used: usage.data.records_file_bytes,
-      limit: usage.data.log_limit_bytes,
-      ratio: safeRatio(usage.data.records_file_bytes, usage.data.log_limit_bytes),
-    });
-    meters.push({
-      key: "sql",
-      label: "SQL log",
-      used: usage.sql.records_file_bytes,
-      limit: usage.sql.log_limit_bytes,
-      ratio: safeRatio(usage.sql.records_file_bytes, usage.sql.log_limit_bytes),
-    });
+    // Economy enforces a shared store quota. Log limits in the common
+    // usage response apply only to ordinary projects.
+    if (!usage.economy_data) {
+      meters.push({
+        key: "data",
+        label: "Data log",
+        used: usage.data.records_file_bytes,
+        limit: usage.data.log_limit_bytes,
+        ratio: safeRatio(usage.data.records_file_bytes, usage.data.log_limit_bytes),
+      });
+      meters.push({
+        key: "sql",
+        label: "SQL log",
+        used: usage.sql.records_file_bytes,
+        limit: usage.sql.log_limit_bytes,
+        ratio: safeRatio(usage.sql.records_file_bytes, usage.sql.log_limit_bytes),
+      });
+    }
 
     var peakMeter = meters[0];
     for (var i = 1; i < meters.length; i += 1) {
@@ -700,7 +704,7 @@
     }
 
     var profile = usage.economy_data
-      ? "Economy KV"
+      ? "Economy"
       : usage.volume
       ? "Dedicated Volume"
       : "Standard Log";

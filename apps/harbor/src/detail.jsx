@@ -91,7 +91,7 @@ function Overview({ record }) {
   );
 }
 
-function LogSection({ title, log }) {
+function LogSection({ title, log, bounded = true }) {
   const meter = { used: log.records_file_bytes, limit: log.log_limit_bytes };
   return (
     <Section title={title}>
@@ -99,10 +99,12 @@ function LogSection({ title, log }) {
         rows={[
           bytes("File size", meter.used),
           bytes("Space on disk", log.records_allocated_bytes),
-          bytes("Limit", meter.limit),
-          meter.used > meter.limit
-            ? bytes("Over limit", meter.used - meter.limit)
-            : bytes("Space left", meter.limit - meter.used),
+          ...(bounded ? [
+            bytes("Limit", meter.limit),
+            meter.used > meter.limit
+              ? bytes("Over limit", meter.used - meter.limit)
+              : bytes("Space left", meter.limit - meter.used),
+          ] : []),
         ]}
       />
     </Section>
@@ -161,8 +163,8 @@ function Storage({ record: { usage } }) {
   return (
     <>
       {usage.economy_data && <EconomySections economy={usage.economy_data} />}
-      <LogSection title="Data log" log={usage.data} />
-      <LogSection title="SQL log" log={usage.sql} />
+      <LogSection title="Data log" log={usage.data} bounded={!usage.economy_data} />
+      {!usage.economy_data && <LogSection title="SQL log" log={usage.sql} />}
       <Section title="Dedicated volume">
         {volume ? (
           <Facts
@@ -233,7 +235,6 @@ function Json({ record }) {
 const PAGES = { Overview, Storage, Compute, JSON: Json };
 
 function Source({ record }) {
-  if (record.isSample) return <span>Sample data</span>;
   return (
     <>
       <span>{record.sourceFile}</span>

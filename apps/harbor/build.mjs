@@ -28,7 +28,8 @@ await esbuild.build({
 });
 
 const tailwind = join(dirname(require.resolve("@tailwindcss/cli/package.json")), "dist/index.mjs");
-execFileSync(process.execPath, [tailwind, "-i", "src/harbor.css", "-o", staged, "--minify"], {
+const runtimeArgs = typeof Deno !== "undefined" ? ["run", "-A"] : [];
+execFileSync(process.execPath, [...runtimeArgs, tailwind, "-i", "src/harbor.css", "-o", staged, "--minify"], {
   cwd: root,
   stdio: ["ignore", "ignore", "inherit"],
 });

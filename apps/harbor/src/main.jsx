@@ -1,17 +1,23 @@
 import { Coast, EmptyArt } from "./art.jsx";
-import { Alert, Button, CloseButton, Dropdown, Kbd, Label, SearchField, Tabs } from "@heroui/react";
+import { Alert, Button, CloseButton, Dropdown, Kbd, Label, SearchField } from "@heroui/react";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { ProjectDetail } from "./detail.jsx";
 import {
-  formatBytes, formatInteger, matchesSearch, mergeSnapshots, plural, readSnapshots, samples,
+  formatBytes, formatInteger, matchesSearch, mergeSnapshots, plural, readSnapshots,
   sortRecords, STATUS_LABELS, STATUSES,
 } from "./model.js";
+import { Onboarding } from "./onboarding.jsx";
 import { HarborMark, Icon, Status } from "./parts.jsx";
 import { ProjectTable } from "./table.jsx";
 
 const MAX_LISTED_ERRORS = 10;
 const THEMES = { system: "System", light: "Light", dark: "Dark" };
+
+function hasDraggedFiles(event) {
+  const types = event.dataTransfer?.types;
+  return Boolean(types && Array.from(types).includes("Files"));
+}
 
 function AppearanceMenu() {
   const [theme, setTheme] = useState(window.HarborTheme.get);
@@ -107,38 +113,42 @@ function Empty({ search, title, children, action }) {
   );
 }
 
-function summarize(records, mode) {
-  if (records.length === 0) return "Import a usage snapshot to see where each project stands.";
+function summarize(records) {
+  if (records.length === 0) {
+    return "Inspect real emda-server usage snapshots offline. Nothing leaves this tab.";
+  }
   const atRisk = records.filter(({ analysis }) => ["critical", "elevated"].includes(analysis.status)).length;
   const stored = records.reduce((sum, { analysis }) => sum + analysis.meteredBytes, 0);
   const risk = atRisk === 0
     ? "No projects are close to a storage limit."
     : `${formatInteger(atRisk)} of ${plural(records.length, "project")} ${atRisk === 1 ? "is" : "are"} close to a storage limit.`;
-  return `${risk} ${formatBytes(stored)} stored in ${mode === "sample" ? "this sample" : "total"}.`;
+  return `${risk} ${formatBytes(stored)} stored in total.`;
 }
 
 function App() {
-  const [mode, setMode] = useState("sample");
-  const [imported, setImported] = useState([]);
+  const [records, setRecords] = useState([]);
   const [query, setQuery] = useState("");
   const [status, setStatus] = useState("all");
   const [sort, setSort] = useState({ column: "usage", direction: "descending" });
   const [selected, setSelected] = useState(null);
   const [page, setPage] = useState("Overview");
   const [feedback, setFeedback] = useState(null);
+  const [dragging, setDragging] = useState(false);
+  const [session, setSession] = useState(0);
   const fileInput = useRef(null);
   const importRun = useRef(0);
+  const dragDepth = useRef(0);
+  const importRef = useRef(null);
 
-  const active = mode === "imported" ? imported : samples;
   const { counts, visible } = useMemo(() => {
-    const found = active.filter((record) => matchesSearch(record, query));
+    const found = records.filter((record) => matchesSearch(record, query));
     const counts = { all: found.length };
     for (const id of STATUSES) {
       counts[id] = found.filter((record) => record.analysis.status === id).length;
     }
     const shown = status === "all" ? found : found.filter((r) => r.analysis.status === status);
     return { counts, visible: sortRecords(shown, sort) };
-  }, [active, query, status, sort]);
+  }, [records, query, status, sort]);
   const filtered = query.trim() !== "" || status !== "all";
 
   function resetFilters() {
@@ -146,23 +156,19 @@ function App() {
     setStatus("all");
   }
 
-  function changeMode(next) {
-    setMode(next);
-    setSelected(null);
-  }
-
   async function importFiles(files) {
+    if (!files || files.length === 0) return;
     const run = ++importRun.current;
-    const { records, errors } = await readSnapshots(files);
+    const { records: imported, errors } = await readSnapshots(files);
     // A newer import or a clear replaces this one.
     if (run !== importRun.current) return;
-    if (records.length === 0) {
+    if (imported.length === 0) {
       setFeedback({ status: "danger", title: "Nothing was imported", details: errors });
       return;
     }
-    const count = new Set(records.map((record) => record.project)).size;
-    setImported((current) => mergeSnapshots(current, records));
-    changeMode("imported");
+    const count = new Set(imported.map((record) => record.project)).size;
+    setRecords((current) => mergeSnapshots(current, imported));
+    setSelected(null);
     resetFilters();
     setFeedback(errors.length > 0
       ? {
@@ -172,27 +178,88 @@ function App() {
         }
       : { status: "success", title: `Imported ${plural(count, "project")}` });
   }
+  importRef.current = importFiles;
+
+  function handleDropFiles(event) {
+    dragDepth.current = 0;
+    setDragging(false);
+    const files = Array.from(event.dataTransfer?.files ?? []);
+    if (files.length > 0) {
+      importRef.current(files);
+    } else {
+      setFeedback({
+        status: "danger",
+        title: "Nothing was imported",
+        details: ["Drop one or more local JSON snapshot files from your computer."],
+      });
+    }
+  }
 
   function clearImported() {
     importRun.current += 1;
-    setFeedback({ status: "success", title: `Cleared ${plural(imported.length, "imported project")}` });
-    setImported([]);
+    setFeedback({ status: "success", title: `Cleared ${plural(records.length, "imported project")}` });
+    setRecords([]);
     setSelected(null);
+    setSession((value) => value + 1);
     resetFilters();
   }
+
+  useEffect(() => {
+    function onDragEnter(event) {
+      if (!hasDraggedFiles(event)) return;
+      event.preventDefault();
+      dragDepth.current += 1;
+      setDragging(true);
+    }
+    function onDragOver(event) {
+      if (!hasDraggedFiles(event)) return;
+      event.preventDefault();
+      if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
+      setDragging(true);
+    }
+    function onDragLeave(event) {
+      if (!hasDraggedFiles(event)) return;
+      dragDepth.current = Math.max(0, dragDepth.current - 1);
+      if (dragDepth.current === 0) setDragging(false);
+    }
+    function onDrop(event) {
+      if (!hasDraggedFiles(event) && !(event.dataTransfer?.files?.length > 0)) return;
+      event.preventDefault();
+      handleDropFiles(event);
+    }
+    function resetDrag() {
+      dragDepth.current = 0;
+      setDragging(false);
+    }
+    window.addEventListener("dragenter", onDragEnter);
+    window.addEventListener("dragover", onDragOver);
+    window.addEventListener("dragleave", onDragLeave);
+    window.addEventListener("drop", onDrop);
+    window.addEventListener("dragend", resetDrag);
+    window.addEventListener("blur", resetDrag);
+    return () => {
+      window.removeEventListener("dragenter", onDragEnter);
+      window.removeEventListener("dragover", onDragOver);
+      window.removeEventListener("dragleave", onDragLeave);
+      window.removeEventListener("drop", onDrop);
+      window.removeEventListener("dragend", resetDrag);
+      window.removeEventListener("blur", resetDrag);
+    };
+  }, []);
 
   useEffect(() => {
     // Capture runs before the components' own handlers, so an open sheet or
     // menu keeps its Escape key.
     function onKeyDown(event) {
-      if (document.querySelector('[role="dialog"], [role="menu"]')) return;
+      if (document.querySelector('[role="dialog"]:not([data-exiting]), [role="menu"]:not([data-exiting])')) return;
       const search = document.getElementById("project-search");
       const typing = event.target.closest?.("input, textarea, select");
       if (event.key === "/" && !typing && !event.metaKey && !event.ctrlKey && !event.altKey) {
+        if (!search) return;
         event.preventDefault();
         event.stopPropagation();
-        search?.focus();
-        search?.select();
+        search.focus();
+        search.select();
       } else if (event.key === "Escape") {
         if (event.target === search && query) return; // The field clears itself.
         if (feedback) setFeedback(null);
@@ -204,32 +271,6 @@ function App() {
   }, [feedback, filtered, query]);
 
   const chooseFiles = () => fileInput.current.click();
-
-  let content;
-  if (active.length === 0) {
-    content = (
-      <Empty
-        title="No imported projects"
-        action={<Button id="empty-import-btn" variant="outline" onPress={chooseFiles}>Choose files</Button>}
-      >
-        Choose one or more usage snapshots in JSON. They stay in this tab and are gone when you close it.
-      </Empty>
-    );
-  } else if (visible.length === 0) {
-    content = (
-      <Empty
-        search
-        title="No matching projects"
-        action={<Button variant="outline" onPress={resetFilters}>Reset filters</Button>}
-      >
-        Try a different name or status.
-      </Empty>
-    );
-  } else {
-    content = (
-      <ProjectTable records={visible} selected={selected} sort={sort} onSort={setSort} onOpen={setSelected} />
-    );
-  }
 
   return (
     <>
@@ -262,30 +303,26 @@ function App() {
         <div className="page-title">
           <Coast />
           <h1>Projects</h1>
-          <p id="summary">{summarize(active, mode)}</p>
+          <p id="summary">{summarize(records)}</p>
         </div>
 
         {feedback && <Feedback feedback={feedback} onDismiss={() => setFeedback(null)} />}
 
-        <Tabs className="workspace" selectedKey={mode} onSelectionChange={changeMode}>
-          <div className="toolbar">
-            <Tabs.ListContainer className="datasets">
-              <Tabs.List aria-label="Data">
-                <Tabs.Tab id="sample" data-mode="sample">
-                  Sample
-                  <Tabs.Indicator />
-                </Tabs.Tab>
-                <Tabs.Tab id="imported" data-mode="imported">
-                  Imported
-                  {imported.length > 0 && <span id="imported-count" className="tab-count">{formatInteger(imported.length)}</span>}
-                  <Tabs.Indicator />
-                </Tabs.Tab>
-              </Tabs.List>
-            </Tabs.ListContainer>
-            {mode === "imported" && imported.length > 0 && (
-              <Button id="clear-imported-btn" variant="ghost" onPress={clearImported}>Clear</Button>
-            )}
-            {active.length > 0 && (
+        {records.length === 0 ? (
+          <Onboarding
+            dragging={dragging}
+            onChooseFiles={chooseFiles}
+            onDropFiles={handleDropFiles}
+          />
+        ) : (
+          <section className="workspace" aria-label="Imported projects">
+            <div className="toolbar">
+              <div className="workspace-meta">
+                <span id="imported-count" className="workspace-count">
+                  {plural(records.length, "project")} loaded
+                </span>
+                <Button id="clear-imported-btn" variant="ghost" onPress={clearImported}>Clear</Button>
+              </div>
               <div className="filters">
                 <SearchField aria-label="Search projects" value={query} onChange={setQuery} className="search">
                   <SearchField.Group>
@@ -296,32 +333,61 @@ function App() {
                 </SearchField>
                 <StatusFilter counts={counts} status={status} onChange={setStatus} />
               </div>
-            )}
-          </div>
-          {["sample", "imported"].map((id) => (
-            <Tabs.Panel key={id} id={id} className="dataset">{content}</Tabs.Panel>
-          ))}
-        </Tabs>
+            </div>
 
-        {active.length > 0 && (
-          <footer className="table-footer">
-            <span id="result-count" role="status">
-              {filtered
-                ? `${formatInteger(visible.length)} of ${plural(active.length, "project")}`
-                : plural(active.length, "project")}
-            </span>
-            {filtered && visible.length > 0 && (
-              <Button id="reset-filters-btn" size="sm" variant="ghost" onPress={resetFilters}>Reset filters</Button>
-            )}
-            <span className="table-footer-note">
-              {mode === "sample" ? "Example data included with Harbor" : "Snapshots stay in this tab"}
-            </span>
-          </footer>
+            <div className="dataset">
+              {visible.length === 0 ? (
+                <Empty
+                  search
+                  title="No matching projects"
+                  action={<Button variant="outline" onPress={resetFilters}>Reset filters</Button>}
+                >
+                  Try a different name or status.
+                </Empty>
+              ) : (
+                <ProjectTable
+                  records={visible}
+                  selected={selected}
+                  sort={sort}
+                  onSort={setSort}
+                  onOpen={setSelected}
+                />
+              )}
+            </div>
+
+            <footer className="table-footer">
+              <span id="result-count" role="status">
+                {filtered
+                  ? `${formatInteger(visible.length)} of ${plural(records.length, "project")}`
+                  : plural(records.length, "project")}
+              </span>
+              {filtered && visible.length > 0 && (
+                <Button id="reset-filters-btn" size="sm" variant="ghost" onPress={resetFilters}>
+                  Reset filters
+                </Button>
+              )}
+              <span className="table-footer-note">
+                Drop JSON snapshots to add or compare · Stays in this tab
+              </span>
+            </footer>
+          </section>
         )}
       </main>
 
+      {records.length > 0 && dragging && (
+        <div id="drop-overlay" className="drop-overlay" role="status" aria-live="polite">
+          <div className="drop-overlay-card">
+            <span className="drop-overlay-icon" aria-hidden="true">
+              <Icon name="import" />
+            </span>
+            <h2>Drop JSON snapshots to import</h2>
+            <p>Matching bundled projects will compare with your previous import.</p>
+          </div>
+        </div>
+      )}
+
       <ProjectDetail
-        key={mode === "imported" && imported.length ? "imports" : "sample"}
+        key={session}
         records={visible}
         project={selected}
         page={page}

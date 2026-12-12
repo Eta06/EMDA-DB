@@ -12,17 +12,15 @@ open apps/harbor/index.html
 
 Or open the absolute path directly in your browser address bar (`file:///.../apps/harbor/index.html`).
 
-### Sample mode vs. Imported JSON
+### Importing real snapshots
 
-- **Sample mode** loads five bundled illustrative `project_usage` snapshots covering economy KV diagnostics, shared workers, dedicated Linux ext4 volumes, nullable current RSS, and uninitialized stores. It is always clearly labeled and never mixed with imported files.
-- **Imported JSON** loads local `.json` files via the **Import** file picker (multiple files supported). Imported data stays strictly in memory for the current tab, is never persisted, and can be wiped at any time with **Clear** or by reloading the page.
+Harbor opens directly to the local import onboarding screen—there is no bundled sample mode or placeholder project data in the shipped app.
 
-Ready-to-test sample files are included in `examples/`:
+- **Drag and drop** one or more `.json` files anywhere onto the Harbor window or dropzone, or click **Import** / **Choose JSON files** to select local files with the native file picker.
+- Every file is validated strictly against the `emda-server` `project_usage` schema before rendering.
+- Imported snapshots stay strictly in memory for the current tab, are never persisted, and can be wiped at any time with **Clear** or by reloading the page.
 
-- `examples/single-project-usage.json` — raw `emda-server` protocol envelope (`{"ok": true, "result": ...}`)
-- `examples/multi-project-snapshot.json` — multi-project bundle (`{"projects": [...]}`)
-
-To export a real local snapshot from a running `emda-server`, save the output of `client.project_usage()` (or `scripts/export_project_usage.py`) to a `.json` file and select it via **Import**.
+To export a real local snapshot from a running `emda-server`, run `scripts/export_project_usage.py` or save the output of `client.project_usage()` (Python) / `client.projectUsage()` (Node.js) to a `.json` file, then drop or select it in Harbor.
 
 From the repository root, export one project with an admin credential.
 The script prompts for the token and creates a new owner-only file. For raw
@@ -31,13 +29,13 @@ snapshots the console uses the filename as the project label.
 ```sh
 python3.15 -I scripts/export_project_usage.py --host 127.0.0.1 --port 7443 \
   --server-name localhost --ca-file /path/to/ca.pem --project demo \
-  --credential operator demo.json
+  --credential operator --bundle demo.json
 ```
 
 ### Compare two snapshots
 
-Add `--bundle` to the export command above to include the project ID and UTC
-capture time. Save two files using different names. Import the earlier file
+Keep `--bundle` on the export command above to include the project ID and UTC
+capture time. Save two files using different names. Import or drop the earlier file
 first, then the later one. Select the row marked with a two-bar symbol to see the changes
 in **Overview**. Each metric has its own scale.
 
@@ -154,7 +152,7 @@ Rejected server responses (`{"ok": false, "error": "..."}`) are detected and rep
 
 ### Derived quota status thresholds
 
-Status badges are derived deterministically from the peak utilization ratio across all present bounded meters (`economy_data`, `volume`, `data`, `sql`):
+Status badges are derived deterministically from the peak utilization ratio across applicable quotas. Economy projects use the shared economy data quota. Ordinary projects use the data and SQL log quotas. Both include the dedicated volume if present. Headroom measures unused bytes and does not deduct maintenance reserves.
 
 - **Critical**: peak utilization `>= 90.0%`
 - **Elevated**: peak utilization `>= 75.0%` and `< 90.0%`
@@ -179,7 +177,7 @@ the license notices. The checked-in build opens directly in a browser.
 
 ## Running tests
 
-Targeted tests validate the schema parser, error paths, status classification, sample/example fixtures, and static offline/XSS/persistence invariants using either Node.js or Deno:
+Targeted tests validate the schema parser, error paths, status classification, test-only JSON fixtures under `tests/fixtures/`, real-only shipped bundle invariants, and static offline/XSS/persistence invariants using either Node.js or Deno:
 
 ```sh
 deno run --allow-read apps/harbor/tests/schema.test.mjs
@@ -191,9 +189,11 @@ node apps/harbor/tests/schema.test.mjs
 
 Run from the repository root with uv and Chrome installed. This test uses a
 fresh browser context with networking disabled. It opens the local page in
-both themes at phone, tablet and desktop widths, imports the example bundle,
-rejects a credential file and checks that the imported records disappear on
-reload. Screenshots contain sample projects only.
+both themes at phone, tablet and desktop widths, verifies the real-only
+onboarding screen, exercises both native drag-and-drop and file-picker
+imports using test-only fixtures from `tests/fixtures/`, compares two bundle
+snapshots, rejects credential files without rendering secret values, and
+verifies that imported records disappear on Clear and reload.
 
 ```sh
 CHROME_BIN='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' \

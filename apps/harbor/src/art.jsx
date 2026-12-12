@@ -69,6 +69,55 @@ export function EmptyArt({ search }) {
   );
 }
 
+/** Snapshot JSON sheets settling into a harbor berth for the onboarding dropzone. */
+export function ImportArt({ dragging = false }) {
+  return (
+    <svg
+      className="import-art"
+      data-dragging={dragging ? "true" : "false"}
+      viewBox="0 0 216 124"
+      aria-hidden="true"
+      fill="none"
+    >
+      <circle cx="108" cy="60" r="52" fill="currentColor" opacity=".08" />
+      <circle cx="108" cy="60" r="38" fill="currentColor" opacity=".06" />
+      <path
+        d="M22 94h172m-150 8h38m62 0h46m-96 8h48"
+        stroke="currentColor"
+        opacity=".34"
+        strokeLinecap="round"
+        strokeWidth="1.75"
+      />
+      <g className="import-art-sheets" stroke="currentColor" strokeWidth="2" strokeLinejoin="round">
+        <path
+          d="M54 84V36h34l8 8h54v40Z"
+          fill="currentColor"
+          fillOpacity=".14"
+        />
+        <path
+          d="M72 78V20h46l16 16v42Z"
+          fill="var(--background)"
+        />
+        <path d="M118 20v16h16" />
+        <path d="M85 37h18m-18 9h34m-34 9h22" strokeLinecap="round" opacity=".75" />
+        <rect x="112" y="51" width="10" height="8" rx="2" fill="currentColor" fillOpacity=".24" stroke="none" />
+      </g>
+      <path
+        d="M52 90 43 60h130l-12 30Z"
+        fill="currentColor"
+      />
+      <path
+        className="import-art-arrow"
+        d="M108 67v14m-5.5-5.5L108 81l5.5-5.5"
+        stroke="var(--accent-foreground)"
+        strokeWidth="2.2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
 /** Isometric storage glyphs distinguish economy, dedicated volumes and shared logs. */
 export function ProjectArt({ analysis }) {
   const type = analysis.hasEconomy ? "keys" : analysis.hasVolume ? "volume" : "log";
