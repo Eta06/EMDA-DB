@@ -65,10 +65,17 @@ public final class ProfileStore: ObservableObject {
     }
 
     public func deleteSelected() {
-        guard let index = profiles.firstIndex(where: { $0.id == selectedID }) else { return }
+        delete(selectedID)
+    }
+
+    public func delete(_ id: UUID) {
+        guard let index = profiles.firstIndex(where: { $0.id == id }) else { return }
+        let deletedSelection = selectedID == id
         profiles.remove(at: index)
         if profiles.isEmpty { profiles = [ConnectionProfile()] }
-        selectedID = profiles[min(index, profiles.count - 1)].id
+        if deletedSelection || !profiles.contains(where: { $0.id == selectedID }) {
+            selectedID = profiles[min(index, profiles.count - 1)].id
+        }
         save()
     }
 

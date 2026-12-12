@@ -6,7 +6,7 @@ struct SidebarView: View {
     @ObservedObject var session: SessionModel
     @ObservedObject var theme: ThemeController
     @ObservedObject var hasFocus: Local<Bool>
-    @StateObject private var deleting = Local(false)
+    @StateObject private var deleting = Local<UUID?>(nil)
     @FocusState private var listFocused: Bool
     @Namespace private var selection
 
@@ -51,11 +51,30 @@ struct SidebarView: View {
         }
         .background(Theme.sidebar)
         .onChange(of: listFocused) { hasFocus.value = listFocused }
-        .confirmationDialog("Delete “\(store.selected.displayName)”?", isPresented: $deleting.value) {
-            Button("Delete", role: .destructive) { store.deleteSelected() }
-        } message: {
+        .confirmationDialog("Delete “\(deletingProfile?.displayName ?? "connection")”?", isPresented: deletionIsPresented,
+                            titleVisibility: .visible, presenting: deletingProfile) { profile in
+            Button("Delete", role: .destructive) {
+                store.delete(profile.id)
+            }
+        } message: { _ in
             Text("This removes the saved connection from this Mac. Nothing on the server changes.")
         }
+    }
+
+    private var deletingProfile: ConnectionProfile? {
+        guard let id = deleting.value else { return nil }
+        return store.profiles.first { $0.id == id }
+    }
+
+    private var deletionIsPresented: Binding<Bool> {
+        Binding(
+            get: { deletingProfile != nil },
+            set: { if !$0 { deleting.value = nil } }
+        )
+    }
+
+    private func requestDeletion(_ id: UUID) {
+        deleting.value = store.profiles.contains { $0.id == id } ? id : nil
     }
 
     private var list: some View {
@@ -78,7 +97,7 @@ struct SidebarView: View {
                 if direction == .up { store.step(-1) }
                 if direction == .down { store.step(1) }
             }
-            .onDeleteCommand { deleting.value = true }
+            .onDeleteCommand { requestDeletion(store.selectedID) }
             .onChange(of: store.selectedID) { scroll.scrollTo(store.selectedID) }
             .accessibilityLabel("Connections")
         }
@@ -109,8 +128,7 @@ struct SidebarView: View {
             store.duplicateSelected()
         }
         Button("Delete…", role: .destructive) {
-            store.selectedID = profile.id
-            deleting.value = true
+            requestDeletion(profile.id)
         }
     }
 }
