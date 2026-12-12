@@ -1,0 +1,154 @@
+"""Linux lab for disposable, loopback-only KV comparisons. Run as a script."""
+import argparse
+import hashlib
+import json
+import os
+from pathlib import Path
+import secrets
+import subprocess
+import tempfile
+import time
+
+PY = "python@sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d"
+DEB = "debian@sha256:e67eeead736ff7bbe258ef088bff683635c561b1fcfefad0806c1df4ab49ce0e"
+REDIS = "redis@sha256:56a1737794e36c3ebe8a4544a8ab421af3ab1a6488fb2238aec228c404933fed"
+PG = "postgres@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328"
+MONGO = "mongo@sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908"
+ROOT = Path(__file__).resolve().parents[3]
+ENGINES = ("ordinary", "economy", "redis", "postgres", "mongodb", "sqlite")
+
+
+def docker(*args, **kw):
+    return subprocess.check_output(["docker", *args], text=True, **kw).strip()
+
+
+def sample(cid):
+    pid = int(docker("inspect", "-f", "{{.State.Pid}}", cid))
+    group = Path(f"/proc/{pid}/cgroup").read_text().strip().split("0::/")[1]
+    path = Path("/sys/fs/cgroup") / group
+    return {name: (path / name).read_text().strip() for name in
+            ("cpu.stat", "memory.peak", "memory.stat", "memory.events", "io.stat")}
+
+
+def setup_emda(folder, name, binary):
+    subprocess.run(["openssl", "req", "-newkey", "rsa:2048", "-x509", "-nodes",
+                    "-days", "1", "-subj", "/CN=localhost", "-addext",
+                    "subjectAltName=DNS:localhost", "-addext", "basicConstraints=critical,CA:FALSE",
+                    "-keyout", folder / "key", "-out", folder / "cert"], check=True,
+                   stderr=subprocess.DEVNULL)
+    token = secrets.token_hex(32)
+    (folder / "projects").mkdir(mode=0o700)
+    project = dict(id="kvbench-disposable-test", max_in_flight=32,
+                   max_live_keys_per_store=100000, data_log_bytes=128 << 20,
+                   sql_log_bytes=1 << 20, credentials=[dict(id="owner", role="admin",
+                   expires_unix_seconds=4102444800,
+                   token_sha256=hashlib.sha256(bytes.fromhex(token)).hexdigest())])
+    if name == "economy":
+        project["economy_data_bytes"] = 256 << 20
+    (folder / "config").write_text(json.dumps(dict(bind="127.0.0.1:7443",
+        data_root="/lab/projects", tls_cert="/lab/cert", tls_key="/lab/key",
+        max_connections=64, max_concurrent_wakes=4, max_queued_wakes=8,
+        timeout_ms=15000, projects=[project])))
+    server = ["-v", f"{binary}:/server:ro", "-v", f"{folder}:/lab"]
+    if name == "economy":
+        server += ["-e", "MALLOC_ARENA_MAX=2"]
+    server += [DEB, "/server", "/lab/config"]
+    return server, token
+
+
+def run(args, name, folder):
+    limits = ["--cpus=2", "--memory=512m", "--memory-swap=512m"]
+    prefix = ["--key-prefix", "kvbench_disposable_trial:"]
+    server, token, flags = [], None, []
+    engine = name
+    if name in ("ordinary", "economy"):
+        engine = "emda"
+        server, token = setup_emda(folder, name, args.binary)
+        flags = [*prefix, "--project", "kvbench-disposable-test", "--credential", "owner",
+                 "--server-name", "localhost", "--ca-file", "/ca", "--token-env", "BENCH_TOKEN"]
+        port = 7443
+    elif name == "redis":
+        server = [REDIS, "redis-server", "--appendonly", "yes", "--appendfsync", "always",
+                  "--save", "", "--bind", "127.0.0.1"]
+        flags, port = prefix, 6379
+    elif name == "postgres":
+        server = ["-e", "POSTGRES_HOST_AUTH_METHOD=trust", "-e", "POSTGRES_DB=bench", PG,
+                  "postgres", "-c", "listen_addresses=127.0.0.1"]
+        flags, port = ["--database", "bench", "--user", "postgres",
+                       "--table", "kvbench_disposable_trial"], 5432
+    elif name == "mongodb":
+        server = [MONGO, "mongod", "--bind_ip", "127.0.0.1", "--wiredTigerCacheSizeGB", "0.25"]
+        flags, port = ["--database", "kvbench_disposable_trial", "--collection",
+                       "kvbench_disposable_data"], 27017
+    else:
+        flags = ["--db-dir", "/kvbench_disposable_trial"]
+    client = ["--rm", "--cpus=2", "-v", f"{ROOT}/scripts/benchmarks/kv_competitors:/b/scripts/benchmarks/kv_competitors:ro",
+              "-v", f"{ROOT}/sdk/python:/b/sdk/python:ro", "-v", f"{args.drivers}:/clients:ro",
+              "-w", "/b", "-e", "PYTHONPATH=/clients", "-e", "PYTHONDONTWRITEBYTECODE=1"]
+    env = os.environ.copy()
+    if token:
+        client += ["-e", "BENCH_TOKEN", "-v", f"{folder}/cert:/ca:ro"]
+        env["BENCH_TOKEN"] = token
+    report = dict(name=name, clients=args.clients, client_image=PY, load=os.getloadavg())
+    cid = None
+    try:
+        if server:
+            cid = docker("run", "-d", "--network=none", *limits, *server)
+            report["server_image"] = docker("inspect", "-f", "{{.Image}}", cid)
+            client += ["--network", f"container:{cid}"]
+            flags += ["--host", "127.0.0.1", "--port", str(port)]
+            docker("run", "--rm", "--network", f"container:{cid}", PY, "python", "-c",
+                   """import socket,time,sys
+for _ in range(150):
+    try:
+        socket.create_connection(('127.0.0.1',int(sys.argv[1])),1).close()
+        break
+    except OSError:
+        time.sleep(.1)
+else: raise RuntimeError('server did not start')""", str(port))
+            report["before"] = sample(cid)
+        else:
+            client += ["--network=none", "--memory=512m", "--memory-swap=512m",
+                       "-v", f"{folder}:/kvbench_disposable_trial"]
+        result = docker("run", *client, PY, "python", "-c", """
+from pathlib import Path
+import contextlib, io, json
+from scripts.benchmarks.kv_competitors.cli import main
+def read_group():
+    return {n: (Path("/sys/fs/cgroup") / n).read_text().strip() for n in
+            ("cpu.stat", "memory.peak", "memory.stat", "memory.events", "io.stat")}
+before = read_group()
+with contextlib.redirect_stdout(io.StringIO()) as buf:
+    code = main()
+if code:
+    raise SystemExit(code)
+print(json.dumps(dict(benchmark=json.loads(buf.getvalue()), client_before=before, client_after=read_group())))
+""",
+                        "run", "--engine", engine, "--disposable-target", "--keep-fixture",
+                        "--clients", str(args.clients), "--rounds", str(args.rounds),
+                        "--ops-per-client", str(args.ops), "--preload-keys-per-client", "50",
+                        "--value-bytes", "64", *flags, env=env)
+        report.update(json.loads(result))
+        if cid:
+            report["after"] = sample(cid)
+        if token:
+            report["sha256"] = hashlib.sha256(args.binary.read_bytes()).hexdigest()
+        return report
+    finally:
+        if cid:
+            docker("rm", "-fv", cid)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("engine", choices=ENGINES)
+    parser.add_argument("--drivers", type=Path, required=True)
+    parser.add_argument("--binary", type=Path, required=True)
+    parser.add_argument("--clients", type=int, default=1)
+    parser.add_argument("--rounds", type=int, default=1)
+    parser.add_argument("--ops", type=int, default=200)
+    opts = parser.parse_args()
+    opts.binary = opts.binary.resolve(strict=True)
+    opts.drivers = opts.drivers.resolve(strict=True)
+    with tempfile.TemporaryDirectory(dir=ROOT) as temp:
+        print(json.dumps(run(opts, opts.engine, Path(temp)), indent=2))

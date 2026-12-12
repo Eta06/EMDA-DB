@@ -153,3 +153,22 @@ The harness counts these as follow-ons.
 
 The harness removed its containers and lab directory after each run. It changed
 no host configuration and removed no images.
+
+## Concurrent reclaim and overwrite check
+
+The [maintenance driver](../../../scripts/benchmarks/kv_competitors/maintenance.py)
+ran against the release-mode 2db2e558 binary on Atlas. Run it as
+`python3 scripts/benchmarks/kv_competitors/maintenance.py target/release/emda-server`
+on Linux with Docker and OpenSSL. The server used two CPUs, 64 MiB with no
+swap, and a 256 MiB economy project. The client ran separately. Two writers
+per model updated disjoint halves of 24 IDs. All three models used the
+same IDs. An administrator requested grant-zero reclaim five times at
+ten-second intervals while all six writers continued.
+
+[Results](maintenance.json) show 344,906 confirmed updates and 113 busy
+responses, with no automatic retries. All 72 final values matched the last
+acknowledged revisions. Successful request p99 was 2.27–2.35 ms, with a
+9.66 ms maximum. Maintenance took 37–46 ms. Server peak was 8.82 MiB, no
+OOM. This exercises repeated overwrites of a tiny live set. No delta fold
+was needed and the worker was removed after verification. Larger data and
+long-running pressure require separate tests.

@@ -1,0 +1,135 @@
+# KV Competitor Benchmark Harness
+
+Deterministic KV workload runner for comparing:
+
+- **EMDA-DB** via the Python SDK (`sdk/python/emda_db.py`)
+- **Redis** (`redis-py`)
+- **PostgreSQL** (`psycopg` v3)
+- **MongoDB** (`pymongo`)
+- **SQLite** (Python stdlib `sqlite3`)
+
+> Use exclusively owned, disposable targets. The runner can delete every key in its assigned namespace. Do not run against shared services. See the [isolated Linux trial](../../../benchmarks/results/2026-12-12-kv-mixed) for measurement limits and instructions.
+
+## Design Principles
+
+1. **Identical deterministic workloads (`workload.py`)**
+   - Uses a self-contained `SplitMix64` PRNG and SHA-256 counter-mode binary payloads so every engine receives the exact same sequence of `get`, `insert`, `overwrite`, and `delete` operations across Python versions and hosts.
+   - Computes a canonical `digest_sha256` over the full preload + timed operation stream so runs across engines can be verified to have executed the exact same workload.
+   - Uses strictly disjoint per-client key partitions (`c{client_id:04d}/k{key_num:08d}`) so `1` and `N` concurrent client runs have an exact, race-free expected value for every `get` and an exact expected final state.
+
+2. **Independent correctness model (`ReferenceModel`)**
+   - Replays the generated `WorkloadPlan` independently from empty state, verifying operation preconditions (`insert` on absent key, `overwrite`/`delete` on live key).
+   - Verifies every inline `get` response byte-for-byte during the run (outside the timed interval).
+   - Performs a post-run full read-back of every expected live key and every deleted key using a fresh connection/verifier, plus a storage reopen + `PRAGMA integrity_check` pass for SQLite.
+
+3. **Explicit transport vs. durability separation (`adapters.py`)**
+   - Every JSON result separates `engine_profile.transport` (`kind`, `encrypted`, `connection_mode`) from `engine_profile.durability` (`mode`, `durable_per_write`, `requested`, `observed`).
+   - Before timing begins, every adapter queries and verifies the target's actual durability settings and fails loudly (`ConfigurationError`) on any mismatch.
+
+| Engine | Transport Modes | Durability Modes (`durable_per_write`) | Verified Before Run |
+| --- | --- | --- | --- |
+| `emda` | `tls_session` (TLS 1.3 `X25519MLKEM768` + `TLS_AES_256_GCM_SHA384` + ALPN `emda-session-v1`), `tls_per_request` | `durable` (`true`) | `project_status()`, empty `kv_keys(prefix=...)` |
+| `redis` | `tcp`, `tls`, `unix` | `aof_always` (`true`), `aof_everysec` (`false`), `memory_only` (`false`) | `CONFIG GET appendonly`, `appendfsync`, `no-appendfsync-on-rewrite`, `save`; `SCAN` empty prefix |
+| `postgres` | `tcp`, `tls`, `unix` | `durable` (`true`), `async_commit` (`false`) | `SHOW fsync`, `synchronous_commit`, `full_page_writes`, `wal_level`; `to_regclass(...) IS NULL` |
+| `mongodb` | `tcp`, `tls` | `journaled` (`w=1, j=true`, `true`), `majority_journaled` (`w=majority, j=true`, `true`), `ack_no_journal` (`w=1, j=false`, `false`) | `retryWrites=False`, `retryReads=False`, `WriteConcern`, empty collection check |
+| `sqlite` | `embedded` | `wal_full` (`true`), `wal_extra` (`true`), `delete_full` (`true`), `wal_normal` (`false`), `memory_unsafe` (`false`) | `PRAGMA journal_mode`, `PRAGMA synchronous`, `PRAGMA busy_timeout`, empty table check |
+
+4. **No silent retries, no silent skipping**
+   - Missing optional drivers (`redis`, `psycopg`, `pymongo`) raise `MissingDependencyError` (CLI exit code `2`).
+   - Driver retries are explicitly disabled (`Retry(NoBackoff(), 0)` for Redis, `retryWrites=False, retryReads=False` for MongoDB, no-retry EMDA SDK, single-attempt SQLite/PostgreSQL execution).
+   - Any operation failure or correctness mismatch aborts the run immediately with a structured error on stderr and non-zero exit code (`3` for correctness errors, `2` for isolation/config/dependency errors, `1` for execution errors).
+
+5. **Strict disposable target isolation (`isolation.py`)**
+   - Requires `--disposable-target` (`disposable=True`) on every run.
+   - No default network hosts or ports; endpoints must be passed explicitly.
+   - Rejects non-disposable paths/identifiers and refuses pre-existing non-empty fixtures:
+     - SQLite: path must contain `kvbench_disposable_` and must not pre-exist.
+     - EMDA: project must start with `kvbench-disposable-` or `kvbench_disposable_`, and `key_prefix` must match `^kvbench_disposable_[A-Za-z0-9_-]{1,48}:$`.
+     - Redis: `key_prefix` must match `^kvbench_disposable_[A-Za-z0-9_-]{1,48}:$` (never runs `FLUSHDB`/`FLUSHALL`).
+     - PostgreSQL: refuses `postgres`/`template0`/`template1`, and `table` must match `^kvbench_disposable_[a-z0-9_]{1,40}$`.
+     - MongoDB: refuses `admin`/`local`/`config`/`test`, and both `database` and `collection` must match `^kvbench_disposable_[a-z0-9_]{1,40}$`.
+   - Secrets are never passed as raw CLI arguments or written to JSON output; pass environment variable names (`--token-env`, `--password-env`).
+
+## CLI Usage
+
+Inspect a deterministic workload plan offline (no DB connections):
+
+```sh
+python3 -m scripts.benchmarks.kv_competitors plan \
+  --workload balanced --seed 20261212 --clients 4 \
+  --preload-keys-per-client 50 --ops-per-client 200 --value-bytes 128
+```
+
+Run a local disposable SQLite benchmark (`1` or `N` clients, repeatable rounds):
+
+```sh
+python3 -m scripts.benchmarks.kv_competitors run \
+  --engine sqlite \
+  --disposable-target \
+  --db-dir /tmp/kvbench_disposable_local \
+  --durability wal_full \
+  --clients 4 \
+  --rounds 3 \
+  --preload-keys-per-client 50 \
+  --ops-per-client 200 \
+  --output /tmp/kvbench_disposable_local/sqlite_wal_full_c4.json
+```
+
+Examples for explicitly hosted disposable services (for use in a dedicated benchmark environment with optional drivers from `scripts/benchmark-requirements.txt`):
+
+```sh
+# Redis (AOF always)
+python3 -m scripts.benchmarks.kv_competitors run \
+  --engine redis --disposable-target \
+  --host 127.0.0.1 --port 16379 \
+  --key-prefix kvbench_disposable_run1: \
+  --transport tcp --durability aof_always \
+  --clients 4 --rounds 3
+
+# PostgreSQL (durable)
+python3 -m scripts.benchmarks.kv_competitors run \
+  --engine postgres --disposable-target \
+  --host 127.0.0.1 --port 15432 \
+  --database benchmark --user postgres --password-env EMDA_BENCH_PG_PASSWORD \
+  --table kvbench_disposable_run1 \
+  --transport tcp --durability durable \
+  --clients 4 --rounds 3
+
+# MongoDB (journaled write concern)
+python3 -m scripts.benchmarks.kv_competitors run \
+  --engine mongodb --disposable-target \
+  --host 127.0.0.1 --port 27018 \
+  --database kvbench_disposable_db --collection kvbench_disposable_run1 \
+  --transport tcp --durability journaled \
+  --clients 4 --rounds 3
+
+# EMDA via Python SDK (requires Python 3.15+ / OpenSSL with X25519MLKEM768)
+python3.15 -m scripts.benchmarks.kv_competitors run \
+  --engine emda --disposable-target \
+  --host 127.0.0.1 --port 7443 --server-name localhost \
+  --ca-file /path/to/ca.pem \
+  --project kvbench-disposable-run1 --credential operator \
+  --token-env EMDA_BENCH_TOKEN \
+  --key-prefix kvbench_disposable_run1: \
+  --transport tls_session --durability durable \
+  --clients 4 --rounds 3
+```
+
+## JSON Output Structure (`kv_competitors.v1`)
+
+- `schema_version`, `timestamp_utc`, `status`
+- `host`: OS, release, machine, CPU count, Python version/implementation
+- `harness`: repo version (from `Cargo.toml`), `percentile_method` (`nearest_rank`), `silent_retries_allowed: false`, `silent_skipping_allowed: false`
+- `engine_profile`: `engine`, `engine_version`, `driver`, `driver_version`, `transport`, `durability` (requested + server-observed)
+- `isolation`: redacted disposable target identifiers and cleanup flag
+- `workload`: full `WorkloadSpec`, canonical `digest_sha256`, preload/timed op counts, hit/miss counts, expected final live/deleted key counts
+- `summary`: multi-round median/min/max `wall_ops_per_sec`, `median_wall_ms`, median round overall `p50`/`p95`/`p99`/`max`, and pooled `latency_us` across `overall`, `get`, `get_hit`, `get_miss`, `insert`, `overwrite`, and `delete`
+- `rounds`: per-round throughput, latency stats, correctness verification counts, adapter telemetry, and cleanup status
+
+## Running Tests (Local SQLite + Offline Contracts Only)
+
+```sh
+python3 -m unittest -v scripts/benchmarks/kv_competitors/test_kv_competitors.py
+# or with Python 3.15:
+python3.15 -m unittest -v scripts/benchmarks/kv_competitors/test_kv_competitors.py
+```
