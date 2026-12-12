@@ -1071,7 +1071,8 @@ fn main() -> R<()> {
     let a: Vec<String> = std::env::args().collect();
     if a.len() != 5 {
         return Err(
-            "usage: economy_index_bench <store|checkpoint|economy|sqlite> <dir> <keys> <phase>".into(),
+            "usage: economy_index_bench <store|checkpoint|economy|sqlite> <dir> <keys> <phase>"
+                .into(),
         );
     }
     let (kind, dir, keys) = (a[1].as_str(), Path::new(&a[2]), a[3].parse::<usize>()?);
