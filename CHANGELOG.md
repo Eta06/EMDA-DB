@@ -40,6 +40,11 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 ### Fixed
 
+- Re-arm idle shutdown after successful economy reclaim and after a
+  drain timeout. A concurrent idle check could leave the project open.
+  The [64 MiB recheck](https://github.com/Eta06/EMDA-DB/tree/v0.6.0/benchmarks/results/2026-12-12-economy-documents-recheck)
+  verified idle close, wake and two restarts without a data mismatch.
+
 - The default economy reclaim reserve now counts only the last mutation
   of each key in a batch. It retains inline values that a pending checkpoint
   can still need. The data log still grows on updates and deletes.
