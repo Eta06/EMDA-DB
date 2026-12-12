@@ -2555,7 +2555,7 @@ fn compare_kv(
     macro_rules! apply {
         ($store:expr, $mode:expr) => {
             $store.transaction_detailed($mode, Some(deadline), None, |tx| {
-                let current = tx.get(&key)?.map(|v| <[u8; 32]>::from(Sha256::digest(v)));
+                let current = tx.get_sha256(&key)?;
                 if current != expected {
                     return Ok(false);
                 }

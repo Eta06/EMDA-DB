@@ -109,8 +109,31 @@ impl CheckpointTransaction<'_> {
     pub(crate) fn get_admitted(
         &self,
         key: &[u8],
-        mut admit: impl FnMut(usize) -> io::Result<()>,
+        admit: impl FnMut(usize) -> io::Result<()>,
     ) -> io::Result<Option<Vec<u8>>> {
+        self.read_point(key, admit, |value| value.to_vec(), Log::read)
+    }
+
+    /// Hash a transactional point read without materializing large log values.
+    #[cfg(feature = "server")]
+    #[doc(hidden)]
+    pub fn get_sha256(&self, key: &[u8]) -> io::Result<Option<[u8; 32]>> {
+        use sha2::{Digest, Sha256};
+        self.read_point(
+            key,
+            |_| Ok(()),
+            |bytes| Sha256::digest(bytes).into(),
+            Log::value_sha256,
+        )
+    }
+
+    fn read_point<T>(
+        &self,
+        key: &[u8],
+        mut admit: impl FnMut(usize) -> io::Result<()>,
+        staged: impl FnOnce(&[u8]) -> T,
+        stored: impl FnOnce(&Log, ValueLocation) -> io::Result<T>,
+    ) -> io::Result<Option<T>> {
         record::validate_key(key)?;
         let state = self.state()?;
         match self.staged.get(key) {
@@ -118,7 +141,7 @@ impl CheckpointTransaction<'_> {
                 if let Some(value) = value {
                     admit(value.len())?;
                 }
-                Ok(value.clone())
+                Ok(value.as_deref().map(staged))
             }
             None => {
                 let location = state.view.location(key)?;
@@ -131,7 +154,7 @@ impl CheckpointTransaction<'_> {
                 location
                     .map(|location| {
                         admit(location.length())?;
-                        state.view.base.log.read(location)
+                        stored(&state.view.base.log, location)
                     })
                     .transpose()
             }

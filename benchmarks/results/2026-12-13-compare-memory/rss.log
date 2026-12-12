@@ -1,0 +1,24 @@
+ordinary-copy
+            20316160  maximum resident set size
+            18186576  peak memory footprint
+ordinary-stream
+             3538944  maximum resident set size
+             1425768  peak memory footprint
+ordinary-stream
+             3538944  maximum resident set size
+             1425768  peak memory footprint
+ordinary-copy
+            20316160  maximum resident set size
+            18186576  peak memory footprint
+checkpoint-copy
+            20381696  maximum resident set size
+            18170192  peak memory footprint
+checkpoint-stream
+             3670016  maximum resident set size
+             1458512  peak memory footprint
+checkpoint-stream
+             3670016  maximum resident set size
+             1458512  peak memory footprint
+checkpoint-copy
+            20381696  maximum resident set size
+            18170192  peak memory footprint

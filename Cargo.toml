@@ -25,6 +25,10 @@ required-features = ["packed-sql"]
 name = "tls_identity_client"
 required-features = ["remote-client"]
 
+[[example]]
+name = "compare_value_memory"
+required-features = ["server"]
+
 [dependencies]
 aws-lc-rs = { version = "1.19", default-features = false, optional = true }
 base64 = { version = "0.22", optional = true }

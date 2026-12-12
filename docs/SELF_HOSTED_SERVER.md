@@ -553,6 +553,9 @@ On an unsharded project, `kv_compare_put` accepts `"missing"` for
 `expected_sha256` to create an absent key. For replacement or
 `kv_compare_delete`, send the lowercase SHA-256 hex digest of the
 previous raw value bytes. Empty bytes have a digest and count as present.
+The comparison reads the full stored value, even for a missing-key
+expectation. It hashes and checksums the log payload in chunks of at most
+64 KiB, so a digest can match an embedded value larger than a GET reply.
 Both operations require permission to read and write the key. In particular
 a scoped `write_only` grant cannot test existence or a guessed value.
 

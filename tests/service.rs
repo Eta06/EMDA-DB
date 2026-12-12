@@ -733,6 +733,52 @@ fn error(code: &str) -> Value {
 }
 
 #[test]
+fn transactional_sha256_preserves_staging_and_read_set_conflicts() {
+    use database_engine::{CheckpointStore, Store, is_transaction_conflict};
+    let dir = tempfile::tempdir().unwrap();
+    let value = (0..(64 * 1024 * 3 + 1))
+        .map(|i| i as u8)
+        .collect::<Vec<_>>();
+    let digest = |bytes: &[u8]| <[u8; 32]>::from(Sha256::digest(bytes));
+    macro_rules! check {
+        ($store:expr) => {{
+            let store = $store;
+            store.put(b"key", &value).unwrap();
+            let error = store
+                .transaction_with_read_set(|tx| {
+                    assert_eq!(tx.get_sha256(b"key")?, Some(digest(&value)));
+                    assert_eq!(tx.get_sha256(b"absent")?, None);
+                    tx.put(b"staged", b"")?;
+                    assert_eq!(tx.get_sha256(b"staged")?, Some(digest(b"")));
+                    tx.delete(b"staged")?;
+                    assert_eq!(tx.get_sha256(b"staged")?, None);
+                    tx.put(b"staged", b"lost")?;
+                    store.put(b"key", b"changed")?;
+                    Ok(())
+                })
+                .unwrap_err();
+            assert!(is_transaction_conflict(&error));
+            assert_eq!(store.get(b"staged").unwrap(), None);
+        }};
+    }
+    check!(
+        Store::open_encrypted_with_limits(
+            dir.path().join("encrypted"),
+            &[9; 32],
+            Default::default()
+        )
+        .unwrap()
+    );
+    let path = dir.path().join("plain");
+    let checkpoint = dir.path().join("base");
+    let digest = Store::open(&path)
+        .unwrap()
+        .checkpoint_to(&checkpoint)
+        .unwrap();
+    check!(CheckpointStore::open(path, checkpoint, &digest).unwrap());
+}
+
+#[test]
 fn kv_get_frame_budget_precedes_payload_read_in_both_profiles() {
     use database_engine::{CheckpointStore, Store};
     use std::os::unix::fs::FileExt;
@@ -773,6 +819,8 @@ fn kv_get_frame_budget_precedes_payload_read_in_both_profiles() {
             ("Kempty", vec![]),
             ("Kexact", vec![0xab; MAX]),
             ("Kover", vec![0xcd; MAX + 1]),
+            ("Kreplace", vec![0xee; MAX + 17]),
+            ("Kremove", vec![0xee; MAX + 17]),
         ] {
             ordinary.put(key.as_bytes(), &bytes).unwrap();
             economy.put(key.as_bytes(), &bytes).unwrap();
@@ -805,17 +853,53 @@ fn kv_get_frame_budget_precedes_payload_read_in_both_profiles() {
             json!({"ok":true,"result":""})
         );
 
+        let send = |op| {
+            fixture.send(
+                &server,
+                project,
+                "admin",
+                if project == "alpha" { ADMIN } else { OTHER },
+                op,
+            )
+        };
+        let digest = format!("{:x}", Sha256::digest(vec![0xee; MAX + 17]));
+        let put = |expected: &str| json!({"op":"kv_compare_put","key":"replace","expected_sha256":expected,"value_hex":"09"});
+        assert_eq!(send(put("missing")), error("conflict"));
+        assert_eq!(send(put(&digest)), json!({"ok":true,"result":null}));
+        assert_eq!(
+            get(&server, project, "replace"),
+            json!({"ok":true,"result":"09"})
+        );
+        assert_eq!(
+            send(json!({"op":"kv_compare_delete","key":"remove","expected_sha256":digest})),
+            json!({"ok":true,"result":null})
+        );
+        assert_eq!(
+            get(&server, project, "remove"),
+            json!({"ok":true,"result":null})
+        );
+
         // Corrupt only disposable payloads after open. A refused read must
         // never reach log verification, while one that fits must still do so.
         let log = dir.join("records.log");
         let bytes = fs::read(&log).unwrap();
         let file = fs::OpenOptions::new().write(true).open(log).unwrap();
         for fill in [0xcd, 0xab] {
-            let offset = bytes.windows(32).position(|s| s == [fill; 32]).unwrap();
+            let offset = bytes.windows(32).rposition(|s| s == [fill; 32]).unwrap() + 31;
             file.write_all_at(&[0], offset as u64).unwrap();
         }
         assert_eq!(get(&server, project, "over"), error("limit"));
         assert_eq!(get(&server, project, "exact"), error("internal"));
+        assert_eq!(
+            send(
+                json!({"op":"kv_compare_put","key":"over","expected_sha256":"missing","value_hex":"01"})
+            ),
+            error("internal")
+        );
+        assert_eq!(
+            send(json!({"op":"kv_compare_delete","key":"over","expected_sha256":"00".repeat(32)})),
+            error("internal")
+        );
     }
 }
 

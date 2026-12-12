@@ -1275,6 +1275,20 @@ impl Log {
         Ok(expected.is_some())
     }
 
+    /// Only return a digest after verifying the full stored value, including
+    /// the empty-value checksum. Encrypted logs use the same logical reader.
+    #[cfg(feature = "server")]
+    pub(crate) fn value_sha256(&self, location: ValueLocation) -> io::Result<[u8; 32]> {
+        use sha2::Digest;
+        let mut digest = Sha256::new();
+        let mut scratch = vec![0; location.length().clamp(1, 64 * 1024)];
+        self.visit_value_chunks(location, &mut scratch, |chunk| {
+            digest.update(chunk);
+            Ok(())
+        })?;
+        Ok(digest.finalize().into())
+    }
+
     /// Streams a value to a private consumer. A bad checksum can be detected
     /// after chunks have been delivered, so discard partial output on error.
     pub(crate) fn visit_value_chunks(

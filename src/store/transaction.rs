@@ -204,8 +204,31 @@ impl Transaction<'_> {
     pub(crate) fn get_admitted(
         &self,
         key: &[u8],
-        mut admit: impl FnMut(usize) -> io::Result<()>,
+        admit: impl FnMut(usize) -> io::Result<()>,
     ) -> io::Result<Option<Vec<u8>>> {
+        self.read_point(key, admit, |value| value.to_vec(), Log::read)
+    }
+
+    /// Hash a transactional point read without materializing large log values.
+    #[cfg(feature = "server")]
+    #[doc(hidden)]
+    pub fn get_sha256(&self, key: &[u8]) -> io::Result<Option<[u8; 32]>> {
+        use sha2::{Digest, Sha256};
+        self.read_point(
+            key,
+            |_| Ok(()),
+            |bytes| Sha256::digest(bytes).into(),
+            Log::value_sha256,
+        )
+    }
+
+    fn read_point<T>(
+        &self,
+        key: &[u8],
+        mut admit: impl FnMut(usize) -> io::Result<()>,
+        staged: impl FnOnce(&[u8]) -> T,
+        stored: impl FnOnce(&Log, ValueLocation) -> io::Result<T>,
+    ) -> io::Result<Option<T>> {
         crate::cancellation::check(self.cancellation.as_ref())?;
         record::validate_key(key)?;
         let snapshot = self.snapshot.read_index()?;
@@ -213,7 +236,7 @@ impl Transaction<'_> {
             if let Some(value) = value {
                 admit(value.len())?;
             }
-            return Ok(value.clone());
+            return Ok(value.as_deref().map(staged));
         }
         if let Some(read_set) = &self.read_set {
             read_set
@@ -227,11 +250,11 @@ impl Transaction<'_> {
             .copied()
             .map(|location| {
                 admit(location.length())?;
-                snapshot
+                let log = snapshot
                     .log
                     .as_ref()
-                    .expect("active snapshot retains its log")
-                    .read(location)
+                    .expect("active snapshot retains its log");
+                stored(log, location)
             })
             .transpose()
     }
