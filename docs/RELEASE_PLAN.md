@@ -124,9 +124,11 @@ The published Linux archive passed independent checksum verification and
   This covers the local provider only.
 - [x] Stop [128 open projects](../benchmarks/results/2026-12-12-project-bursts/max-projects#shutdown-with-all-projects-open)
   on one worker and verify all KV, document and SQL fixtures after restart.
-- [ ] Validate memory and worker admission at fleet scale including correlated
-  wakes, overload, stalled clients, shutdown and noisy neighbors. Test ownership
-  transfer with failure injection.
+- [x] Validate memory and worker admission for the supported local provider.
+  [Eight workers wake together](../benchmarks/results/2026-12-12-harbor-transfer#correlated-wakes-under-overload)
+  with overload, stalled clients, noisy neighbors and ownership transfer
+  under failure injection. The separate 128-project drill covers shutdown.
+  These checks do not establish distributed ownership across physical hosts.
 
 ## 0.9.x — compatibility and fault qualification
 

@@ -1,0 +1,123 @@
+{
+  "snapshot": {
+    "base_ref": "v0.7.0",
+    "base_commit": "aad4bbdd7c3c544437975aa98c326b8f0464f9bc",
+    "candidate_ref": "742e2516",
+    "candidate_commit": "742e25169e6fc031eee4a36f274c26430dc39b33",
+    "candidate_staged_via": "git archive --format=tar 742e25169e6fc031eee4a36f274c26430dc39b33",
+    "working_tree_dirty_excluded": true,
+    "working_tree_modified_count": 2
+  },
+  "environment": {
+    "platform": "macOS-27.0-arm64-arm-64bit-Mach-O",
+    "machine": "arm64",
+    "python": "3.15.2",
+    "python_executable": "/opt/homebrew/opt/python@3.15/bin/python3.15",
+    "python_ssl": "OpenSSL 4.1.0 23 Oct 2026",
+    "openssl_cli": "LibreSSL 3.3.6",
+    "rustc": "rustc 1.100.0 (0ef1bc386 2026-11-09)",
+    "cargo": "cargo 1.100.0 (3acc79c0c 2026-11-05)"
+  },
+  "checks": {
+    "phase1_v050_populate": {
+      "ordinary_usage": {
+        "data": {
+          "log_limit_bytes": 2097152,
+          "records_allocated_bytes": 4096,
+          "records_file_bytes": 1277
+        },
+        "sql": {
+          "log_limit_bytes": 2097152,
+          "records_allocated_bytes": 4096,
+          "records_file_bytes": 1496
+        },
+        "volume": null,
+        "worker": null
+      },
+      "economy_reclaim_v050": {
+        "folded_runs": 0,
+        "live_keys": 6,
+        "new_bound_bytes": 66201,
+        "new_bytes": 906,
+        "old_bytes": 807
+      },
+      "economy_usage": {
+        "data": {
+          "log_limit_bytes": 2097152,
+          "records_allocated_bytes": 4096,
+          "records_file_bytes": 399
+        },
+        "economy_data": {
+          "diagnostics": {
+            "index_cache_bytes": 224,
+            "index_cache_hits": 8,
+            "index_cache_limit_bytes": 8388608,
+            "index_cache_misses": 1,
+            "worker_folds": 0,
+            "worker_merges": 0,
+            "worker_read_bytes": 0,
+            "worker_write_bytes": 0
+          },
+          "limit_bytes": 4194304,
+          "used_bytes": 964
+        },
+        "sql": {
+          "log_limit_bytes": 2097152,
+          "records_allocated_bytes": 0,
+          "records_file_bytes": 0
+        },
+        "volume": null,
+        "worker": null
+      }
+    },
+    "phase2_backups_and_verify": {
+      "ordinary_project_data_verified": {
+        "verified_log_bytes": 1277
+      },
+      "ordinary_project_sql_verified": {
+        "verified_log_bytes": 1496
+      },
+      "orig_ordinary_file_count": 6,
+      "orig_economy_file_count": 5,
+      "originals_preserved_after_backup": true
+    },
+    "phase3_direct_inplace_upgrade": {
+      "ordinary_v050_data_readable_and_writable": true,
+      "economy_v050_data_readable_and_writable": true,
+      "economy_reclaim_candidate": {
+        "folded_runs": 0,
+        "live_keys": 10,
+        "new_bound_bytes": 66586,
+        "new_bytes": 1294,
+        "old_bytes": 1139
+      },
+      "persisted_across_candidate_restart": true,
+      "post_upgrade_project_backup_ok": true
+    },
+    "phase4_restores_and_preservation": {
+      "ordinary_encrypted_project_restore_ok": true,
+      "ordinary_encrypted_project_non_overwrite_ok": true,
+      "ordinary_plaintext_single_store_restore_ok": true,
+      "economy_data_restore_kv_recovery_ok": true,
+      "economy_rebuild_and_restart_ok": true,
+      "originals_preserved_byte_for_byte": true,
+      "v050_archives_preserved_byte_for_byte": true
+    }
+  },
+  "limitations_verified": [
+    {
+      "id": "economy-encrypted-project-backup-unsupported",
+      "detail": "emda-server encrypted-project-backup: publication not started: No such file or directory (os error 2)"
+    },
+    {
+      "id": "economy-restore-requires-managed-checkpoint",
+      "detail": "emda-server startup or listener failure: economy data must be prepared with emda-server prepare-economy-data"
+    }
+  ],
+  "cleanup": {
+    "keep_temp": false,
+    "removed": true
+  },
+  "status": "PASS",
+  "command_count": 44
+}

@@ -1,0 +1,38 @@
+SHA-256 3c816587b2c93bff71f0201cf0e621a7f07dabd28bffdd9999c9d47750983e8b
+Worker released direct
+PASS ordinary released SDKs
+PASS ordinary current SDKs
+PASS economy released SDKs
+PASS economy current SDKs
+Worker released old-ingress
+PASS ordinary released SDKs
+PASS ordinary current SDKs
+PASS economy released SDKs
+PASS economy current SDKs
+Worker released new-ingress
+PASS ordinary released SDKs
+PASS ordinary current SDKs
+PASS economy released SDKs
+PASS economy current SDKs
+SHA-256 fd9fe90295b7aaeccae8724eb68234b5a88dd2f3a99f83b01abbbd64e8bf2d66
+Worker candidate direct
+PASS ordinary released SDKs
+PASS ordinary current SDKs
+PASS economy released SDKs
+PASS economy current SDKs
+Worker candidate old-ingress
+PASS ordinary released SDKs
+PASS ordinary current SDKs
+PASS economy released SDKs
+PASS economy current SDKs
+Worker candidate new-ingress
+PASS ordinary released SDKs
+PASS ordinary current SDKs
+PASS economy released SDKs
+PASS economy current SDKs
+PASS storage seed
+PASS storage upgrade
+PASS storage old-reader-upgrade
+PASS storage reclaim
+PASS storage old-reader-reclaim
+PASS storage rollback

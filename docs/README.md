@@ -2,6 +2,9 @@
 
 ## Plans and maintenance
 
+- [Release plan and acceptance evidence](RELEASE_PLAN.md)
+- [Upgrade and rollback drills](UPGRADE_DRILL.md)
+- [Operations runbook](OPERATIONS.md) and [Linux packages](LINUX_RELEASE.md)
 - [Roadmap](ROADMAP.md) and [milestone evidence](ROADMAP_PROGRESS.md)
 - [Performance and feature ideas](PERFORMANCE_AND_FEATURE_IDEAS.md)
 - [Maintainer handoff](MAINTAINER_HANDOFF.md) and [contributing](../CONTRIBUTING.md)

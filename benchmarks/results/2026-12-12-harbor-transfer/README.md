@@ -96,3 +96,36 @@ driver, ingress and workers together. The queued byte count depends on
 the host TCP buffers. This test uses a dedicated Linux network namespace
 and requires a visible /proc/net/tcp. It does not establish an upper
 bound for the memory consumed by unauthenticated connections.
+
+## Correlated wakes under overload
+
+The [Linux run on 742e2516](overload.json) and an [earlier trial on
+7a72b4a6](overload-initial.json) used the drill at 0290df44, with 128 MiB
+and no swap for the entire process group. Use the Docker command above
+with `--memory=128m --memory-swap=128m` and append
+`--overload --stalled-replies`. The executable was built with the same
+release features as above. These two runs used the binary directly.
+
+After the ownership and process-loss checks, all eight workers went
+idle. The drill held starts until all eight providers had a wake request.
+One tenant received seven simultaneous conditional creates, and each
+other tenant received one. The drill synchronized 12 rounds of these
+14 clients, then repeated them with a different overloaded tenant and
+the workers already open. Ingress allowed one in-flight request per tenant.
+The timings below include TLS connection setup and explicit refusals.
+
+| Build | Series | ACK | Busy | Slowest request in first burst (ms) |
+|---|---|---:|---:|---:|
+| 7a72b4a6 | Cold | 97 | 71 | 306.09 |
+| 7a72b4a6 | Warm | 96 | 72 | 63.66 |
+| 742e2516 | Cold | 96 | 72 | 343.14 |
+| 742e2516 | Warm | 96 | 72 | 62.70 |
+
+Each run checked all 336 keys including absence after refusal. Only the
+overloaded tenant got busy. Each tenant completed at least one write in
+every round. Neither run retried a write. Every project started exactly
+one worker on the correlated wake and five across the complete drill.
+In both runs two stalled downstream replies held the tenant slot and
+neighbor reads still worked. Peaks were 43.13 and 43.07 MiB respectively
+with no OOM events. This tests the local provider on one Linux host.
+There was no cross-machine partition or host fencing test.

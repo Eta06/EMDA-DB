@@ -218,3 +218,29 @@ git show aad4bbdd:sdk/python/emda_db.py > "$tmp/released.py"
 python3.15 scripts/sdk_upgrade_matrix.py "$released_server" "$candidate_server" \
   --storage-only "$tmp/released.py"
 ```
+
+## Recheck from v0.7.0 to 742e2516
+
+The [drill summary](../benchmarks/results/2026-12-12-upgrade-07/summary.json)
+records the upgrade and recovery on macOS arm64. It omits local command
+paths and the working-directory name. Historical JSON keys containing
+`v050` label the source fixture regardless of the selected starting ref.
+The recorded source here is the v0.7.0 commit `aad4bbdd`.
+
+```sh
+python3.15 scripts/upgrade_drill.py --base-ref v0.7.0 --candidate-ref 742e2516
+```
+
+Both projects survived upgrade, writes and restart. Restores included
+an ordinary encrypted project, separate plaintext stores, and a data-only
+economy restore followed by offline checkpoint rebuild. The archived
+source copies were byte-identical after the exercise. An economy project
+still has no separate SQL log for the ordinary two-store backup command.
+
+The [SDK pairings above](#sdk-pairings) also passed with Python 3.15.2
+and Node 24.19.0. The [matrix output](../benchmarks/results/2026-12-12-upgrade-07/matrix.txt)
+covers both workers, direct access and both generations of ingress, both
+profiles and both SDK revisions. Storage phases included previous readers
+before and after reclaim and recovery from the preserved copy. Both binaries
+for the SDK exercise were local debug builds with `server,packed-sql`.
+This is source compatibility evidence. The release artifact drill is separate.
