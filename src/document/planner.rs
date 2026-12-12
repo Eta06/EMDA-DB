@@ -1374,6 +1374,7 @@ fn choose_literal_disjunctions<'a>(
 }
 
 fn plan_query<'a>(
+    namespace: key::Namespace,
     collection: &str,
     filter: &DocumentFilter,
     indexes: &'a [IndexDefinition],
@@ -1413,7 +1414,7 @@ fn plan_query<'a>(
             let mut ordered: Vec<_> = planned.into_iter().collect();
             ordered.sort_unstable_by_key(|(_, ordinal)| *ordinal);
             let mut probes: Vec<_> = ordered.into_iter().map(|(probe, _)| probe).collect();
-            coalesce_disjunction_ranges(collection, &mut probes)?;
+            coalesce_disjunction_ranges(namespace, collection, &mut probes)?;
             let access = DocumentQueryAccess::DisjunctionIndex {
                 indexes: probes
                     .iter()
@@ -1455,6 +1456,7 @@ fn plan_query<'a>(
 }
 
 fn coalesce_disjunction_ranges(
+    namespace: key::Namespace,
     collection: &str,
     probes: &mut Vec<IndexProbe<'_>>,
 ) -> io::Result<()> {
@@ -1468,7 +1470,7 @@ fn coalesce_disjunction_ranges(
     }
     let mut intervals = Vec::new();
     for (ordinal, probe) in ranges {
-        let prefix = key::index(b'I', collection, probe.index)?;
+        let prefix = namespace.index(b'I', collection, probe.index)?;
         let bounds = index_bounds(
             &prefix,
             &probe.equal,
@@ -1576,7 +1578,13 @@ impl DocumentTransaction<'_, '_> {
     ) -> io::Result<DocumentQueryExplanation> {
         filter::validate_query(query)?;
         let metadata = self.metadata(collection)?;
-        let plan = plan_query(collection, &query.filter, &metadata.indexes, &mut None)?;
+        let plan = plan_query(
+            self.namespace(),
+            collection,
+            &query.filter,
+            &metadata.indexes,
+            &mut None,
+        )?;
         Ok(explain_plan(plan))
     }
 
@@ -1591,7 +1599,14 @@ impl DocumentTransaction<'_, '_> {
         filter::validate_query(query)?;
         let metadata = self.metadata(collection)?;
         if metadata.indexes.len() + metadata.jobs.len() >= MAX_COLLECTION_INDEXES
-            || plan_query(collection, &query.filter, &metadata.indexes, &mut None)?.is_some()
+            || plan_query(
+                self.namespace(),
+                collection,
+                &query.filter,
+                &metadata.indexes,
+                &mut None,
+            )?
+            .is_some()
         {
             return Ok(None);
         }
@@ -1616,6 +1631,7 @@ impl DocumentTransaction<'_, '_> {
             partial: None,
         };
         let proposed_plan = plan_query(
+            self.namespace(),
             collection,
             &query.filter,
             std::slice::from_ref(&index),
@@ -1697,6 +1713,7 @@ impl DocumentTransaction<'_, '_> {
             recorded: Vec::new(),
         };
         let plan = plan_query(
+            self.namespace(),
             collection,
             filter,
             &metadata.indexes,
@@ -1758,7 +1775,13 @@ impl DocumentTransaction<'_, '_> {
     ) -> io::Result<PlannedDocumentQueryResult> {
         filter::validate_query(query)?;
         let metadata = self.metadata(collection)?;
-        let plan = plan_query(collection, &query.filter, &metadata.indexes, &mut None)?;
+        let plan = plan_query(
+            self.namespace(),
+            collection,
+            &query.filter,
+            &metadata.indexes,
+            &mut None,
+        )?;
         self.execute_plan(collection, query, &metadata, plan)
     }
 
@@ -1848,8 +1871,13 @@ impl DocumentTransaction<'_, '_> {
         filter::validate_filter(predicate)?;
         let metadata = self.metadata(collection)?;
         let mut state = T::default();
-        let Some((access, probes)) =
-            plan_query(collection, predicate, &metadata.indexes, &mut None)?
+        let Some((access, probes)) = plan_query(
+            self.namespace(),
+            collection,
+            predicate,
+            &metadata.indexes,
+            &mut None,
+        )?
         else {
             let plan = self.visit_filtered_documents_with_schema(
                 collection,
@@ -1900,7 +1928,7 @@ impl DocumentTransaction<'_, '_> {
         id: &str,
     ) -> io::Result<Value> {
         let encoded = self
-            .read_document_bytes(&key::document(collection, id)?, |_| Ok(()))?
+            .read_document_bytes(&self.namespace().document(collection, id)?, |_| Ok(()))?
             .ok_or_else(|| {
                 io::Error::new(
                     io::ErrorKind::InvalidData,

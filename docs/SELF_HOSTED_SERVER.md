@@ -1501,8 +1501,9 @@ An economy project opens a single checkpoint-backed data store. Set
 `economy_data_bytes` to its total byte quota. KV access is enabled by
 default. To use collections on the same store, add `"economy_documents": true`
 to that project. Existing roles, collection scopes and schemas still apply.
-Only an unscoped admin can create a collection. The server rejects SQL
-requests on this profile and does not open a SQL store. See
+Only an unscoped admin can create a collection. SQL access requires a separate
+`"economy_sql": true` opt-in. [Economy SQL](../deploy/harbor/README.md#economy-sql)
+uses the same data directory with its own catalog and lower execution limits. See
 [quota, reclaim and operating limits](../deploy/harbor/README.md#economy-documents).
 
 ## Project sleep and wake

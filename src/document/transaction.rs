@@ -59,11 +59,11 @@ const METADATA_MEMO_ENTRIES: usize = 8;
 /// Larger metadata is decoded every time instead of being remembered.
 const METADATA_MEMO_MAX_BYTES: usize = 64 * 1024;
 
-type MetadataMemo = Vec<(String, Vec<u8>, Arc<Metadata>)>;
+type MetadataMemo = Vec<(key::Namespace, String, Vec<u8>, Arc<Metadata>)>;
 
 thread_local! {
-    /// Recently decoded metadata, most recent first, keyed by collection
-    /// name and exact stored bytes.
+    /// Recently decoded metadata, most recent first, keyed by namespace,
+    /// collection name and exact stored bytes.
     static METADATA_MEMO: std::cell::RefCell<MetadataMemo> =
         const { std::cell::RefCell::new(Vec::new()) };
 }
@@ -131,6 +131,8 @@ fn write_limit_exceeded() -> io::Error {
 /// callback handles the error. Callback errors also discard all staged changes.
 pub struct DocumentTransaction<'a, 'store> {
     backend: BackendTransaction<'a, 'store>,
+    /// Where this view's collections and indexes are stored.
+    namespace: key::Namespace,
     #[cfg(feature = "packed-sql")]
     pub(crate) reusable_scan: Option<crate::sql::packed_scan::ReusableScan>,
     #[cfg(feature = "packed-sql")]
@@ -166,9 +168,12 @@ impl<'a, 'store> DocumentTransaction<'a, 'store> {
 
     #[cfg(feature = "packed-sql")]
     pub(crate) fn projection_keys(collection: &str) -> io::Result<(Vec<u8>, Vec<u8>)> {
+        // Packed projections are only built from the ordinary store, whose
+        // views are always public.
+        let namespace = key::Namespace::Documents;
         Ok((
-            key::collection(b'D', collection)?,
-            key::collection(b'M', collection)?,
+            namespace.collection(b'D', collection)?,
+            namespace.collection(b'M', collection)?,
         ))
     }
 
@@ -200,7 +205,7 @@ impl<'a, 'store> DocumentTransaction<'a, 'store> {
         let BackendTransaction::Ordinary(tx) = &self.backend else {
             return Ok(false);
         };
-        let after = key::collection(b'D', collection)?;
+        let after = self.namespace().collection(b'D', collection)?;
         let before = key::end(&after);
         tx.observe_packed_range(token, &after, &before)
     }
@@ -225,8 +230,18 @@ impl<'a, 'store> DocumentTransaction<'a, 'store> {
         Self::with_backend(BackendTransaction::Ordinary(tx))
     }
 
-    pub(super) fn checkpoint(tx: &'a mut CheckpointTransaction<'store>) -> Self {
-        Self::with_backend(BackendTransaction::Checkpoint(tx))
+    pub(super) fn checkpoint(
+        tx: &'a mut CheckpointTransaction<'store>,
+        namespace: key::Namespace,
+    ) -> Self {
+        Self {
+            namespace,
+            ..Self::with_backend(BackendTransaction::Checkpoint(tx))
+        }
+    }
+
+    pub(super) fn namespace(&self) -> key::Namespace {
+        self.namespace
     }
 
     pub(super) fn retained(tx: &'a mut super::retained::RetainedTransaction<'store>) -> Self {
@@ -252,6 +267,7 @@ impl<'a, 'store> DocumentTransaction<'a, 'store> {
     fn with_backend(backend: BackendTransaction<'a, 'store>) -> Self {
         Self {
             backend,
+            namespace: key::Namespace::Documents,
             #[cfg(feature = "packed-sql")]
             reusable_scan: None,
             #[cfg(feature = "packed-sql")]
@@ -770,30 +786,30 @@ impl<'a, 'store> DocumentTransaction<'a, 'store> {
 
     /// Reads an unreserved raw key within this document transaction.
     pub fn get_raw(&self, key_value: &[u8]) -> io::Result<Option<Vec<u8>>> {
-        key::raw_key(key_value)?;
-        self.read(key_value)
+        let key = self.namespace.raw_key(key_value)?;
+        self.read(&key)
     }
 
     /// Stages an unreserved raw key in the same atomic commit as document work.
     pub fn put_raw(&mut self, key_value: &[u8], value: &[u8]) -> io::Result<()> {
         self.mutate(|this| {
-            key::raw_key(key_value)?;
-            this.write(key_value, value)
+            let key = this.namespace.raw_key(key_value)?;
+            this.write(&key, value)
         })
     }
 
     /// Stages deletion of an unreserved raw key in this transaction.
     pub fn delete_raw(&mut self, key_value: &[u8]) -> io::Result<()> {
         self.mutate(|this| {
-            key::raw_key(key_value)?;
-            this.remove(key_value)
+            let key = this.namespace.raw_key(key_value)?;
+            this.remove(&key)
         })
     }
 
     pub(super) fn metadata(&self, collection: &str) -> io::Result<Arc<Metadata>> {
-        let key = key::collection(b'M', collection)?;
+        let key = self.namespace().collection(b'M', collection)?;
         let bytes = self.read(&key)?;
-        Self::decode_metadata(collection, bytes)
+        Self::decode_metadata(self.namespace, collection, bytes)
     }
 
     /// Reads and decodes collection metadata with the same read-set, read-budget,
@@ -802,37 +818,45 @@ impl<'a, 'store> DocumentTransaction<'a, 'store> {
     pub(super) fn metadata_fast(&self, collection: &str) -> io::Result<Arc<Metadata>> {
         key::name(collection)?;
         let mut key_buf = index::TupleBuf::new();
-        key_buf.extend_from_slice(key::PREFIX);
+        key_buf.extend_from_slice(self.namespace.prefix());
         key_buf.extend_from_slice(b"M");
         key_buf.extend_from_slice(&(collection.len() as u16).to_be_bytes());
         key_buf.extend_from_slice(collection.as_bytes());
         let key = key_buf.as_slice();
 
+        let namespace = self.namespace;
         let decode_slice = |bytes: &[u8]| -> io::Result<Arc<Metadata>> {
             let found = METADATA_MEMO.with(|memo| {
                 let mut memo = memo.borrow_mut();
-                let at = memo.iter().position(|(name, stored, _)| {
-                    name == collection && stored.as_slice() == bytes
+                let at = memo.iter().position(|(space, name, stored, _)| {
+                    *space == namespace && name == collection && stored.as_slice() == bytes
                 })?;
                 if at == 0 {
-                    return Some(Arc::clone(&memo[0].2));
+                    return Some(Arc::clone(&memo[0].3));
                 }
                 let entry = memo.remove(at);
-                let metadata = Arc::clone(&entry.2);
+                let metadata = Arc::clone(&entry.3);
                 memo.insert(0, entry);
                 Some(metadata)
             });
             let metadata = match found {
                 Some(metadata) => metadata,
                 None => {
-                    let metadata = Arc::new(Self::decode_metadata_uncached(collection, bytes)?);
+                    let metadata = Arc::new(Self::decode_metadata_uncached(
+                        namespace, collection, bytes,
+                    )?);
                     if bytes.len() <= METADATA_MEMO_MAX_BYTES {
                         METADATA_MEMO.with(|memo| {
                             let mut memo = memo.borrow_mut();
                             memo.truncate(METADATA_MEMO_ENTRIES - 1);
                             memo.insert(
                                 0,
-                                (collection.to_owned(), bytes.to_vec(), Arc::clone(&metadata)),
+                                (
+                                    namespace,
+                                    collection.to_owned(),
+                                    bytes.to_vec(),
+                                    Arc::clone(&metadata),
+                                ),
                             );
                         });
                     }
@@ -859,22 +883,23 @@ impl<'a, 'store> DocumentTransaction<'a, 'store> {
             }
             _ => {
                 let bytes = self.read(key)?;
-                return Self::decode_metadata(collection, bytes);
+                return Self::decode_metadata(namespace, collection, bytes);
             }
         };
         decoded.ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "collection does not exist"))
     }
 
     pub(super) fn metadata_including_drop(&self, collection: &str) -> io::Result<Arc<Metadata>> {
-        let bytes = self.read(&key::collection(b'M', collection)?)?;
-        Self::decode_metadata_including_drop(collection, bytes)
+        let bytes = self.read(&self.namespace().collection(b'M', collection)?)?;
+        Self::decode_metadata_including_drop(self.namespace, collection, bytes)
     }
 
     pub(super) fn decode_metadata(
+        namespace: key::Namespace,
         collection: &str,
         bytes: Option<Vec<u8>>,
     ) -> io::Result<Arc<Metadata>> {
-        let metadata = Self::decode_metadata_including_drop(collection, bytes)?;
+        let metadata = Self::decode_metadata_including_drop(namespace, collection, bytes)?;
         if metadata.dropping {
             return Err(io::Error::new(
                 io::ErrorKind::WouldBlock,
@@ -885,11 +910,12 @@ impl<'a, 'store> DocumentTransaction<'a, 'store> {
     }
 
     /// Decodes and checks collection metadata. Decoding is a function of the
-    /// collection name and the exact stored bytes alone, so each thread
-    /// remembers its last few results and reuses one when both match; the
+    /// namespace, collection name and exact stored bytes alone, so each thread
+    /// remembers its last few results and reuses one when all match; the
     /// bytes are still read, with their read-set and budget effects, by
     /// every caller.
     fn decode_metadata_including_drop(
+        namespace: key::Namespace,
         collection: &str,
         bytes: Option<Vec<u8>>,
     ) -> io::Result<Arc<Metadata>> {
@@ -897,29 +923,36 @@ impl<'a, 'store> DocumentTransaction<'a, 'store> {
             .ok_or_else(|| io::Error::new(io::ErrorKind::NotFound, "collection does not exist"))?;
         let found = METADATA_MEMO.with(|memo| {
             let mut memo = memo.borrow_mut();
-            let at = memo
-                .iter()
-                .position(|(name, stored, _)| name == collection && *stored == bytes)?;
+            let at = memo.iter().position(|(space, name, stored, _)| {
+                *space == namespace && name == collection && *stored == bytes
+            })?;
             let entry = memo.remove(at);
-            let metadata = Arc::clone(&entry.2);
+            let metadata = Arc::clone(&entry.3);
             memo.insert(0, entry);
             Some(metadata)
         });
         if let Some(metadata) = found {
             return Ok(metadata);
         }
-        let metadata = Arc::new(Self::decode_metadata_uncached(collection, &bytes)?);
+        let metadata = Arc::new(Self::decode_metadata_uncached(
+            namespace, collection, &bytes,
+        )?);
         if bytes.len() <= METADATA_MEMO_MAX_BYTES {
             METADATA_MEMO.with(|memo| {
                 let mut memo = memo.borrow_mut();
                 memo.truncate(METADATA_MEMO_ENTRIES - 1);
-                memo.insert(0, (collection.to_owned(), bytes, Arc::clone(&metadata)));
+                let name = collection.to_owned();
+                memo.insert(0, (namespace, name, bytes, Arc::clone(&metadata)));
             });
         }
         Ok(metadata)
     }
 
-    fn decode_metadata_uncached(collection: &str, bytes: &[u8]) -> io::Result<Metadata> {
+    fn decode_metadata_uncached(
+        namespace: key::Namespace,
+        collection: &str,
+        bytes: &[u8],
+    ) -> io::Result<Metadata> {
         let metadata: Metadata =
             serde_json::from_slice(bytes).map_err(|_| invalid_data("invalid document metadata"))?;
         let mut names = BTreeSet::new();
@@ -938,10 +971,9 @@ impl<'a, 'store> DocumentTransaction<'a, 'store> {
                 .indexes
                 .iter()
                 .any(|index| index.validate().is_err() || !names.insert(index.name.as_str()))
-            || metadata
-                .jobs
-                .iter()
-                .any(|job| job.validate(collection).is_err() || !names.insert(job.name()))
+            || metadata.jobs.iter().any(|job| {
+                job.validate(namespace, collection).is_err() || !names.insert(job.name())
+            })
         {
             return Err(invalid_data("unsupported or invalid document metadata"));
         }
@@ -954,7 +986,7 @@ impl<'a, 'store> DocumentTransaction<'a, 'store> {
         metadata: &Metadata,
     ) -> io::Result<()> {
         let bytes = serde_json::to_vec(metadata).map_err(io::Error::other)?;
-        self.write(&key::collection(b'M', collection)?, &bytes)
+        self.write(&self.namespace().collection(b'M', collection)?, &bytes)
     }
 
     // SQL owns these collections. Its bounded migration changes the schema,
@@ -986,14 +1018,17 @@ impl<'a, 'store> DocumentTransaction<'a, 'store> {
     ) -> io::Result<()> {
         self.mutate(|this| {
             schema.validate_definition()?;
-            let key = key::collection(b'M', collection)?;
+            let key = this.namespace().collection(b'M', collection)?;
             if this.read(&key)?.is_some() {
                 return Err(io::Error::new(
                     io::ErrorKind::AlreadyExists,
                     "collection already exists",
                 ));
             }
-            if this.read(&key::collection(b'P', collection)?)?.is_some() {
+            if this
+                .read(&this.namespace().collection(b'P', collection)?)?
+                .is_some()
+            {
                 return Err(invalid_data("collection has an unexpected drop cursor"));
             }
             this.save_metadata(
@@ -1071,10 +1106,10 @@ impl<'a, 'store> DocumentTransaction<'a, 'store> {
             return Err(key::invalid("scan limit must be between 1 and 1024"));
         }
         let metadata = self.metadata(collection)?;
-        let prefix = key::collection(b'D', collection)?;
+        let prefix = self.namespace().collection(b'D', collection)?;
         let end = key::end(&prefix);
         let after = match after_id {
-            Some(id) => key::document(collection, id)?,
+            Some(id) => self.namespace().document(collection, id)?,
             None => prefix.clone(),
         };
         let mut oversized = false;
@@ -1135,7 +1170,10 @@ impl<'a, 'store> DocumentTransaction<'a, 'store> {
     /// Reads a document, distinguishing a missing ID from a missing collection.
     pub fn get(&self, collection: &str, id: &str) -> io::Result<Option<Value>> {
         let metadata = self.metadata(collection)?;
-        self.read_document(&key::document(collection, id)?, &metadata.schema)
+        self.read_document(
+            &self.namespace().document(collection, id)?,
+            &metadata.schema,
+        )
     }
 
     /// Visits one validated document with borrowed scalar fields when possible.
@@ -1148,7 +1186,7 @@ impl<'a, 'store> DocumentTransaction<'a, 'store> {
     ) -> io::Result<Option<R>> {
         let metadata = self.metadata_fast(collection)?;
         self.visit_document_bytes_single(
-            &key::document(collection, id)?,
+            &self.namespace().document(collection, id)?,
             |_| Ok(()),
             |bytes| {
                 Self::visit_decoded_stored(bytes, &metadata.schema, |stored| {
@@ -1195,10 +1233,11 @@ impl<'a, 'store> DocumentTransaction<'a, 'store> {
         new: Option<&Value>,
         allow_missing: bool,
     ) -> io::Result<()> {
+        let namespace = self.namespace;
         let mut changes = Vec::with_capacity(indexes.len());
         for definition in indexes {
             let mut previous = match old
-                .map(|value| index::keys(collection, definition, value, id))
+                .map(|value| index::keys(namespace, collection, definition, value, id))
                 .transpose()
             {
                 Ok(value) => value.flatten(),
@@ -1206,7 +1245,7 @@ impl<'a, 'store> DocumentTransaction<'a, 'store> {
                 Err(error) => return Err(error),
             };
             let next = new
-                .map(|value| index::keys(collection, definition, value, id))
+                .map(|value| index::keys(namespace, collection, definition, value, id))
                 .transpose()?
                 .flatten();
             if let Some(keys) = &previous {
@@ -1275,7 +1314,7 @@ impl<'a, 'store> DocumentTransaction<'a, 'store> {
         upsert: bool,
     ) -> io::Result<()> {
         let metadata = self.metadata(collection)?;
-        let key = key::document(collection, id)?;
+        let key = self.namespace().document(collection, id)?;
         let existing = self.read_document(&key, &metadata.schema)?;
         if insert_only && existing.is_some() {
             return Err(io::Error::new(
@@ -1342,7 +1381,7 @@ impl<'a, 'store> DocumentTransaction<'a, 'store> {
     pub fn delete(&mut self, collection: &str, id: &str) -> io::Result<bool> {
         self.mutate(|this| {
             let metadata = this.metadata(collection)?;
-            let key = key::document(collection, id)?;
+            let key = this.namespace().document(collection, id)?;
             let Some(existing) = this.read_document(&key, &metadata.schema)? else {
                 return Ok(false);
             };
@@ -1391,9 +1430,9 @@ impl<'a, 'store> DocumentTransaction<'a, 'store> {
         max: usize,
     ) -> io::Result<usize> {
         self.metadata(collection)?;
-        let prefix = key::collection(b'D', collection)?;
+        let prefix = self.namespace().collection(b'D', collection)?;
         let mut after = match after_id {
-            Some(id) => key::document(collection, id)?,
+            Some(id) => self.namespace().document(collection, id)?,
             None => prefix.clone(),
         };
         let mut end_buf = [0u8; 417];
@@ -1451,10 +1490,10 @@ impl<'a, 'store> DocumentTransaction<'a, 'store> {
             return Err(key::invalid("scan limit must be between 1 and 1024"));
         }
         let metadata = self.metadata(collection)?;
-        let prefix = key::collection(b'D', collection)?;
+        let prefix = self.namespace().collection(b'D', collection)?;
         let end = key::end(&prefix);
         let after = match after_id {
-            Some(id) => key::document(collection, id)?,
+            Some(id) => self.namespace().document(collection, id)?,
             None => prefix.clone(),
         };
         let page = self.scan_document_page(&after, &end, limit)?;
@@ -1500,7 +1539,7 @@ impl<'a, 'store> DocumentTransaction<'a, 'store> {
         max_bytes: usize,
         mut visit: impl FnMut(String, Value),
     ) -> io::Result<()> {
-        let prefix = key::collection(b'D', collection)?;
+        let prefix = self.namespace().collection(b'D', collection)?;
         let end = key::end(&prefix);
         let mut cursor = prefix.clone();
         let mut count = 0_usize;
@@ -1570,7 +1609,7 @@ impl<'a, 'store> DocumentTransaction<'a, 'store> {
                 return Err(key::invalid("collection exceeds 16 indexes"));
             }
             for kind in *b"IU" {
-                let prefix = key::index(kind, collection, &definition.name)?;
+                let prefix = this.namespace().index(kind, collection, &definition.name)?;
                 if !this.scan(&prefix, &key::end(&prefix), 1)?.is_empty() {
                     return Err(invalid_data("unexpected pre-existing index keys"));
                 }
@@ -1584,7 +1623,9 @@ impl<'a, 'store> DocumentTransaction<'a, 'store> {
             let mut entries = Vec::new();
             let mut unique = BTreeSet::new();
             for (id, document) in documents {
-                if let Some(keys) = index::keys(collection, &definition, &document, &id)? {
+                if let Some(keys) =
+                    index::keys(this.namespace(), collection, &definition, &document, &id)?
+                {
                     if let Some(key) = &keys.unique {
                         if !unique.insert(key.clone()) {
                             return Err(io::Error::new(
@@ -1620,7 +1661,7 @@ impl<'a, 'store> DocumentTransaction<'a, 'store> {
             let mut keys = Vec::new();
             let mut bytes = 0_usize;
             for kind in *b"IU" {
-                let prefix = key::index(kind, collection, name)?;
+                let prefix = this.namespace().index(kind, collection, name)?;
                 let end = key::end(&prefix);
                 let mut cursor = prefix;
                 loop {
@@ -1690,8 +1731,12 @@ impl<'a, 'store> DocumentTransaction<'a, 'store> {
                     let mut key_bufs = [[0u8; 160]; INLINE];
                     let mut key_lens = [0_usize; INLINE];
                     for i in 0..unique_len {
-                        key_lens[i] =
-                            write_collection_key(&mut key_bufs[i], b'M', unique_names[i])?;
+                        key_lens[i] = write_collection_key(
+                            self.namespace(),
+                            &mut key_bufs[i],
+                            b'M',
+                            unique_names[i],
+                        )?;
                     }
                     let mut raw_entries: [Option<Vec<u8>>; INLINE] = [const { None }; INLINE];
                     self.with_point_reader(|reader| {
@@ -1712,7 +1757,11 @@ impl<'a, 'store> DocumentTransaction<'a, 'store> {
                         Ok(())
                     })?;
                     for i in 0..unique_len {
-                        let meta = Self::decode_metadata(unique_names[i], raw_entries[i].take())?;
+                        let meta = Self::decode_metadata(
+                            self.namespace(),
+                            unique_names[i],
+                            raw_entries[i].take(),
+                        )?;
                         loaded[i] = Some(meta);
                     }
                 }
@@ -1747,7 +1796,7 @@ impl<'a, 'store> DocumentTransaction<'a, 'store> {
                 let mut key_bufs: Vec<([u8; 160], usize)> = Vec::with_capacity(unique_names.len());
                 for &name in &unique_names {
                     let mut buf = [0u8; 160];
-                    let len = write_collection_key(&mut buf, b'M', name)?;
+                    let len = write_collection_key(self.namespace(), &mut buf, b'M', name)?;
                     key_bufs.push((buf, len));
                 }
                 let mut raw_entries: Vec<Option<Vec<u8>>> = Vec::with_capacity(unique_names.len());
@@ -1770,7 +1819,7 @@ impl<'a, 'store> DocumentTransaction<'a, 'store> {
                     Ok(())
                 })?;
                 for (name, bytes) in unique_names.into_iter().zip(raw_entries) {
-                    let meta = Self::decode_metadata(name, bytes)?;
+                    let meta = Self::decode_metadata(self.namespace(), name, bytes)?;
                     loaded.push(meta);
                 }
             }
@@ -1795,7 +1844,7 @@ impl<'a, 'store> DocumentTransaction<'a, 'store> {
             .downcast_ref::<Metadata>()
             .ok_or_else(|| key::invalid("invalid collection metadata handle"))?;
         let mut key_buf = [0u8; 416];
-        let key_len = write_document_key(&mut key_buf, collection, id)?;
+        let key_len = write_document_key(self.namespace(), &mut key_buf, collection, id)?;
         let Some(bytes) = self.read_document_bytes(&key_buf[..key_len], |_| Ok(()))? else {
             return Ok(false);
         };
@@ -1824,7 +1873,7 @@ impl<'a, 'store> DocumentTransaction<'a, 'store> {
         if ids.len() == 1 {
             let id = ids[0];
             let mut key_buf = [0u8; 416];
-            let key_len = write_document_key(&mut key_buf, collection, id)?;
+            let key_len = write_document_key(self.namespace(), &mut key_buf, collection, id)?;
             let bytes = self.read_document_bytes(&key_buf[..key_len], |_| Ok(()))?;
             let stored = bytes
                 .as_deref()
@@ -1834,7 +1883,7 @@ impl<'a, 'store> DocumentTransaction<'a, 'store> {
             return Ok(());
         }
         let mut prefix_buf = [0u8; 160];
-        let prefix_len = write_collection_key(&mut prefix_buf, b'D', collection)?;
+        let prefix_len = write_collection_key(self.namespace(), &mut prefix_buf, b'D', collection)?;
         let prefix = &prefix_buf[..prefix_len];
         self.with_point_reader(|reader| {
             let mut key_buf = [0u8; 416];
@@ -1914,7 +1963,7 @@ impl<'a, 'store> DocumentTransaction<'a, 'store> {
             .downcast_ref::<Metadata>()
             .ok_or_else(|| key::invalid("invalid collection metadata handle"))?;
         let mut prefix_buf = [0u8; 160];
-        let prefix_len = write_collection_key(&mut prefix_buf, b'D', collection)?;
+        let prefix_len = write_collection_key(self.namespace(), &mut prefix_buf, b'D', collection)?;
         let prefix = &prefix_buf[..prefix_len];
         let (after_id, upper) = bounds;
         let mut end_buf = [0u8; 417];
@@ -2029,8 +2078,13 @@ impl<'a, 'store> DocumentTransaction<'a, 'store> {
             return Err(key::invalid("query bounds exceed the index field count"));
         }
         let mut index_prefix_buf = [0u8; 300];
-        let index_prefix_len =
-            write_index_key(&mut index_prefix_buf, b'I', collection, &definition.name)?;
+        let index_prefix_len = write_index_key(
+            self.namespace(),
+            &mut index_prefix_buf,
+            b'I',
+            collection,
+            &definition.name,
+        )?;
         let index_prefix = &index_prefix_buf[..index_prefix_len];
         // A single-value encoded index prefix is at most 276 + 515 = 791 bytes,
         // so it fits on the stack without allocating.
@@ -2093,11 +2147,18 @@ impl<'a, 'store> DocumentTransaction<'a, 'store> {
         let flat_verify_ok =
             definition.partial.is_none() && definition.fields.iter().all(|path| path.len() == 1);
         let mut doc_prefix_buf = [0u8; 160];
-        let doc_prefix_len = write_collection_key(&mut doc_prefix_buf, b'D', collection)?;
+        let doc_prefix_len =
+            write_collection_key(self.namespace(), &mut doc_prefix_buf, b'D', collection)?;
         let doc_prefix = &doc_prefix_buf[..doc_prefix_len];
         let mut unique_prefix_buf = [0u8; 300];
         let unique_prefix_len = if definition.unique {
-            write_index_key(&mut unique_prefix_buf, b'U', collection, &definition.name)?
+            write_index_key(
+                self.namespace(),
+                &mut unique_prefix_buf,
+                b'U',
+                collection,
+                &definition.name,
+            )?
         } else {
             0
         };
@@ -2457,10 +2518,15 @@ fn invalid_data(message: &'static str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message)
 }
 
-fn write_collection_key(buf: &mut [u8; 160], kind: u8, name: &str) -> io::Result<usize> {
+fn write_collection_key(
+    namespace: key::Namespace,
+    buf: &mut [u8; 160],
+    kind: u8,
+    name: &str,
+) -> io::Result<usize> {
     key::name(name)?;
-    let p = key::PREFIX.len();
-    buf[..p].copy_from_slice(key::PREFIX);
+    let p = namespace.prefix().len();
+    buf[..p].copy_from_slice(namespace.prefix());
     buf[p] = kind;
     buf[p + 1..p + 3].copy_from_slice(&(name.len() as u16).to_be_bytes());
     let start = p + 3;
@@ -2469,11 +2535,16 @@ fn write_collection_key(buf: &mut [u8; 160], kind: u8, name: &str) -> io::Result
     Ok(end)
 }
 
-fn write_document_key(buf: &mut [u8; 416], collection: &str, id: &str) -> io::Result<usize> {
+fn write_document_key(
+    namespace: key::Namespace,
+    buf: &mut [u8; 416],
+    collection: &str,
+    id: &str,
+) -> io::Result<usize> {
     key::id(id)?;
     key::name(collection)?;
-    let p = key::PREFIX.len();
-    buf[..p].copy_from_slice(key::PREFIX);
+    let p = namespace.prefix().len();
+    buf[..p].copy_from_slice(namespace.prefix());
     buf[p] = b'D';
     buf[p + 1..p + 3].copy_from_slice(&(collection.len() as u16).to_be_bytes());
     let c_start = p + 3;
@@ -2485,6 +2556,7 @@ fn write_document_key(buf: &mut [u8; 416], collection: &str, id: &str) -> io::Re
 }
 
 fn write_index_key(
+    namespace: key::Namespace,
     buf: &mut [u8; 300],
     kind: u8,
     collection: &str,
@@ -2492,8 +2564,8 @@ fn write_index_key(
 ) -> io::Result<usize> {
     key::name(collection)?;
     key::name(index_name)?;
-    let p = key::PREFIX.len();
-    buf[..p].copy_from_slice(key::PREFIX);
+    let p = namespace.prefix().len();
+    buf[..p].copy_from_slice(namespace.prefix());
     buf[p] = kind;
     buf[p + 1..p + 3].copy_from_slice(&(collection.len() as u16).to_be_bytes());
     let c_end = p + 3 + collection.len();
@@ -2778,7 +2850,7 @@ fn verify_stored_index_entry(
             &owned_value
         }
     };
-    let expected = index::keys(collection, definition, document, id)
+    let expected = index::keys(reader.tx.namespace(), collection, definition, document, id)
         .map_err(|_| invalid_data("document cannot be represented by its index"))?
         .ok_or_else(|| invalid_data("document does not belong to its index"))?;
     if expected.entry != entry {
@@ -2798,6 +2870,8 @@ fn verify_stored_index_entry(
 mod metadata_memo_tests {
     use super::*;
 
+    const PUBLIC: key::Namespace = key::Namespace::Documents;
+
     fn bytes(fields: &str) -> Vec<u8> {
         format!(r#"{{"version":1,"schema":{{"fields":[{fields}]}},"indexes":[]}}"#).into_bytes()
     }
@@ -2807,35 +2881,39 @@ mod metadata_memo_tests {
     #[test]
     fn remembered_metadata_matches_name_and_exact_bytes() {
         let plain = bytes("");
-        let first = DocumentTransaction::decode_metadata("a", Some(plain.clone())).unwrap();
-        let again = DocumentTransaction::decode_metadata("a", Some(plain.clone())).unwrap();
+        let first = DocumentTransaction::decode_metadata(PUBLIC, "a", Some(plain.clone())).unwrap();
+        let again = DocumentTransaction::decode_metadata(PUBLIC, "a", Some(plain.clone())).unwrap();
         assert!(Arc::ptr_eq(&first, &again));
-        let other = DocumentTransaction::decode_metadata("b", Some(plain.clone())).unwrap();
+        let other = DocumentTransaction::decode_metadata(PUBLIC, "b", Some(plain.clone())).unwrap();
         assert!(!Arc::ptr_eq(&first, &other));
 
         let typed =
             bytes(r#"{"path":["n"],"field_type":"Integer","required":true,"nullable":false}"#);
-        let changed = DocumentTransaction::decode_metadata("a", Some(typed)).unwrap();
+        let changed = DocumentTransaction::decode_metadata(PUBLIC, "a", Some(typed)).unwrap();
         assert_eq!(changed.schema.fields.len(), 1);
         assert!(first.schema.fields.is_empty());
 
         let mut corrupt = plain.clone();
         corrupt.push(b'x');
-        assert!(DocumentTransaction::decode_metadata("a", Some(corrupt)).is_err());
-        assert!(DocumentTransaction::decode_metadata("a", None).is_err());
+        assert!(DocumentTransaction::decode_metadata(PUBLIC, "a", Some(corrupt)).is_err());
+        assert!(DocumentTransaction::decode_metadata(PUBLIC, "a", None).is_err());
         // A dropping collection is refused even when its bytes are remembered.
         let dropping =
             br#"{"version":3,"schema":{"fields":[]},"indexes":[],"dropping":true}"#.to_vec();
         for _ in 0..2 {
             assert_eq!(
-                DocumentTransaction::decode_metadata("a", Some(dropping.clone()))
+                DocumentTransaction::decode_metadata(PUBLIC, "a", Some(dropping.clone()))
                     .err()
                     .map(|error| error.kind()),
                 Some(io::ErrorKind::WouldBlock)
             );
             assert!(
-                DocumentTransaction::decode_metadata_including_drop("a", Some(dropping.clone()))
-                    .is_ok()
+                DocumentTransaction::decode_metadata_including_drop(
+                    PUBLIC,
+                    "a",
+                    Some(dropping.clone())
+                )
+                .is_ok()
             );
         }
     }
@@ -2843,7 +2921,8 @@ mod metadata_memo_tests {
     #[test]
     fn the_memo_keeps_a_bounded_number_of_entries() {
         for index in 0..3 * METADATA_MEMO_ENTRIES {
-            DocumentTransaction::decode_metadata(&format!("c{index}"), Some(bytes(""))).unwrap();
+            DocumentTransaction::decode_metadata(PUBLIC, &format!("c{index}"), Some(bytes("")))
+                .unwrap();
         }
         METADATA_MEMO.with(|memo| assert_eq!(memo.borrow().len(), METADATA_MEMO_ENTRIES));
         let large = format!(
@@ -2851,8 +2930,10 @@ mod metadata_memo_tests {
             " ".repeat(METADATA_MEMO_MAX_BYTES)
         );
         let first =
-            DocumentTransaction::decode_metadata("big", Some(large.clone().into_bytes())).unwrap();
-        let again = DocumentTransaction::decode_metadata("big", Some(large.into_bytes())).unwrap();
+            DocumentTransaction::decode_metadata(PUBLIC, "big", Some(large.clone().into_bytes()))
+                .unwrap();
+        let again =
+            DocumentTransaction::decode_metadata(PUBLIC, "big", Some(large.into_bytes())).unwrap();
         assert!(!Arc::ptr_eq(&first, &again));
     }
 }

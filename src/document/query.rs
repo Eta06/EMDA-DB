@@ -407,10 +407,15 @@ fn entry_id<'a>(entry: &'a [u8], prefix: &[u8], fields: usize) -> io::Result<&'a
     Ok(id)
 }
 
-fn write_collection_prefix(out: &mut TupleBuf, kind: u8, name: &str) -> io::Result<()> {
+fn write_collection_prefix(
+    out: &mut TupleBuf,
+    namespace: key::Namespace,
+    kind: u8,
+    name: &str,
+) -> io::Result<()> {
     key::name(name)?;
     out.clear();
-    out.extend_from_slice(key::PREFIX);
+    out.extend_from_slice(namespace.prefix());
     out.extend_from_slice(&[kind]);
     out.extend_from_slice(&(name.len() as u16).to_be_bytes());
     out.extend_from_slice(name.as_bytes());
@@ -419,11 +424,12 @@ fn write_collection_prefix(out: &mut TupleBuf, kind: u8, name: &str) -> io::Resu
 
 fn write_index_prefix(
     out: &mut TupleBuf,
+    namespace: key::Namespace,
     kind: u8,
     collection: &str,
     name: &str,
 ) -> io::Result<()> {
-    write_collection_prefix(out, kind, collection)?;
+    write_collection_prefix(out, namespace, kind, collection)?;
     key::name(name)?;
     out.extend_from_slice(&(name.len() as u16).to_be_bytes());
     out.extend_from_slice(name.as_bytes());
@@ -560,7 +566,7 @@ impl DocumentTransaction<'_, '_> {
                 ));
             }
             let mut prefix = TupleBuf::new();
-            write_index_prefix(&mut prefix, b'I', collection, name)?;
+            write_index_prefix(&mut prefix, self.namespace(), b'I', collection, name)?;
             entry_id(&cursor.position, prefix.as_slice(), definition.fields.len())
                 .map_err(|_| key::invalid("cursor contains an invalid index position"))?;
         }
@@ -623,7 +629,13 @@ impl DocumentTransaction<'_, '_> {
             return Err(key::invalid("query bounds exceed the index field count"));
         }
         let mut index_prefix = TupleBuf::new();
-        write_index_prefix(&mut index_prefix, b'I', collection, &definition.name)?;
+        write_index_prefix(
+            &mut index_prefix,
+            self.namespace(),
+            b'I',
+            collection,
+            &definition.name,
+        )?;
         let mut initial_after = TupleBuf::new();
         let mut before = TupleBuf::new();
         index_bounds_into(
@@ -645,10 +657,16 @@ impl DocumentTransaction<'_, '_> {
             return Ok(Ok(()));
         }
         let mut doc_prefix = TupleBuf::new();
-        write_collection_prefix(&mut doc_prefix, b'D', collection)?;
+        write_collection_prefix(&mut doc_prefix, self.namespace(), b'D', collection)?;
         let unique_prefix = if definition.unique {
             let mut buf = TupleBuf::new();
-            write_index_prefix(&mut buf, b'U', collection, &definition.name)?;
+            write_index_prefix(
+                &mut buf,
+                self.namespace(),
+                b'U',
+                collection,
+                &definition.name,
+            )?;
             Some(buf)
         } else {
             None
@@ -722,7 +740,7 @@ impl DocumentTransaction<'_, '_> {
         limit: usize,
         max_scans: usize,
     ) -> io::Result<(usize, usize, bool)> {
-        let index_prefix = key::index(b'I', collection, &definition.name)?;
+        let index_prefix = self.namespace().index(b'I', collection, &definition.name)?;
         let IndexBounds {
             after, mut before, ..
         } = index_bounds(
@@ -775,7 +793,13 @@ impl DocumentTransaction<'_, '_> {
             return Err(key::invalid("query bounds exceed the index field count"));
         }
         let mut index_prefix = TupleBuf::new();
-        write_index_prefix(&mut index_prefix, b'I', collection, &definition.name)?;
+        write_index_prefix(
+            &mut index_prefix,
+            self.namespace(),
+            b'I',
+            collection,
+            &definition.name,
+        )?;
         let mut after_buf = TupleBuf::new();
         let mut before = TupleBuf::new();
         let after = if let Some(cursor) = options.after {
@@ -833,10 +857,16 @@ impl DocumentTransaction<'_, '_> {
             });
         }
         let mut doc_prefix = TupleBuf::new();
-        write_collection_prefix(&mut doc_prefix, b'D', collection)?;
+        write_collection_prefix(&mut doc_prefix, self.namespace(), b'D', collection)?;
         let unique_prefix = if definition.unique {
             let mut buf = TupleBuf::new();
-            write_index_prefix(&mut buf, b'U', collection, &definition.name)?;
+            write_index_prefix(
+                &mut buf,
+                self.namespace(),
+                b'U',
+                collection,
+                &definition.name,
+            )?;
             Some(buf)
         } else {
             None
@@ -1335,9 +1365,18 @@ mod query_helper_tests {
             ),
         ];
         for (collection, name, equal, lower, upper) in cases {
-            let prefix = key::index(b'I', collection, name).unwrap();
+            let prefix = key::Namespace::Documents
+                .index(b'I', collection, name)
+                .unwrap();
             let mut prefix_buf = TupleBuf::new();
-            write_index_prefix(&mut prefix_buf, b'I', collection, name).unwrap();
+            write_index_prefix(
+                &mut prefix_buf,
+                key::Namespace::Documents,
+                b'I',
+                collection,
+                name,
+            )
+            .unwrap();
             assert_eq!(prefix_buf.as_slice(), prefix.as_slice());
 
             let IndexBounds {

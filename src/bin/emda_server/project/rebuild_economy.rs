@@ -99,14 +99,21 @@ fn check_restored_store(directory: &Path) -> io::Result<u64> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::{create_private_directory, open_economy_data, prepare_economy_data};
+    use super::super::{
+        EconomyOptions, create_private_directory, open_economy_data, prepare_economy_data,
+    };
     use super::*;
     use database_engine::{BatchOperation, FullLogBackupLimits, FullLogRestoreLimits, Store};
     use std::collections::BTreeMap;
     use std::os::unix::fs::{PermissionsExt, symlink};
 
     const KEY: [u8; 32] = [7; 32];
-    const OPTIONS: (bool, bool, bool) = (true, true, false);
+    const OPTIONS: EconomyOptions = EconomyOptions {
+        group_commit: true,
+        reserve: true,
+        inline: false,
+        sql: false,
+    };
     const QUOTA: u64 = 16 * 1024 * 1024;
 
     struct Fixture {

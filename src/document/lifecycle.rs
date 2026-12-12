@@ -7,10 +7,14 @@ const MAX_COLLECTION_DROP_KEYS: usize = 768;
 const MAX_MAINTENANCE_BYTES: usize = 32 * 1024 * 1024;
 const MAX_DROP_STEP: usize = 128;
 
-pub(super) fn drop_cursor_kind(collection: &str, cursor: &[u8]) -> io::Result<u8> {
+pub(super) fn drop_cursor_kind(
+    namespace: key::Namespace,
+    collection: &str,
+    cursor: &[u8],
+) -> io::Result<u8> {
     crate::record::validate_key(cursor)?;
     for kind in *b"DIU" {
-        let prefix = key::collection(kind, collection)?;
+        let prefix = namespace.collection(kind, collection)?;
         if cursor.starts_with(&prefix) && cursor.len() > prefix.len() {
             return Ok(kind);
         }
@@ -63,7 +67,7 @@ impl DocumentTransaction<'_, '_> {
             let mut keys = Vec::new();
             let mut bytes = 0_usize;
             for kind in *b"DIU" {
-                let prefix = key::collection(kind, collection)?;
+                let prefix = this.namespace().collection(kind, collection)?;
                 let end = key::end(&prefix);
                 let mut cursor = prefix;
                 loop {
@@ -87,7 +91,7 @@ impl DocumentTransaction<'_, '_> {
             for key in keys {
                 this.remove(&key)?;
             }
-            this.remove(&key::collection(b'M', collection)?)
+            this.remove(&this.namespace().collection(b'M', collection)?)
         })
     }
 
@@ -110,7 +114,10 @@ impl DocumentTransaction<'_, '_> {
                     "finish or cancel collection maintenance first",
                 ));
             }
-            if this.read(&key::collection(b'P', collection)?)?.is_some() {
+            if this
+                .read(&this.namespace().collection(b'P', collection)?)?
+                .is_some()
+            {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidData,
                     "collection has an unexpected drop cursor",
@@ -149,7 +156,7 @@ impl DocumentTransaction<'_, '_> {
                     "collection deletion is not in progress",
                 ));
             }
-            let cursor_key = key::collection(b'P', collection)?;
+            let cursor_key = this.namespace().collection(b'P', collection)?;
             let cursor = this.read(&cursor_key)?;
             if (metadata.version == 4) != cursor.is_some() {
                 return Err(io::Error::new(
@@ -160,7 +167,7 @@ impl DocumentTransaction<'_, '_> {
             let cursor_kind = cursor
                 .as_ref()
                 .map(|cursor| {
-                    drop_cursor_kind(collection, cursor).map_err(|_| {
+                    drop_cursor_kind(this.namespace(), collection, cursor).map_err(|_| {
                         io::Error::new(io::ErrorKind::InvalidData, "invalid collection drop cursor")
                     })
                 })
@@ -169,7 +176,7 @@ impl DocumentTransaction<'_, '_> {
                 if cursor_kind.is_some_and(|previous| kind < previous) {
                     continue;
                 }
-                let prefix = key::collection(kind, collection)?;
+                let prefix = this.namespace().collection(kind, collection)?;
                 let after = if cursor_kind == Some(kind) {
                     cursor.as_deref().expect("cursor kind requires cursor")
                 } else {
@@ -201,7 +208,7 @@ impl DocumentTransaction<'_, '_> {
             // keys. Valid jobs have no surviving keys before their cursor.
             if cursor.is_some() {
                 for kind in *b"DIU" {
-                    let prefix = key::collection(kind, collection)?;
+                    let prefix = this.namespace().collection(kind, collection)?;
                     if !this.scan(&prefix, &key::end(&prefix), 1)?.is_empty() {
                         return Err(io::Error::new(
                             io::ErrorKind::InvalidData,
@@ -211,7 +218,7 @@ impl DocumentTransaction<'_, '_> {
                 }
                 this.remove(&cursor_key)?;
             }
-            this.remove(&key::collection(b'M', collection)?)?;
+            this.remove(&this.namespace().collection(b'M', collection)?)?;
             Ok(CollectionDropStep {
                 removed: 0,
                 complete: true,

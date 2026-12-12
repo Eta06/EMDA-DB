@@ -88,7 +88,7 @@ impl IndexJob {
         }
     }
 
-    pub(super) fn validate(&self, collection: &str) -> io::Result<()> {
+    pub(super) fn validate(&self, namespace: key::Namespace, collection: &str) -> io::Result<()> {
         match self {
             Self::Building {
                 definition, after, ..
@@ -101,7 +101,7 @@ impl IndexJob {
             Self::Dropping { name, phase, after } => {
                 key::name(name)?;
                 if let Some(cursor) = after {
-                    let prefix = key::index(
+                    let prefix = namespace.index(
                         match phase {
                             IndexDropPhase::Entries => b'I',
                             IndexDropPhase::Unique => b'U',
@@ -139,8 +139,13 @@ fn invalid_data(message: &'static str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, message)
 }
 
-fn index_prefix(kind: u8, collection: &str, name: &str) -> io::Result<(Vec<u8>, Vec<u8>)> {
-    let prefix = key::index(kind, collection, name)?;
+fn index_prefix(
+    namespace: key::Namespace,
+    kind: u8,
+    collection: &str,
+    name: &str,
+) -> io::Result<(Vec<u8>, Vec<u8>)> {
+    let prefix = namespace.index(kind, collection, name)?;
     let end = key::end(&prefix);
     Ok((prefix, end))
 }
@@ -153,7 +158,7 @@ fn index_namespace_empty(
     collection: &str,
     name: &str,
 ) -> io::Result<bool> {
-    let (prefix, end) = index_prefix(kind, collection, name)?;
+    let (prefix, end) = index_prefix(tx.namespace(), kind, collection, name)?;
     Ok(tx.scan(&prefix, &end, 1)?.is_empty())
 }
 
@@ -163,7 +168,7 @@ fn first_index_key(
     collection: &str,
     name: &str,
 ) -> io::Result<Option<Vec<u8>>> {
-    let (prefix, end) = index_prefix(kind, collection, name)?;
+    let (prefix, end) = index_prefix(tx.namespace(), kind, collection, name)?;
     Ok(tx
         .scan(&prefix, &end, 1)?
         .into_iter()
@@ -242,7 +247,7 @@ impl DocumentTransaction<'_, '_> {
                 return Err(key::invalid("collection exceeds 16 indexes and jobs"));
             }
             for kind in *b"IU" {
-                let prefix = key::index(kind, collection, &definition.name)?;
+                let prefix = this.namespace().index(kind, collection, &definition.name)?;
                 if !this.scan(&prefix, &key::end(&prefix), 1)?.is_empty() {
                     return Err(invalid_data("unexpected pre-existing index keys"));
                 }
@@ -377,10 +382,10 @@ impl DocumentTransaction<'_, '_> {
                 }
                 _ => return Err(key::invalid("index job is not a build")),
             };
-            let prefix = key::collection(b'D', collection)?;
+            let prefix = this.namespace().collection(b'D', collection)?;
             let end = key::end(&prefix);
             let cursor = match after {
-                Some(id) => key::document(collection, &id)?,
+                Some(id) => this.namespace().document(collection, &id)?,
                 None => prefix.clone(),
             };
             let rows = this.scan_document_page(&cursor, &end, limit)?;
@@ -406,7 +411,9 @@ impl DocumentTransaction<'_, '_> {
                 .map_err(|_| invalid_data("invalid document ID"))?;
                 key::id(id).map_err(|_| invalid_data("invalid document ID"))?;
                 let document = Self::decode_document(bytes, &metadata.schema)?;
-                if let Some(keys) = index::keys(collection, &definition, &document, id)? {
+                if let Some(keys) =
+                    index::keys(this.namespace(), collection, &definition, &document, id)?
+                {
                     if this.has_index_entry(&keys.entry)? {
                         if let Some(unique) = &keys.unique {
                             if this.read_unique_owner(unique)?.as_deref() != Some(id.as_bytes()) {
@@ -536,7 +543,7 @@ impl DocumentTransaction<'_, '_> {
                     return Err(invalid_data("index drop cursor skipped existing keys"));
                 }
             }
-            let (prefix, end) = index_prefix(kind, collection, name)?;
+            let (prefix, end) = index_prefix(this.namespace(), kind, collection, name)?;
             let cursor = after.unwrap_or(prefix);
             let rows = this.scan(&cursor, &end, limit)?;
             if rows.is_empty() {

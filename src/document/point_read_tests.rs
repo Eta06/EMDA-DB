@@ -32,6 +32,7 @@ fn dropping_metadata_is_rejected_for_normal_reads_and_invalid_versions_fail_clos
         value["version"] = json!(version);
         assert!(
             transaction::DocumentTransaction::decode_metadata(
+                key::Namespace::Documents,
                 "c",
                 Some(serde_json::to_vec(&value).unwrap())
             )
@@ -42,6 +43,7 @@ fn dropping_metadata_is_rejected_for_normal_reads_and_invalid_versions_fail_clos
     value["dropping"] = json!(true);
     assert_eq!(
         transaction::DocumentTransaction::decode_metadata(
+            key::Namespace::Documents,
             "c",
             Some(serde_json::to_vec(&value).unwrap())
         )
@@ -53,6 +55,7 @@ fn dropping_metadata_is_rejected_for_normal_reads_and_invalid_versions_fail_clos
     value["version"] = json!(4);
     assert_eq!(
         transaction::DocumentTransaction::decode_metadata(
+            key::Namespace::Documents,
             "c",
             Some(serde_json::to_vec(&value).unwrap())
         )
@@ -66,6 +69,7 @@ fn dropping_metadata_is_rejected_for_normal_reads_and_invalid_versions_fail_clos
         value["dropping"] = json!(dropping);
         assert_eq!(
             transaction::DocumentTransaction::decode_metadata(
+                key::Namespace::Documents,
                 "c",
                 Some(serde_json::to_vec(&value).unwrap())
             )
@@ -80,6 +84,7 @@ fn dropping_metadata_is_rejected_for_normal_reads_and_invalid_versions_fail_clos
     value["schema_job"] = json!({"schema": CollectionSchema::default(), "after": null});
     assert_eq!(
         transaction::DocumentTransaction::decode_metadata(
+            key::Namespace::Documents,
             "c",
             Some(serde_json::to_vec(&value).unwrap())
         )
@@ -100,10 +105,13 @@ fn drop_cursor_rejects_forged_or_skipped_ranges_without_deleting_metadata() {
     db.insert("c", "a", &json!({})).unwrap();
     db.insert("c", "b", &json!({})).unwrap();
     db.start_collection_drop("c").unwrap();
-    let metadata_key = key::collection(b'M', "c").unwrap();
-    let cursor_key = key::collection(b'P', "c").unwrap();
+    let metadata_key = key::Namespace::Documents.collection(b'M', "c").unwrap();
+    let cursor_key = key::Namespace::Documents.collection(b'P', "c").unwrap();
     let original = store.get(&metadata_key).unwrap().unwrap();
-    for cursor in [vec![255], key::document("c", "z").unwrap()] {
+    for cursor in [
+        vec![255],
+        key::Namespace::Documents.document("c", "z").unwrap(),
+    ] {
         let mut metadata: Value = serde_json::from_slice(&original).unwrap();
         metadata["version"] = json!(4);
         let corrupt = serde_json::to_vec(&metadata).unwrap();
@@ -133,13 +141,13 @@ fn drop_cursor_rejects_forged_or_skipped_ranges_without_deleting_metadata() {
         );
         assert!(
             store
-                .get(&key::document("c", "a").unwrap())
+                .get(&key::Namespace::Documents.document("c", "a").unwrap())
                 .unwrap()
                 .is_some()
         );
         assert!(
             store
-                .get(&key::document("c", "b").unwrap())
+                .get(&key::Namespace::Documents.document("c", "b").unwrap())
                 .unwrap()
                 .is_some()
         );
@@ -184,7 +192,7 @@ fn drop_cursor_rejects_forged_or_skipped_ranges_without_deleting_metadata() {
 fn collection_creation_rejects_a_stray_drop_cursor() {
     let root = tempfile::tempdir().unwrap();
     let store = Store::open(root.path()).unwrap();
-    let cursor_key = key::collection(b'P', "c").unwrap();
+    let cursor_key = key::Namespace::Documents.collection(b'P', "c").unwrap();
     store.put(&cursor_key, b"stray").unwrap();
     let db = DocumentDatabase::new(&store);
     assert_eq!(
@@ -216,13 +224,13 @@ fn checkpoint_drop_does_not_publish_completion_for_a_skipped_range() {
         crate::CheckpointStore::open(&path, &checkpoint, &digest)
     })
     .unwrap();
-    let metadata_key = key::collection(b'M', "c").unwrap();
-    let cursor_key = key::collection(b'P', "c").unwrap();
+    let metadata_key = key::Namespace::Documents.collection(b'M', "c").unwrap();
+    let cursor_key = key::Namespace::Documents.collection(b'P', "c").unwrap();
     let mut metadata: Value =
         serde_json::from_slice(&store.get(&metadata_key).unwrap().unwrap()).unwrap();
     metadata["version"] = json!(4);
     let metadata = serde_json::to_vec(&metadata).unwrap();
-    let cursor = key::document("c", "z").unwrap();
+    let cursor = key::Namespace::Documents.document("c", "z").unwrap();
     store
         .write_batch(&[
             BatchOperation::Put {
@@ -246,7 +254,7 @@ fn checkpoint_drop_does_not_publish_completion_for_a_skipped_range() {
     );
     assert!(
         store
-            .get(&key::document("c", "a").unwrap())
+            .get(&key::Namespace::Documents.document("c", "a").unwrap())
             .unwrap()
             .is_some()
     );
@@ -276,7 +284,7 @@ fn checkpoint_cursor_starts_on_a_full_page_but_not_a_short_page() {
         assert_eq!((step.removed, step.complete), (2, false));
         let metadata: Value = serde_json::from_slice(
             &store
-                .get(&key::collection(b'M', "c").unwrap())
+                .get(&key::Namespace::Documents.collection(b'M', "c").unwrap())
                 .unwrap()
                 .unwrap(),
         )
@@ -284,7 +292,7 @@ fn checkpoint_cursor_starts_on_a_full_page_but_not_a_short_page() {
         assert_eq!(metadata["version"], json!(expected_version));
         assert_eq!(
             store
-                .get(&key::collection(b'P', "c").unwrap())
+                .get(&key::Namespace::Documents.collection(b'P', "c").unwrap())
                 .unwrap()
                 .is_some(),
             expect_cursor
@@ -323,7 +331,7 @@ fn checkpoint_drop_keeps_going_after_a_byte_limited_short_page() {
     assert!(!first.complete && first.removed > 0 && first.removed < 34);
     let metadata: Value = serde_json::from_slice(
         &store
-            .get(&key::collection(b'M', "c").unwrap())
+            .get(&key::Namespace::Documents.collection(b'M', "c").unwrap())
             .unwrap()
             .unwrap(),
     )
@@ -331,7 +339,7 @@ fn checkpoint_drop_keeps_going_after_a_byte_limited_short_page() {
     assert_eq!(metadata["version"], json!(3));
     assert!(
         store
-            .get(&key::collection(b'P', "c").unwrap())
+            .get(&key::Namespace::Documents.collection(b'P', "c").unwrap())
             .unwrap()
             .is_none()
     );
@@ -361,8 +369,8 @@ fn previous_drop_marker_without_a_cursor_resumes_after_reopening() {
     db.insert("c", "d", &json!({})).unwrap();
     db.start_collection_drop("c").unwrap();
     assert_eq!(db.advance_collection_drop("c", 1).unwrap().removed, 1);
-    let metadata_key = key::collection(b'M', "c").unwrap();
-    let cursor_key = key::collection(b'P', "c").unwrap();
+    let metadata_key = key::Namespace::Documents.collection(b'M', "c").unwrap();
+    let cursor_key = key::Namespace::Documents.collection(b'P', "c").unwrap();
     let metadata: Value =
         serde_json::from_slice(&store.get(&metadata_key).unwrap().unwrap()).unwrap();
     assert_eq!(metadata["version"], json!(3));
@@ -408,8 +416,8 @@ fn previous_drop_marker_without_a_cursor_resumes_after_reopening() {
 fn standalone_get_never_mixes_schema_and_document_from_atomic_writes() {
     let root = tempfile::tempdir().unwrap();
     let store = Arc::new(Store::open(root.path()).unwrap());
-    let metadata_key = key::collection(b'M', "c").unwrap();
-    let document_key = key::document("c", "a").unwrap();
+    let metadata_key = key::Namespace::Documents.collection(b'M', "c").unwrap();
+    let document_key = key::Namespace::Documents.document("c", "a").unwrap();
     let integer_metadata = metadata(FieldType::Integer);
     let string_metadata = metadata(FieldType::String);
     let integer_document = br#"{"n":1}"#;

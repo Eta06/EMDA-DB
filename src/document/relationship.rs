@@ -175,7 +175,9 @@ impl DocumentTransaction<'_, '_> {
                 "lookup_many requires a non-unique index and one local path per indexed field",
             ));
         }
-        let index_prefix = key::index(b'I', foreign_collection, foreign_index)?;
+        let index_prefix = self
+            .namespace()
+            .index(b'I', foreign_collection, foreign_index)?;
         let PlannedDocumentQueryResult { result, access } = if planned {
             self.query_planned(collection, query)?
         } else {

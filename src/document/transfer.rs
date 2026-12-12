@@ -158,7 +158,7 @@ impl DocumentTransaction<'_, '_> {
             }
             this.create_collection(collection, archive.schema)?;
             for kind in *b"DIU" {
-                let prefix = key::collection(kind, collection)?;
+                let prefix = this.namespace().collection(kind, collection)?;
                 let mut occupied = false;
                 this.scan_admitted(&prefix, &key::end(&prefix), 1, |_, _| {
                     occupied = true;

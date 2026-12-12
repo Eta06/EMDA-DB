@@ -6,6 +6,12 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 ### Added
 
+- Opt in to SQL on economy projects with `economy_sql`. Tables, indexes
+  and the catalog use a dedicated namespace within the shared quota.
+  Document transactions now reserve the additional prefix
+  `\0emda-sql-rows\x01`. Embedded callers must check existing raw keys
+  for collisions before using the isolated SQL constructor.
+
 - Browse keys by prefix on unsharded ordinary and economy projects with
   `kv_keys`. Each page requires read access across the whole prefix. Pages
   have exclusive cursors and do not share a snapshot. Rust applications

@@ -477,7 +477,7 @@ pub(super) fn verify_entry_stored_ref(
         return Err(invalid("document does not belong to its index"));
     }
     let tuple = tuple_buf.as_slice();
-    // `key::index(b'U', ..)` has the exact same length as `key::index(b'I', ..)`.
+    // `self.namespace().index(b'U', ..)` has the exact same length as `self.namespace().index(b'I', ..)`.
     let entry_len = index_prefix
         .len()
         .checked_add(tuple.len())
@@ -536,6 +536,7 @@ pub(super) struct Keys {
 }
 
 pub(super) fn keys(
+    namespace: key::Namespace,
     collection: &str,
     definition: &IndexDefinition,
     document: &Value,
@@ -545,12 +546,12 @@ pub(super) fn keys(
     if !encode_indexed_tuple(definition, document, &mut tuple)? {
         return Ok(None);
     }
-    let mut entry = key::index(b'I', collection, &definition.name)?;
+    let mut entry = namespace.index(b'I', collection, &definition.name)?;
     entry.extend_from_slice(&tuple);
     entry.extend_from_slice(id.as_bytes());
     crate::record::validate_key(&entry)?;
     let unique = if definition.unique {
-        let mut unique = key::index(b'U', collection, &definition.name)?;
+        let mut unique = namespace.index(b'U', collection, &definition.name)?;
         unique.extend_from_slice(&tuple);
         crate::record::validate_key(&unique)?;
         Some(unique)
@@ -662,8 +663,16 @@ mod flat_index_tests {
         let flat_doc = flat::parse(raw_json.as_bytes()).expect("test document must be flat");
         assert_eq!(Value::Object(flat_doc.to_map()), value, "{raw_json}");
 
-        let index_prefix = key::index(b'I', collection, &definition.name).unwrap();
-        let expected_keys = keys(collection, definition, &value, id);
+        let index_prefix = key::Namespace::Documents
+            .index(b'I', collection, &definition.name)
+            .unwrap();
+        let expected_keys = keys(
+            key::Namespace::Documents,
+            collection,
+            definition,
+            &value,
+            id,
+        );
 
         let mut tuple_buf = TupleBuf::new();
         let flat_belongs = encode_indexed_tuple_flat(definition, &flat_doc, &mut tuple_buf);
@@ -692,9 +701,15 @@ mod flat_index_tests {
         // Also compare verify_entry_stored against the reference check built on `keys`.
         let reference_verify = |entry: &[u8]| -> io::Result<()> {
             let invalid = |m| io::Error::new(io::ErrorKind::InvalidData, m);
-            let expected = keys(collection, definition, &value, id)
-                .map_err(|_| invalid("document cannot be represented by its index"))?
-                .ok_or_else(|| invalid("document does not belong to its index"))?;
+            let expected = keys(
+                key::Namespace::Documents,
+                collection,
+                definition,
+                &value,
+                id,
+            )
+            .map_err(|_| invalid("document cannot be represented by its index"))?
+            .ok_or_else(|| invalid("document does not belong to its index"))?;
             if expected.entry != entry {
                 return Err(invalid("document index entry does not match the document"));
             }
@@ -724,8 +739,9 @@ mod flat_index_tests {
             (Ok(()), Ok(())) => {
                 if let Ok(Some(k)) = &expected_keys {
                     if let Some(unique) = &k.unique {
-                        let mut rebuilt_unique =
-                            key::index(b'U', collection, &definition.name).unwrap();
+                        let mut rebuilt_unique = key::Namespace::Documents
+                            .index(b'U', collection, &definition.name)
+                            .unwrap();
                         rebuilt_unique.extend_from_slice(tuple_buf.as_slice());
                         assert_eq!(&rebuilt_unique, unique);
                     }

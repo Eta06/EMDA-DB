@@ -35,7 +35,7 @@ impl DocumentTransaction<'_, '_> {
         let mut expected_bytes = 0_usize;
         for (id, document) in &documents {
             for definition in &metadata.indexes {
-                let keys = index::keys(collection, definition, document, id)
+                let keys = index::keys(self.namespace(), collection, definition, document, id)
                     .map_err(|_| invalid("stored document cannot be represented by its index"))?;
                 if let Some(keys) = keys {
                     for (key, value) in std::iter::once((keys.entry, Vec::new())).chain(
@@ -62,7 +62,7 @@ impl DocumentTransaction<'_, '_> {
         let mut actual_bytes = 0_usize;
         for definition in &metadata.indexes {
             for kind in *b"IU" {
-                let prefix = key::index(kind, collection, &definition.name)?;
+                let prefix = self.namespace().index(kind, collection, &definition.name)?;
                 let end = key::end(&prefix);
                 let mut cursor = prefix;
                 loop {

@@ -4,7 +4,7 @@ use super::*;
 
 const PROJECT: &str = "free";
 // Credential ids double as the index of their token byte.
-const CREDENTIALS: [&str; 8] = [
+const CREDENTIALS: [&str; 9] = [
     "owner",
     "writer",
     "reader",
@@ -13,6 +13,7 @@ const CREDENTIALS: [&str; 8] = [
     "notes-write-only",
     "kv-admin",
     "nested",
+    "tenant",
 ];
 
 struct Server {
@@ -36,6 +37,12 @@ impl Server {
                 "expires_unix_seconds": u64::MAX,
             });
             match id {
+                "tenant" => {
+                    value["scope"] = json!({
+                        "sql_tables": {"notes":"write"},
+                        "sql_row_filters": {"notes":{"column":"tenant","equals":"red","allow_writes":true}}
+                    });
+                }
                 "notes-writer" => {
                     value["scope"] = json!({"document_collections": {"notes": "write"}});
                 }
@@ -671,4 +678,209 @@ fn kv_keys_continues_at_the_last_emitted_key_when_json_escaping_fills_the_frame(
         serde_json::from_slice::<Value>(&frame[4..]).unwrap()["ok"],
         true
     );
+}
+
+fn query(text: &str) -> Operation {
+    Operation::SqlRead {
+        statement: text.into(),
+        params: vec![],
+    }
+}
+
+fn statement(text: &str) -> Operation {
+    Operation::Sql {
+        statement: text.into(),
+        params: vec![],
+    }
+}
+
+#[test]
+fn economy_sql_scopes_and_same_named_documents_survive_reclaim_and_restart() {
+    let dir = root();
+    let options =
+        json!({"economy_data_bytes": 8 << 20, "economy_sql": true, "economy_documents":true});
+    let server = Server::open(dir.path(), options.clone()).unwrap();
+    server.owner(create("notes")).unwrap();
+    server
+        .owner(insert("notes", "1", note("private doc")))
+        .unwrap();
+    server.owner(kv_put("1", "01")).unwrap();
+    let ddl = "CREATE TABLE notes (id INTEGER, tenant VARCHAR(16), title VARCHAR(64) NOT NULL, PRIMARY KEY (tenant, id), UNIQUE (tenant, title))";
+    assert_eq!(
+        server.run("writer", statement(ddl)),
+        Err(Failure::Forbidden)
+    );
+    server.owner(statement(ddl)).unwrap();
+    assert_eq!(
+        server.owner(statement("CREATE INDEX by_tenant ON notes(tenant)")),
+        Err(Failure::InvalidOperation)
+    );
+    server
+        .owner(statement(
+            "INSERT INTO notes VALUES (1,'red','sql one'), (2,'blue','sql two')",
+        ))
+        .unwrap();
+    assert_eq!(
+        server.run(
+            "tenant",
+            statement("INSERT INTO notes VALUES (3,'blue','blocked')")
+        ),
+        Err(Failure::Forbidden)
+    );
+    assert_eq!(
+        server.run("tenant", get("notes", "1")),
+        Err(Failure::Forbidden)
+    );
+    assert_eq!(
+        server.run("notes-reader", query("SELECT title FROM notes")),
+        Err(Failure::Forbidden)
+    );
+    assert_eq!(
+        server
+            .run("tenant", statement("UPDATE notes SET title = 'updated'"))
+            .unwrap()["rows"],
+        1
+    );
+    let check = |server: &Server| {
+        assert_eq!(
+            server
+                .run("tenant", query("SELECT title FROM notes"))
+                .unwrap()["rows"],
+            json!([["updated"]])
+        );
+        assert_eq!(
+            server
+                .owner(query("SELECT id FROM notes WHERE title='sql two'"))
+                .unwrap()["rows"],
+            json!([[2]])
+        );
+        assert_eq!(
+            server.owner(get("notes", "1")).unwrap(),
+            note("private doc")
+        );
+        assert_eq!(server.owner(kv_get("1")).unwrap(), "01");
+    };
+    check(&server);
+    server.reclaim();
+    check(&server);
+    drop(server);
+    let off = Server::documents(dir.path(), 8 << 20);
+    assert_eq!(
+        off.owner(query("SELECT * FROM notes")),
+        Err(Failure::InvalidOperation)
+    );
+    assert_eq!(off.owner(get("notes", "1")).unwrap(), note("private doc"));
+    drop(off);
+    let server = Server::open(dir.path(), options).unwrap();
+    check(&server);
+    assert_eq!(
+        server.owner(statement("DROP TABLE notes")),
+        Err(Failure::InvalidOperation)
+    );
+    assert_eq!(
+        server.owner(statement("DELETE FROM notes")).unwrap()["rows"],
+        2
+    );
+    assert_eq!(
+        server.owner(query("SELECT id FROM notes")).unwrap()["rows"],
+        json!([])
+    );
+    assert_eq!(
+        server.owner(get("notes", "1")).unwrap(),
+        note("private doc")
+    );
+    assert!(!dir.path().join(PROJECT).join("sql/records.log").exists());
+}
+
+#[test]
+fn economy_sql_limits_admission_and_read_only_requests() {
+    assert!(Server::open(root().path(), json!({"economy_sql":true})).is_err());
+    let dir = root();
+    let server = Server::open(
+        dir.path(),
+        json!({"economy_data_bytes": 8 << 20, "economy_sql":true}),
+    )
+    .unwrap();
+    let ddl = "CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)";
+    let gate = server.hosted.projects[PROJECT]
+        .storage
+        .economy_sql
+        .as_ref()
+        .unwrap();
+    let held = gate.enter().unwrap();
+    assert_eq!(server.owner(statement(ddl)), Err(Failure::Busy));
+    server.owner(kv_put("still-alive", "02")).unwrap();
+    drop(held);
+    assert_eq!(server.owner(query(ddl)), Err(Failure::InvalidOperation));
+    server.owner(statement(ddl)).unwrap();
+    assert_eq!(
+        server.owner(Operation::Sql {
+            statement: "INSERT INTO t VALUES (1,?)".into(),
+            params: vec![json!("x".repeat(513))]
+        }),
+        Err(Failure::Limit)
+    );
+    assert_eq!(
+        server.owner(query("SELECT id FROM t")).unwrap()["rows"],
+        json!([])
+    );
+    assert_eq!(
+        server.owner(create("notes")),
+        Err(Failure::InvalidOperation)
+    );
+}
+
+#[test]
+fn economy_sql_quota_rejection_is_atomic_across_reclaim() {
+    let dir = root();
+    let options = json!({"economy_data_bytes": 1 << 20, "economy_sql":true});
+    let server = Server::open(dir.path(), options.clone()).unwrap();
+    server
+        .owner(statement(
+            "CREATE TABLE quota_test (id INTEGER PRIMARY KEY, v TEXT NOT NULL)",
+        ))
+        .unwrap();
+    let rows = (0..32)
+        .map(|id| format!("({id},'initial')"))
+        .collect::<Vec<_>>()
+        .join(",");
+    server
+        .owner(statement(&format!("INSERT INTO quota_test VALUES {rows}")))
+        .unwrap();
+    let mut last = None;
+    for n in 0..128 {
+        let text = format!("{n:04}{}", "q".repeat(500));
+        let write = Operation::Sql {
+            statement: "UPDATE quota_test SET v = ?".into(),
+            params: vec![json!(text)],
+        };
+        match server.owner(write) {
+            Ok(value) => {
+                assert_eq!(value["rows"], 32);
+                last = Some(text);
+            }
+            Err(Failure::Limit) => break,
+            other => panic!("unexpected SQL mutation outcome {other:?}"),
+        }
+        assert!(n < 127, "quota did not stop appends");
+    }
+    let last = last.unwrap();
+    let verify = |server: &Server| {
+        assert_eq!(
+            server
+                .owner(query("SELECT v FROM quota_test ORDER BY id"))
+                .unwrap()["rows"],
+            Value::Array(vec![json!([last]); 32])
+        );
+        assert!(server.used_bytes() <= 1 << 20);
+    };
+    verify(&server);
+    server.reclaim();
+    verify(&server);
+    drop(server);
+    let server = Server::open(dir.path(), options).unwrap();
+    verify(&server);
+    server
+        .owner(statement("UPDATE quota_test SET v = 'back'"))
+        .unwrap();
 }

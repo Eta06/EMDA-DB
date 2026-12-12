@@ -23,8 +23,9 @@ The Rust API and disk formats can change before 1.0. See the
 
 **Server profiles.** Normal projects serve KV, documents and SQL. Economy
 projects use a disk-backed index and a shared data quota. They serve KV and
-optionally [documents](deploy/harbor/README.md#economy-documents). Economy
-projects currently reject SQL and native at-rest encryption. See the
+optionally [documents](deploy/harbor/README.md#economy-documents) and
+[bounded SQL](deploy/harbor/README.md#economy-sql) in separate namespaces.
+Economy projects reject native at-rest encryption. See the
 [64 MiB TLS measurements](benchmarks/results/2026-12-12-economy-documents-64m)
 for a mixed document and KV workload, including concurrent wake behavior.
 

@@ -122,7 +122,8 @@ pub struct DocumentDatabase<'a> {
 
 enum Backend<'a> {
     Store(&'a Store),
-    Checkpoint(&'a CheckpointStore),
+    /// The namespace is fixed when the view is created.
+    Checkpoint(&'a CheckpointStore, key::Namespace),
     Retained(Mutex<&'a mut dyn retained::Backend>),
 }
 
@@ -145,7 +146,15 @@ impl<'a> DocumentDatabase<'a> {
     /// Uses the checkpoint-backed writable store.
     pub fn with_checkpoint_store(store: &'a CheckpointStore) -> Self {
         Self {
-            backend: Backend::Checkpoint(store),
+            backend: Backend::Checkpoint(store, key::Namespace::Documents),
+        }
+    }
+
+    /// A view over tables that no public document view can read or write.
+    /// Only the SQL layer may hold one; never hand it to a caller.
+    pub(crate) fn isolated_sql(store: &'a CheckpointStore) -> Self {
+        Self {
+            backend: Backend::Checkpoint(store, key::Namespace::IsolatedSql),
         }
     }
 
@@ -183,8 +192,8 @@ impl<'a> DocumentDatabase<'a> {
                 let result = action(&mut transaction);
                 transaction.finish(result)
             }),
-            Backend::Checkpoint(store) => store.transaction(|tx| {
-                let mut transaction = DocumentTransaction::checkpoint(tx);
+            Backend::Checkpoint(store, namespace) => store.transaction(|tx| {
+                let mut transaction = DocumentTransaction::checkpoint(tx, namespace);
                 let result = action(&mut transaction);
                 transaction.finish(result)
             }),
@@ -206,8 +215,8 @@ impl<'a> DocumentDatabase<'a> {
                 let result = action(&mut transaction);
                 transaction.finish(result)
             }),
-            Backend::Checkpoint(store) => store.transaction_with_read_set(|tx| {
-                let mut transaction = DocumentTransaction::checkpoint(tx);
+            Backend::Checkpoint(store, namespace) => store.transaction_with_read_set(|tx| {
+                let mut transaction = DocumentTransaction::checkpoint(tx, namespace);
                 let result = action(&mut transaction);
                 transaction.finish(result)
             }),
@@ -238,7 +247,7 @@ impl<'a> DocumentDatabase<'a> {
                     transaction.finish(result)
                 })
             }
-            Backend::Checkpoint(store) => {
+            Backend::Checkpoint(store, namespace) => {
                 let mode = match mode {
                     DocumentTransactionMode::Conservative => {
                         CheckpointTransactionMode::Conservative
@@ -247,7 +256,7 @@ impl<'a> DocumentDatabase<'a> {
                     DocumentTransactionMode::ReadSetFifo => CheckpointTransactionMode::ReadSetFifo,
                 };
                 store.transaction_until(deadline, mode, |tx| {
-                    let mut transaction = DocumentTransaction::checkpoint(tx);
+                    let mut transaction = DocumentTransaction::checkpoint(tx, namespace);
                     let result = action(&mut transaction);
                     transaction.finish(result)
                 })
@@ -283,7 +292,7 @@ impl<'a> DocumentDatabase<'a> {
                     transaction.finish(result)
                 })
             }
-            Backend::Checkpoint(store) => {
+            Backend::Checkpoint(store, namespace) => {
                 let mode = match mode {
                     DocumentTransactionMode::Conservative => {
                         CheckpointTransactionMode::Conservative
@@ -292,7 +301,7 @@ impl<'a> DocumentDatabase<'a> {
                     DocumentTransactionMode::ReadSetFifo => CheckpointTransactionMode::ReadSetFifo,
                 };
                 store.transaction_controlled(cancellation, deadline, mode, |tx| {
-                    let mut transaction = DocumentTransaction::checkpoint(tx);
+                    let mut transaction = DocumentTransaction::checkpoint(tx, namespace);
                     let result = action(&mut transaction);
                     transaction.finish(result)
                 })
@@ -349,7 +358,7 @@ impl<'a> DocumentDatabase<'a> {
                     },
                 )
             }
-            Backend::Checkpoint(store) => {
+            Backend::Checkpoint(store, namespace) => {
                 let mode = match mode {
                     DocumentTransactionMode::Conservative => {
                         CheckpointTransactionMode::Conservative
@@ -363,7 +372,7 @@ impl<'a> DocumentDatabase<'a> {
                     cancellation,
                     validation_limit,
                     |tx| {
-                        let mut transaction = DocumentTransaction::checkpoint(tx);
+                        let mut transaction = DocumentTransaction::checkpoint(tx, namespace);
                         let result = action(&mut transaction);
                         transaction.finish(result)
                     },
@@ -583,15 +592,23 @@ impl<'a> DocumentDatabase<'a> {
     /// existing transaction behavior.
     pub fn get(&self, collection: &str, id: &str) -> io::Result<Option<Value>> {
         if let Backend::Store(store) = self.backend {
-            let keys = key::collection(b'M', collection).and_then(|metadata| {
-                key::document(collection, id).map(|document| (metadata, document))
-            });
+            let keys = key::Namespace::Documents
+                .collection(b'M', collection)
+                .and_then(|metadata| {
+                    key::Namespace::Documents
+                        .document(collection, id)
+                        .map(|document| (metadata, document))
+                });
             if let Ok((metadata, document)) = keys {
                 return store.read_two_consistent(
                     &metadata,
                     &document,
                     |metadata, read_document| {
-                        let metadata = DocumentTransaction::decode_metadata(collection, metadata)?;
+                        let metadata = DocumentTransaction::decode_metadata(
+                            key::Namespace::Documents,
+                            collection,
+                            metadata,
+                        )?;
                         read_document()?
                             .map(|bytes| {
                                 DocumentTransaction::decode_document(&bytes, &metadata.schema)

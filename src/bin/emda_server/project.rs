@@ -101,6 +101,8 @@ pub struct ProjectConfig {
     economy_group_commit: Option<bool>,
     /// Allow collection-scoped document operations in this economy store.
     economy_documents: Option<bool>,
+    /// Serve SQL from a reserved namespace in the same economy log.
+    economy_sql: Option<bool>,
     /// Economy only: reclaim by an admin request is always allowed; this is
     /// the most temporary extra quota an operator may grant it (default 0).
     economy_reclaim_max_grant_bytes: Option<u64>,
@@ -581,6 +583,7 @@ struct ProjectStorage {
     economy_data_bytes: Option<u64>,
     economy_group_commit: bool,
     economy_documents: bool,
+    economy_sql: Option<Arc<Admission>>,
     economy_reclaim_max_grant_bytes: Option<u64>,
     economy_reclaim_reserve: bool,
     economy_inline_values: bool,
@@ -722,6 +725,14 @@ impl ReclaimError {
     }
 }
 
+#[derive(Clone, Copy)]
+struct EconomyOptions {
+    group_commit: bool,
+    reserve: bool,
+    inline: bool,
+    sql: bool,
+}
+
 struct EconomyData {
     worker: Option<DeltaMaintenanceWorker>,
     store: Arc<CheckpointStore>,
@@ -789,6 +800,26 @@ fn sql_limits() -> SqlLimits {
         max_params: 256,
         max_text_bytes: 4096,
         ..SqlLimits::default()
+    }
+}
+
+// At most one active statement per economy project. Bound both dimensions
+// of retained row sets, including ORDER BY and GROUP BY, before execution.
+fn economy_sql_limits() -> SqlLimits {
+    SqlLimits {
+        max_columns: 16,
+        max_insert_rows: 32,
+        max_mutation_rows: 32,
+        max_select_rows: 64,
+        max_sort_rows: 128,
+        max_groups: 128,
+        max_distinct_values: 128,
+        max_subquery_values: 128,
+        max_visited_rows: 512,
+        max_text_bytes: 512,
+        max_expr_depth: 16,
+        max_tokens: 1024,
+        ..sql_limits()
     }
 }
 
@@ -1227,12 +1258,13 @@ impl ProjectStorage {
         }
     }
 
-    fn economy_options(&self) -> (bool, bool, bool) {
-        (
-            self.economy_group_commit,
-            self.economy_reclaim_reserve,
-            self.economy_inline_values,
-        )
+    fn economy_options(&self) -> EconomyOptions {
+        EconomyOptions {
+            group_commit: self.economy_group_commit,
+            reserve: self.economy_reclaim_reserve,
+            inline: self.economy_inline_values,
+            sql: self.economy_sql.is_some(),
+        }
     }
 
     // After reclaim or its recovery, the data directory may be another
@@ -1378,6 +1410,7 @@ impl Config {
                     .is_none()
                 || !(1..=1_000_000).contains(&spec.max_live_keys_per_store)
                 || ((spec.economy_documents.is_some()
+                    || spec.economy_sql.is_some()
                     || spec.economy_group_commit.is_some()
                     || spec.economy_reclaim_max_grant_bytes.is_some()
                     || spec.economy_reclaim_reserve.is_some()
@@ -1443,6 +1476,10 @@ impl Config {
                 // unless configured) and the reclaim reserve are on.
                 economy_group_commit: spec.economy_group_commit.unwrap_or(true),
                 economy_documents: spec.economy_documents.unwrap_or(false),
+                economy_sql: spec
+                    .economy_sql
+                    .unwrap_or(false)
+                    .then(|| Arc::new(Admission::new(1))),
                 economy_reclaim_max_grant_bytes: spec
                     .economy_data_bytes
                     .map(|_| spec.economy_reclaim_max_grant_bytes.unwrap_or(0)),
@@ -1975,6 +2012,8 @@ impl Project {
                 | Operation::DocumentReplace { .. }
                 | Operation::DocumentDelete { .. }
                     if self.storage.economy_documents => {}
+                Operation::Sql { .. } | Operation::SqlRead { .. }
+                    if self.storage.economy_sql.is_some() => {}
                 _ => return Err(Failure::InvalidOperation),
             }
         }
@@ -2167,7 +2206,17 @@ impl Project {
         deadline: Instant,
         read_only: bool,
     ) -> Result<Value, Failure> {
-        let limits = sql_limits();
+        let _permit = self
+            .storage
+            .economy_sql
+            .as_ref()
+            .map(|gate| gate.enter().ok_or(Failure::Busy))
+            .transpose()?;
+        let limits = if self.storage.economy_sql.is_some() {
+            economy_sql_limits()
+        } else {
+            sql_limits()
+        };
         // A syntax hit can reuse a bound plan after this request is authorized.
         let cached = read_only
             .then(|| self.storage.cached_statement(&text))
@@ -2223,15 +2272,17 @@ impl Project {
                 .scope
                 .as_ref()
                 .is_none_or(|scope| scope.sql_row_filters.is_empty());
-        let (_, sql_store) = lease
-            .stores
-            .plain()
-            .map_err(|_| Failure::InvalidOperation)?;
-        let db = if share_plans {
-            sql_store.database()
-        } else {
-            SqlDatabase::with_limits(DocumentDatabase::new(sql_store.store()), limits)
-                .map_err(sql_failure)?
+        let db = match &lease.stores.kind {
+            StoreKind::Plain { sql, .. } if share_plans => sql.database(),
+            StoreKind::Plain { sql, .. } => {
+                SqlDatabase::with_limits(DocumentDatabase::new(sql.store()), limits)
+                    .map_err(sql_failure)?
+            }
+            StoreKind::Economy(data) if self.storage.economy_sql.is_some() => {
+                SqlDatabase::with_isolated_checkpoint_store(&data.store, limits)
+                    .map_err(sql_failure)?
+            }
+            StoreKind::Economy(_) => return Err(Failure::InvalidOperation),
         };
         let result = match (isolated_mutation, scoped_query) {
             (Some((table, Some(filter))), _) => db.execute_filtered_mutation_until(
@@ -2364,11 +2415,7 @@ fn execute_economy_kv(
 
 /// Opens a prepared economy data store (see `prepare-economy-data`) with its
 /// byte quota and maintenance worker. Plain project data is never converted.
-fn open_economy_data(
-    path: &Path,
-    quota: u64,
-    options: (bool, bool, bool),
-) -> io::Result<EconomyData> {
+fn open_economy_data(path: &Path, quota: u64, options: EconomyOptions) -> io::Result<EconomyData> {
     // An interrupted reclaim is resolved first; when it cannot prove which
     // generation is current the project stays closed and nothing is removed.
     // A new economy project starts with an empty data directory. Only a
@@ -2400,9 +2447,18 @@ fn open_economy_data(
 fn start_economy_data(
     store: CheckpointStore,
     quota: u64,
-    (group_commit, reserve, inline): (bool, bool, bool),
+    EconomyOptions {
+        group_commit,
+        reserve,
+        inline,
+        sql,
+    }: EconomyOptions,
 ) -> io::Result<EconomyData> {
     let store = Arc::new(store);
+    if sql {
+        store.set_transaction_staging_limit(4 * 1024 * 1024)?;
+        store.set_active_transaction_limit(4)?;
+    }
     store.set_delta_quota(Some(quota))?;
     store.set_delta_group_commit(group_commit)?;
     store.set_delta_reclaim_reserve(reserve)?;
@@ -2729,6 +2785,7 @@ mod tests {
             economy_data_bytes: None,
             economy_group_commit: None,
             economy_documents: None,
+            economy_sql: None,
             economy_reclaim_max_grant_bytes: None,
             economy_reclaim_reserve: None,
             economy_inline_values: None,
@@ -2822,6 +2879,7 @@ mod tests {
             economy_data_bytes: economy.then_some(64 << 20),
             economy_group_commit: None,
             economy_documents: None,
+            economy_sql: None,
             economy_reclaim_max_grant_bytes: grant,
             economy_reclaim_reserve: None,
             economy_inline_values: None,
@@ -3071,6 +3129,7 @@ mod tests {
             economy_data_bytes: Some(quota),
             economy_group_commit: true,
             economy_documents: false,
+            economy_sql: None,
             economy_reclaim_max_grant_bytes: Some(64 << 20),
             economy_reclaim_reserve: false,
             economy_inline_values: false,
@@ -3292,6 +3351,7 @@ mod tests {
             economy_data_bytes: economy,
             economy_group_commit: None,
             economy_documents: None,
+            economy_sql: None,
             economy_reclaim_max_grant_bytes: None,
             economy_reclaim_reserve: None,
             economy_inline_values: None,
@@ -3502,6 +3562,7 @@ mod tests {
             economy_data_bytes: None,
             economy_group_commit: false,
             economy_documents: false,
+            economy_sql: None,
             economy_reclaim_max_grant_bytes: None,
             economy_reclaim_reserve: false,
             economy_inline_values: false,

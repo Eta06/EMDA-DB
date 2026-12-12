@@ -286,8 +286,12 @@ impl DocumentTransaction<'_, '_> {
         for path in local_paths {
             schema::validate_path(path)?;
         }
-        let mut tuple = key::index(b'U', foreign_collection, foreign_index)?;
-        let mut entry = key::index(b'I', foreign_collection, foreign_index)?;
+        let mut tuple = self
+            .namespace()
+            .index(b'U', foreign_collection, foreign_index)?;
+        let mut entry = self
+            .namespace()
+            .index(b'I', foreign_collection, foreign_index)?;
         let tuple_prefix = tuple.len();
         let entry_prefix = entry.len();
         self.lookup_sources(source, |document, remaining| {
@@ -337,7 +341,7 @@ impl DocumentTransaction<'_, '_> {
         schema: &CollectionSchema,
         remaining: &mut usize,
     ) -> io::Result<Option<Value>> {
-        self.read_document_bytes(&key::document(collection, id)?, |len| {
+        self.read_document_bytes(&self.namespace().document(collection, id)?, |len| {
             *remaining = remaining
                 .checked_sub(len)
                 .ok_or_else(|| key::invalid("lookup response exceeds 16 MiB"))?;

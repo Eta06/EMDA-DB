@@ -42,6 +42,7 @@ pub use value::{
     SqlValue,
 };
 
+use crate::CheckpointStore;
 use crate::document::{DocumentDatabase, DocumentRequestUsage};
 use std::collections::BTreeMap;
 
@@ -52,6 +53,9 @@ use std::collections::BTreeMap;
 /// and unknown commit outcomes unchanged without automatic retries.
 pub struct SqlDatabase<'a> {
     db: DocumentDatabase<'a>,
+    /// Set for an isolated view: the public document view of its store,
+    /// given out in place of `db`.
+    documents: Option<DocumentDatabase<'a>>,
     limits: SqlLimits,
     cache: SqlCacheHandle<'a>,
 }
@@ -96,6 +100,7 @@ impl SqlStore {
     pub fn database(&self) -> SqlDatabase<'_> {
         SqlDatabase {
             db: DocumentDatabase::new(&self.store),
+            documents: None,
             limits: self.limits,
             cache: SqlCacheHandle::Borrowed(&self.cache),
         }
@@ -282,6 +287,7 @@ impl<'a> SqlDatabase<'a> {
     pub fn new(db: DocumentDatabase<'a>) -> Self {
         Self {
             db,
+            documents: None,
             limits: SqlLimits::default(),
             cache: SqlCacheHandle::Owned(exec::SqlCache::new()),
         }
@@ -292,6 +298,33 @@ impl<'a> SqlDatabase<'a> {
         limits.validate()?;
         Ok(Self {
             db,
+            documents: None,
+            limits,
+            cache: SqlCacheHandle::Owned(exec::SqlCache::new()),
+        })
+    }
+
+    /// Creates a SQL view whose catalog, rows and indexes live in their own
+    /// keyspace on `store`, so it can share that store with raw KV and public
+    /// document collections.
+    ///
+    /// No public document view can read or write these tables, even through a
+    /// collection with a table's name, and these statements cannot reach
+    /// public collections. Tables created by [`Self::new`] on the same store
+    /// are not visible here, and the reverse. [`Self::document_database`]
+    /// returns the public document view, not this keyspace.
+    ///
+    /// The raw key/value methods of [`CheckpointStore`] bypass this, as they
+    /// do for documents: a caller sharing the store must keep raw keys out of
+    /// the `\0emda-sql-rows\x01` prefix.
+    pub fn with_isolated_checkpoint_store(
+        store: &'a CheckpointStore,
+        limits: SqlLimits,
+    ) -> Result<Self, SqlError> {
+        limits.validate()?;
+        Ok(Self {
+            db: DocumentDatabase::isolated_sql(store),
+            documents: Some(DocumentDatabase::with_checkpoint_store(store)),
             limits,
             cache: SqlCacheHandle::Owned(exec::SqlCache::new()),
         })
@@ -317,8 +350,10 @@ impl<'a> SqlDatabase<'a> {
     }
 
     /// Returns a reference to the underlying [`DocumentDatabase`].
+    /// An isolated view returns the public document view of its store, which
+    /// does not contain the tables of this view.
     pub fn document_database(&self) -> &DocumentDatabase<'a> {
-        &self.db
+        self.documents.as_ref().unwrap_or(&self.db)
     }
 
     /// Parses and validates a single SQL statement without executing it.

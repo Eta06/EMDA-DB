@@ -282,10 +282,10 @@ impl DocumentTransaction<'_, '_> {
                 (collection, &job.schema, job.after.as_deref()),
                 expected,
             )?;
-            let prefix = key::collection(b'D', collection)?;
+            let prefix = this.namespace().collection(b'D', collection)?;
             let end = key::end(&prefix);
             let cursor = match &job.after {
-                Some(id) => key::document(collection, id)?,
+                Some(id) => this.namespace().document(collection, id)?,
                 None => prefix.clone(),
             };
             let rows = this.scan_document_page(&cursor, &end, limit)?;

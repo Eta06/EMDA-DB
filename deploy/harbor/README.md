@@ -26,8 +26,8 @@ storage drill for a cross-host transfer.
 
 ## Economy (free tier) workers
 
-Economy projects serve KV requests, and documents when enabled, inside 64 MiB
-with no swap. They never open SQL storage, so SQL requests are refused. Install
+Economy projects serve KV requests with optional documents and SQL. The
+worker unit limits memory to 64 MiB with no swap. Install
 `emda-server-economy@.service` next to the ordinary template; it is the same
 hardened unit with `MemoryMax=64M`, `MemoryHigh=60M`, `MemorySwapMax=0` and
 `MALLOC_ARENA_MAX=2`. Ordinary projects keep `emda-server@.service` and its
@@ -100,6 +100,38 @@ with 12,000 documents and 12,000 KV entries peaked at 45.65 MiB without swap.
 The test synchronized eight requests on wake. Seven received `busy` each
 time. Retry that explicit response with bounded backoff. A disconnect or
 unknown write outcome requires checking the resulting state first.
+
+### Economy SQL
+
+On servers supporting `economy_sql` (0.7 onward), enable it independently
+of documents. The following fields belong to a single project in `server.json`.
+
+```json
+{
+  "economy_data_bytes": 134217728,
+  "economy_documents": true,
+  "economy_sql": true
+}
+```
+
+SQL is off by default. Use the same `sql` and `sql_read` requests, table
+grants and row filters as on ordinary projects. A table and a document
+collection may share a name. Their data, metadata and indexes use separate
+keys. Neither a collection grant nor a KV prefix grants SQL access. SQL
+shares the data log, quota, reclaim and backup with the other operations.
+There is no separate `sql/` directory. Disabling SQL keeps its data on disk
+and counted against the quota. Preserve the configuration with your backups.
+
+Only one statement runs at a time per economy project. Overlap can return
+`busy`. The shared store allows four active transactions with a 4 MiB
+staging budget. Statements allow up to 16 columns, 512 bytes per text
+value, 32 inserted or mutated rows, 64 returned rows, 512 visited rows,
+128 sort rows, groups, distinct values or subquery values, 1,024 tokens
+and expression depth 16. The response must also fit the server frame.
+A quota refusal returns `limit` without applying a partial statement.
+As with ordinary remote SQL, use table constraints such as `UNIQUE` at
+creation. This request path refuses standalone `CREATE INDEX` and
+`DROP TABLE`. Packed SQL requires an ordinary project.
 
 ## Private fleet controller
 
