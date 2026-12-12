@@ -143,3 +143,24 @@ came from the [macOS fixture](../benchmarks/results/2026-12-12-cross-host-restor
 The four corrupt-archive and wrong-key checks were refused as expected.
 KV, SQL and documents survived restore, subsequent writes, economy reclaim
 and restart. This exercise used the default witness mode.
+
+## SDK pairings
+
+[The upgrade matrix](../scripts/sdk_upgrade_matrix.py) takes a v0.7.0
+binary and a candidate binary, each on the local machine. It reads the
+released client sources directly from commit `aad4bbdd` in the Git object
+database. Run from a full clone with Python 3.15, Node 24 and hybrid TLS.
+
+```sh
+python3.15 scripts/sdk_upgrade_matrix.py "$released_server" "$candidate_server"
+cargo test --locked --features server,packed-sql --test service rust_client_
+```
+
+On macOS arm64, all eight combinations of two servers, two SDK revisions
+and two profiles passed with Python 3.15.2 and Node 24.19.0. The candidate used
+`6b0836b4`. Python wrote KV, SQL and documents. Node read all three, listed
+keys and wrote back a value verified by Python. The new clients' conditional
+replace and delete failed with `invalid_request` on v0.7.0 without changing
+the value, and succeeded on the candidate. The separate Rust client tests
+check conflicts, empty values, and local refusal of sharded conditional
+requests. The matrix uses fresh data and does not downgrade existing stores.

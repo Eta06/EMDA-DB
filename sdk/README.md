@@ -170,3 +170,26 @@ cargo build --locked --features server --bin emda-server
 (cd sdk/node && npm test)
 (cd sdk/python && python3.15 -m unittest -v)
 ```
+
+## Conditional KV writes and upgrade order
+
+Upgrade and verify the server before deploying clients that require
+conditional writes. A v0.7.0 worker rejects these operations with
+`invalid_request`. Never turn that refusal into an unconditional update.
+An expectation checks the current bytes. A change followed by an exact
+restoration of the old bytes cannot be distinguished from no change.
+
+| Intent | Python | Node | Rust operation |
+|---|---|---|---|
+| Insert if absent | `kv_compare_put(k, None, data)` | `kvComparePut(k, null, data)` | `KvComparePut` with `expected_sha256: "missing"` |
+| Replace matching bytes | `kv_compare_put(k, old, data)` | `kvComparePut(k, old, data)` | `KvComparePut` with SHA-256 of old bytes |
+| Remove matching bytes | `kv_compare_delete(k, old)` | `kvCompareDelete(k, old)` | `KvCompareDelete` with SHA-256 of old bytes |
+
+Use lowercase hexadecimal for the Rust digest and payload. Hash the
+original bytes, including zero-length values. A missing key and a stored
+empty value have different meanings. On `conflict`, read again before
+deciding whether to propose a new mutation. If the response is lost
+after transmission, reconcile state before further writes. The sharded
+KV wrapper does not support these operations.
+
+See the [SDK upgrade exercise](../docs/UPGRADE_DRILL.md#sdk-pairings).

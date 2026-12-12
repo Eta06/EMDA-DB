@@ -2524,6 +2524,22 @@ fn rust_client_routes_kv_to_distinct_shards() {
         client.request(&list),
         Err(database_engine::remote::Error::InvalidInput(_))
     ));
+    for conditional in [
+        Operation::KvComparePut {
+            key: "alpha",
+            expected_sha256: "missing",
+            value_hex: "ff".into(),
+        },
+        Operation::KvCompareDelete {
+            key: "alpha",
+            expected_sha256: &"0".repeat(64),
+        },
+    ] {
+        assert!(matches!(
+            client.request(&conditional),
+            Err(database_engine::remote::Error::InvalidInput(_))
+        ));
+    }
     for (key, value) in [("alpha", 1), ("çığ", 2)] {
         client
             .request(&Operation::kv_put(key, &[value]).unwrap())
@@ -2737,6 +2753,57 @@ fn rust_client_verifies_the_peer_and_round_trips_all_data_models() {
             })
             .unwrap(),
         json!({"keys":["binλ"],"next_after":null})
+    );
+    let create = Operation::KvComparePut {
+        key: "guarded",
+        expected_sha256: "missing",
+        value_hex: "00ff".into(),
+    };
+    assert!(session.request(&create).unwrap().is_null());
+    assert!(matches!(
+        session.request(&create),
+        Err(Error::Server(code)) if code == "conflict"
+    ));
+    let digest = hex_bytes(&Sha256::digest([0, 255]));
+    let remove = Operation::KvCompareDelete {
+        key: "guarded",
+        expected_sha256: &digest,
+    };
+    assert!(
+        session
+            .request(&Operation::KvComparePut {
+                key: "guarded",
+                expected_sha256: &digest,
+                value_hex: String::new(),
+            })
+            .unwrap()
+            .is_null()
+    );
+    assert!(matches!(
+        session.request(&remove),
+        Err(Error::Server(code)) if code == "conflict"
+    ));
+    assert_eq!(
+        session
+            .request(&Operation::KvGet { key: "guarded" })
+            .unwrap(),
+        ""
+    );
+    let empty = hex_bytes(&Sha256::digest([]));
+    assert!(
+        client
+            .request(&Operation::KvCompareDelete {
+                key: "guarded",
+                expected_sha256: &empty,
+            })
+            .unwrap()
+            .is_null()
+    );
+    assert!(
+        session
+            .request(&Operation::KvGet { key: "guarded" })
+            .unwrap()
+            .is_null()
     );
     drop(session);
 
