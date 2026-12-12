@@ -5,6 +5,25 @@ harness check. This is an acceptance of the source snapshots below under this
 workload. **It does not cover the current HEAD and it is not a production
 acceptance.**
 
+## Bounded transaction admission follow-up
+
+The [queued run](queued/report.json) used a clean source snapshot of
+`fbaa4d27` with the same 64 MiB/no-swap setup. The harness records
+[source hashes](queued/source.sha256). The checkout changed after the
+archive was copied. This run excludes the later Harbor session and shared
+wake changes.
+
+The write phase acknowledged all 77,468 operations with no refusals,
+unknowns or mismatches. The first two snapshots refused 274 and 263 writes.
+Peak server memory was 49.61 MiB. Grant-zero reclaim took 0.364 s and
+reduced the generation from 34,331,313 to 9,827,353 bytes. No OOM events
+occurred. This is one follow-up, and other source changes separate the runs.
+
+Requests could still get `busy` during reclaim or a cold open. One of nine
+simultaneous reads succeeded after idle close, one after graceful restart,
+and three after the process kill. The baseline discussion below describes
+the first two runs only.
+
 ## Source tested
 
 The working tree was being edited and committed during both runs. Each run
