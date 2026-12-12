@@ -123,12 +123,13 @@ struct DocumentsPane: View {
                 Button { startEditing(insert: false) } label: { Label("Replace…", systemImage: "arrow.triangle.2.circlepath") }
                     .buttonStyle(SecondaryButtonStyle())
                     .disabled(ref == nil || busy.value)
+                    .accessibilityLabel("Replace document at entered collection and ID")
                     .help("Overwrite the document with this ID")
                 Button { deleting.value = ref } label: { Label("Delete…", systemImage: "trash") }
                     .buttonStyle(SecondaryButtonStyle())
-                    .keyboardShortcut(.delete, modifiers: .command)
                     .disabled(ref == nil || busy.value)
-                    .help("Delete the document with this ID (⌘⌫)")
+                    .accessibilityLabel("Delete document at entered collection and ID")
+                    .help("Delete the document with this ID")
                 Spacer(minLength: 0)
                 Button { creatingCollection.value = true } label: { Label("New collection…", systemImage: "folder.badge.plus") }
                     .buttonStyle(SecondaryButtonStyle())
@@ -216,6 +217,7 @@ struct DocumentsPane: View {
         case .uncertain(let target, let text):
             VStack(spacing: 14) {
                 message("The change was not confirmed", text) { LensScan(content: .nothing) }
+                    .onAppear { AccessibilityNotification.Announcement(text).post() }
                 Button { reread(target) } label: { Label("Re-read this document", systemImage: "arrow.clockwise") }
                     .buttonStyle(PrimaryButtonStyle())
                     .keyboardShortcut("r")
@@ -393,11 +395,13 @@ private struct DocumentView: View {
                     .buttonStyle(SecondaryButtonStyle(height: 30))
                     .keyboardShortcut("e")
                     .disabled(busy)
+                    .accessibilityLabel("Replace displayed document")
                     .help("Overwrite this document, with a confirmation (⌘E)")
                 Button(action: delete) { Label("Delete", systemImage: "trash").labelStyle(.titleAndIcon) }
                     .buttonStyle(SecondaryButtonStyle(height: 30))
                     .keyboardShortcut(.delete, modifiers: .command)
                     .disabled(busy)
+                    .accessibilityLabel("Delete displayed document")
                     .help("Delete this document, with a confirmation (⌘⌫)")
             }
             .padding(.leading, 16)
@@ -530,6 +534,7 @@ private struct DocumentEditor: View {
                     .font(.system(size: 11))
                     .monospacedDigit()
                     .foregroundStyle(overLimit ? Theme.danger : Theme.tertiary)
+                    .accessibilityLabel("\(byteCount) of \(Self.maxBytes) bytes")
                 Spacer()
                 if working.value { Spinner() }
                 Button(action: { confirming.value = true }) {

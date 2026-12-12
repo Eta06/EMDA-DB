@@ -144,6 +144,7 @@ struct ConnectionView: View {
             row("CA certificate", problems: [.caFile]) {
                 input("CA certificate", .caFile, text: binding(\.caFile), prompt: "/path/to/ca.pem")
                 Button("Choose…", action: chooseCertificate).buttonStyle(SecondaryButtonStyle())
+                    .accessibilityLabel("Choose CA certificate")
             }
         }
     }
@@ -174,6 +175,7 @@ struct ConnectionView: View {
                 .font(.system(size: 13))
                 .focused($focus, equals: .token)
                 .accessibilityLabel("Access token")
+                .accessibilityHint(session.problems[.token] ?? "64 hexadecimal characters")
             if count > 0 {
                 HStack(spacing: 4) {
                     if valid { Image(systemName: "checkmark") }

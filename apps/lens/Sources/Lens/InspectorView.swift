@@ -221,6 +221,7 @@ struct KeyValuePane: View {
         case .uncertain(let key, let text):
             VStack(spacing: 14) {
                 message("The change was not confirmed", text) { LensScan(content: .nothing) }
+                    .onAppear { AccessibilityNotification.Announcement(text).post() }
                 Button {
                     draft.value = key
                     session.inspect(key)

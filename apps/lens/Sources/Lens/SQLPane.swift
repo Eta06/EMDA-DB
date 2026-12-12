@@ -166,6 +166,7 @@ struct SQLPane: View {
                     Text(text)
                         .font(.system(size: 12.5)).foregroundStyle(Theme.secondary)
                         .multilineTextAlignment(.center).frame(maxWidth: 420)
+                        .onAppear { AccessibilityNotification.Announcement(text).post() }
                 }
             }
         case .changed(let count, let status, let date):

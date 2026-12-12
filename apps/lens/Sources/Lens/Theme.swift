@@ -311,6 +311,7 @@ struct IconButtonStyle: ButtonStyle {
 
 struct ErrorBanner: View {
     let message: String
+    @AccessibilityFocusState(for: .voiceOver) private var focused: Bool
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
@@ -323,7 +324,11 @@ struct ErrorBanner: View {
         .padding(12)
         .background(Theme.dangerSoft, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Theme.danger.opacity(0.35)))
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("Error")
+        .accessibilityValue(message)
+        .accessibilityFocused($focused)
+        .onChange(of: message, initial: true) { focused = true }
     }
 }
 

@@ -77,6 +77,21 @@ struct EditableCodeTextView: NSViewRepresentable {
         private let text: Binding<String>
         init(text: Binding<String>) { self.text = text }
 
+        // Preserve AppKit's literal-tab command while allowing keyboard navigation
+        // out of multiline editors without changing the draft.
+        func textView(_ textView: NSTextView, doCommandBy commandSelector: Selector) -> Bool {
+            guard let window = textView.window, !textView.hasMarkedText() else { return false }
+            switch commandSelector {
+            case #selector(NSResponder.insertTab(_:)):
+                window.selectNextKeyView(textView)
+            case #selector(NSResponder.insertBacktab(_:)):
+                window.selectPreviousKeyView(textView)
+            default:
+                return false
+            }
+            return true
+        }
+
         func textDidChange(_ notification: Notification) {
             guard let view = notification.object as? NSTextView else { return }
             text.wrappedValue = view.string

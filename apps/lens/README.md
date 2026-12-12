@@ -148,14 +148,18 @@ enforced on the server.
 | ⇧⌘[ , ⇧⌘] | Previous or next profile |
 | ⌘K | Focus the key field |
 | ⌘B | Browse keys |
+| ⌘[ / ⌘] in Browse | Previous / next page |
 | ⌘R, ⇧⌘C | Refresh or copy the value |
 | ⌘E | Edit the value, or create a missing key |
-| ⌘⌫ | Delete the key |
-| ⌘Return | Confirm a change in the editor |
+| ⌘⌫ | Review deletion of the displayed key or document |
+| ⌘Return in a value or document editor | Open the confirmation dialog |
 | ⇧⌘D | Disconnect |
 
 Selecting another profile disconnects. Tab reaches buttons only when macOS
-Keyboard navigation is turned on in System Settings.
+Keyboard navigation is turned on in System Settings. Tab and Shift-Tab
+leave multiline editors without changing the draft. In Documents, ⌘⌫
+always refers to the displayed result. To delete a different ID, use the
+Delete button next to the lookup controls and review the target in the dialog.
 
 ## Data handling
 
@@ -182,6 +186,27 @@ reads of the checkout blocked (`--check-runtime`, both snapshots and the icon
 export). It checks the icon sizes and that a copy without its SDK fails. It then runs
 the server tests against the moved app's bridge. Set `LENS_SNAPSHOT_DIR` to an
 existing folder to keep the snapshots.
+
+### Manual accessibility checks
+
+The Swift tests exercise conflict and unconfirmed responses with a simulated
+bridge. They do not verify VoiceOver speech, SwiftUI focus order or motion.
+Use a disposable project and test credentials for these checks.
+
+- With Keyboard navigation on, move through each editor in both directions.
+  Check that Tab leaves the draft intact, Escape dismisses the confirmation
+  without writing, and ⌘[ and ⌘] change pages in Browse.
+- With VoiceOver on, check the certificate picker and token validation hint.
+  Read a document, change the lookup ID, then press ⌘⌫. Verify the dialog
+  names the displayed document and cancel. Compare this with the Delete
+  button for the entered ID.
+- Change a test key from another client while its editor is open. Confirm
+  the stale edit and check that VoiceOver reaches the conflict message and
+  the draft stays available. With a simulated unconfirmed response, check
+  that the spoken guidance names the correct workspace action. Verify the
+  stored state before any further write.
+- With Reduce Motion on, check the connection route, invalid-field feedback,
+  key browser loading indicator and appearance switch for motion.
 
 ## Limitations
 

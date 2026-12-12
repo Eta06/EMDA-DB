@@ -418,15 +418,41 @@ struct WorkspaceTests {
         #expect(!query.matches(statement: "SELECT 'e\u{301}'", params: "[1]"))
     }
 
+    @Test func conflictKeepsTheRefusalDistinctFromAnUnconfirmedWrite() async {
+        let bridge = ManualBridge()
+        let session = await connectedSession(bridge)
+        let conflict = "The key changed. Close this dialog and re-read the key before editing."
+        let update = Task {
+            await session.writeForLookup(session.lookupGeneration, kind: .update, key: "k", value: "new", expected: "old")
+        }
+        await bridge.answer(1, BridgeResponse(ok: false, error: conflict))
+        #expect(await update.value == .refused(conflict))
+        #expect(await bridge.requests.count == 2)
+    }
+
+    @Test func contradictoryRepliesNeverAnnounceSuccessAndGiveSpecificRecoverySteps() async {
+        let bridge = ManualBridge()
+        let session = await connectedSession(bridge)
+        let key = Task { await session.write(.create, key: "k", value: "secret", expected: nil) }
+        await bridge.answer(1, BridgeResponse(ok: true, indeterminate: true))
+        #expect(await key.value == .indeterminate(SessionModel.uncertainMessage))
+        let deletion = Task { await session.documentDelete(collection: "items", id: "1") }
+        await bridge.answer(2, BridgeResponse(ok: true, indeterminate: true, deleted: true))
+        #expect(await deletion.value == .indeterminate(SessionModel.uncertainDocumentMessage))
+        let sql = Task { await session.runSQL("DELETE FROM items", params: "", write: true) }
+        await bridge.answer(3, BridgeResponse(ok: true, indeterminate: true, changed: 1))
+        #expect(await sql.value == .indeterminate(SessionModel.uncertainSQLMessage))
+        #expect(SessionModel.uncertainDocumentMessage.contains("Re-read the document"))
+        #expect(SessionModel.uncertainSQLMessage.contains("read-only query"))
+        #expect(await bridge.requests.count == 4)
+    }
+
     @Test func collectionCreationDoesNotRetryAnUnknownOutcome() async {
         let bridge = ManualBridge()
         let session = await connectedSession(bridge)
         let creation = Task { await session.createCollection("items") }
         await bridge.answer(1, BridgeResponse(ok: false, indeterminate: true))
-        guard case .indeterminate = await creation.value else {
-            Issue.record("Expected an unconfirmed collection creation")
-            return
-        }
+        #expect(await creation.value == .indeterminate(SessionModel.uncertainCollectionMessage))
         #expect(await bridge.requests.count == 2)
     }
 

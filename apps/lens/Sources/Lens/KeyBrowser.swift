@@ -57,7 +57,10 @@ struct KeyBrowser: View {
                         }.id(model.request)
                     }
                 } else {
-                    ProgressView("Reading keys…").controlSize(.small)
+                    HStack {
+                        Spinner()
+                        Text("Reading keys…")
+                    }
                 }
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -68,8 +71,12 @@ struct KeyBrowser: View {
                     Text("·  \(count) \(count == 1 ? "key" : "keys")")
                 }
                 Spacer()
-                Button("Previous") { model.previous() }.disabled(model.history.isEmpty)
-                Button("Next") { model.next() }.disabled(model.page?.next == nil)
+                Button("Previous") { model.previous() }
+                    .keyboardShortcut("[")
+                    .disabled(model.history.isEmpty)
+                Button("Next") { model.next() }
+                    .keyboardShortcut("]")
+                    .disabled(model.page?.next == nil)
             }.foregroundStyle(Theme.secondary)
         }
         .padding(24)

@@ -219,8 +219,8 @@ public final class SessionModel: ObservableObject {
         }
         do {
             let response = try await bridge.send(request)
-            if response.ok { return .applied }
             if response.indeterminate == true { return .indeterminate(Self.uncertainMessage) }
+            if response.ok { return .applied }
             return .refused(Self.clean(response.error, hiding: request.apiKey))
         } catch is CancellationError {
             // Cancelled after dispatch: the child was killed, but the write may have been sent.
@@ -281,6 +281,11 @@ public final class SessionModel: ObservableObject {
 // MARK: - Documents
 
 extension SessionModel {
+    static let uncertainDocumentMessage =
+        "The change may or may not have applied. Re-read the document before changing it again."
+    static let uncertainCollectionMessage =
+        "The collection may already exist. Check the project before trying again."
+
     public enum DocumentReadOutcome: Equatable, Sendable {
         case found(String)
         case missing
@@ -352,14 +357,14 @@ extension SessionModel {
         request.id = id
         do {
             let response = try await bridge.send(request)
+            if response.indeterminate == true { return .indeterminate(Self.uncertainDocumentMessage) }
             if response.ok {
-                guard let deleted = response.deleted else { return .indeterminate(Self.uncertainMessage) }
+                guard let deleted = response.deleted else { return .indeterminate(Self.uncertainDocumentMessage) }
                 return deleted ? .deleted : .absent
             }
-            if response.indeterminate == true { return .indeterminate(Self.uncertainMessage) }
             return .refused(Self.clean(response.error, hiding: request.apiKey))
         } catch {
-            return .indeterminate(Self.uncertainMessage)
+            return .indeterminate(Self.uncertainDocumentMessage)
         }
     }
 
@@ -373,15 +378,14 @@ extension SessionModel {
         request.prefix = nil
         request.after = nil
         build(&request)
+        let uncertain = request.op == .documentCreate ? Self.uncertainCollectionMessage : Self.uncertainDocumentMessage
         do {
             let response = try await bridge.send(request)
+            if response.indeterminate == true { return .indeterminate(uncertain) }
             if response.ok { return .applied }
-            if response.indeterminate == true { return .indeterminate(Self.uncertainMessage) }
             return .refused(Self.clean(response.error, hiding: request.apiKey))
-        } catch is CancellationError {
-            return .indeterminate(Self.uncertainMessage)
         } catch {
-            return .indeterminate(Self.uncertainMessage)
+            return .indeterminate(uncertain)
         }
     }
 }
@@ -389,6 +393,9 @@ extension SessionModel {
 // MARK: - SQL
 
 extension SessionModel {
+    static let uncertainSQLMessage =
+        "The SQL write may or may not have applied. Check the affected data with a read-only query before trying again."
+
     /// The exact text submitted. Swift String equality normalizes distinct UTF-8 inputs.
     public struct SQLSubmission: Sendable {
         public let statement: String
@@ -421,7 +428,7 @@ extension SessionModel {
     public func runSQL(_ statement: String, params: String, write: Bool) async -> SQLOutcome {
         guard case .connected(let connection) = phase else {
             return write
-                ? .indeterminate("The connection is no longer active. Re-run and re-check before changing data again.")
+                ? .indeterminate("The connection is no longer active. Check the affected data before trying again.")
                 : .refused("The connection is no longer active.")
         }
         var request = connection.request
@@ -432,19 +439,21 @@ extension SessionModel {
         request.params = params.trimmed.isEmpty ? nil : params
         do {
             let response = try await bridge.send(request)
+            if response.indeterminate == true {
+                return write ? .indeterminate(Self.uncertainSQLMessage) : .refused("Incomplete query response.")
+            }
             if response.ok {
                 if let columns = response.columns, let table = response.table {
                     return .rows(columns: columns, rows: table)
                 }
                 if write, let changed = response.changed { return .changed(changed, status: response.status) }
-                return write ? .indeterminate(Self.uncertainMessage) : .refused("Incomplete query response.")
+                return write ? .indeterminate(Self.uncertainSQLMessage) : .refused("Incomplete query response.")
             }
-            if response.indeterminate == true { return .indeterminate(Self.uncertainMessage) }
             return .refused(Self.clean(response.error, hiding: request.apiKey))
         } catch is CancellationError {
-            return write ? .indeterminate(Self.uncertainMessage) : .refused("The request was cancelled.")
+            return write ? .indeterminate(Self.uncertainSQLMessage) : .refused("The request was cancelled.")
         } catch {
-            return write ? .indeterminate(Self.uncertainMessage) : .refused("The request did not complete.")
+            return write ? .indeterminate(Self.uncertainSQLMessage) : .refused("The request did not complete.")
         }
     }
 }
