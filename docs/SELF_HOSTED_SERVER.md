@@ -298,6 +298,30 @@ A filesystem operation already in progress can outlive it. SIGINT and
 SIGTERM close the listener and let admitted requests drain. Keep the
 authority off the data plane's service port.
 
+#### Management client certificate revocation
+
+For a dedicated CA that signs client leaves directly, set
+`"client_crl": "management-clients.der"` in `gateway.json`. The path is
+relative to the gateway configuration. Supply one full, signed DER X.509
+certificate revocation list with a current `nextUpdate`. The issuer must
+permit CRL signing. Each gateway supports a single list. Use a separate
+gateway for a different client issuer. Omitting this setting preserves
+the previous client CA checks without a revocation list.
+
+A missing, empty, malformed or non-regular file, a file larger than 1 MiB,
+or an explicit JSON null prevents startup. The verifier checks the signed
+list against the client chain on each new handshake. A revoked serial,
+unknown revocation status, invalid signature or expired list blocks
+authentication. Test a valid client and a revoked client after rollout.
+A ready listener alone cannot confirm that the issuer matches.
+
+The gateway reads the list at startup. Publish the latest complete list
+atomically and restart the gateway before expiry and after each revocation.
+Keep the file and its directory under operator control. Protect against
+rollback to an older list that is still within its validity period. The
+gateway does not fetch updates, persist a highest CRL number or terminate
+already admitted requests. Revoke compromised management tokens separately.
+
 #### Federated management tokens
 
 The TLS gateway accepts short-lived RS256 JWT access tokens issued for its

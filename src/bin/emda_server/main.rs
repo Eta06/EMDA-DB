@@ -16,7 +16,9 @@ use project::{Admission, Config, HostedProjects};
 use protocol::Failure;
 use rustix::event::{PollFd, PollFlags, poll};
 use rustls::crypto::aws_lc_rs;
-use rustls::pki_types::{CertificateDer, PrivateKeyDer, pem::PemObject};
+use rustls::pki_types::{
+    CertificateDer, CertificateRevocationListDer, PrivateKeyDer, pem::PemObject,
+};
 use rustls::{ServerConfig, ServerConnection, StreamOwned};
 use signal_hook::consts::{SIGHUP, SIGINT, SIGTERM};
 use std::fs::File;
@@ -146,7 +148,7 @@ fn load_server_tls(
     certificate: &Path,
     key: &Path,
     require_hybrid: bool,
-    client_ca: Option<&Path>,
+    client_auth: Option<(&Path, Option<&Path>)>,
 ) -> Result<ServerConfig, Box<dyn std::error::Error>> {
     let certificates =
         CertificateDer::pem_file_iter(certificate)?.collect::<Result<Vec<_>, _>>()?;
@@ -154,15 +156,22 @@ fn load_server_tls(
     let provider = Arc::new(tls_provider(require_hybrid));
     let builder = ServerConfig::builder_with_provider(Arc::clone(&provider))
         .with_protocol_versions(&[&rustls::version::TLS13])?;
-    let builder = if let Some(path) = client_ca {
+    let builder = if let Some((path, crl)) = client_auth {
         let mut roots = rustls::RootCertStore::empty();
         for certificate in CertificateDer::pem_file_iter(path)? {
             roots.add(certificate?)?;
         }
-        let verifier =
-            rustls::server::WebPkiClientVerifier::builder_with_provider(Arc::new(roots), provider)
-                .build()?;
-        builder.with_client_cert_verifier(verifier)
+        let mut verifier =
+            rustls::server::WebPkiClientVerifier::builder_with_provider(Arc::new(roots), provider);
+        if let Some(crl) = crl {
+            // Pass exactly one full DER list. An empty collection would silently
+            // disable revocation checking. Keep unknown status fatal.
+            let bytes = read_config_bytes(open_config_file(crl)?)?;
+            verifier = verifier
+                .with_crls([CertificateRevocationListDer::from(bytes)])
+                .enforce_revocation_expiration();
+        }
+        builder.with_client_cert_verifier(verifier.build()?)
     } else {
         builder.with_no_client_auth()
     };
@@ -515,6 +524,10 @@ const MAX_CONFIG_BYTES: u64 = 1024 * 1024;
 fn read_json_file<T: serde::de::DeserializeOwned>(
     path: &Path,
 ) -> Result<T, Box<dyn std::error::Error>> {
+    read_json(open_config_file(path)?)
+}
+
+fn open_config_file(path: &Path) -> Result<File, Box<dyn std::error::Error>> {
     use rustix::fs::{Mode, OFlags};
     let file = File::from(rustix::fs::open(
         path,
@@ -524,16 +537,20 @@ fn read_json_file<T: serde::de::DeserializeOwned>(
     if !file.metadata()?.is_file() {
         return Err("configuration must be a regular file".into());
     }
-    read_json(file)
+    Ok(file)
 }
 
 fn read_json<T: serde::de::DeserializeOwned>(file: File) -> Result<T, Box<dyn std::error::Error>> {
+    Ok(serde_json::from_slice(&read_config_bytes(file)?)?)
+}
+
+fn read_config_bytes(file: File) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
     let mut bytes = Vec::new();
     file.take(MAX_CONFIG_BYTES + 1).read_to_end(&mut bytes)?;
     if bytes.len() as u64 > MAX_CONFIG_BYTES {
         return Err("configuration exceeds 1 MiB".into());
     }
-    Ok(serde_json::from_slice(&bytes)?)
+    Ok(bytes)
 }
 
 fn run(

@@ -101,3 +101,18 @@ These checks use ephemeral local issuers and local tokens. They do not
 exercise certificate revocation, in-place certificate replacement, an
 external identity provider or federated token signatures. The gateway
 test client uses Python's TLS API directly.
+
+## Management client certificate revocation
+
+[Follow-up output](revocation.log) uses the same combined pilot command
+with a rebuilt local server and `--management`. The ephemeral operator CA
+issues two different client keys. The second credential first lists the
+project on a gateway without a CRL. With a current issuer-signed DER CRL
+listing that serial, the gateway rejects it with a certificate-revoked
+alert. The first credential from the same issuer retains access and
+completes the data-key lifecycle. Both ECDSA P-256 and ML-DSA-65 passed.
+
+The first credential also fails to connect under a stale list, an altered
+signature and a list from a different issuer. Each case starts a new
+gateway. No hot reload, server-certificate revocation, network CRL fetch,
+or protection against replay of an older still-valid list is implied.

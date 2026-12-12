@@ -106,8 +106,16 @@ struct Gateway {
     tls_cert: PathBuf,
     tls_key: PathBuf,
     client_ca: PathBuf,
+    #[serde(default, deserialize_with = "configured_crl")]
+    client_crl: Option<PathBuf>,
     max_connections: usize,
     timeout_ms: u64,
+}
+
+// Omission preserves legacy configurations. Explicit null must not turn
+// off the check when a deployment template fails to resolve a path.
+fn configured_crl<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<PathBuf>, D::Error> {
+    PathBuf::deserialize(d).map(Some)
 }
 
 pub fn run(args: &[OsString], over_tls: bool) -> Result<(), Box<dyn std::error::Error>> {
@@ -332,11 +340,12 @@ fn run_tls(authority: Authority, path: &Path) -> Result<(), Box<dyn std::error::
         return Err(config_error("invalid key API connection limits").into());
     }
     let parent = path.parent().unwrap_or_else(|| Path::new("."));
+    let crl = gateway.client_crl.map(|path| parent.join(path));
     let tls = Arc::new(crate::load_server_tls(
         &parent.join(gateway.tls_cert),
         &parent.join(gateway.tls_key),
         true,
-        Some(&parent.join(gateway.client_ca)),
+        Some((&parent.join(gateway.client_ca), crl.as_deref())),
     )?);
     let (signal, notify) = UnixStream::pair()?;
     signal_hook::low_level::pipe::register(signal_hook::consts::SIGTERM, notify.try_clone()?)?;

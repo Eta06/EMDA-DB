@@ -4,6 +4,12 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 ## [Unreleased]
 
+### Added
+
+- The management TLS gateway accepts an optional [client certificate
+  revocation list](docs/SELF_HOSTED_SERVER.md#management-client-certificate-revocation)
+  from a dedicated issuer. Restart the gateway to load each new list.
+
 ### Changed
 
 - Fixed KV shards reject `packed_sql` during configuration validation.

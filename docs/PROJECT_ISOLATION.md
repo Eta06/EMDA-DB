@@ -121,7 +121,9 @@ leaves, incorrect names and unrelated roots. The [Harbor follow-up](../benchmark
 exercises separate ingress and worker issuers and checks rejected writes
 against stored data after a restart. The [management pilot](../benchmarks/results/2026-12-13-tls-identity/README.md#management-gateway-follow-up)
 checks both mTLS signatures and live rotation and revocation of account
-tokens and data keys. Certificate revocation remains open.
+tokens and data keys. The [client CRL pilot](../benchmarks/results/2026-12-13-tls-identity/README.md#management-client-certificate-revocation)
+covers same-issuer client revocation after gateway restart. Server
+certificate revocation and live certificate reload remain open.
 Repeat on the release build
 and qualify the remaining paths above.
 

@@ -4160,6 +4160,44 @@ fn remote_key_gateway_requires_client_certificate_and_management_grant() {
         .to_string(),
     )
     .unwrap();
+    // A configured list must never turn into a gateway without revocation checks.
+    let valid_gateway = fs::read(&gateway).unwrap();
+    let mut invalid: Value = serde_json::from_slice(&valid_gateway).unwrap();
+    fs::write(root.join("empty.der"), []).unwrap();
+    fs::write(root.join("bad.der"), b"invalid").unwrap();
+    fs::write(root.join("large.der"), vec![0; 1024 * 1024 + 1]).unwrap();
+    for crl in [
+        Value::Null,
+        json!("missing.der"),
+        json!("empty.der"),
+        json!("bad.der"),
+        json!("large.der"),
+        json!("."),
+    ] {
+        invalid["client_crl"] = crl.clone();
+        fs::write(&gateway, invalid.to_string()).unwrap();
+        let mut child = Command::new(env!("CARGO_BIN_EXE_emda-server"))
+            .arg("key-api-tls")
+            .args([&path, &accounts, &policy, &gateway])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while child.try_wait().unwrap().is_none() {
+            if std::time::Instant::now() >= deadline {
+                let _ = child.kill();
+                let _ = child.wait();
+                panic!("gateway did not reject client_crl {crl}");
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let output = child.wait_with_output().unwrap();
+        assert_eq!(output.status.code(), Some(1), "client_crl {crl}");
+        assert!(output.stdout.is_empty(), "unexpected READY for {crl}");
+        assert!(!output.stderr.is_empty());
+    }
+    fs::write(&gateway, valid_gateway).unwrap();
     let running = Fixture::wait_ready(
         Command::new(env!("CARGO_BIN_EXE_emda-server"))
             .arg("key-api-tls")

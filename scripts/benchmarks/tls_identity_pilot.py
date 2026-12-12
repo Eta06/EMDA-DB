@@ -424,6 +424,41 @@ def check_data_keys(sdk, port, ca, manager, request):
     await_read(new, False)
 
 
+def revocation_fixture(openssl, root, config, ca, key_args):
+    """Issue a second operator credential and a full CRL for the same issuer."""
+    cert, key, csr = (root / name for name in ("second.pem", "second.key", "second.csr"))
+    run(openssl, "genpkey", *key_args, "-out", key)
+    run(openssl, "req", "-new", "-key", key, "-out", csr, "-config", config,
+        "-subj", "/CN=Second operator")
+    run(openssl, "x509", "-req", "-in", csr, "-CA", ca, "-CAkey", ca.with_suffix(".key"),
+        "-out", cert, "-extfile", config, "-extensions", "leaf", "-days", "1")
+    index = root / "index"
+    index.touch()
+    number = root / "crlnumber"
+    number.write_text("01\n", encoding="ascii")
+    authority = root / "ca.cnf"
+    authority.write_text(f"""[ca]
+default_ca = pilot
+[pilot]
+certificate = {ca}
+private_key = {ca.with_suffix(".key")}
+database = {index}
+crlnumber = {number}
+default_md = default
+default_crl_days = 1
+""", encoding="utf-8")
+    command = (openssl, "ca", "-config", authority, "-batch")
+    run(*command, "-revoke", cert)
+    for name, opts in (
+        ("current", []),
+        ("stale", ["-crl_lastupdate", "200101000000Z", "-crl_nextupdate", "200102000000Z"]),
+    ):
+        pem = root / f"{name}.crl"
+        run(*command, "-gencrl", *opts, "-out", pem)
+        run(openssl, "crl", "-in", pem, "-outform", "DER", "-out", root / f"{name}.der")
+    return cert, key
+
+
 def probe_management(binary, sdk, openssl, directory, identity, key_args, label, sigalg):
     """Exercise the actual key authority using disposable files and separate issuers."""
     import socket
@@ -435,7 +470,7 @@ def probe_management(binary, sdk, openssl, directory, identity, key_args, label,
     client_ca, client_cert, client_key = issue_identity(
         openssl, client_config, drill.make_private_dir(root / "operator"), key_args, client=True,
     )
-    _, other_cert, other_key = issue_identity(
+    other_ca, other_cert, other_key = issue_identity(
         openssl, client_config, drill.make_private_dir(root / "untrusted"), key_args, client=True,
     )
     policy, accounts, grants, gateway = (root / name for name in (
@@ -500,16 +535,47 @@ def probe_management(binary, sdk, openssl, directory, identity, key_args, label,
             raise RuntimeError(f"Unexpected management outcome, expected {error or 'empty list'}")
         return details
 
-    with ExitStack() as stack:
+    def start(stack):
         proc = subprocess.Popen(
             [binary, "key-api-tls", config, accounts, policy, gateway],
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, umask=0o077,
         )
         stack.callback(drill.stop_server, proc, "management")
-        port = drill.wait_ready_port(proc)
+        return drill.wait_ready_port(proc)
+
+    second = revocation_fixture(openssl, root, client_config, client_ca, key_args)
+    with ExitStack() as stack:
+        port = start(stack)
+        expect(token, peer=second)
+    settings = json.loads(gateway.read_text())
+    bad_signature = bytearray((root / "current.der").read_bytes())
+    bad_signature[-1] ^= 1
+    (root / "tampered.der").write_bytes(bad_signature)
+    revocation_fixture(openssl, drill.make_private_dir(root / "foreign"), client_config,
+                       other_ca, key_args)
+    for name, reason in (
+        ("stale", "TLSV1_ALERT_UNKNOWN_CA"),
+        ("tampered", "TLS_ALERT_HANDSHAKE_FAILURE"),
+        ("foreign/current", "TLSV1_ALERT_UNKNOWN_CA"),
+    ):
+        save(gateway, dict(settings, client_crl=f"{name}.der"))
+        with ExitStack() as stack:
+            port = start(stack)
+            try:
+                request(token)
+            except ssl.SSLError as error:
+                if error.reason != reason:
+                    raise
+                print(f"REJECTED {label} management {name} CRL (expected): {reason}")
+            else:
+                raise RuntimeError(f"Management accepted {name} CRL")
+    save(gateway, dict(settings, client_crl="current.der"))
+    with ExitStack() as stack:
+        port = start(stack)
         details = expect(token)
         print(f"PASSED {label} management mTLS: {details}, client_sigalg={sigalg}, list")
         for case, options, reason in (
+            ("revoked serial", {"peer": second}, "TLS_ALERT_CERTIFICATE_REVOKED"),
             ("no certificate", {"peer": None}, "TLSV13_ALERT_CERTIFICATE_REQUIRED"),
             ("untrusted issuer", {"peer": (other_cert, other_key)}, "TLSV1_ALERT_UNKNOWN_CA"),
             ("expired leaf", {"peer": (expired, client_key)}, "TLS_ALERT_CERTIFICATE_EXPIRED"),
