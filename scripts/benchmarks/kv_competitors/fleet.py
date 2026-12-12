@@ -101,12 +101,25 @@ def drive(phase):
         with ThreadPoolExecutor(len(tokens)) as pool:
             reads = list(pool.map(wake, ids))
         check(any(s == "ok" for s, _ in reads), "no progress")
+        # A sequential sweep can outlast the 500 ms idle timeout. Record
+        # explicit busy refusals during verification separately from the
+        # single-attempt synchronized burst. All checks here are read-only.
+        verify_busy = []
         for i in ids:
-            with connect(i).open_session() as session:
-                verify(i, session)
+            deadline = time.monotonic() + 2
+            while True:
+                try:
+                    with connect(i).open_session() as session:
+                        verify(i, session)
+                    break
+                except ServerError as error:
+                    if error.code != "busy" or time.monotonic() >= deadline:
+                        raise
+                    verify_busy.append(i)
+                    time.sleep(.01)
         end = time.monotonic()
         closed()
-        report["bursts"].append(dict(reads=reads, idle_seconds=round(time.monotonic()-end, 3)))
+        report["bursts"].append(dict(reads=reads, verify_busy=verify_busy, idle_seconds=round(time.monotonic()-end, 3)))
     if os.getenv("PRESSURE") == "1":
         if phase == "restart":
             report["restored"] = [int(connect(i % 2).kv_get(f"burst/{i}")) for i in range(8)]
