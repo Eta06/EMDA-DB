@@ -1,6 +1,7 @@
 //! Real process interruption (SIGKILL), separate from error injection: a
 //! child writes, publishes and merges delta runs and is killed at random
-//! points; every reopen must hold exactly the acknowledged writes.
+//! points. Recovery must preserve all ACKs and at most one full pending
+//! batch. A torn append requires explicit repair on the test fixture.
 use database_engine::{BatchOperation, CheckpointStore, Store};
 use std::io::{BufRead, Write};
 use std::path::Path;
@@ -17,6 +18,54 @@ fn value(n: u64) -> Vec<u8> {
     n.to_le_bytes().to_vec()
 }
 
+fn write_batch(n: u64, write: impl FnOnce(&[BatchOperation<'_>])) {
+    let keys: Vec<_> = (n..n + BATCH).map(key).collect();
+    let values: Vec<_> = (n..n + BATCH).map(value).collect();
+    let ops: Vec<_> = keys
+        .iter()
+        .zip(&values)
+        .map(|(key, value)| BatchOperation::Put { key, value })
+        .collect();
+    write(&ops);
+}
+
+// Every operation uses a fixed-width key and value. A fresh store gives
+// the exact bytes of the next DB02 batch without duplicating its codec.
+fn encoded_batch(n: u64) -> Vec<u8> {
+    let dir = tempfile::tempdir().unwrap();
+    let store = Store::open(dir.path()).unwrap();
+    let log = dir.path().join("records.log");
+    let start = log.metadata().unwrap().len() as usize;
+    write_batch(n, |ops| store.write_batch(ops).unwrap());
+    std::fs::read(log).unwrap().split_off(start)
+}
+
+fn recover(path: &Path, header: u64, acknowledged: u64) -> CheckpointStore {
+    let err = match CheckpointStore::open_managed_with_deltas(path) {
+        Ok(store) => return store,
+        Err(err) => err,
+    };
+    let next = encoded_batch(acknowledged);
+    let boundary = header + (acknowledged / BATCH) * next.len() as u64;
+    assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
+    assert_eq!(
+        err.to_string(),
+        format!("incomplete log record at byte {boundary}; store was not modified")
+    );
+    let log = path.join("records.log");
+    let before = std::fs::read(&log).unwrap();
+    let (prefix, tail) = before.split_at(boundary as usize);
+    assert!(!tail.is_empty() && tail.len() < next.len() && next.starts_with(tail));
+    // Only the engine's explicit, witness-checked repair may remove it.
+    assert_eq!(
+        Store::discard_incomplete_tail(path).unwrap(),
+        Some(tail.len() as u64)
+    );
+    assert_eq!(std::fs::read(&log).unwrap(), prefix);
+    eprintln!("repaired {} bytes of an unacknowledged batch", tail.len());
+    CheckpointStore::open_managed_with_deltas(path).unwrap()
+}
+
 fn child(path: &Path, start: u64) {
     let store = CheckpointStore::open_managed_with_deltas(path).unwrap();
     // A kill during maintenance can leave the chain full. A server's worker
@@ -26,14 +75,7 @@ fn child(path: &Path, start: u64) {
     let mut out = std::io::stdout().lock();
     let mut n = start;
     loop {
-        let keys: Vec<_> = (n..n + BATCH).map(key).collect();
-        let values: Vec<_> = (n..n + BATCH).map(value).collect();
-        let ops: Vec<_> = keys
-            .iter()
-            .zip(&values)
-            .map(|(key, value)| BatchOperation::Put { key, value })
-            .collect();
-        store.write_batch(&ops).unwrap();
+        write_batch(n, |ops| store.write_batch(ops).unwrap());
         n += BATCH;
         // Acknowledged: everything below `n` is durable.
         writeln!(out, "{n}").unwrap();
@@ -81,6 +123,7 @@ fn killed_writers_keep_every_acknowledged_write() {
             .rollover_managed(root.path().join("managed"))
             .unwrap();
     }
+    let header = path.join("records.log").metadata().unwrap().len();
     let exe = std::env::current_exe().unwrap();
     let mut acknowledged = 0_u64;
     let mut seed = 0x9e37_79b9_u64;
@@ -135,8 +178,7 @@ fn killed_writers_keep_every_acknowledged_write() {
         // Reopen: every acknowledged key is present with its value, and the
         // only other keys are from the one batch that may have been in flight.
         let opened = std::time::Instant::now();
-        let store = CheckpointStore::open_managed_with_deltas(&path)
-            .unwrap_or_else(|error| panic!("round {round}: reopen failed: {error}"));
+        let store = recover(&path, header, acknowledged);
         // Measured before the per-key checks below, which are not open cost.
         let open_time = opened.elapsed();
         // One ordered scan holds the whole store: every acknowledged key with
@@ -301,4 +343,39 @@ fn paired_reopen_after_kills() {
     variant("as left (adoption may be pending, orphans kept)", &|_| {});
     variant("adopted, orphans kept", &adopt);
     variant("adopted, orphans removed", &adopt_and_clean);
+}
+
+#[test]
+fn torn_batch_after_published_delta_requires_explicit_repair() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("store");
+    let base = root.path().join("initial");
+    let initial = Store::open(&path).unwrap();
+    let digest = initial.checkpoint_to(&base).unwrap();
+    drop(initial);
+    CheckpointStore::open(&path, base, &digest)
+        .unwrap()
+        .rollover_managed(root.path().join("managed"))
+        .unwrap();
+    let log = path.join("records.log");
+    let header = log.metadata().unwrap().len();
+    let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+    write_batch(0, |ops| store.write_batch(ops).unwrap());
+    store.publish_delta().unwrap();
+    drop(store);
+    let next = encoded_batch(BATCH);
+    for cut in [1, next.len() / 2, next.len() - 1] {
+        let mut file = std::fs::OpenOptions::new().append(true).open(&log).unwrap();
+        file.write_all(&next[..cut]).unwrap();
+        file.sync_all().unwrap();
+        drop(file);
+        assert!(CheckpointStore::open_managed_with_deltas(&path).is_err());
+        let reopened = recover(&path, header, BATCH);
+        for n in 0..2 * BATCH {
+            assert_eq!(
+                reopened.get(&key(n)).unwrap(),
+                (n < BATCH).then(|| value(n))
+            );
+        }
+    }
 }
