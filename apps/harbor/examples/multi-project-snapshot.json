@@ -1,0 +1,57 @@
+{
+  "projects": [
+    {
+      "project": "alpha",
+      "captured_at": "2026-12-12T00:00:00Z",
+      "usage": {
+        "data": {
+          "records_file_bytes": 10485760,
+          "records_allocated_bytes": 10489856,
+          "log_limit_bytes": 67108864
+        },
+        "sql": {
+          "records_file_bytes": 25165824,
+          "records_allocated_bytes": 25169920,
+          "log_limit_bytes": 134217728
+        },
+        "volume": {
+          "capacity_bytes": 4831838208,
+          "used_bytes": 966367641,
+          "available_bytes": 3623878656,
+          "limit_bytes": 5000000000
+        },
+        "worker": {
+          "user_cpu_microseconds": 28410500,
+          "system_cpu_microseconds": 4120300,
+          "resident_bytes": 88080384,
+          "peak_resident_bytes": 104857600
+        },
+        "request_cpu": {
+          "cpu_microseconds": 21904210,
+          "sampled_requests": 91400
+        }
+      }
+    },
+    {
+      "project": "beta",
+      "captured_at": "2026-12-12T00:00:00Z",
+      "usage": {
+        "ok": true,
+        "result": {
+          "data": {
+            "records_file_bytes": 0,
+            "records_allocated_bytes": 0,
+            "log_limit_bytes": 16777216
+          },
+          "sql": {
+            "records_file_bytes": 0,
+            "records_allocated_bytes": 0,
+            "log_limit_bytes": 33554432
+          },
+          "volume": null,
+          "worker": null
+        }
+      }
+    }
+  ]
+}

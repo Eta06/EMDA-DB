@@ -13,6 +13,10 @@ ordered byte keys, indexed JSON documents, and a documented SQL subset.
 The Rust API and disk formats can change before 1.0. See the
 [versioning and migration policy](docs/VERSIONING.md).
 
+**[Harbor Web](apps/harbor/README.md)** opens locally with
+`open apps/harbor/index.html` on macOS. Inspect sample projects or import
+your own usage snapshots. No server credentials are needed in the browser.
+
 ## Quick start
 
 With Rust 1.85 or newer:

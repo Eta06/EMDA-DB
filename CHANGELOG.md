@@ -4,6 +4,11 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 ## [Unreleased]
 
+### Added
+
+- Harbor Web for offline project usage snapshots with local JSON import,
+  quota breakdowns, worker metrics and a Python export command.
+
 ### Changed
 
 - Store 16–22 byte live keys directly in the in-memory index on the

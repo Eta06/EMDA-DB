@@ -1,0 +1,45 @@
+{
+  "ok": true,
+  "result": {
+    "data": {
+      "records_file_bytes": 5242880,
+      "records_allocated_bytes": 5246976,
+      "log_limit_bytes": 8388608
+    },
+    "sql": {
+      "records_file_bytes": 0,
+      "records_allocated_bytes": 0,
+      "log_limit_bytes": 1048576
+    },
+    "volume": {
+      "capacity_bytes": 511705088,
+      "used_bytes": 212860928,
+      "available_bytes": 272629760,
+      "limit_bytes": 536870912
+    },
+    "worker": {
+      "user_cpu_microseconds": 9420100,
+      "system_cpu_microseconds": 1710400,
+      "resident_bytes": 37748736,
+      "peak_resident_bytes": 49283072
+    },
+    "request_cpu": {
+      "cpu_microseconds": 7820350,
+      "sampled_requests": 42180
+    },
+    "economy_data": {
+      "limit_bytes": 268435456,
+      "used_bytes": 205520896,
+      "diagnostics": {
+        "index_cache_hits": 184210,
+        "index_cache_misses": 6420,
+        "index_cache_bytes": 6291456,
+        "index_cache_limit_bytes": 8388608,
+        "worker_read_bytes": 289406976,
+        "worker_write_bytes": 161480704,
+        "worker_merges": 11,
+        "worker_folds": 4
+      }
+    }
+  }
+}

@@ -1,0 +1,150 @@
+# Harbor Web — Projects Usage Console
+
+A zero-dependency, local-only static web console for inspecting `emda-server` `project_usage` JSON snapshots.
+
+## Quickstart
+
+Open `index.html` directly in a browser via `file://`—no build step, local server, or package install is required:
+
+```sh
+open apps/harbor/index.html
+```
+
+Or open the absolute path directly in your browser address bar (`file:///.../apps/harbor/index.html`).
+
+### Sample mode vs. Imported JSON
+
+- **Sample mode** loads five bundled illustrative `project_usage` snapshots covering economy KV diagnostics, shared workers, dedicated Linux ext4 volumes, nullable current RSS, and uninitialized stores. It is always clearly labeled and never mixed with imported files.
+- **Imported JSON** loads local `.json` files via the **Import JSON** file picker (multiple files supported). Imported data stays strictly in memory for the current tab, is never persisted, and can be wiped at any time with **Clear imported** or by reloading the page.
+
+Ready-to-test sample files are included in `examples/`:
+
+- `examples/single-project-usage.json` — raw `emda-server` protocol envelope (`{"ok": true, "result": ...}`)
+- `examples/multi-project-snapshot.json` — multi-project bundle (`{"projects": [...]}`)
+
+To export a real local snapshot from a running `emda-server`, save the output of `client.project_usage()` (or `scripts/export_project_usage.py`) to a `.json` file and select it via **Import JSON**.
+
+From the repository root, export one project with an admin credential.
+The script prompts for the token and creates a new owner-only file. For raw
+snapshots the console uses the filename as the project label.
+
+```sh
+python3.15 -I scripts/export_project_usage.py --host 127.0.0.1 --port 7443 \
+  --server-name localhost --ca-file /path/to/ca.pem --project demo \
+  --credential operator demo.json
+```
+
+### Appearance and navigation
+
+Select System, Light or Dark. Only the theme choice is stored locally when
+the browser permits it. Reduced motion follows your system setting. Select
+a project and switch between Overview, Storage, Compute and JSON. The
+console keeps your selected section while you compare projects.
+
+### Keyboard navigation
+
+- `/` — Focus the project search field
+- `↑` / `↓` / `Home` / `End` — Navigate and select projects in the project list
+- `Esc` — Clear the search field, dismiss notifications, or reset active filters
+
+### Security & privacy boundaries
+
+- **Zero network activity**: No `fetch`, `XMLHttpRequest`, `WebSocket`, CDN fonts, or remote assets.
+- **No `innerHTML`**: All DOM updates use `document.createElement` and `textContent`.
+- **No saved project data**: Files containing credential or server configuration keys (such as `token`, `credentials`, `tls_key`, or `store_key_file`) are rejected immediately without displaying their values.
+
+---
+
+## Supported JSON Schema
+
+Harbor Web validates imports strictly against the real `emda-server` `project_usage` response structs defined in:
+
+- `src/bin/emda_server/project/usage.rs` (`Usage`, `LogUsage`, `VolumeUsage`, `EconomyUsage`, `EconomyDiagnostics`)
+- `src/bin/emda_server/project/usage/worker.rs` (`worker::Usage`)
+- `src/bin/emda_server/project/request_cpu.rs` (`request_cpu::Snapshot`)
+- `src/bin/emda_server/protocol.rs` (`Response::Success` / `Response::Rejected`)
+
+Unknown keys inside `Usage` and its sub-objects are rejected. All byte, count, and microsecond fields must be non-negative safe integers.
+
+### Accepted top-level import shapes
+
+1. **Direct `Usage` object** (returned by Python `client.project_usage()` and Node.js `client.projectUsage()`):
+   - Project ID is derived from the filename (e.g., `alpha.json` → `alpha`).
+
+```json
+{
+  "data": {
+    "records_file_bytes": 4096,
+    "records_allocated_bytes": 4096,
+    "log_limit_bytes": 8388608
+  },
+  "sql": {
+    "records_file_bytes": 0,
+    "records_allocated_bytes": 0,
+    "log_limit_bytes": 1048576
+  },
+  "volume": null,
+  "worker": null
+}
+```
+
+2. **Protocol response envelope** (raw JSON response from `emda-server` to `{"op": "project_usage"}`):
+
+```json
+{
+  "ok": true,
+  "result": { "...Usage..." }
+}
+```
+
+Rejected server responses (`{"ok": false, "error": "..."}`) are detected and reported with their server error code.
+
+3. **Multi-project snapshot bundle** (for inspecting multiple projects from one file):
+
+```json
+{
+  "projects": [
+    {
+      "project": "alpha",
+      "captured_at": "2026-12-12T00:00:00Z",
+      "usage": { "...Usage or { ok: true, result: Usage }..." }
+    }
+  ]
+}
+```
+
+- `project` must match `emda-server`'s project identifier rule (`^[a-z0-9-]{1,48}$`) and be unique within the bundle.
+- `captured_at` is optional (printable string, max 64 characters).
+
+### `Usage` field reference
+
+| Field | Type | Notes |
+| --- | --- | --- |
+| `data` | `LogUsage` (required) | `{ records_file_bytes, records_allocated_bytes, log_limit_bytes }` |
+| `sql` | `LogUsage` (required) | `{ records_file_bytes, records_allocated_bytes, log_limit_bytes }` |
+| `volume` | `VolumeUsage \| null` (required) | `{ capacity_bytes, used_bytes, available_bytes, limit_bytes }` with `0 < capacity_bytes <= limit_bytes` and `used_bytes, available_bytes <= capacity_bytes` |
+| `worker` | `WorkerUsage \| null` (required) | `{ user_cpu_microseconds, system_cpu_microseconds, resident_bytes: uint \| null, peak_resident_bytes }` |
+| `request_cpu` | `RequestCpu \| null` (optional) | `{ cpu_microseconds, sampled_requests }` (present when `measure_request_cpu: true`) |
+| `economy_data` | `EconomyUsage \| null` (optional) | `{ limit_bytes, used_bytes, diagnostics?: EconomyDiagnostics \| null }` |
+| `economy_data.diagnostics` | `EconomyDiagnostics \| null` (optional) | `{ index_cache_hits, index_cache_misses, index_cache_bytes, index_cache_limit_bytes, worker_read_bytes, worker_write_bytes, worker_merges, worker_folds }` |
+
+### Derived quota status thresholds
+
+Status badges are derived deterministically from the peak utilization ratio across all present bounded meters (`economy_data`, `volume`, `data`, `sql`):
+
+- **Critical**: peak utilization `>= 90.0%`
+- **Elevated**: peak utilization `>= 75.0%` and `< 90.0%`
+- **Idle**: `0 B` recorded across `data`, `sql`, and `economy_data` (when below elevated threshold)
+- **Nominal**: active stores with peak utilization `< 75.0%`
+
+---
+
+## Running tests
+
+Targeted tests validate the schema parser, error paths, status classification, sample/example fixtures, and static offline/XSS/persistence invariants using either Node.js or Deno:
+
+```sh
+deno run --allow-read apps/harbor/tests/schema.test.mjs
+# or with Node.js:
+node apps/harbor/tests/schema.test.mjs
+```

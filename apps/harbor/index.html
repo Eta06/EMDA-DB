@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Harbor — Project usage</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+  <a class="skip-link" href="#main-content">Skip to projects console</a>
+
+  <header class="topbar" role="banner">
+    <div class="topbar-inner">
+      <div class="brand">
+        <svg
+          class="brand-mark"
+          width="30"
+          height="30"
+          viewBox="0 0 32 32"
+          fill="none"
+          aria-hidden="true"
+          focusable="false"
+        >
+          <rect x="1" y="1" width="30" height="30" rx="7" fill="#161E24" stroke="#283540" stroke-width="1"/>
+          <circle cx="16" cy="9.25" r="2.5" stroke="#2CB1AD" stroke-width="1.8"/>
+          <line x1="16" y1="11.75" x2="16" y2="23.5" stroke="#F4F7F8" stroke-width="1.8" stroke-linecap="round"/>
+          <line x1="11.25" y1="14.75" x2="20.75" y2="14.75" stroke="#F4F7F8" stroke-width="1.75" stroke-linecap="round"/>
+          <path d="M8.5 18.75C8.5 22.35 11.86 24.75 16 24.75C20.14 24.75 23.5 22.35 23.5 18.75" stroke="#2CB1AD" stroke-width="1.8" stroke-linecap="round"/>
+          <path d="M7.25 19.75L8.75 17.95L10.35 19.5" stroke="#2CB1AD" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+          <path d="M24.75 19.75L23.25 17.95L21.65 19.5" stroke="#2CB1AD" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+        </svg>
+        <div class="brand-text">
+          <span class="brand-name">Harbor</span>
+          <span class="brand-sep" aria-hidden="true">/</span>
+          <span class="brand-sub">Workspace</span>
+        </div>
+      </div>
+
+      <div class="topbar-controls">
+        <label class="appearance">
+          <svg aria-hidden="true" width="16" height="16" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.5"><circle cx="10" cy="10" r="8"/><path d="M10 2a8 8 0 0 1 0 16Z" fill="currentColor"/></svg>
+          <select id="appearance" aria-label="Appearance">
+            <option value="system">System</option>
+            <option value="light">Light</option>
+            <option value="dark">Dark</option>
+          </select>
+        </label>
+        <div class="mode-switch" role="group" aria-label="Dataset mode">
+          <button
+            type="button"
+            id="mode-sample-btn"
+            class="mode-switch-btn"
+            aria-pressed="true"
+          >
+            Sample <span id="sample-count-badge" class="count-chip">0</span>
+          </button>
+          <button
+            type="button"
+            id="mode-imported-btn"
+            class="mode-switch-btn"
+            aria-pressed="false"
+          >
+            Imported <span id="imported-count-badge" class="count-chip">0</span>
+          </button>
+        </div>
+
+        <div class="topbar-actions">
+          <input
+            type="file"
+            id="usage-file-input"
+            class="sr-only"
+            accept=".json,application/json"
+            multiple
+            aria-label="Import local emda-server project usage JSON files"
+          >
+          <button type="button" id="import-trigger-btn" class="btn btn-primary">
+            <svg width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <path d="M8 10.5V2.75M8 2.75L4.75 6M8 2.75L11.25 6" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+              <path d="M2.75 10.75V12.25C2.75 12.8 3.2 13.25 3.75 13.25H12.25C12.8 13.25 13.25 12.8 13.25 12.25V10.75" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/>
+            </svg>
+            <span>Import JSON</span>
+          </button>
+          <button type="button" id="clear-imported-btn" class="btn btn-secondary" disabled>
+            Clear imported
+          </button>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <div id="mode-banner" class="mode-banner mode-banner-sample" role="status" aria-live="polite">
+    <div class="mode-banner-inner">
+      <h1>Projects</h1><div class="mode-banner-copy">
+        <span id="mode-banner-tag" class="mode-tag">Sample mode</span>
+        <span id="mode-banner-text" class="mode-text">
+          Showing bundled illustrative project_usage snapshots. No live server connection.
+        </span>
+      </div>
+      <div id="mode-banner-actions" class="mode-banner-actions"></div>
+    </div>
+  </div>
+
+  <main id="main-content" class="console-shell" tabindex="-1">
+    <div id="import-feedback" class="feedback-region" hidden></div>
+
+    <section class="summary-strip" aria-label="Active dataset summary">
+      <article class="kpi-card">
+        <div class="kpi-label">Projects</div>
+        <div id="kpi-projects-value" class="kpi-value">0</div>
+        <div id="kpi-projects-sub" class="kpi-sub">—</div>
+      </article>
+      <article class="kpi-card">
+        <div class="kpi-label">Storage used</div>
+        <div id="kpi-storage-value" class="kpi-value">0 B</div>
+        <div id="kpi-storage-sub" class="kpi-sub">—</div>
+      </article>
+      <article class="kpi-card">
+        <div class="kpi-label">Highest usage</div>
+        <div id="kpi-peak-value" class="kpi-value">0.0%</div>
+        <div id="kpi-peak-sub" class="kpi-sub">—</div>
+      </article>
+      <article class="kpi-card">
+        <div class="kpi-label">Worker reports</div>
+        <div id="kpi-workers-value" class="kpi-value">0 / 0</div>
+        <div id="kpi-workers-sub" class="kpi-sub">—</div>
+      </article>
+    </section>
+
+    <div class="workspace">
+      <aside class="project-rail" aria-label="Project directory">
+        <div class="rail-header">
+          <div class="search-field">
+            <label class="sr-only" for="project-search">Search projects</label>
+            <svg class="search-icon" width="14" height="14" viewBox="0 0 16 16" fill="none" aria-hidden="true">
+              <circle cx="7.25" cy="7.25" r="4.75" stroke="currentColor" stroke-width="1.5"/>
+              <path d="M10.8 10.8L13.75 13.75" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>
+            </svg>
+            <input
+              type="search"
+              id="project-search"
+              class="search-input"
+              placeholder="Search projects…"
+              autocomplete="off"
+              spellcheck="false"
+            >
+            <button
+              type="button"
+              id="search-clear-btn"
+              class="search-clear-btn"
+              aria-label="Clear search"
+              hidden
+            >
+              ×
+            </button>
+          </div>
+
+          <div id="status-filter-group" class="filter-bar" role="group" aria-label="Filter projects by quota status"></div>
+
+          <div class="rail-meta">
+            <span id="rail-count-text" class="rail-count">0 projects</span>
+            <button type="button" id="reset-filters-btn" class="text-btn" hidden>
+              Reset filters
+            </button>
+          </div>
+        </div>
+
+        <div
+          id="project-list"
+          class="project-list"
+          role="listbox"
+          aria-label="Projects"
+        ></div>
+      </aside>
+
+      <section id="detail-pane" class="detail-pane" aria-label="Selected project usage details" aria-live="polite"></section>
+    </div>
+  </main>
+
+  <footer class="console-footer" role="contentinfo">
+    <div class="console-footer-inner">
+      <span>Harbor Web · Local offline inspector for <code>emda-server</code> <code>project_usage</code> JSON</span>
+      <span class="footer-keys">In-memory only · Keys: <kbd>/</kbd> search, <kbd>↑</kbd><kbd>↓</kbd> navigate, <kbd>Esc</kbd> clear</span>
+    </div>
+  </footer>
+
+  <script src="./schema.js" defer></script>
+  <script src="./sample-data.js" defer></script>
+  <script src="./app.js" defer></script>
+</body>
+</html>
