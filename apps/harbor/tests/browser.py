@@ -580,7 +580,10 @@ def exercise_live(browser, width, scheme, screenshots):
     assert dialog.is_visible()
     confirm_btn.click(force=True)
     assert len(page.evaluate("window.__harborMock.calls")) == 1
-    page.evaluate('() => window.__harborMock.resolveDeferred("reclaim-1", { old_bytes: 246513664, new_bytes: 134217728 })')
+    page.evaluate("""() => window.__harborMock.resolveDeferred("reclaim-1", {
+        old_bytes: 246513664, new_bytes: 134217728, new_bound_bytes: 134217728,
+        live_keys: 2048, folded_runs: 1
+    })""")
     dialog.wait_for(state="hidden")
     page.wait_for_function('() => document.getElementById("live-workspace")?.getAttribute("data-busy") === "false"')
     calls = page.evaluate("window.__harborMock.calls")
@@ -600,6 +603,7 @@ def exercise_live(browser, width, scheme, screenshots):
     assert workspace.get_attribute("data-stale") == "true"
     assert page.locator("#live-stale-badge").is_visible()
     assert page.locator("#live-stale-banner").is_visible()
+    assert page.locator("#live-reclaim-btn").is_disabled()
     assert "128 MiB" in usage_panel.inner_text()
     # Dismissing alert keeps stale badge/banner visible until a refresh succeeds.
     page.keyboard.press("Escape")
@@ -626,6 +630,38 @@ def exercise_live(browser, width, scheme, screenshots):
     page.wait_for_function('() => document.getElementById("live-workspace")?.getAttribute("data-stale") === "false"')
     assert page.locator("#live-idle-timeout").inner_text() == "Disabled"
     assert page.locator("#live-wake-btn").is_enabled()
+
+    # An invalid refresh must lock both actions even when the last snapshot was closed.
+    page.evaluate("() => window.__harborMock.enqueueResolve({})")
+    page.locator("#live-refresh-btn").click()
+    page.locator("#live-stale-badge").wait_for()
+    for selector in ("#live-wake-btn", "#live-reclaim-btn"):
+        assert page.locator(selector).is_disabled()
+        page.locator(selector).click(force=True)
+    assert [c["op"] for c in page.evaluate("window.__harborMock.calls")] == ["refresh", "refresh"]
+    page.evaluate("payload => window.__harborMock.enqueueResolve(payload)", refreshed_closed_again)
+    page.locator("#live-refresh-btn").click()
+    page.locator("#live-stale-badge").wait_for(state="hidden")
+
+    # Malformed mutation successes require a manual refresh, with no automatic retry.
+    for action, malformed in [("wake", {"storage": "closed"}), ("reclaim", {"old_bytes": 10, "new_bytes": 2})]:
+        page.evaluate("""payload => {
+            window.__harborMock.resetCalls();
+            window.__harborMock.enqueueResolve(payload);
+        }""", malformed)
+        page.locator(f"#live-{action}-btn").click()
+        if action == "reclaim":
+            page.locator("#reclaim-confirm-input").fill("live-eco-01")
+            page.locator("#reclaim-confirm-btn").click()
+            page.locator("#reclaim-dialog").wait_for(state="hidden")
+        page.locator("#live-outcome-unknown").wait_for()
+        assert page.locator("#live-feedback").count() == 0
+        assert page.locator("#live-wake-btn").is_disabled()
+        assert page.locator("#live-reclaim-btn").is_disabled()
+        assert [c["op"] for c in page.evaluate("window.__harborMock.calls")] == [action]
+        page.evaluate("payload => window.__harborMock.enqueueResolve(payload)", refreshed_closed_again)
+        page.locator("#live-caution-refresh-btn").click()
+        page.locator("#live-outcome-unknown").wait_for(state="hidden")
 
     page.evaluate("""() => {
         window.__harborMock.resetCalls();
@@ -702,6 +738,7 @@ def exercise_live(browser, width, scheme, screenshots):
     page.locator("#live-wake-btn").click()
     page.locator('#live-feedback[role="alert"]').wait_for()
     assert page.locator("#live-error-code").inner_text() == "refresh_timeout"
+    assert page.locator("#live-wake-btn").is_disabled()
     assert workspace.get_attribute("data-stale") == "true"
     assert page.locator("#live-stale-badge").is_visible()
     assert [c["op"] for c in page.evaluate("window.__harborMock.calls")] == ["wake", "refresh"]

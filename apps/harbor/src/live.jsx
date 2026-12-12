@@ -5,7 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { Coast, ProjectArt } from "./art.jsx";
 import { UsageTabs } from "./detail.jsx";
 import {
-  formatDurationMs, formatReclaimOutcome, normalizeLiveError, parseLiveRefresh,
+  formatDurationMs, formatReclaimOutcome, normalizeLiveError, parseLiveRefresh, validateWakeOutcome,
   STORAGE_STATE_DESCRIPTIONS, STORAGE_STATES,
 } from "./live-model.js";
 import { formatBytes, formatCaptured } from "./model.js";
@@ -110,13 +110,13 @@ function ReclaimDialog({
   economy,
   value,
   busy,
-  outcomeUnknown,
+  canReclaim,
   onChange,
   onCancel,
   onConfirm,
 }) {
   const exactMatch = Boolean(project && value === project);
-  const canSubmit = Boolean(exactMatch && economy && !busy && !outcomeUnknown);
+  const canSubmit = Boolean(exactMatch && canReclaim);
 
   function handleSubmit(event) {
     event.preventDefault();
@@ -231,8 +231,9 @@ export function LiveApp({ transport }) {
 
   const busy = activeOp !== null;
   const hasEconomy = Boolean(snapshot?.usage?.economy_data);
-  const canWake = Boolean(snapshot && snapshot.status.storage === "closed" && !busy && !outcomeUnknown);
-  const canReclaim = Boolean(snapshot && hasEconomy && !busy && !outcomeUnknown);
+  const canMutate = Boolean(snapshot && !busy && !stale && !outcomeUnknown);
+  const canWake = canMutate && snapshot.status.storage === "closed";
+  const canReclaim = canMutate && hasEconomy;
 
   async function executeRefresh({ isMount = false } = {}) {
     if (inFlightRef.current) return;
@@ -288,13 +289,11 @@ export function LiveApp({ transport }) {
   }
 
   async function handleWake() {
-    if (inFlightRef.current) return;
-    const current = snapshotRef.current;
-    if (!current || current.status.storage !== "closed" || outcomeUnknownRef.current) return;
+    if (inFlightRef.current || !canWake) return;
     inFlightRef.current = true;
     setActiveOp("wake");
     try {
-      await transport.request("wake");
+      validateWakeOutcome(await transport.request("wake"));
     } catch (error) {
       const { code, message } = normalizeLiveError(error, "Could not wake project storage.");
       if (code === "outcome_unknown") {
@@ -360,10 +359,7 @@ export function LiveApp({ transport }) {
   }
 
   async function handleConfirmReclaim() {
-    if (inFlightRef.current) return;
-    const current = snapshotRef.current;
-    if (!current || !current.usage.economy_data || outcomeUnknownRef.current) return;
-    if (reclaimInput !== current.project) return;
+    if (inFlightRef.current || !canReclaim || reclaimInput !== snapshot.project) return;
 
     const confirmation = reclaimInput;
     inFlightRef.current = true;
@@ -478,7 +474,7 @@ export function LiveApp({ transport }) {
   }
 
   const refreshLabel = activeOp === "refresh" ? "Refreshing…" : "Refresh";
-  const wakeHint = outcomeUnknown
+  const wakeHint = stale || outcomeUnknown
     ? "Manual refresh is required before waking storage."
     : snapshot?.status.storage === "closed"
     ? "Opens the project storage on the server and refreshes usage."
@@ -740,7 +736,7 @@ export function LiveApp({ transport }) {
                   <span>
                     Stale usage snapshot
                     {snapshot.capturedAt ? ` from ${formatCaptured(snapshot.capturedAt)}` : ""} —
-                    latest refresh failed.
+                    latest refresh failed. Refresh successfully before waking or reclaiming storage.
                   </span>
                 </div>
               )}
@@ -761,7 +757,7 @@ export function LiveApp({ transport }) {
         economy={snapshot?.usage?.economy_data || null}
         value={reclaimInput}
         busy={busy}
-        outcomeUnknown={Boolean(outcomeUnknown)}
+        canReclaim={canReclaim}
         onChange={setReclaimInput}
         onCancel={closeReclaimDialog}
         onConfirm={handleConfirmReclaim}

@@ -29,7 +29,8 @@ class Controls(unittest.TestCase):
         self.addCleanup(self.audit.close)
         self.client = Mock()
         self.client.project_status.return_value = {"storage": "closed"}
-        self.client.project_usage.return_value = {}
+        log = dict(records_file_bytes=0, records_allocated_bytes=0, log_limit_bytes=65536)
+        self.client.project_usage.return_value = dict(data=log, sql=log, volume=None, worker=None)
         self.operator = Operator(self.client, "alpha", "admin", self.audit)
         self.server = Console(self.operator)
         thread = threading.Thread(target=self.server.serve_forever, args=(0.02,))
@@ -97,6 +98,43 @@ class Controls(unittest.TestCase):
         self.operator.audit.write.side_effect = OSError()
         self.assertEqual(self.post(body)[1]["error"], "audit_unavailable")
         self.assertEqual(self.client.request.call_count, 1)
+
+    def test_invalid_mutation_success_is_ambiguous(self):
+        report = dict(old_bytes=20, new_bound_bytes=12, new_bytes=10, live_keys=1, folded_runs=0)
+        cases = [
+            (dict(action="wake"), self.client.project_wake,
+             [None, {}, [], {"storage": "closed"}, {"storage": "open", "extra": "private"}]),
+            (dict(action="reclaim", confirmation="alpha"), self.client.request,
+             [[], {"old_bytes": 20, "new_bytes": 10}, report | {"live_keys": True},
+              report | {"folded_runs": -1}, report | {"old_bytes": 2**53},
+              report | {"new_bound_bytes": 9}, report | {"new_bytes": 1.5}]),
+        ]
+        for body, method, invalid in cases:
+            for value in invalid:
+                with self.subTest(value=value):
+                    method.reset_mock()
+                    method.return_value = value
+                    self.assertEqual(self.post(body), (502, {"ok": False, "error": "outcome_unknown"}))
+                    self.assertEqual(self.post(body)[0], 409)
+                    method.assert_called_once()
+                    self.assertEqual(self.post(dict(action="refresh"))[0], 200)
+        outcomes = [json.loads(row)["outcome"] for row in self.path.read_text().splitlines()]
+        self.assertEqual(outcomes, ["started", "outcome_unknown"] * sum(len(c[2]) for c in cases))
+        self.assertNotIn("private", self.path.read_text())
+
+    def test_malformed_refresh_cannot_clear_ambiguity(self):
+        body = dict(action="wake")
+        self.client.project_wake.return_value = {}
+        self.assertEqual(self.post(body)[1]["error"], "outcome_unknown")
+        usage = self.client.project_usage.return_value
+        self.client.project_usage.side_effect = [usage, {}, usage | {"data": {}}, usage]
+        self.client.project_status.side_effect = [{"storage": state} for state in ("bad", "closed", "open", "open")]
+        for _ in range(3):
+            self.assertEqual(self.post(dict(action="refresh"))[0], 502)
+            self.assertEqual(self.post(body)[1]["error"], "outcome_unknown")
+        self.client.project_wake.assert_called_once()
+        self.assertEqual(self.post(dict(action="refresh"))[0], 200)
+        self.assertFalse(self.operator.needs_refresh)
 
     def test_no_parallel_submission(self):
         with self.operator.gate:

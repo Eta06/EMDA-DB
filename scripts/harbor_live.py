@@ -54,6 +54,66 @@ def open_audit(path):
         raise
 
 
+def is_uint(value):
+    # Keep counters exactly representable in Harbor's JavaScript client.
+    return type(value) is int and 0 <= value < 2**53
+
+
+def counters(result, fields):
+    return (isinstance(result, dict) and result.keys() == fields
+            and all(is_uint(value) for value in result.values()))
+
+
+def valid_reclaim(result):
+    fields = {"old_bytes", "new_bound_bytes", "new_bytes", "live_keys", "folded_runs"}
+    return counters(result, fields) and result["new_bytes"] <= result["new_bound_bytes"]
+
+
+def valid_refresh(status, usage):
+    # Only a snapshot usable by Harbor (schema.js) can clear the ambiguity gate.
+    if not isinstance(status, dict) or status.get("storage") not in ("open", "closed", "transitioning"):
+        return False
+    if status.get("idle_timeout_ms") is not None and not is_uint(status["idle_timeout_ms"]):
+        return False
+    required = {"data", "sql", "worker", "volume"}
+    if not isinstance(usage, dict) or not required <= usage.keys() <= required | {"request_cpu", "economy_data"}:
+        return False
+    logs = {"records_file_bytes", "records_allocated_bytes", "log_limit_bytes"}
+    if not all(counters(usage[name], logs) for name in ("data", "sql")):
+        return False
+    volume = usage["volume"]
+    if volume is not None:
+        if not counters(volume, {"capacity_bytes", "used_bytes", "available_bytes", "limit_bytes"}):
+            return False
+        minimum = max(1, volume["used_bytes"], volume["available_bytes"])
+        if not minimum <= volume["capacity_bytes"] <= volume["limit_bytes"]:
+            return False
+    worker = usage["worker"]
+    if worker is not None:
+        if not isinstance(worker, dict) or "resident_bytes" not in worker:
+            return False
+        metrics = worker.copy()
+        resident = metrics.pop("resident_bytes")
+        if resident is not None and not is_uint(resident):
+            return False
+        if not counters(metrics, {"user_cpu_microseconds", "system_cpu_microseconds", "peak_resident_bytes"}):
+            return False
+    cpu = usage.get("request_cpu")
+    if cpu is not None and not counters(cpu, {"cpu_microseconds", "sampled_requests"}):
+        return False
+    economy = usage.get("economy_data")
+    if economy is None:
+        return True
+    if not isinstance(economy, dict):
+        return False
+    data = economy.copy()
+    diagnostics = data.pop("diagnostics", None)
+    return counters(data, {"limit_bytes", "used_bytes"}) and (
+        diagnostics is None or counters(diagnostics, {
+            "index_cache_hits", "index_cache_misses", "index_cache_bytes", "index_cache_limit_bytes",
+            "worker_read_bytes", "worker_write_bytes", "worker_merges", "worker_folds"}))
+
+
 class Operator:
     def __init__(self, client, project, credential, audit):
         self.client = client
@@ -106,11 +166,17 @@ class Operator:
             if action == "refresh":
                 status = self.client.project_status()
                 usage = self.client.project_usage()
+                if not valid_refresh(status, usage):
+                    return 502, "unavailable"
                 result = dict(project=self.project, status=status, usage=usage, captured_at=now())
             elif action == "wake":
                 result = self.client.project_wake()
+                if result != {"storage": "open"}:
+                    raise ValueError("Invalid wake response")
             else:
                 result = self.client.request({"op": "economy_reclaim", "grant_bytes": 0})
+                if not valid_reclaim(result):
+                    raise ValueError("Invalid reclaim response")
             code = 200
         except ServerError as error:
             code, result = 409, error.code

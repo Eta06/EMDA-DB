@@ -136,13 +136,31 @@ export function formatDurationMs(ms) {
   return seconds > 0 ? `${minutes}m ${seconds}s` : `${minutes}m`;
 }
 
-export function formatReclaimOutcome(result) {
-  if (isPlainObject(result) && isUint(result.old_bytes) && isUint(result.new_bytes)) {
-    const { old_bytes: oldBytes, new_bytes: newBytes } = result;
-    if (oldBytes > newBytes) {
-      return `Reclaimed ${formatBytes(oldBytes - newBytes)} (${formatBytes(oldBytes)} → ${formatBytes(newBytes)}).`;
-    }
-    return `Economy storage ${formatBytes(oldBytes)} → ${formatBytes(newBytes)} (0 B reclaimed).`;
+function unknownOutcome() {
+  return Object.assign(new Error("Unexpected operation response. Check project state and the audit log."), {
+    code: "outcome_unknown",
+  });
+}
+
+export function validateWakeOutcome(result) {
+  if (!isPlainObject(result) || Object.keys(result).length !== 1 || result.storage !== "open") {
+    throw unknownOutcome();
   }
-  return "Economy storage reclaim completed.";
+}
+
+export function formatReclaimOutcome(result) {
+  const fields = ["old_bytes", "new_bound_bytes", "new_bytes", "live_keys", "folded_runs"];
+  if (
+    !isPlainObject(result) ||
+    Object.keys(result).length !== fields.length ||
+    !fields.every((key) => isUint(result[key])) ||
+    result.new_bytes > result.new_bound_bytes
+  ) {
+    throw unknownOutcome();
+  }
+  const { old_bytes: oldBytes, new_bytes: newBytes } = result;
+  if (oldBytes > newBytes) {
+    return `Reclaimed ${formatBytes(oldBytes - newBytes)} (${formatBytes(oldBytes)} → ${formatBytes(newBytes)}).`;
+  }
+  return `Economy storage ${formatBytes(oldBytes)} → ${formatBytes(newBytes)} (0 B reclaimed).`;
 }
