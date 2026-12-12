@@ -253,3 +253,21 @@ CHROME_BIN='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' \
 
 On other platforms set `CHROME_BIN` to the Chrome executable or omit it to
 use Playwright's installed Chromium.
+
+### Accessibility checks
+
+After running `npm ci` in `apps/harbor`, run the browser check with
+`HARBOR_A11Y=1` to include the same axe-core checks as the Linux job. Only
+the test process loads axe-core. The shipped app does not include it.
+
+The check covers onboarding, the project list, each detail tab, the live
+workspace with simulated replies, reclaim confirmation and an ambiguous
+write result. It runs across five viewport and color scheme combinations.
+The keyboard checks also require focus to enter the confirmation dialog
+and return to the project row when the detail sheet closes.
+
+Automation fails on reported violations in the WCAG 2.0 and 2.1 A/AA
+and 2.2 AA rule groups. Incomplete results still need human review.
+Before release, check reading order, focus visibility and announcements
+with a screen reader. In particular, verify the operator hears that a
+write result is unknown before attempting another action.

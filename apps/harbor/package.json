@@ -15,6 +15,7 @@
     "@heroui/styles": "3.2.9",
     "@internationalized/date": "3.12.4",
     "@tailwindcss/cli": "4.3.5",
+    "axe-core": "4.14.1",
     "esbuild": "0.28.2",
     "react": "19.3.1",
     "react-aria": "3.54.0",

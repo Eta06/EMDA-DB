@@ -151,9 +151,9 @@ function ReclaimDialog({
               <div className="live-dialog-notice" role="note">
                 <Icon name="warning" />
                 <p>
-                  <strong>Blocking operation (grant 0):</strong> Storage requests wait while reclaim
-                  runs with zero temporary space grant. Harbor will refresh status and usage once the
-                  operation finishes.
+                  <strong>Blocking operation (grant 0).</strong> New storage requests for this
+                  project can return <code>busy</code> during reclaim. No extra quota is granted.
+                  Harbor refreshes status and usage after a successful reclaim.
                 </p>
               </div>
               <div className="live-dialog-field">

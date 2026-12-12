@@ -19,6 +19,34 @@ FAKE_PROJECT_IDS = (
 )
 
 
+def check_accessibility(page, state):
+    if os.environ.get("HARBOR_A11Y") != "1":
+        return
+    if not page.evaluate("Boolean(window.axe)"):
+        page.evaluate((APP / "node_modules/axe-core/axe.min.js").read_text())
+    page.evaluate("""async () => {
+        await document.fonts.ready;
+        await Promise.allSettled(document.getAnimations()
+            .filter(a => a.effect?.getTiming().iterations !== Infinity)
+            .map(a => a.finished));
+    }""")
+    manual, problems = page.evaluate("""async () => {
+        const results = await axe.run(document, {
+            runOnly: { type: 'tag', values: [
+                'wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'
+            ] }
+        });
+        if (!results.passes.length) throw new Error("No accessibility rules ran");
+        return [
+            results.incomplete.map(rule => rule.id),
+            results.violations.map(v => [v.id, v.nodes.map(n => [n.target, n.failureSummary])])
+        ];
+    }""")
+    if manual:
+        print("Manual review", state, page.viewport_size["width"], manual)
+    assert not problems, (state, page.viewport_size, problems)
+
+
 def check_viewport(page, width):
     assert page.evaluate("document.documentElement.scrollWidth") <= width, (
         f"Horizontal overflow at {width}px"
@@ -82,6 +110,7 @@ def exercise(browser, width, scheme, screenshots):
     page.evaluate("document.fonts.ready")
     check_viewport(page, width)
 
+    check_accessibility(page, "onboarding")
     # Initial launch must be real-only onboarding with zero fake/sample projects.
     rows = page.locator("[data-project-id]")
     assert rows.count() == 0
@@ -136,6 +165,7 @@ def exercise(browser, width, scheme, screenshots):
         page.wait_for_timeout(600)
         page.screenshot(path=screenshots / f"workspace-{scheme}-{width}.png", full_page=True)
 
+    check_accessibility(page, "list")
     assert rows.count() == 5 and rows.first.get_attribute("data-project-id") == "free-catalog-kv"
     assert rows.locator(".project-art").count() == 5
 
@@ -160,6 +190,7 @@ def exercise(browser, width, scheme, screenshots):
     page.keyboard.press("Enter")
     sheet = page.locator("#detail-pane")
     sheet.wait_for()
+    check_accessibility(page, "detail")
     assert sheet.get_attribute("data-project") == "free-catalog-kv"
     if screenshots:
         page.wait_for_timeout(550)
@@ -167,6 +198,8 @@ def exercise(browser, width, scheme, screenshots):
     for tab in ("Storage", "Compute", "JSON", "Overview"):
         sheet.get_by_role("tab", name=tab).click()
         panel = sheet.locator('[role=tabpanel]:visible')
+        if tab != "Overview":
+            check_accessibility(page, f"sheet {tab}")
         assert panel.inner_text().strip()
         if tab == "JSON":
             assert "economy_data" in json.loads(panel.inner_text())
@@ -180,6 +213,7 @@ def exercise(browser, width, scheme, screenshots):
     else:
         page.keyboard.press("Escape")
     sheet.wait_for(state="hidden")
+    page.locator('[data-project-id="free-catalog-kv"]:focus-within').wait_for()
 
     # Reopening the same record in a shorter list must reset its position.
     search.fill("free-catalog")
@@ -428,6 +462,7 @@ def exercise_live(browser, width, scheme, screenshots):
     page.evaluate("document.fonts.ready")
     check_viewport(page, width)
 
+    check_accessibility(page, "live")
     # Mount must issue strictly one refresh and omit all offline import UI.
     page.wait_for_timeout(150)
     calls = page.evaluate("window.__harborMock.calls")
@@ -464,6 +499,8 @@ def exercise_live(browser, width, scheme, screenshots):
     for tab in ("Storage", "Compute", "JSON", "Overview"):
         usage_panel.get_by_role("tab", name=tab).click()
         panel = usage_panel.locator('[role="tabpanel"]:visible')
+        if tab != "Overview":
+            check_accessibility(page, f"usage_panel {tab}")
         assert panel.inner_text().strip()
         if tab == "JSON":
             parsed = json.loads(panel.inner_text())
@@ -503,9 +540,12 @@ def exercise_live(browser, width, scheme, screenshots):
     page.locator("#live-reclaim-btn").click()
     dialog = page.locator("#reclaim-dialog")
     dialog.wait_for()
+    check_accessibility(page, "reclaim")
     dialog_text = dialog.inner_text()
     assert "blocking" in dialog_text.lower()
     assert "grant 0" in dialog_text.lower()
+    assert "busy" in dialog_text.lower()
+    page.locator("#reclaim-dialog:focus-within").wait_for()
     confirm_input = page.locator("#reclaim-confirm-input")
     confirm_btn = page.locator("#reclaim-confirm-btn")
     assert confirm_btn.is_disabled()
@@ -595,6 +635,7 @@ def exercise_live(browser, width, scheme, screenshots):
     caution = page.locator("#live-outcome-unknown")
     caution.wait_for()
     assert caution.get_attribute("role") == "alert"
+    check_accessibility(page, "ambiguous write")
     assert page.locator("#live-outcome-unknown-code").inner_text() == "outcome_unknown"
     assert workspace.get_attribute("data-outcome-unknown") == "true"
     assert page.locator("#live-wake-btn").is_disabled()
