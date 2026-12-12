@@ -351,8 +351,11 @@ class ClientTest(unittest.TestCase):
             thread.start()
             try:
                 remote = options | {"port": ready_port(ingress)}
-                with self.assertRaisesRegex(ConnectError, "did not negotiate"):
-                    Client(**remote).open_session()
+                with Client(**remote).open_session():
+                    self.assertEqual(wake_calls, [])
+                with Client(**(remote | {"token": "02" * 32})).open_session() as denied:
+                    with self.assertRaisesRegex(ServerError, "^unauthorized$"):
+                        denied.project_status()
                 self.assertEqual(wake_calls, [])
                 for overrides in [
                     {"token": "02" * 32},
@@ -372,7 +375,11 @@ class ClientTest(unittest.TestCase):
                     Client(**(remote | {"credential": "other-admin", "token": "04" * 32})).document_get("people", "1")
                 self.check_unknown_outcome(root / "offline.sock", other_client, client,
                                            options["ca_file"], key)
-                client.kv_put("routed", b"\xca\xfe")
+                with client.open_session() as session:
+                    session.kv_put("routed", b"\xca\xfe")
+                    # max_in_flight=1; an idle session must not retain a permit.
+                    self.assertEqual(client.kv_get("routed"), b"\xca\xfe")
+                    self.assertEqual(session.kv_get("routed"), b"\xca\xfe")
                 self.assertEqual(client.kv_get("routed"), b"\xca\xfe")
                 self.assertEqual(wake_calls, ["test-worker"])
                 credential_file.unlink()
@@ -410,6 +417,25 @@ class ClientTest(unittest.TestCase):
         context.set_groups("X25519MLKEM768")
         context.set_ciphersuites("TLS_AES_256_GCM_SHA384")
         context.load_cert_chain(cert, key)
+        # A valid TLS endpoint without session ALPN must see no request.
+        with socket.socket() as plain:
+            plain.bind(("127.0.0.1", 0))
+            plain.listen()
+            plain.settimeout(5)
+
+            def no_alpn():
+                with plain.accept()[0] as peer:
+                    peer.settimeout(3)
+                    with context.wrap_socket(peer, server_side=True) as tls:
+                        return tls.recv(1)
+
+            with ThreadPoolExecutor(max_workers=1) as pool:
+                result = pool.submit(no_alpn)
+                with self.assertRaisesRegex(ConnectError, "did not negotiate"):
+                    Client(host="127.0.0.1", port=plain.getsockname()[1],
+                           project="app", credential="admin", token="01" * 32,
+                           ca_file=cert, server_name="localhost").open_session()
+                self.assertEqual(result.result(timeout=5), b"")
         received = []
         in_flight = threading.Event()
         release = threading.Event()
