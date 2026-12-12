@@ -4,13 +4,26 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 ## [Unreleased]
 
+## [0.9.0] - 2026-12-13
+
+Experimental release for macOS and Linux. Review the [upgrade requirements](https://github.com/Eta06/EMDA-DB/blob/v0.9.0/docs/COMPATIBILITY.md#upgrade-from-080)
+and [open production risks](https://github.com/Eta06/EMDA-DB/blob/v0.9.0/docs/RELEASE_RISKS.md)
+before deployment. Back up data and verify recovery before upgrading.
+
 ### Added
 
-- Data and Harbor ingress listeners can [rotate TLS certificate pairs](docs/SELF_HOSTED_SERVER.md#live-listener-certificate-rotation)
+- Linux x86_64 archives and checksum files carry signed build provenance.
+  Follow the [verification instructions](https://github.com/Eta06/EMDA-DB/blob/v0.9.0/docs/LINUX_RELEASE.md#verify-and-install)
+  before extracting the server.
+- The [durability observer](https://github.com/Eta06/EMDA-DB/blob/v0.9.0/docs/DURABILITY_OBSERVER.md)
+  records requests and acknowledgements on an independent client.
+  Release checks now exercise older readers, restore of 0.8.0 archives,
+  rollback and repeated writer crashes on disposable upgraded stores.
+- Data and Harbor ingress listeners can [rotate TLS certificate pairs](https://github.com/Eta06/EMDA-DB/blob/v0.9.0/docs/SELF_HOSTED_SERVER.md#live-listener-certificate-rotation)
   on SIGHUP independently of credential policy. Workers using systemd
   credential copies still need a restart to pick up changed source files.
 - The management TLS gateway accepts an optional [client certificate
-  revocation list](docs/SELF_HOSTED_SERVER.md#management-client-certificate-revocation)
+  revocation list](https://github.com/Eta06/EMDA-DB/blob/v0.9.0/docs/SELF_HOSTED_SERVER.md#management-client-certificate-revocation)
   from a dedicated issuer. SIGHUP reloads the gateway certificate, key,
   client CA and configured list together for new connections.
 
@@ -26,6 +39,30 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 - Lens keeps the active connection when another profile is removed,
   preserves Command-Delete for text editing and announces confirmed
   mutations to VoiceOver.
+- Checkpoint reads retain smaller directories. Economy SQL can reuse
+  one verified table and SELECT plan per open project. Python and server
+  KV framing avoid redundant copies on common requests.
+- Inline point sessions use verified checkpoint values when available.
+  Such reads skip the log copy and cannot detect damage to that copy.
+  Full log verification remains available. Inline storage stays opt-in.
+
+### Fixed
+
+- Both server profiles check KV response size before loading a large
+  log value. Conditional writes stream the current value through checksum
+  and digest verification to bound temporary memory use.
+- Harbor keeps keyboard focus during import, maintenance and error recovery
+  and improves contrast for action buttons and instructions.
+
+### Limitations
+
+- The protocol and disk formats remain compatible with 0.8.0. TLS
+  certificates, keys and management client CA bundles must be regular
+  files. Use the documented restart
+  procedure to refresh systemd credential copies.
+- Physical power loss on the current build, long-term endurance, independent
+  security review and notarized Lens distribution remain open. Performance
+  varies by workload and memory pressure.
 
 ## [0.9.0-alpha.1] - 2026-12-12
 

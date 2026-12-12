@@ -128,3 +128,26 @@ The workflow does not delete or replace a published asset.
 Packaging is deterministic: the same binary, license files, commit and Python
 version give the same archive bytes. This does not claim that compiling the
 same commit twice gives an identical binary.
+
+## Recover an interrupted draft upload
+
+The publish job leaves existing drafts untouched and requires a public
+release for success. If an upload stops partway through, pause publication
+and identify the draft, tag, source commit and original release run.
+Check that the tag still resolves to the reviewed commit and that the run
+completed its signing job. Keep the tag immutable.
+
+1. Download the original run's `linux-x86_64-release` artifact into a fresh
+   directory. Verify both attestations using the commands above. Run
+   `scripts/package_linux_release.py verify` with the original tag, commit,
+   commit timestamp and artifact directory as in the publish job.
+2. Compare any draft assets byte for byte with the verified files. Stop on
+   unexpected assets, mismatches or missing provenance. For a confirmed
+   partial upload, attach only missing files from the verified artifact.
+3. Download both draft assets again and compare them to the originals.
+   Check the release notes against `scripts/release_notes.py`, the tag and
+   the prerelease flag. Publish only the verified draft. If the original
+   artifact is unavailable, leave the draft unpublished and investigate.
+4. Rerun the failed publish job with the same artifact and confirm the
+   public download checks pass. Never replace public files or recreate a
+   tag to bypass a failed check.

@@ -103,7 +103,21 @@ or replace the final review of [release risks](RELEASE_RISKS.md).
 1. Choose the version using the policy above. Update `Cargo.toml`, `sdk/python/pyproject.toml` and `sdk/node/package.json` together. Refresh the `database-engine` entry in both `Cargo.lock` and `fuzz/Cargo.lock`. The release workflow builds both manifests with `--locked`. Set `CFBundleShortVersionString` in `apps/lens/Info.plist` to the numeric version. For a prerelease such as `0.9.0-rc.1`, use `0.9.0` in Lens and the full version in both SDK manifests and lockfiles. Lens’s build number and the Harbor web package version are independent.
 2. Move the relevant `Unreleased` entries into a heading such as `## [0.1.0] - 2026-11-03`. Keep the category headings, include at least one bullet under a supported category, use the actual release preparation date and leave a new empty `Unreleased` section for subsequent work.
 3. Update the README, document compatibility and migration limits, and run the checks listed in `CONTRIBUTING.md`, then run `python3 scripts/check_versions.py` and `python3 scripts/release_notes.py --tag vX.Y.Z` with the intended tag. Both commands work offline with Python 3.11 or later.
-4. Commit and push the release preparation. Create and push a matching annotated tag, for example `v0.1.0`, only when ready to publish.
+4. Commit and push the release preparation to main. Wait for all six
+   required main push workflows on that exact commit. Run the following
+   check in the release checkout. A missing, pending, skipped, cancelled
+   or failed check blocks tagging.
+
+   ```sh
+   set -eu
+   sha=$(git rev-parse HEAD)
+   repo=Eta06/EMDA-DB
+   gh api "repos/$repo/actions/runs?event=push&branch=main&head_sha=$sha&per_page=100" |
+     python3 scripts/check_release_ci.py "$sha" "$repo"
+   ```
+
+   Create and push the matching annotated tag on that verified commit only
+   when ready to publish. Recheck if the release commit changes.
 5. The release workflow validates the tag, package version, dated nonempty changelog section, and checks; it then creates a GitHub Release containing those notes. A tag with a prerelease suffix is marked as a prerelease. Existing releases are not overwritten.
 
 Starting with 0.6.0, the workflow also publishes a [Linux x86_64 server archive](LINUX_RELEASE.md) and SHA-256 checksums. It verifies the unpacked binary over TLS before upload and checks the downloaded artifact before publication. Build other targets and SDKs from the source archive. Inspect failed workflows before reporting publication. Keep published tags immutable.

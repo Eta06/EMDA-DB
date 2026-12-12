@@ -7,7 +7,7 @@
 
 [![CI](https://github.com/Eta06/EMDA-DB/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Eta06/EMDA-DB/actions/workflows/ci.yml)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
-[![Version 0.8.0, experimental](https://img.shields.io/badge/version-0.8.0%20experimental-orange.svg)](https://github.com/Eta06/EMDA-DB/releases/tag/v0.8.0)
+[![Version 0.9.0, experimental](https://img.shields.io/badge/version-0.9.0%20experimental-orange.svg)](https://github.com/Eta06/EMDA-DB/releases/tag/v0.9.0)
 [![MSRV 1.85](https://img.shields.io/badge/rust-1.85%2B-informational.svg)](Cargo.toml)
 
 EMDA-DB is a Rust database for **macOS and Linux**, available as an embedded
@@ -18,8 +18,11 @@ ordered byte keys, indexed JSON documents, and a documented SQL subset.
 identifies published builds. Use matching client and server versions for economy
 SQL, Lens editing and live Harbor controls. Build on macOS or Linux. See the
 [Linux x86_64 package guide](docs/LINUX_RELEASE.md) for the binary archive
-and checksums, and the [upgrade drill](docs/UPGRADE_DRILL.md) for migration
-from 0.5.0 and recovery of an economy project.
+and signed provenance. The [upgrade drill](docs/UPGRADE_DRILL.md) covers
+earlier releases, recovery of an economy project and repeated process loss.
+Before upgrading a fixed KV shard, remove any unused `packed_sql` setting.
+Review the [compatibility matrix](docs/COMPATIBILITY.md) and
+[open release risks](docs/RELEASE_RISKS.md).
 The Rust API and disk formats can change before 1.0. See the
 [versioning and migration policy](docs/VERSIONING.md).
 

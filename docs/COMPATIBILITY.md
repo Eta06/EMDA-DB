@@ -1,6 +1,6 @@
 # Compatibility baseline for the 0.9 review
 
-This inventory covers the 0.8.0 candidate at `09d5af8e`. It applies to
+This inventory describes 0.9.0 relative to 0.8.0 at `09d5af8e`. It applies to
 a single authoritative worker per project. The 1.0 contract is still open.
 A successful connection tells you which protocol the server accepts.
 It cannot establish support for a particular operation or project profile.
@@ -19,6 +19,20 @@ It cannot establish support for a particular operation or project profile.
 | Capacity | Per-store log and live-index limits | Shared byte quota, maintenance reservations and temporary copies |
 | Backup | Use a coordinated project backup for both stores | Back up the data log. Restore offline and rebuild its selection |
 | Reclaim | Economy administration does not apply | Project transition, grant zero by default, other requests can receive `busy` |
+
+### Upgrade from 0.8.0
+
+Version 0.9.0 retains protocol version 1 and the 0.8 storage formats.
+Remove `packed_sql` from fixed KV shards before startup. Earlier versions
+could accept that unused setting. A shard still refuses SQL operations.
+Use regular PEM files for server certificates, keys and the management
+gateway's `client_ca` bundle. The optional gateway `client_crl` also
+requires a regular file containing DER. A SIGHUP now
+reloads the TLS pair from the configured paths as well as any external
+credential policy. Check the two outcomes separately. Follow the
+[rotation guide](SELF_HOSTED_SERVER.md#live-listener-certificate-rotation)
+for workers that receive private copies of their credentials at startup.
+Keep a verified backup until you have tested recovery.
 
 Do not enable economy mode over existing ordinary data. Do not point an
 ordinary server at a managed economy directory as a rollback procedure.
