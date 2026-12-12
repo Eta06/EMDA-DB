@@ -27,6 +27,8 @@ const MAX_FIRST_KEY_PREFIX_BYTES: usize = 256;
 // retaining the full block read and SHA-256 verification on every access.
 const LANDMARK_INTERVAL: usize = 16;
 const MIN_ENTRY_BYTES: usize = checkpoint::ENTRY_FIXED_BYTES as usize + 1;
+const MAX_ENTRY_BYTES: usize =
+    checkpoint::ENTRY_FIXED_BYTES as usize + record::MAX_KEY + checkpoint::MAX_INLINE_VALUE_BYTES;
 const MAX_BLOCK_LANDMARKS: usize =
     (MAX_CHECKPOINT_VIEW_BLOCK_BYTES / MIN_ENTRY_BYTES - 1) / LANDMARK_INTERVAL;
 // Experimental reader-side block target, selected only through
@@ -55,10 +57,7 @@ fn block_target(requested: usize, limits: CheckpointViewLimits, file_bytes: u64)
     }
     // The target is chosen before reading the header. Allow for the largest
     // entry any supported writer could have produced, even with inline off now.
-    let max_entry = checkpoint::ENTRY_FIXED_BYTES as usize
-        + record::MAX_KEY
-        + checkpoint::MAX_INLINE_VALUE_BYTES;
-    let min_fill = (requested - max_entry) as u64;
+    let min_fill = (requested - MAX_ENTRY_BYTES) as u64;
     if file_bytes.div_ceil(min_fill) <= limits.max_blocks as u64 {
         requested
     } else {
@@ -122,13 +121,24 @@ impl CheckpointViewLimits {
 fn reserve_directory_slot<T>(
     directory: &mut Vec<T>,
     limit: usize,
+    remaining_bytes: u64,
+    min_stride: usize,
     limit_error: impl FnOnce() -> io::Error,
 ) -> io::Result<()> {
     if directory.len() >= limit {
         return Err(limit_error());
     }
     if directory.len() == directory.capacity() {
-        let capacity = directory.capacity().saturating_mul(2).max(4).min(limit);
+        // The current slot is needed now. Each subsequent slot requires
+        // at least min_stride more input bytes. Cap geometric growth near
+        // EOF without using the file size as an admission decision.
+        let extra = usize::try_from(remaining_bytes / min_stride as u64).unwrap_or(usize::MAX);
+        let capacity = directory
+            .capacity()
+            .saturating_mul(2)
+            .max(4)
+            .min(limit)
+            .min((directory.len() + 1).saturating_add(extra));
         directory
             .try_reserve_exact(capacity - directory.len())
             .map_err(|_| io::Error::other("checkpoint block directory allocation failed"))?;
@@ -695,11 +705,8 @@ impl CheckpointView {
             }
         };
         let checkpoint = checkpoint::open_index_file(checkpoint)?;
-        let target = block_target(
-            requested_block_bytes(),
-            limits,
-            checkpoint.metadata()?.len(),
-        );
+        let file_bytes = checkpoint.metadata()?.len();
+        let target = block_target(requested_block_bytes(), limits, file_bytes);
         let read_budget = max_checkpoint_read_bytes.map(checkpoint::CheckpointReadBudget::new);
         let mut blocks = Vec::new();
         let mut first_keys = Vec::new();
@@ -739,6 +746,8 @@ impl CheckpointView {
                     reserve_directory_slot(
                         &mut blocks,
                         limits.max_blocks,
+                        file_bytes.saturating_sub(offset),
+                        target - MAX_ENTRY_BYTES,
                         checkpoint::block_limit_error,
                     )?;
                     let prefix_len = key.len().min(MAX_FIRST_KEY_PREFIX_BYTES);
@@ -770,9 +779,13 @@ impl CheckpointView {
                 }
                 let block = current.as_mut().expect("current block");
                 if block.entries != 0 && block.entries % LANDMARK_INTERVAL == 0 {
-                    reserve_directory_slot(&mut landmarks, max_landmarks, || {
-                        record::invalid_data("checkpoint landmark directory exceeds its bounds")
-                    })?;
+                    reserve_directory_slot(
+                        &mut landmarks,
+                        max_landmarks,
+                        file_bytes.saturating_sub(offset),
+                        MIN_ENTRY_BYTES * LANDMARK_INTERVAL,
+                        || record::invalid_data("checkpoint landmark directory exceeds its bounds"),
+                    )?;
                     landmarks.push(u16::try_from(block.length).map_err(|_| {
                         record::invalid_data("checkpoint landmark offset overflow")
                     })?);
@@ -1591,6 +1604,20 @@ mod tests {
             max_file_bytes: std::fs::metadata(&checkpoint).unwrap().len(),
             max_blocks: 5,
         };
+        // Even with a generous limit the fifth block should not double
+        // the retained directory from four slots to eight.
+        let roomy = CheckpointView::open_with_limits(
+            &path,
+            &checkpoint,
+            &digest,
+            CheckpointViewLimits {
+                max_blocks: 8,
+                ..limits
+            },
+        )
+        .unwrap();
+        assert_eq!(roomy.index.blocks.capacity(), 5);
+        drop(roomy);
         let view = CheckpointView::open_with_limits(&path, &checkpoint, &digest, limits).unwrap();
         assert_eq!(view.block_count(), 5);
         assert!(view.index.blocks.capacity() <= limits.max_blocks);

@@ -45,6 +45,11 @@ before making another change.
   slower startup-inclusive reads than SQLite. [Reserve reuse](../benchmarks/results/2026-12-13-reserve-open)
   reduced open I/O but slowed the buffered workload, so it remains
   limited to the Linux direct verification experiment.
+  The [non-inline block comparison](../benchmarks/results/2026-12-13-economy-blocks)
+  found faster random reads on a warm Mac with 4 KiB blocks. At 64 MiB
+  on Linux the same block setting slowed repeated reads in all four rounds
+  with the default cache. The smaller cache reduced RSS but missed the
+  throughput and tail latency targets.
 - **Accessibility.** Run the [Harbor checks](../apps/harbor/README.md)
   and [Lens checks](../apps/lens/README.md) on packaged builds. The Harbor
   tests on local Chrome completed without inconclusive contrast results
