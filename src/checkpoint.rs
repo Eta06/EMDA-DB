@@ -1008,23 +1008,25 @@ pub(crate) fn visit_file(
 /// [`verify_log_prefix`] for a reopen of a fixed prefix: with the opt-in
 /// probe, the bytes are read through a separate no-reuse descriptor of the
 /// same file. Any read error, short read or mismatch fails as before.
+/// The flag records whether any aligned prefix bytes used direct reads.
 pub(crate) fn verify_fixed_log_prefix(
     log: &Log,
     verified: &VerifiedCheckpoint,
-) -> io::Result<Sha256> {
+) -> io::Result<(Sha256, bool)> {
     if let Some(direct) = log.direct_verification_reader()? {
         if verified.prefix > log.len()? {
             return Err(record::invalid_data("checkpoint prefix exceeds log"));
         }
-        return verify_prefix_direct(log, &direct, verified.prefix, &verified.log_digest);
+        return verify_prefix_direct(log, &direct, verified.prefix, &verified.log_digest)
+            .map(|hash| (hash, direct.aligned_end(verified.prefix) > 0));
     }
     let Some(reader) = log.verification_reader()? else {
-        return verify_log_prefix(log, verified);
+        return verify_log_prefix(log, verified).map(|hash| (hash, false));
     };
     if verified.prefix > log.len()? {
         return Err(record::invalid_data("checkpoint prefix exceeds log"));
     }
-    verify_prefix_through(&reader, verified.prefix, &verified.log_digest)
+    verify_prefix_through(&reader, verified.prefix, &verified.log_digest).map(|hash| (hash, false))
 }
 
 // The aligned part through O_DIRECT, the unaligned tail through the log.

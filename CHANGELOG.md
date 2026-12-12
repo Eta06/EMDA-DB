@@ -10,8 +10,9 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
   Previous servers could accept the combination even though shards
   refuse SQL requests. Remove the unused packed configuration before
   upgrading a fixed KV shard.
-- Economy stores reuse verified checkpoint totals to initialize the
-  reclaim reserve when no delta runs are present.
+- The Linux direct verification experiment reuses verified checkpoint
+  totals for reclaim reservations when no delta runs are present.
+  Buffered verification retains the existing index pass.
 - Lens keeps the active connection when another profile is removed,
   preserves Command-Delete for text editing and announces confirmed
   mutations to VoiceOver.

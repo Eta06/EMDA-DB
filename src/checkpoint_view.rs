@@ -226,6 +226,7 @@ pub struct CheckpointView {
     trusted_digest: [u8; 32],
     limits: CheckpointViewLimits,
     has_tail: bool,
+    pub(crate) verified_prefix_directly: bool,
     pub(crate) witnessed_boundary: u64,
     // Borrowed snapshots rely on their still-live store's lock instead.
     _lock_file: Option<crate::store_lock::StoreLock>,
@@ -437,13 +438,15 @@ impl PreparedCheckpoint {
         )
     }
 
-    pub(crate) fn verify(self) -> io::Result<(CheckpointView, Sha256)> {
-        let covered_log_hash = checkpoint::verify_fixed_log_prefix(&self.base.log, &self.verified)?;
+    pub(crate) fn verify(mut self) -> io::Result<(CheckpointView, Sha256)> {
+        let (covered_log_hash, direct) =
+            checkpoint::verify_fixed_log_prefix(&self.base.log, &self.verified)?;
         if self.base.log.len()? != self.log_length {
             return Err(record::invalid_data(
                 "log length changed while opening checkpoint view",
             ));
         }
+        self.base.verified_prefix_directly = direct;
         Ok((self.base, covered_log_hash))
     }
 
@@ -816,6 +819,7 @@ impl CheckpointView {
             trusted_digest: *trusted_digest,
             limits,
             has_tail,
+            verified_prefix_directly: false,
             witnessed_boundary: boundary,
             _lock_file: Some(lock_file),
         };
@@ -892,6 +896,7 @@ impl CheckpointView {
             trusted_digest: self.trusted_digest,
             limits: self.limits,
             has_tail: self.has_tail,
+            verified_prefix_directly: self.verified_prefix_directly,
             witnessed_boundary: self.witnessed_boundary,
             _lock_file: None,
         }

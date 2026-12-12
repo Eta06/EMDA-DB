@@ -619,8 +619,7 @@ impl CheckpointStore {
     /// Appends and ordinary maintenance are refused when the log, every
     /// store file, reservations in flight and the reserve would exceed the
     /// limit; only a reclaim may use the reserve. The live bound is
-    /// computed from the verified base totals and overlay. Published runs
-    /// require a merged pass over the indexes. Appends update counters.
+    /// computed from the base, runs and overlay. Appends update counters.
     #[doc(hidden)]
     pub fn set_delta_reclaim_reserve(&self, enabled: bool) -> io::Result<()> {
         if !self.delta_mode {
@@ -631,7 +630,7 @@ impl CheckpointStore {
         }
         let state = self.write()?;
         let bound = if enabled {
-            self.live_bound_locked(&state)?
+            self.live_bound_locked(&state, state.view.base.verified_prefix_directly)?
         } else {
             LiveSize::default()
         };
@@ -659,8 +658,14 @@ impl CheckpointStore {
     }
 
     // Base and runs merged (exact live entries) plus every overlay put.
-    pub(super) fn live_bound_locked(&self, state: &super::State) -> io::Result<LiveSize> {
-        if state.view.deltas.is_empty() {
+    pub(super) fn live_bound_locked(
+        &self,
+        state: &super::State,
+        direct: bool,
+    ) -> io::Result<LiveSize> {
+        // Buffered prefix verification can evict the index. Keep warming it
+        // during reserve initialization unless direct reads preserved it.
+        if direct && state.view.deltas.is_empty() {
             return Ok(state
                 .view
                 .base

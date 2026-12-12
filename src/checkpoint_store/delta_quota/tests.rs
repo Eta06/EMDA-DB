@@ -1252,7 +1252,7 @@ fn reserve_tracks_verified_base_across_runs_fold_reopen_and_overlay() {
         let state = store.read().unwrap();
         assert!(!state.view.deltas.is_empty());
         assert_eq!(state.view.base.verified_live_size(), initial);
-        assert_eq!(store.live_bound_locked(&state).unwrap(), merged);
+        assert_eq!(store.live_bound_locked(&state, true).unwrap(), merged);
     }
     store.fold_deltas_into_base().unwrap();
     assert_eq!(store.read().unwrap().view.base.verified_live_size(), merged);
@@ -1263,9 +1263,13 @@ fn reserve_tracks_verified_base_across_runs_fold_reopen_and_overlay() {
     let state = store.read().unwrap();
     assert!(state.view.deltas.is_empty());
     assert_eq!(state.view.base.verified_live_size(), merged);
+    assert_eq!(
+        store.live_bound_locked(&state, true).unwrap(),
+        store.live_bound_locked(&state, false).unwrap()
+    );
     // A shadowed base entry stays reserved until the next merge.
     assert_eq!(
-        store.live_bound_locked(&state).unwrap(),
+        store.live_bound_locked(&state, true).unwrap(),
         merged.add(LiveSize::put(6, 3))
     );
 }
