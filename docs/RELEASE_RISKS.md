@@ -39,6 +39,11 @@ before making another change.
   trailed SQLite with one client and PostgreSQL with eight. A later
   [warm payload comparison](../benchmarks/results/2026-12-12-payload)
   showed improvements on repeated reads. It did not retest mixed writes.
+  The [inline layout study](../benchmarks/results/2026-12-12-economy-read-layout)
+  found lower process RSS in one configuration but higher total I/O and
+  slower startup-inclusive reads than SQLite. [Reserve reuse](../benchmarks/results/2026-12-13-reserve-open)
+  reduced open I/O but slowed the buffered workload, so it remains
+  limited to the Linux direct verification experiment.
 - **Accessibility.** Run the [Harbor checks](../apps/harbor/README.md)
   and [Lens checks](../apps/lens/README.md) on packaged builds. The Harbor
   tests on local Chrome completed without inconclusive contrast results
