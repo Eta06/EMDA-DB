@@ -842,12 +842,27 @@ fn remote_roles_project_boundaries_quota_and_reopen() {
     );
 }
 
+// A closed socket, busy listener or timeout does not prove policy enforcement.
+fn assert_handshake_refused(mut client: StreamOwned<ClientConnection, TcpStream>) {
+    let error = client.conn.complete_io(&mut client.sock).unwrap_err();
+    assert!(
+        matches!(
+            error
+                .get_ref()
+                .and_then(|cause| cause.downcast_ref::<rustls::Error>()),
+            Some(rustls::Error::AlertReceived(
+                rustls::AlertDescription::HandshakeFailure
+            ))
+        ),
+        "{error:?}"
+    );
+}
+
 #[test]
 fn strict_tls_rejects_classical_clients_and_rejects_bad_frames() {
     let fixture = Fixture::new();
     let server = fixture.start();
-    let mut classical = fixture.connection(&server, true);
-    assert!(classical.conn.complete_io(&mut classical.sock).is_err());
+    assert_handshake_refused(fixture.connection(&server, true));
     let mut hybrid = fixture.connection(&server, false);
     hybrid.write_all(&u32::MAX.to_be_bytes()).unwrap();
     assert_eq!(response(&mut hybrid), error("limit"));
@@ -2136,19 +2151,7 @@ fn ingress_adopts_a_complete_kv_layout_and_keeps_it_across_restart() {
     let server = run_ingress();
     // Require hybrid agreement at the public edge, independently of the
     // worker policy. A TLS alert distinguishes refusal from a socket timeout.
-    let mut classical = ingress.connection(&server, true);
-    let error = classical.conn.complete_io(&mut classical.sock).unwrap_err();
-    assert!(
-        matches!(
-            error
-                .get_ref()
-                .and_then(|cause| cause.downcast_ref::<rustls::Error>()),
-            Some(rustls::Error::AlertReceived(
-                rustls::AlertDescription::HandshakeFailure
-            ))
-        ),
-        "{error:?}"
-    );
+    assert_handshake_refused(ingress.connection(&server, true));
     let mut hybrid = ingress.connection(&server, false);
     hybrid.conn.complete_io(&mut hybrid.sock).unwrap();
     assert_eq!(
@@ -4037,12 +4040,12 @@ fn remote_key_gateway_requires_client_certificate_and_management_grant() {
         stream.write_all(body.as_bytes())?;
         stream.read_exact(&mut [0; 4])
     };
-    assert!(send(&mut connect(false, false), body(&token, "alpha")).is_err());
-    assert!(send(&mut connect(true, true), body(&token, "alpha")).is_err());
-    let available = || {
+    // Test the classical-only peer first, with the single admission slot free.
+    assert_handshake_refused(connect(true, true));
+    let wait_for_slot = |with_cert| {
         let until = std::time::Instant::now() + Duration::from_secs(3);
         loop {
-            let mut stream = connect(true, false);
+            let mut stream = connect(with_cert, false);
             if stream.conn.complete_io(&mut stream.sock).is_ok() {
                 return stream;
             }
@@ -4054,6 +4057,21 @@ fn remote_key_gateway_requires_client_certificate_and_management_grant() {
         }
     };
 
+    // Wait for the previous handshake to release the slot before testing mTLS.
+    let mut anonymous = wait_for_slot(false);
+    let err = anonymous.read_exact(&mut [0; 1]).unwrap_err();
+    assert!(
+        matches!(
+            err.get_ref()
+                .and_then(|e| e.downcast_ref::<rustls::Error>()),
+            Some(rustls::Error::AlertReceived(
+                rustls::AlertDescription::CertificateRequired
+            ))
+        ),
+        "{err:?}"
+    );
+    drop(anonymous);
+    let available = || wait_for_slot(true);
     let held = available();
     assert!(send(&mut connect(true, false), body(&token, "alpha")).is_err());
     let roundtrip = |mut stream: StreamOwned<ClientConnection, TcpStream>, request: String| {
@@ -4262,4 +4280,128 @@ fn server_reopens_native_encrypted_project_and_keeps_plain_projects_compatible()
         fixture.send(&server, "alpha", "admin", ADMIN, get)["result"],
         value
     );
+}
+
+#[test]
+fn ingress_requires_hybrid_tls_before_forwarding_to_worker() {
+    use rustls::pki_types::PrivateKeyDer;
+    use rustls::{PeerIncompatible, ServerConfig, ServerConnection};
+    use std::os::unix::{fs::PermissionsExt, net::UnixListener};
+    use std::time::Instant;
+
+    let edge = Fixture::new();
+    let worker = Fixture::new();
+    let root = edge.dir.path();
+    let dir = root.join("router");
+    fs::create_dir(&dir).unwrap();
+    fs::set_permissions(&dir, fs::Permissions::from_mode(0o700)).unwrap();
+    let socket = dir.join("s");
+    let listener = UnixListener::bind(&socket).unwrap();
+    listener.set_nonblocking(true).unwrap();
+    let policy = root.join("policy.json");
+    fs::write(
+        &policy,
+        json!({"projects":[{"id":"alpha","credentials":[
+            credential("admin",ADMIN,"admin",u64::MAX)
+        ]}]})
+        .to_string(),
+    )
+    .unwrap();
+    let cert = worker.dir.path().join("cert.pem");
+    let config = root.join("ingress.json");
+    fs::write(&config, json!({
+        "bind":"127.0.0.1:0","tls_cert":root.join("cert.pem"),"tls_key":root.join("key.pem"),
+        "max_connections":4,"timeout_ms":3000,"credentials_file":policy,"credentials_poll_ms":100,
+        "projects":[{"id":"alpha","socket":socket,"server_name":"localhost","ca_file":cert}]
+    }).to_string()).unwrap();
+    let server = Fixture::wait_ready(
+        Command::new(env!("CARGO_BIN_EXE_emda-server"))
+            .arg("harbor-ingress")
+            .arg(config)
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+    let request = json!({"version":1,"project":"alpha","credential":"admin","token":ADMIN,
+        "operation":{"op":"kv_get","key":"check"}});
+    let body = serde_json::to_vec(&request).unwrap();
+    // Vary one property at a time, keeping the trusted leaf and hostname fixed.
+    for (group, suite, rejection) in [
+        (
+            aws_lc_rs::kx_group::X25519,
+            aws_lc_rs::cipher_suite::TLS13_AES_256_GCM_SHA384,
+            Some(PeerIncompatible::NoKxGroupsInCommon),
+        ),
+        (
+            aws_lc_rs::kx_group::X25519MLKEM768,
+            aws_lc_rs::cipher_suite::TLS13_AES_128_GCM_SHA256,
+            Some(PeerIncompatible::NoCipherSuitesInCommon),
+        ),
+        (
+            aws_lc_rs::kx_group::X25519MLKEM768,
+            aws_lc_rs::cipher_suite::TLS13_AES_256_GCM_SHA384,
+            None,
+        ),
+    ] {
+        let mut provider = aws_lc_rs::default_provider();
+        provider.kx_groups = vec![group];
+        provider.cipher_suites = vec![suite];
+        let tls = ServerConfig::builder_with_provider(Arc::new(provider))
+            .with_protocol_versions(&[&rustls::version::TLS13])
+            .unwrap()
+            .with_no_client_auth()
+            .with_single_cert(
+                vec![CertificateDer::from_pem_file(&cert).unwrap()],
+                PrivateKeyDer::from_pem_file(worker.dir.path().join("key.pem")).unwrap(),
+            )
+            .unwrap();
+        let mut client = edge.connection(&server, false);
+        client
+            .write_all(&(body.len() as u32).to_be_bytes())
+            .unwrap();
+        client.write_all(&body).unwrap();
+        client.flush().unwrap();
+        let deadline = Instant::now() + Duration::from_secs(3);
+        let mut stream = loop {
+            match listener.accept() {
+                Ok((socket, _)) => break socket,
+                Err(e)
+                    if e.kind() == std::io::ErrorKind::WouldBlock && Instant::now() < deadline =>
+                {
+                    std::thread::sleep(Duration::from_millis(1))
+                }
+                Err(e) => panic!("worker accept: {e}"),
+            }
+        };
+        stream.set_nonblocking(false).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(3)))
+            .unwrap();
+        stream
+            .set_write_timeout(Some(Duration::from_secs(3)))
+            .unwrap();
+        let mut conn = ServerConnection::new(Arc::new(tls)).unwrap();
+        let handshake = conn.complete_io(&mut stream);
+        if let Some(reason) = rejection {
+            let err = handshake.unwrap_err();
+            assert_eq!(
+                err.get_ref()
+                    .and_then(|e| e.downcast_ref::<rustls::Error>()),
+                Some(&rustls::Error::PeerIncompatible(reason))
+            );
+            drop(stream);
+            assert_eq!(response(&mut client), error("unavailable"));
+        } else {
+            handshake.unwrap();
+            let mut upstream = StreamOwned::new(conn, stream);
+            assert_eq!(response(&mut upstream), request);
+            let reply = br#"{"ok":true,"result":"ff"}"#;
+            upstream
+                .write_all(&(reply.len() as u32).to_be_bytes())
+                .unwrap();
+            upstream.write_all(reply).unwrap();
+            upstream.flush().unwrap();
+            assert_eq!(response(&mut client), json!({"ok":true,"result":"ff"}));
+        }
+    }
 }
