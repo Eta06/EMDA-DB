@@ -34,6 +34,8 @@ class DockerLabTest(unittest.TestCase):
                                 data_log_bytes=1 << 30 if large else 128 << 20)
                     if name == "economy":
                         caps["economy_data_bytes"] = 3 << 30 if large else 256 << 20
+                    if name == "ordinary" and large:
+                        caps["max_live_key_bytes_per_store"] = 16 << 20
                     self.assertEqual(report["project_caps"], caps)
                     self.assertEqual({k: v for k, v in project.items() if k not in ("id", "credentials")}, caps)
                     self.assertEqual(report["sha256"], hashlib.sha256(args.binary.read_bytes()).hexdigest())

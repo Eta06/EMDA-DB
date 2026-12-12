@@ -970,8 +970,18 @@ On restart ingress opens the last durable active manifest.
   lock files, filesystem allocation, backups and host storage are separate.
   Overwriting or deleting a value also appends a record. Reclamation and
   project-wide physical disk limits can use a dedicated Linux volume.
-- Each store enforces `max_live_keys_per_store` and an 8 MiB live-key byte
-  cap. Admission counts writes already queued for that store in log order,
+- Each ordinary data and SQL store independently enforces
+  `max_live_keys_per_store` and `max_live_key_bytes_per_store` (default
+  8388608 bytes, range 1–67108864). Economy projects reject the byte setting.
+  A KV key uses its UTF-8 byte length plus one namespace byte. Collection,
+  index and SQL keys also count in their respective stores. This is a limit
+  on encoded key bytes, not process memory. Budget for index and allocator
+  overhead before increasing it. Both plaintext and encrypted stores must
+  fit the historical live set during replay. Lowering the cap after deletes
+  can still prevent reopening. Before rolling back to a worker with the
+  fixed 8 MiB cap, verify a disposable copy with that worker and omit the
+  new field from its configuration.
+  Admission counts writes already queued for that store in log order,
   including any earlier deletions. Independent requests can share a sync
   while both live-key caps apply.
   Transactions also reserve snapshots against the store's aggregate limits.

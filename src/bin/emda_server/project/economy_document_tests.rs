@@ -150,6 +150,51 @@ fn root() -> tempfile::TempDir {
 }
 
 #[test]
+fn ordinary_live_key_bytes_cover_encoded_keys_on_write_and_reopen() {
+    let directory = root();
+    let open = |bytes: usize| {
+        Server::open(
+            directory.path(),
+            json!({
+                "max_live_key_bytes_per_store": bytes,
+            }),
+        )
+    };
+    assert!(open(0).is_err());
+    assert!(open((64 << 20) + 1).is_err());
+    assert!(
+        Server::open(
+            directory.path(),
+            json!({
+                "max_live_key_bytes_per_store": 1024,
+                "economy_data_bytes": 64 << 20,
+            })
+        )
+        .is_err()
+    );
+    let server = open(5).unwrap();
+    // Each KV key carries one namespace byte. é adds two UTF-8 bytes.
+    server.owner(kv_put("é", "01")).unwrap();
+    server.owner(kv_put("a", "02")).unwrap();
+    server.owner(kv_put("a", "03")).unwrap();
+    assert_eq!(server.owner(kv_put("b", "04")), Err(Failure::Limit));
+    assert_eq!(server.owner(kv_get("b")), Ok(Value::Null));
+    drop(server);
+    assert!(open(4).is_err());
+    let server = open(5).unwrap();
+    assert_eq!(server.owner(kv_get("a")), Ok(json!("03")));
+    assert_eq!(server.owner(kv_get("é")), Ok(json!("01")));
+    server
+        .owner(Operation::KvDelete { key: "a".into() })
+        .unwrap();
+    server.owner(kv_put("b", "04")).unwrap();
+    drop(server);
+    let server = open(64 << 20).unwrap();
+    assert_eq!(server.owner(kv_get("b")), Ok(json!("04")));
+    assert_eq!(server.owner(kv_get("a")), Ok(Value::Null));
+}
+
+#[test]
 fn economy_block_cache_limit_is_bounded_and_survives_reclaim_and_reopen() {
     let directory = root();
     let open = |limit: usize| {

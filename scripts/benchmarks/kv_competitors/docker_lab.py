@@ -42,6 +42,8 @@ def project_caps(name, large_fixture):
                 data_log_bytes=1 << 30 if large_fixture else 128 << 20)
     if name == "economy":
         caps["economy_data_bytes"] = 3 << 30 if large_fixture else 256 << 20
+    elif large_fixture:
+        caps["max_live_key_bytes_per_store"] = 16 << 20
     return caps
 
 

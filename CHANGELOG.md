@@ -4,6 +4,10 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 ## [Unreleased]
 
+- Ordinary projects can configure `max_live_key_bytes_per_store` for the
+  data and SQL stores. Both default to 8 MiB. Recovery also enforces this
+  cap, including historical live sets.
+
 - Graceful shutdown joins the idle monitor before closing economy stores.
   This fixes a race where the server could exit while an idle close was
   still waiting for a maintenance worker.

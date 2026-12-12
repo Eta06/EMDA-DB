@@ -91,6 +91,8 @@ pub struct ProjectConfig {
     #[cfg(feature = "packed-sql")]
     packed_sql: Option<PackedSqlConfig>,
     max_live_keys_per_store: usize,
+    /// Ordinary stores only. Counts encoded keys independently for data and SQL.
+    max_live_key_bytes_per_store: Option<usize>,
     kv_shard: Option<KvShard>,
     /// Economy (free tier) data: a delta-mode store whose log and other
     /// files share this byte quota. Documents require explicit opt-in. The SQL
@@ -624,6 +626,7 @@ struct ProjectStorage {
     data_log_bytes: u64,
     sql_log_bytes: u64,
     max_live_keys: usize,
+    max_live_key_bytes: usize,
     kv_shard: Option<KvShard>,
     kv_writes: Option<crate::kv_freeze::Gate>,
     economy_data_bytes: Option<u64>,
@@ -1120,6 +1123,7 @@ impl ProjectStorage {
             &self.directory.join("data"),
             self.data_log_bytes,
             self.max_live_keys,
+            self.max_live_key_bytes,
             self.store_key.as_deref(),
         )?;
         check_wake_deadline(deadline)?;
@@ -1127,6 +1131,7 @@ impl ProjectStorage {
             &self.directory.join("sql"),
             self.sql_log_bytes,
             self.max_live_keys,
+            self.max_live_key_bytes,
             self.store_key.as_deref(),
         )?;
         check_wake_deadline(deadline)?;
@@ -1536,6 +1541,9 @@ impl Config {
                     .checked_add(spec.sql_log_bytes)
                     .is_none()
                 || !(1..=1_000_000).contains(&spec.max_live_keys_per_store)
+                || spec.max_live_key_bytes_per_store.is_some_and(|bytes| {
+                    spec.economy_data_bytes.is_some() || !(1..=(64 << 20)).contains(&bytes)
+                })
                 || spec
                     .economy_block_cache_bytes
                     .is_some_and(|bytes| bytes > DEFAULT_CHECKPOINT_BLOCK_CACHE_BYTES)
@@ -1600,6 +1608,7 @@ impl Config {
                 data_log_bytes: spec.data_log_bytes,
                 sql_log_bytes: spec.sql_log_bytes,
                 max_live_keys: spec.max_live_keys_per_store,
+                max_live_key_bytes: spec.max_live_key_bytes_per_store.unwrap_or(8 << 20),
                 kv_shard: spec.kv_shard.clone(),
                 kv_writes,
                 economy_data_bytes: spec.economy_data_bytes,
@@ -1734,6 +1743,7 @@ fn open_project_store(
     path: &Path,
     log_bytes: u64,
     live_keys: usize,
+    live_key_bytes: usize,
     store_key: Option<&[u8; 32]>,
 ) -> io::Result<Store> {
     validate_project_store(path)?;
@@ -1744,17 +1754,12 @@ fn open_project_store(
             StoreRecoveryLimits {
                 max_log_bytes: Some(log_bytes),
                 max_live_keys: Some(live_keys),
-                max_live_key_bytes: Some(8 * 1024 * 1024),
+                max_live_key_bytes: Some(live_key_bytes),
                 ..Default::default()
             },
         );
     }
-    Store::open_with_resource_limits(
-        path,
-        Some(log_bytes),
-        Some(live_keys),
-        Some(8 * 1024 * 1024),
-    )
+    Store::open_with_resource_limits(path, Some(log_bytes), Some(live_keys), Some(live_key_bytes))
 }
 
 pub(super) fn validate_project_store(path: &Path) -> io::Result<()> {
@@ -3028,6 +3033,7 @@ mod tests {
             #[cfg(feature = "packed-sql")]
             packed_sql: None,
             max_live_keys_per_store: 128,
+            max_live_key_bytes_per_store: None,
             kv_shard: None,
             economy_data_bytes: None,
             economy_block_cache_bytes: None,
@@ -3123,6 +3129,7 @@ mod tests {
             #[cfg(feature = "packed-sql")]
             packed_sql: None,
             max_live_keys_per_store: 128,
+            max_live_key_bytes_per_store: None,
             kv_shard: None,
             economy_data_bytes: economy.then_some(64 << 20),
             economy_block_cache_bytes: None,
@@ -3373,6 +3380,7 @@ mod tests {
             data_log_bytes: 4096,
             sql_log_bytes: 4096,
             max_live_keys: 32,
+            max_live_key_bytes: 8 << 20,
             kv_shard: None,
             kv_writes: None,
             economy_data_bytes: Some(quota),
@@ -3435,6 +3443,30 @@ mod tests {
         release.send(()).unwrap();
         shutdown.join().unwrap().unwrap();
         assert!(scanning.recv().is_err());
+    }
+
+    #[test]
+    fn encrypted_live_key_bytes_guard_admission_and_historical_replay() {
+        let data = tempfile::tempdir().unwrap();
+        fs::set_permissions(data.path(), fs::Permissions::from_mode(0o700)).unwrap();
+        let open = |limit| open_project_store(data.path(), 1 << 20, 100, limit, Some(&[7; 32]));
+        let store = open(6).unwrap();
+        store.put(b"abcd", b"first").unwrap();
+        store.put(b"xy", b"last").unwrap();
+        let refusal = store.put(b"z", b"full").unwrap_err();
+        assert_eq!(io_failure(&refusal), Failure::Limit);
+        assert_eq!(
+            refusal.to_string(),
+            "configured live key byte limit would be exceeded"
+        );
+        store.delete(b"xy").unwrap();
+        drop(store);
+        // The log still visits a six-byte live set before the delete.
+        assert!(open(5).is_err());
+        let store = open(6).unwrap();
+        assert_eq!(store.get(b"abcd").unwrap().unwrap(), b"first");
+        assert!(store.get(b"xy").unwrap().is_none());
+        assert!(store.get(b"z").unwrap().is_none());
     }
 
     #[test]
@@ -3646,6 +3678,7 @@ mod tests {
             #[cfg(feature = "packed-sql")]
             packed_sql: None,
             max_live_keys_per_store: 128,
+            max_live_key_bytes_per_store: None,
             kv_shard: None,
             economy_data_bytes: economy,
             economy_block_cache_bytes: None,
@@ -3675,6 +3708,7 @@ mod tests {
         let hosted = config(vec![spec("free", Some(64 << 20), 1), spec("paid", None, 2)])
             .open_projects(false)
             .unwrap();
+        assert_eq!(hosted.projects["paid"].storage.max_live_key_bytes, 8 << 20);
         let free = &hosted.projects["free"].storage;
         let paid = &hosted.projects["paid"].storage;
         assert!(free.economy_group_commit && free.economy_reclaim_reserve);
@@ -3866,6 +3900,7 @@ mod tests {
             data_log_bytes: 4096,
             sql_log_bytes: 4096,
             max_live_keys: 32,
+            max_live_key_bytes: 8 << 20,
             kv_shard: None,
             kv_writes: None,
             economy_data_bytes: None,

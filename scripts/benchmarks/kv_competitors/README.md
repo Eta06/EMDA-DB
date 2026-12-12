@@ -184,7 +184,8 @@ regeneration. Do not compare these totals with an older driver without
 accounting for this difference.
 
 For the isolated Docker lab, `--large-fixture` raises the EMDA project
-configuration to one million live keys, a 1 GiB ordinary data log and a
+configuration to one million live keys, a 16 MiB ordinary key budget,
+a 1 GiB ordinary data log and a
 3 GiB economy quota. It sets the barrier timeout to 1200 seconds for every
 engine. The ordinary CLI accepts `--preload-timeout-seconds` in the range
 1–86400 (default 60). Neither changes request deadlines or retries.
