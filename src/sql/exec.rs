@@ -3009,6 +3009,11 @@ fn build_simple_select_plan(
         )));
     }
     let mut order_specs = Vec::with_capacity(stmt.order_by.len());
+    // After the first comparison ties, another comparison of the same
+    // target also ties, even with reversed direction or NULL placement.
+    // Keep distinct columns and expression output positions separate.
+    let mut ordered_columns = [false; super::value::MAX_SQL_COLUMNS];
+    let mut ordered_expressions = Vec::new();
     for item in &stmt.order_by {
         let OrderByTarget::Column(col_name) = &item.target else {
             unreachable!("non-aggregate plan has only column ORDER BY items")
@@ -3019,7 +3024,13 @@ fn build_simple_select_plan(
                     SimpleSelectOutput::Column { col_idx, .. } => {
                         SimpleOrderTarget::Column(*col_idx)
                     }
-                    SimpleSelectOutput::Expr(expr) => SimpleOrderTarget::Expr(expr.clone()),
+                    SimpleSelectOutput::Expr(expr) => {
+                        if ordered_expressions.contains(&pos) {
+                            continue;
+                        }
+                        ordered_expressions.push(pos);
+                        SimpleOrderTarget::Expr(expr.clone())
+                    }
                 }
             } else {
                 let col_idx = table.column_index(col_name).ok_or_else(|| {
@@ -3033,6 +3044,12 @@ fn build_simple_select_plan(
             })?;
             SimpleOrderTarget::Column(col_idx)
         };
+        if let SimpleOrderTarget::Column(index) = target {
+            if ordered_columns[index] {
+                continue;
+            }
+            ordered_columns[index] = true;
+        }
         let nulls_first = match item.nulls {
             Some(NullsOrder::First) => true,
             Some(NullsOrder::Last) => false,

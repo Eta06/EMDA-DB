@@ -3251,3 +3251,39 @@ fn row_integrity_rejects_mismatched_document_id_on_all_access_paths() {
         }
     });
 }
+
+#[test]
+fn repeated_sort_targets_preserve_first_direction_nulls_and_ties() {
+    for_both_sql(|db| {
+        db.execute("CREATE TABLE t (id INTEGER PRIMARY KEY, v TEXT)", &[])
+            .unwrap();
+        db.execute(
+            "INSERT INTO t VALUES (1, 'a'), (2, NULL), (3, 'a'), (4, 'b'), (5, NULL)",
+            &[],
+        )
+        .unwrap();
+        for (projection, name) in [
+            ("id", "v"),
+            ("id, v AS label", "label"),
+            ("id, 'constant' AS n", "n"),
+        ] {
+            let original =
+                format!("SELECT {projection} FROM t ORDER BY {name} ASC NULLS LAST, id DESC");
+            let redundant = format!(
+                "SELECT {projection} FROM t ORDER BY {name} ASC NULLS LAST, {}, id DESC",
+                vec![format!("{name} DESC NULLS FIRST"); 62].join(", ")
+            );
+            for tail in ["", " LIMIT 1 OFFSET 3"] {
+                assert_eq!(
+                    db.execute(&format!("{redundant}{tail}"), &[]).unwrap(),
+                    db.execute(&format!("{original}{tail}"), &[]).unwrap()
+                );
+            }
+            let excessive = format!("{redundant}, id");
+            assert!(matches!(
+                db.execute(&excessive, &[]),
+                Err(SqlError::Bounds(_))
+            ));
+        }
+    });
+}
