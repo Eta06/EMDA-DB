@@ -30,6 +30,8 @@ from fleet_lifecycle import FleetProject, LifecycleError, request_routed_move
 
 SDK = drill.load_sdk(ROOT)
 PORT = 18120
+BURSTS = 12
+NOISY_CLIENTS = 7
 
 
 def require(condition, message):
@@ -54,6 +56,7 @@ class Tenant:
         self.epoch = 0
         self.proc = None
         self.starts = []
+        self.wake_gate = None
         self.fault = None
         self.audit = []
         self.config = dict(project=self.name, workers=self.workers, timeout_seconds=8)
@@ -86,11 +89,14 @@ class Tenant:
 
     def start(self, worker):
         require(self.proc is None and worker == self.owner, "attempt to overlap owners")
+        if self.wake_gate is not None:
+            # Require every idle project to reach its provider before any starts.
+            self.wake_gate.wait(timeout=4)
         config = drill.write_server_config(self.dir / "server.json",
             data_root=drill.make_private_dir(self.dir / "data"), tls_cert=self.cert,
             tls_key=self.root / "tls/key.pem", projects=[self.spec])
         settings = json.loads(config.read_text())
-        settings["bind"] = f"{self.workers[worker]}:{PORT}"
+        settings["bind"] = f"{self.workers[worker]}:{self.settings['port']}"
         config.write_text(json.dumps(settings))
         self.proc = subprocess.Popen([self.binary, config], stdout=subprocess.PIPE,
                                      text=True, umask=0o077)
@@ -123,8 +129,8 @@ class Tenant:
         return dict(owner=owner, epoch=epoch, active=self.proc is not None)
 
     def healthy(self, endpoint, timeout):
-        require(endpoint == (self.workers[self.owner], PORT), "wrong readiness destination")
-        client = SDK.Client(host=endpoint[0], port=PORT, server_name="localhost",
+        require(endpoint == (self.workers[self.owner], self.settings["port"]), "wrong readiness destination")
+        client = SDK.Client(host=endpoint[0], port=endpoint[1], server_name="localhost",
                             project=self.name, credential="operator", token=self.token,
                             ca_file=str(self.cert), timeout=timeout)
         return client.project_status()["storage"] == "open"
@@ -231,6 +237,74 @@ def exercise(tenant, port, gate):
     return dict(project=tenant.name, cold_seed_ms=cold_ms, starts=tenant.starts, audit=tenant.audit)
 
 
+def burst(tenant, port, noisy, lane, gate):
+    client = tenant.client(port)
+    writes = {}
+    for index in range(BURSTS):
+        key = f"burst/{noisy}/{lane}/{index}"
+        value = f"{tenant.name}/{key}".encode()
+        gate.wait(timeout=8)
+        start = time.monotonic()
+        try:
+            client.kv_compare_put(key, None, value)
+        except SDK.ServerError as exc:
+            require(exc.code == "busy" and tenant.name == noisy,
+                    f"{tenant.name}: unexpected {exc.code} in burst {index}")
+            value = None
+        writes[key] = value
+        if index == 0:
+            first_ms = round((time.monotonic() - start) * 1000, 2)
+    return writes, first_ms
+
+
+def verify_burst(tenant, port, noisy, attempts):
+    writes = {key: value for batch, _ in attempts for key, value in batch.items()}
+    clients = NOISY_CLIENTS if tenant.name == noisy else 1
+    require(len(writes) == clients * BURSTS, "incomplete burst accounting")
+    busy = sum(value is None for value in writes.values())
+    require((busy > 0) == (clients > 1), f"{tenant.name}: unexpected busy count {busy}")
+    for index in range(BURSTS):
+        require(any(writes[f"burst/{noisy}/{lane}/{index}"] is not None for lane in range(clients)),
+                f"{tenant.name}: no progress in burst {index}")
+    with tenant.client(port).open_session() as session:
+        for key, expected in writes.items():
+            require(session.kv_get(key) == expected, f"{tenant.name}: wrong result for {key}")
+    return dict(noisy_project=noisy, clients=clients, attempted=len(writes), busy=busy,
+                acknowledged=len(writes) - busy, verified=len(writes),
+                first_burst_ms=[ms for _, ms in attempts])
+
+
+def overload(tenants, port):
+    """Synchronize one cold and one warm series, rotating the noisy project."""
+    starts = [len(t.starts) for t in tenants]
+    reports = {t.name: [] for t in tenants}
+    wake_gate = threading.Barrier(len(tenants))
+    for t in tenants:
+        require(t.proc is None and t.router.endpoint is None, "expected idle project")
+        t.wake_gate = wake_gate
+    # Stay below ingress's 16-connection cap. Each route has one in-flight slot.
+    count = len(tenants) + NOISY_CLIENTS - 1
+    with ThreadPoolExecutor(count) as pool:
+        for noisy in tenants[:2]:
+            gate = threading.Barrier(count)
+            batches = {t: [pool.submit(burst, t, port, noisy.name, lane, gate)
+                           for lane in range(NOISY_CLIENTS if t is noisy else 1)] for t in tenants}
+            try:
+                attempts = {t: [job.result() for job in jobs] for t, jobs in batches.items()}
+            finally:
+                gate.abort()
+                wake_gate.abort()
+                for t in tenants:
+                    t.wake_gate = None
+            checks = [pool.submit(verify_burst, t, port, noisy.name, attempts[t]) for t in tenants]
+            for t, check in zip(tenants, checks):
+                reports[t.name].append(check.result())
+    for t, before in zip(tenants, starts):
+        require(len(t.starts) == before + 1 and t.proc is not None and t.proc.poll() is None
+                and t.starts[-1] == [t.owner, t.epoch, t.proc.pid], "unexpected wake generation")
+    return reports
+
+
 def stalled_reply(tenant, neighbor, port):
     """Fill one ingress send queue, leaving the worker and router free."""
     client = tenant.client(port)
@@ -292,7 +366,11 @@ def main():
     parser.add_argument("binary", type=Path)
     parser.add_argument("--tenants", type=int, default=8)
     parser.add_argument("--stalled-replies", action="store_true")
+    parser.add_argument("--overload", action="store_true",
+                        help="synchronize eight idle wakes and overload one ingress route at a time")
     args = parser.parse_args()
+    if args.overload and args.tenants != 8:
+        parser.error("--overload requires eight tenants")
     if not 2 <= args.tenants <= 8:
         parser.error("expected 2–8 tenants")
     if set(os.listdir("/sys/class/net")) != {"lo"}:
@@ -304,7 +382,7 @@ def main():
         tenants = [Tenant(root, binary, i, stack) for i in range(args.tenants)]
         routes = [dict(id=t.name, socket=str(t.path), server_name="localhost", ca_file=str(ca))
                   for t in tenants]
-        if args.stalled_replies:
+        if args.stalled_replies or args.overload:
             for spec in routes:
                 spec["max_in_flight"] = 1
         port = launch_ingress(stack, binary, root, ca, [t.spec for t in tenants], routes)
@@ -323,6 +401,10 @@ def main():
         for t in tenants:
             t.router.sleep_if_idle()
             require(t.proc is None, "failed to suspend")
+        if args.overload:
+            reports = overload(tenants, port)
+            for row in results:
+                row["overload"] = reports[row["project"]]
         with ThreadPoolExecutor(args.tenants) as pool:
             list(pool.map(lambda t: t.verify(t.client(port), 1), tenants))
         for t in tenants:

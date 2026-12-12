@@ -1,0 +1,230 @@
+"""Mixed-model TLS workload, maintenance and restart in an isolated Docker lab."""
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+import hashlib
+import json
+import os
+from pathlib import Path
+import random
+import tempfile
+import threading
+import time
+
+KINDS = ("kv", "document", "sql")
+
+
+def require(ok, message):
+    if not ok:
+        raise RuntimeError(message)
+
+
+def operation(session, kind, index, rev, old, action):
+    key = str(index)
+    if action == "read":
+        if kind == "kv":
+            ok = session.kv_get(key) == (None if old is None else str(old).encode())
+        elif kind == "document":
+            doc = session.document_get("items", key)
+            ok = doc is None if old is None else (
+                type(doc) is dict and doc == {"rev": old} and type(doc["rev"]) is int)
+        else:
+            rows = session.sql_read("SELECT rev FROM items WHERE id = ?", [index])["rows"]
+            ok = rows == [] if old is None else rows == [[old]] and type(rows[0][0]) is int
+        require(ok, f"{kind} mismatch at {index}")
+        return old
+    if kind == "kv":
+        if action == "delete":
+            session.kv_delete(key)
+        else:
+            session.kv_put(key, str(rev).encode())
+    elif kind == "document":
+        if action == "delete":
+            require(session.document_delete("items", key) is True, "missing document")
+        elif action == "insert":
+            session.document_insert("items", key, {"rev": rev})
+        else:
+            session.document_replace("items", key, {"rev": rev})
+    else:
+        if action == "delete":
+            result = session.sql("DELETE FROM items WHERE id = ?", [index])
+        elif action == "insert":
+            result = session.sql("INSERT INTO items VALUES (?, ?)", [index, rev])
+        else:
+            result = session.sql("UPDATE items SET rev = ? WHERE id = ?", [rev, index])
+        expected = {"delete": "deleted", "insert": "inserted", "update": "updated"}
+        require(result.get("status") == expected[action]
+                and type(result.get("rows")) is int and result["rows"] == 1, "SQL write mismatch")
+    return None if action == "delete" else rev
+
+
+def summary(times):
+    times.sort()
+    return {"count": len(times), **{name: times[(p * len(times) - 1) // 100]
+            for name, p in (("p50_us", 50), ("p99_us", 99), ("max_us", 100))}}
+
+
+def exercise(args, connect, model, busy_error):
+    stop = threading.Event()
+    gate = threading.Barrier(7, timeout=15)
+
+    def drive(worker):
+        kind = KINDS[worker % 3]
+        keys = range(worker // 3, args.keys, 2)
+        rng = random.Random(8040 + worker)
+        state = model[kind]
+        samples = {}
+        rev = 0
+        conn = connect()
+        gate.wait()
+        while not stop.is_set():
+            with conn.open_session() as session:
+                for _ in range(1024):
+                    if stop.is_set():
+                        break
+                    rev += 1
+                    hot = max(1, len(keys) // 10)
+                    i = keys[rng.randrange(hot if rng.randrange(10) < 8 else len(keys))]
+                    choice = rng.randrange(10)
+                    action = ("read" if choice < 4 else "insert" if state[i] is None
+                              else "delete" if choice == 4 else "update")
+                    start = time.monotonic_ns()
+                    try:
+                        state[i] = operation(session, kind, i, rev, state[i], action)
+                    except busy_error as error:
+                        if error.code != "busy":
+                            raise
+                        action = "busy"
+                    samples.setdefault(action, []).append((time.monotonic_ns() - start) // 1000)
+                    if action == "busy":
+                        time.sleep(.01)
+        require("read" in samples and "update" in samples, "participant made no progress")
+        return {name: summary(values) for name, values in samples.items()}
+
+    phases = []
+    admin = connect()
+    with ThreadPoolExecutor(6) as pool:
+        writers = [pool.submit(drive, i) for i in range(6)]
+        try:
+            gate.wait()
+            begin = time.monotonic()
+            for _ in range(args.cycles):
+                for _ in range(args.interval):
+                    time.sleep(1)
+                    for job in writers:
+                        if job.done():
+                            job.result()
+                            raise RuntimeError("early worker exit")
+                if args.profile == "economy":
+                    start = time.monotonic()
+                    result = admin.request({"op": "economy_reclaim", "grant_bytes": 0})
+                    phases.append(dict(seconds=time.monotonic() - start, result=result))
+        finally:
+            stop.set()
+    return dict(elapsed_seconds=time.monotonic() - begin, reclaims=phases,
+                workers={f"{KINDS[i%3]}_{i//3}": job.result() for i, job in enumerate(writers)})
+
+
+def client(args):
+    from emda_db import Client, ServerError, ConnectError
+
+    def connect():
+        return Client(host="127.0.0.1", port=7443, server_name="localhost",
+                      project="kvbench-disposable-test", credential="owner",
+                      token=os.environ["BENCH_TOKEN"], ca_file="/ca", timeout=15)
+
+    deadline = time.monotonic() + 15
+    admin = connect()
+    while True:
+        try:
+            admin.project_status()
+            break
+        except ConnectError:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(.1)
+    path = Path("/state/model.json")
+    report = {}
+    if args.phase == "load":
+        admin.document_create("items", {"fields": []})
+        admin.sql("CREATE TABLE items (id INTEGER PRIMARY KEY, rev INTEGER NOT NULL)")
+        model = {kind: [0] * args.keys for kind in KINDS}
+        for start in range(0, args.keys, 512):
+            with admin.open_session() as session:
+                for i in range(start, min(args.keys, start + 512)):
+                    for kind in KINDS:
+                        operation(session, kind, i, 0, None, "insert")
+        report.update(exercise(args, connect, model, ServerError))
+        path.write_text(json.dumps(model))
+    else:
+        model = json.loads(path.read_text())
+    for start in range(0, args.keys, 512):
+        with admin.open_session() as session:
+            for i in range(start, min(args.keys, start + 512)):
+                for kind in KINDS:
+                    operation(session, kind, i, None, model[kind][i], "read")
+    report.update(verified=3 * args.keys, missing={k: model[k].count(None) for k in KINDS},
+                  model_sha256=hashlib.sha256(path.read_bytes()).hexdigest())
+    print(json.dumps(report))
+
+
+def run(args, folder):
+    from docker_lab import PY, ROOT, docker, check_oom, sample, setup_emda
+    binary = Path(args.binary).resolve(strict=True)
+    server, token = setup_emda(folder, args.profile, binary)
+    config = folder / "config"
+    obj = json.loads(config.read_text())
+    project = obj["projects"][0]
+    if args.profile == "economy":
+        project.update(economy_documents=True, economy_sql=True)
+    else:
+        project.update(data_log_bytes=1 << 30, sql_log_bytes=1 << 30)
+    config.write_text(json.dumps(obj))
+    report = dict(binary=hashlib.sha256(binary.read_bytes()).hexdigest(),
+                  profile=args.profile, keys=args.keys, cycles=args.cycles, interval=args.interval)
+    for phase in ("load", "restart"):
+        cid = docker("run", "-d", "--network=none", "--cpus=2", "--memory=64m",
+                     "--memory-swap=64m", *server)
+        try:
+            result = docker("run", "--rm", "--network", f"container:{cid}", "-e", "BENCH_TOKEN",
+                            "-v", f"{folder}/cert:/ca:ro", "-v", f"{ROOT}/sdk/python:/sdk:ro",
+                            "-v", f"{folder.parent}/state:/state", "-v", f"{Path(__file__).resolve()}:/drive.py:ro",
+                            "-e", "PYTHONPATH=/sdk", PY, "python", "-B", "/drive.py", "client",
+                            args.profile, "--phase", phase, "--keys", str(args.keys),
+                            "--interval", str(args.interval), "--cycles", str(args.cycles),
+                            env=dict(os.environ, BENCH_TOKEN=token))
+            usage = sample(cid)
+            check_oom("server", usage)
+            docker("stop", "--time", "30", cid)
+            require(docker("inspect", "-f", "{{.State.ExitCode}}", cid) == "0", "unclean shutdown")
+            report[phase] = dict(result=json.loads(result), cgroup=usage)
+        finally:
+            docker("rm", "-fv", cid)
+    for name, value in report["restart"]["result"].items():
+        require(value == report["load"]["result"][name], "model changed on restart")
+    print(json.dumps(report, indent=2))
+
+
+def parse_args(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("binary")
+    parser.add_argument("profile", choices=("ordinary", "economy"))
+    parser.add_argument("--keys", type=int, default=8192)
+    parser.add_argument("--cycles", type=int, default=20)
+    parser.add_argument("--interval", type=int, default=15)
+    parser.add_argument("--phase", choices=("load", "restart"), default="load")
+    args = parser.parse_args(argv)
+    if not 8 <= args.keys <= 16384 or not 1 <= args.cycles <= 120 or not 1 <= args.interval <= 60:
+        parser.error("expected 8–16384 keys, 1–120 cycles and 1–60 seconds")
+    return args
+
+
+if __name__ == "__main__":
+    options = parse_args()
+    if options.binary == "client":
+        client(options)
+    else:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root / "state").mkdir(mode=0o700)
+            (root / "server").mkdir(mode=0o700)
+            run(options, root / "server")
