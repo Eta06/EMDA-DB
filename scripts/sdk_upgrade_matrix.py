@@ -6,6 +6,10 @@ import importlib.util
 import json
 from pathlib import Path
 import secrets
+import socket
+import socketserver
+import sys
+import threading
 import subprocess
 import tempfile
 
@@ -18,7 +22,7 @@ NODE = """
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 const {module, current, legacy, ca, ...options} = JSON.parse(readFileSync(0, 'utf8'));
-const {Client, ServerError} = await import(module);
+const {Client, ServerError, ConnectError} = await import(module);
 const c = new Client({...options, ca: readFileSync(ca)});
 const key = current ? "new/🐈" : "old/🐈";
 const bytes = Buffer.from([0, 255]);
@@ -27,20 +31,59 @@ assert.deepEqual((await c.kvKeys(key)).keys, [key]);
 assert.equal((await c.documentGet('items', key)).name, key);
 assert.deepEqual((await c.sqlRead('SELECT label FROM items WHERE label = ?', [key])).rows, [[key]]);
 if (current) {
-  const attempt = () => c.kvCompareDelete(key, bytes);
+  const session = await c.openSession();
+  const attempt = () => session.kvCompareDelete(key, bytes);
   if (legacy) {
     await assert.rejects(attempt, e => e instanceof ServerError && e.code === 'invalid_request');
+    await assert.rejects(session.kvGet(key), ConnectError);
     assert.deepEqual(await c.kvGet(key), bytes);
   } else {
     await attempt();
-    assert.equal(await c.kvGet(key), null);
+    assert.equal(await session.kvGet(key), null);
   }
+  session.close();
 }
 await c.kvPut(key, Buffer.from('node'));
 """
 
 
-def check(binary, legacy, root, clients, node):
+def start_ingress(stack, binary, root, worker_port, ca, projects):
+    # Use the Harbor relay against a fixed worker. No control plane or systemd.
+    sys.path.insert(0, str(ROOT / "deploy/harbor"))
+    try:
+        from route import relay
+    finally:
+        sys.path.pop(0)
+
+    class Tunnel(socketserver.BaseRequestHandler):
+        def handle(self):
+            with socket.create_connection(("127.0.0.1", worker_port), timeout=5) as upstream:
+                relay(self.request, upstream, 10)
+
+    routes = []
+    for project in projects:
+        path = root / project["id"]
+        proxy = stack.enter_context(socketserver.UnixStreamServer(str(path), Tunnel))
+        thread = threading.Thread(target=proxy.serve_forever, args=(0.05,))
+        thread.start()
+        stack.callback(thread.join)
+        stack.callback(proxy.shutdown)
+        routes.append(dict(id=project["id"], socket=str(path), server_name="localhost", ca_file=str(ca)))
+    credentials = root / "credentials"
+    credentials.write_text(json.dumps(dict(projects=[
+        dict(id=p["id"], credentials=p["credentials"]) for p in projects])))
+    credentials.chmod(0o600)
+    config = root / "ingress.json"
+    config.write_text(json.dumps(dict(bind="127.0.0.1:0", tls_cert=str(ca),
+        tls_key=str(root / "tls/key.pem"), max_connections=16, timeout_ms=5000,
+        credentials_file=str(credentials), credentials_poll_ms=1000, projects=routes)))
+    proc = subprocess.Popen([binary, "harbor-ingress", config], stdout=subprocess.PIPE,
+                            stderr=subprocess.PIPE, text=True, umask=0o077)
+    stack.callback(drill.stop_server, proc, "ingress")
+    return drill.wait_ready_port(proc)
+
+
+def check(binary, legacy, root, clients, node, ingress=None):
     root.mkdir(mode=0o700)
     drill.generate_self_signed_tls(root / "tls", [])
     ca = root / "tls/cert.pem"
@@ -53,6 +96,8 @@ def check(binary, legacy, root, clients, node):
                                        tls_key=root / "tls/key.pem", projects=[ordinary, economy])
     with ExitStack() as stack:
         _, port = drill.start_server(stack, binary, config, "matrix", [])
+        if ingress:
+            port = start_ingress(stack, ingress, root, port, ca, [ordinary, economy])
         for project, token in tokens.items():
             for current, sdk, module in clients:
                 client = drill.make_client(sdk, port=port, project=project, token=token, ca_file=ca)
@@ -64,16 +109,22 @@ def check(binary, legacy, root, clients, node):
                     c.document_insert("items", key, {"name": key})
                     c.sql("INSERT INTO items VALUES (?)", [key])
                     c.kv_put(key, b"\x00\xff")
-                if current:
-                    try:
-                        client.kv_compare_put(key, b"\x00\xff", b"changed")
-                    except sdk.ServerError as error:
-                        if not legacy or error.code != "invalid_request":
-                            raise
-                    else:
-                        if legacy or client.kv_get(key) != b"changed":
-                            raise RuntimeError("unexpected conditional update")
-                        client.kv_compare_put(key, b"changed", b"\x00\xff")
+                    if current:
+                        try:
+                            c.kv_compare_put(key, b"\x00\xff", b"changed")
+                        except sdk.ServerError as error:
+                            if not legacy or error.code != "invalid_request":
+                                raise
+                            try:
+                                c.kv_get(key)
+                            except sdk.ConnectError:
+                                pass
+                            else:
+                                raise RuntimeError("reused rejected protocol session")
+                        else:
+                            if legacy or c.kv_get(key) != b"changed":
+                                raise RuntimeError("unexpected conditional update")
+                            c.kv_compare_put(key, b"changed", b"\x00\xff")
                 payload = dict(module=module.as_uri(), current=current, legacy=legacy,
                                host="127.0.0.1", port=port, serverName="localhost", project=project,
                                credential="operator", token=token, ca=str(ca))
@@ -81,7 +132,7 @@ def check(binary, legacy, root, clients, node):
                                input=json.dumps(payload), text=True, check=True, timeout=30)
                 if client.kv_get(key) != b"node":
                     raise RuntimeError("Node to Python readback failed")
-                print("PASS", "released" if legacy else "candidate", project,
+                print("PASS", project,
                       "current SDKs" if current else "released SDKs")
 
 
@@ -107,7 +158,11 @@ def main():
             clients.append((current, sdk, files[1]))
         for legacy, binary in [(True, args.released), (False, args.candidate)]:
             print("SHA-256", hashlib.sha256(binary.read_bytes()).hexdigest())
-            check(binary.resolve(), legacy, root / str(legacy), clients, args.node)
+            for label, ingress in [("direct", None), ("old-ingress", args.released),
+                                   ("new-ingress", args.candidate)]:
+                print("Worker", "released" if legacy else "candidate", label, flush=True)
+                check(binary.resolve(), legacy or label == "old-ingress", root / (str(legacy) + label),
+                      clients, args.node, ingress.resolve() if ingress else None)
 
 
 if __name__ == "__main__":

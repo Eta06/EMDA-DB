@@ -443,3 +443,14 @@ test('kvGet accepts large canonical values and retires malformed sessions withou
     assert.equal(socket.writes.length, 1);
   }
 });
+
+test('protocol refusals preserve the error code and close before another send', async () => {
+  for (const error of ['invalid_request', 'unsupported_version']) {
+    const client = new StubClient(() => frameJson({ ok: false, error }));
+    const { session, socket } = client.openStubSession();
+    await assert.rejects(session.kvGet('key'), e => e instanceof ServerError && e.code === error);
+    assert.equal(socket.destroyed, true);
+    await assert.rejects(session.kvGet('key'), ConnectError);
+    assert.equal(socket.writes.length, 1);
+  }
+});

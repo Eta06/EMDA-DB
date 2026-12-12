@@ -173,9 +173,12 @@ cargo build --locked --features server --bin emda-server
 
 ## Conditional KV writes and upgrade order
 
-Upgrade and verify the server before deploying clients that require
-conditional writes. A v0.7.0 worker rejects these operations with
-`invalid_request`. Never turn that refusal into an unconditional update.
+Upgrade workers and every Harbor ingress before deploying clients that
+require conditional writes. Either component at v0.7.0 rejects these
+operations with `invalid_request`. Never turn that refusal into an
+unconditional update. Current Python and Node sessions close on
+`invalid_request` or `unsupported_version` and return the original code.
+Open a fresh session for later work. Neither SDK resends the request.
 An expectation checks the current bytes. A change followed by an exact
 restoration of the old bytes cannot be distinguished from no change.
 

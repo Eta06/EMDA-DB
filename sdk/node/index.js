@@ -421,8 +421,11 @@ export class Session extends OperationMethods {
       const body = this.#pending.response.push(chunk);
       if (body) this.#finish(null, decodeResponse(body));
     } catch (cause) {
-      if (cause instanceof ServerError) this.#finish(cause);
-      else this.#retire(cause);
+      if (cause instanceof ServerError) {
+        this.#finish(cause);
+        // A protocol refusal can be followed immediately by TLS shutdown.
+        if (cause.code === 'invalid_request' || cause.code === 'unsupported_version') this.close();
+      } else this.#retire(cause);
     }
   }
 }

@@ -164,3 +164,15 @@ replace and delete failed with `invalid_request` on v0.7.0 without changing
 the value, and succeeded on the candidate. The separate Rust client tests
 check conflicts, empty values, and local refusal of sharded conditional
 requests. The matrix uses fresh data and does not downgrade existing stores.
+
+### Persistent sessions and Harbor version skew
+
+The matrix now runs the same checks directly and through both ingress
+versions. For each worker, ingress path and profile, the script exercises
+both SDK revisions. It uses a private Unix socket and the Harbor relay
+to a fixed TLS worker. This isolates protocol compatibility from deployment
+and wake policy. With either component at 0.7.0 a conditional operation
+must return `invalid_request` and leave the bytes intact. Current SDKs
+must refuse further sends locally on that session. A fresh connection
+reads the original value. With both components upgraded, the session
+remains usable after a successful conditional mutation.

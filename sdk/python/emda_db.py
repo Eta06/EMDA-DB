@@ -340,7 +340,10 @@ class Session(_OperationMethods):
             self._remaining_requests -= 1
             try:
                 return _exchange(self._stream, frame, deadline)
-            except ServerError:
+            except ServerError as error:
+                # The peer may have rejected the frame before dispatch and closed TLS.
+                if error.code in ("invalid_request", "unsupported_version"):
+                    self._close_stream()
                 raise
             except BaseException:
                 self._close_stream()

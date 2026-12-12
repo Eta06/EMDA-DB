@@ -160,6 +160,19 @@ class KvKeysOfflineTest(unittest.TestCase):
                         session.kv_get("k")
                 self.assertEqual(len(client.connect_calls), 1)
 
+    def test_protocol_refusal_closes_session_before_next_send(self):
+        for code in ("invalid_request", "unsupported_version"):
+            frame = _frame_json({"ok": False, "error": code})
+            client = _StubClient(lambda *_: frame)
+            with client.open_session() as session:
+                with self.assertRaises(ServerError) as ctx:
+                    session.kv_get("key")
+                self.assertEqual(ctx.exception.code, code)
+                self.assertTrue(client.streams[0].closed)
+                with self.assertRaises(ConnectError):
+                    session.kv_get("key")
+            self.assertEqual(len(client.connect_calls), 1)
+
     def test_absent_from_sharded_and_partitioned_clients(self):
         self.assertFalse(hasattr(ShardedKv, "kv_keys"))
         self.assertFalse(hasattr(PartitionedProject, "kv_keys"))
