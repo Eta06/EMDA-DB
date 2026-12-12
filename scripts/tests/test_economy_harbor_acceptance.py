@@ -145,6 +145,31 @@ class FakeBackend:
         return {"storage": "open"}
 
 
+class SessionTests(unittest.TestCase):
+    def test_bulk_rotation_closes_sessions_without_retrying_a_failed_operation(self):
+        opened, closed, seen = [], [], []
+
+        class Client:
+            def open_session(self):
+                session = Client()
+                opened.append(session)
+                return session
+
+            def close(self):
+                closed.append(self)
+
+        def action(client, i):
+            seen.append((client, i))
+            if i == 8191:
+                raise ServerError("busy")
+
+        result = harness.drive(Client, range(8193), action, sessions=True)
+        self.assertEqual(result[-1], [8191])
+        self.assertEqual(len(opened), 2)
+        self.assertEqual(closed, opened)
+        self.assertEqual(seen, [(opened[i // 8192], i) for i in range(8193)])
+
+
 class ParseArgsTests(unittest.TestCase):
     def base_argv(self):
         return [

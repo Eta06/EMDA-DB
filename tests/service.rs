@@ -2152,6 +2152,19 @@ fn ingress_adopts_a_complete_kv_layout_and_keeps_it_across_restart() {
         Err(Error::Server(code)) if code=="forbidden")
     );
     let read = |client: &Client, key: &str| client.request(&Operation::KvGet { key }).unwrap();
+    // A successful read must never authorize the following mutation.
+    let mut session = reader.open_session().unwrap();
+    for key in &keys {
+        assert_eq!(
+            session.request(&Operation::KvGet { key }).unwrap(),
+            "6f6c64"
+        );
+        assert!(matches!(
+            session.request(&Operation::kv_put(key, b"forbidden").unwrap()),
+            Err(Error::Server(code)) if code == "forbidden"
+        ));
+    }
+    drop(session);
     let mut wrong = next.clone();
     wrong["activation"]["id"] = json!("00".repeat(32));
     save(&candidate, &wrong);

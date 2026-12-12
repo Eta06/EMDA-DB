@@ -213,36 +213,43 @@ class AnonSampler:
         return round(self.peak / 2**20, 1)
 
 
-def drive(make_client, indices, action):
-    # harbor-ingress serves one authenticated request per TLS connection without
-    # negotiating the emda-session-v1 ALPN, so clients call operations directly.
+def drive(make_client, indices, action, sessions=False):
     began = time.monotonic()
     latencies, errors, slow, failed = [], {}, [], []
     client = make_client()
-    for i in indices:
-        start = time.perf_counter_ns()
-        try:
-            if action(client, i) is base.SKIP:
-                continue
-        except Exception as error:  # recorded, never retried
-            name = type(error).__name__ + ":" + str(getattr(error, "code", ""))
-            errors[name] = errors.get(name, 0) + 1
-            failed.append(i)
-        elapsed = time.perf_counter_ns() - start
-        latencies.append(elapsed)
-        if elapsed >= base.SLOW_MS * 1_000_000:
-            slow.append({
-                "end_unix_ms": time.time_ns() // 1_000_000,
-                "ms": round(elapsed / 1e6, 1),
-            })
+    session = None
+    try:
+        for position, i in enumerate(indices):
+            start = time.perf_counter_ns()
+            if sessions and position % 8192 == 0:
+                if session is not None:
+                    session.close()
+                session = client.open_session()
+            try:
+                if action(session if sessions else client, i) is base.SKIP:
+                    continue
+            except Exception as error:  # recorded, never retried
+                name = type(error).__name__ + ":" + str(getattr(error, "code", ""))
+                errors[name] = errors.get(name, 0) + 1
+                failed.append(i)
+            elapsed = time.perf_counter_ns() - start
+            latencies.append(elapsed)
+            if elapsed >= base.SLOW_MS * 1_000_000:
+                slow.append({
+                    "end_unix_ms": time.time_ns() // 1_000_000,
+                    "ms": round(elapsed / 1e6, 1),
+                })
+    finally:
+        if session is not None:
+            session.close()
     return latencies, errors, slow, time.monotonic() - began, failed
 
 
-def phase(make_client, worker_slices, action, cgroup_path, failed_out=None):
+def phase(make_client, worker_slices, action, cgroup_path, failed_out=None, *, sessions=False):
     sampler = AnonSampler(cgroup_path)
     begin = time.monotonic()
     with ThreadPoolExecutor(len(worker_slices)) as pool:
-        results = list(pool.map(lambda indices: drive(make_client, indices, action), worker_slices))
+        results = list(pool.map(lambda indices: drive(make_client, indices, action, sessions), worker_slices))
     seconds = time.monotonic() - begin
     anon_peak = sampler.finish()
     latencies = [sample for result in results for sample in result[0]]
@@ -415,7 +422,7 @@ def sample_disk_peak(project_dir, stop_event, peak):
         stop_event.wait(0.005)
 
 
-def run_verify(make_client, key_slices, total_keys, cgroup_path):
+def run_verify(make_client, key_slices, total_keys, cgroup_path, *, sessions=False):
     mismatches, unknown_seen = [], []
     lock = threading.Lock()
 
@@ -430,7 +437,7 @@ def run_verify(make_client, key_slices, total_keys, cgroup_path):
             with lock:
                 mismatches.append(i)
 
-    result = phase(make_client, key_slices, verify_op, cgroup_path)
+    result = phase(make_client, key_slices, verify_op, cgroup_path, sessions=sessions)
     result["mismatches"] = len(mismatches)
     result["unknown_keys"] = len(unknown_seen)
     result["not_intended_final"] = sum(
@@ -1001,6 +1008,7 @@ def parse_args(argv=None):
     parser.add_argument("--keys", type=int, default=300_000)
     parser.add_argument("--clients", type=int, default=16)
     parser.add_argument("--quota", type=int, default=268_435_456)
+    parser.add_argument("--sessions", action="store_true", help="Use bounded client TLS sessions for bulk KV phases only")
     parser.add_argument("--grant", type=int, default=0)
     parser.add_argument(
         "--auto-idle-seconds",
@@ -1364,6 +1372,7 @@ def main():
         "quota": args.quota,
         "volume_bytes": volume_bytes,
         "grant": args.grant,
+        "kv_sessions": args.sessions,
         "binary_sha256": binary_sha256,
     }
     if auto_mode:
@@ -1446,9 +1455,9 @@ def main():
                 return None, lambda s: s.kv_delete(f"{i:010x}")
             return base.value(i, 1), lambda s: s.kv_put(f"{i:010x}", base.value(i, 1))
 
-        report["grow"] = phase(make_client, key_slices, base.acked(grow_op), cgroup_path, failed)
+        report["grow"] = phase(make_client, key_slices, base.acked(grow_op), cgroup_path, failed, sessions=args.sessions)
         churn = base.acked(churn_op)
-        report["churn"] = phase(make_client, key_slices, churn, cgroup_path, failed)
+        report["churn"] = phase(make_client, key_slices, churn, cgroup_path, failed, sessions=args.sessions)
         report["refused_keys_before_reclaim"] = len(failed)
 
         if not auto_mode:
@@ -1565,7 +1574,7 @@ def main():
                 "wake_status": wake_status,
             }
 
-        report["verify"] = run_verify(make_client, key_slices, total_keys, cgroup_path)
+        report["verify"] = run_verify(make_client, key_slices, total_keys, cgroup_path, sessions=args.sessions)
         if auto_mode:
             same_name_verify_after_wake = same_name.verify(make_client)
             same_name_scoped_after = same_name.check_scoped(make_client, scoped_tokens)
@@ -1589,12 +1598,12 @@ def main():
             rewrite_clients = min(clients, len(refused))
             rewrite_slices = [refused[w::rewrite_clients] for w in range(rewrite_clients)]
             report["rewrite"] = phase(
-                make_client, rewrite_slices, churn, cgroup_path, failed_again,
+                make_client, rewrite_slices, churn, cgroup_path, failed_again, sessions=args.sessions,
             )
             report["rewrite"]["keys"] = len(refused)
             report["rewrite"]["refused_again"] = len(failed_again)
             report["verify_after_rewrite"] = run_verify(
-                make_client, key_slices, total_keys, cgroup_path,
+                make_client, key_slices, total_keys, cgroup_path, sessions=args.sessions,
             )
 
         report["usage_after_verify"] = base.safe(

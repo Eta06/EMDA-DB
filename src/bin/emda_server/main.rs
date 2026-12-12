@@ -242,62 +242,69 @@ impl Server {
             ServerConnection::new(Arc::clone(&self.tls)).map_err(io::Error::other)?;
         connection.set_buffer_limit(Some(protocol::MAX_FRAME));
         let mut stream = StreamOwned::new(connection, DeadlineSocket { socket, deadline });
-        match &self.backend {
-            Backend::Local(hosted) => self.handle_local(hosted, stream, deadline),
-            Backend::Harbor(ingress) => {
-                stream.sock.deadline = deadline.min(Instant::now() + Duration::from_secs(5));
-                let admitted = ingress.read_admitted(&mut stream)?;
-                let result = admitted
-                    .as_ref()
-                    .map_err(|error| *error)
-                    .and_then(|request| request.forward(deadline));
-                stream.sock.deadline = Instant::now() + Duration::from_secs(1);
-                match result {
-                    Ok(body) => {
-                        finish_tls_reply(&mut stream, &[&(body.len() as u32).to_be_bytes(), &body])
-                    }
-                    Err(error) => {
-                        finish_tls_reply(&mut stream, &[&protocol::response_frame(Err(error))?])
-                    }
-                }
-            }
-        }
-    }
-
-    fn handle_local(
-        &self,
-        hosted: &HostedProjects,
-        mut stream: StreamOwned<ServerConnection, DeadlineSocket<TcpStream>>,
-        mut deadline: Instant,
-    ) -> io::Result<()> {
-        let mut request = protocol::read_request(&mut stream)?;
+        let mut deadline = deadline;
+        let mut first = [0];
         for index in 1..=MAX_SESSION_REQUESTS {
-            let keep_open = stream.conn.alpn_protocol() == Some(SESSION_ALPN)
-                && index < MAX_SESSION_REQUESTS
-                && request
-                    .as_ref()
-                    .is_ok_and(|request| request.version == protocol::VERSION);
-            let result = request.and_then(|request| {
-                if request.version != protocol::VERSION {
-                    return Err(Failure::UnsupportedVersion);
+            let prefix = if index == 1 { &first[..0] } else { &first[..] };
+            stream.sock.deadline = match &self.backend {
+                Backend::Local(_) => deadline,
+                Backend::Harbor(_) => deadline.min(Instant::now() + Duration::from_secs(5)),
+            };
+            let mut input = prefix.chain(&mut stream);
+            let mut close = index == MAX_SESSION_REQUESTS;
+            let mut header: Option<[u8; 4]> = None;
+            let frame = match &self.backend {
+                Backend::Local(hosted) => {
+                    let request = protocol::read_request(&mut input)?;
+                    if index > 1 && self.handlers.is_stopping() {
+                        return send_tls_reply(&mut stream, &[], true);
+                    }
+                    close |= !request
+                        .as_ref()
+                        .is_ok_and(|r| r.version == protocol::VERSION);
+                    protocol::response_frame(request.and_then(|request| {
+                        if request.version != protocol::VERSION {
+                            return Err(Failure::UnsupportedVersion);
+                        }
+                        let project = hosted
+                            .projects
+                            .get(&request.project)
+                            .ok_or(Failure::Unauthorized)?;
+                        project.execute(request, deadline)
+                    }))?
                 }
-                let project = hosted
-                    .projects
-                    .get(&request.project)
-                    .ok_or(Failure::Unauthorized)?;
-                project.execute(request, deadline)
-            });
-            let close = !keep_open || self.handlers.is_stopping();
-            // Allow a short response window for mutations completing at the deadline.
+                Backend::Harbor(ingress) => {
+                    // Authenticate and resolve each frame independently. Never hold a
+                    // route permit or a worker connection across the idle interval.
+                    let admitted = ingress.read_admitted(&mut input)?;
+                    if index > 1 && self.handlers.is_stopping() {
+                        return send_tls_reply(&mut stream, &[], true);
+                    }
+                    close |= matches!(
+                        admitted,
+                        Err(Failure::InvalidRequest | Failure::UnsupportedVersion | Failure::Limit)
+                    );
+                    match admitted.and_then(|request| request.forward(deadline)) {
+                        Ok(body) => {
+                            header = Some((body.len() as u32).to_be_bytes());
+                            body
+                        }
+                        Err(error) => protocol::response_frame(Err(error))?,
+                    }
+                }
+            };
+            close |=
+                stream.conn.alpn_protocol() != Some(SESSION_ALPN) || self.handlers.is_stopping();
             stream.sock.deadline = Instant::now() + Duration::from_secs(1);
-            send_tls_reply(&mut stream, &[&protocol::response_frame(result)?], close)?;
+            let prefix: &[u8] = header.as_ref().map_or(&[], |bytes| bytes.as_slice());
+            send_tls_reply(&mut stream, &[prefix, &frame], close)?;
+            drop(frame);
             if close {
                 return Ok(());
             }
             // Bound how long an idle connection retains a global slot. A
             // following frame gets a full request deadline after its first byte.
             stream.sock.deadline = Instant::now() + self.timeout.min(Duration::from_secs(1));
-            let mut first = [0];
             match stream.read_exact(&mut first) {
                 Ok(()) => {}
                 Err(error)
@@ -312,12 +319,6 @@ impl Server {
                 Err(error) => return Err(error),
             }
             deadline = Instant::now() + self.timeout;
-            stream.sock.deadline = deadline;
-            request = protocol::read_request(&mut first.as_slice().chain(&mut stream))?;
-            if self.handlers.is_stopping() {
-                stream.sock.deadline = Instant::now() + Duration::from_secs(1);
-                return send_tls_reply(&mut stream, &[], true);
-            }
         }
         unreachable!("last session exchange closes the connection");
     }
@@ -499,7 +500,8 @@ fn run(
 
 fn run_ingress(path: &Path) -> Result<(), Box<dyn std::error::Error>> {
     let config: harbor_ingress::Config = read_json_file(path)?;
-    let tls = load_server_tls(&config.tls_cert, &config.tls_key, true, None)?;
+    let mut tls = load_server_tls(&config.tls_cert, &config.tls_key, true, None)?;
+    tls.alpn_protocols.push(SESSION_ALPN.to_vec());
     let server = Server {
         tls: Arc::new(tls),
         backend: Backend::Harbor(config.open()?),

@@ -474,7 +474,7 @@ bytes. Both bodies are bounded at 256 KiB. The request contains `version: 1`,
 `project`, `credential`, `token` and an `operation` object with an `op` field.
 A response is `{"ok":true,"result":...}` or `{"ok":false,"error":"..."}`.
 
-The standalone server also supports an opt-in sequential session negotiated
+The standalone server and Harbor ingress (0.7+) support sequential sessions negotiated
 with TLS ALPN `emda-session-v1`. Wait for each response before sending the
 next request. Every frame carries its own credentials and undergoes the
 same authorization, admission, and durability checks. A session uses
@@ -482,8 +482,11 @@ one global connection slot until close and permits up to 8,192 exchanges.
 Between frames it closes after one second of inactivity, or sooner if
 the configured request timeout is shorter. The request timeout for
 subsequent frames starts at the first byte. A malformed or unsupported
-request ends the session after its error response. Harbor ingress uses
-the single-request protocol.
+request ends the session after its error response. Harbor ingress authenticates each frame against the current
+credential policy and resolves its route independently, with a five-second
+frame-read ceiling. The client session does not pin an upstream worker
+connection or reserve a project slot between requests. Single-request
+clients continue to close after one reply.
 
 The Rust SDK exposes `Client::open_session()`, Python exposes
 `Client.open_session()` as a context manager, and Node.js exposes
