@@ -148,3 +148,20 @@ deno run --allow-read apps/harbor/tests/schema.test.mjs
 # or with Node.js:
 node apps/harbor/tests/schema.test.mjs
 ```
+
+### Offline browser check
+
+Run from the repository root with uv and Chrome installed. This test uses a
+fresh browser context with networking disabled. It opens the local page in
+both themes at phone, tablet and desktop widths, imports the example bundle,
+rejects a credential file and checks that the imported records disappear on
+reload. Screenshots contain sample projects only.
+
+```sh
+CHROME_BIN='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' \
+  uv run --no-project --with playwright python apps/harbor/tests/browser.py \
+  --screenshots target/ui-review
+```
+
+On other platforms set `CHROME_BIN` to the Chrome executable or omit it to
+use Playwright's installed Chromium.
