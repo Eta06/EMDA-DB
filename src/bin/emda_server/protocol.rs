@@ -19,6 +19,8 @@ pub struct Request {
 #[derive(Deserialize, Serialize)]
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Operation {
+    /// Validate this credential without requesting data or the admin status.
+    ProjectPing,
     ProjectStatus,
     /// Acquire and release a store lease without reading or changing user data.
     ProjectWake,

@@ -30,6 +30,8 @@ pub const MAX_SESSION_REQUESTS: usize = 8192;
 #[derive(Serialize)]
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum Operation<'a> {
+    /// Validate this credential without requesting data or the admin status.
+    ProjectPing,
     ProjectStatus,
     /// Acquire and release a store lease without reading or changing user data.
     ProjectWake,

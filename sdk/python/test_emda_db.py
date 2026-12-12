@@ -748,6 +748,10 @@ class ClientTest(unittest.TestCase):
 
             for client in (ord_admin, other_admin, eco_admin):
                 self.assertEqual(client.project_status()["storage"], "closed")
+            for scoped in (ord_scoped, eco_scoped):
+                self.assertEqual(scoped.request({"op": "project_ping"}), {"authenticated": True})
+                with self.assertRaisesRegex(ServerError, "^invalid_request$"):
+                    scoped.request({"op": "project_ping"}, kv_layout="x")
             assert_refused_scoped(port1, expect_closed=True)
 
             for client in (ord_admin, eco_admin):

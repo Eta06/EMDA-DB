@@ -16,7 +16,7 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
   `kv_keys`. Each page requires read access across the whole prefix. Pages
   have exclusive cursors and do not share a snapshot. Rust applications
   matching every `remote::Operation` variant must handle `KvKeys` and
-  `ProjectWake`.
+  `ProjectWake`, plus `ProjectPing` for credential checks without data access.
 - Project administrators can inspect the configured idle interval through
   `project_status` and use `project_wake` to open storage without a data query.
 

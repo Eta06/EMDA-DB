@@ -493,6 +493,7 @@ ambiguous write before retrying.
 
 | Operation | Fields in addition to `op` | Minimum role |
 | --- | --- | --- |
+| `project_ping` | none | any authenticated credential |
 | `project_status` | none | project-wide `admin` |
 | `project_wake` | none | project-wide `admin` |
 | `project_usage` | none | project-wide `admin` |
@@ -913,6 +914,10 @@ On restart ingress opens the last durable active manifest.
   The burst is available initially, then each admitted authenticated request
   consumes one token. An empty bucket returns `rate_limited` before storage
   access. Unauthenticated requests do not consume project tokens.
+- `project_ping` confirms credentials with `{"authenticated":true}`. It
+  uses project admission and rate limits. It does not request any dataset
+  privileges, identify the role or wake project storage. Omit `kv_layout`.
+  Ingress may start a stopped worker to handle the request.
 - `project_status` reports the project's store state, current concurrency,
   configured rate and storage caps, and counters since process start. The
   `busy` counter records per-project concurrency rejections. Counters are

@@ -306,6 +306,7 @@ impl CredentialScope {
             Operation::DocumentCreate { .. }
             | Operation::Sql { .. }
             | Operation::SqlRead { .. }
+            | Operation::ProjectPing
             | Operation::ProjectWake
             | Operation::ProjectStatus
             | Operation::ProjectUsage
@@ -1967,6 +1968,7 @@ impl Project {
             return Err(Failure::Timeout);
         }
         let role = credential.role;
+        let is_ping = matches!(request.operation, Operation::ProjectPing);
         let is_status = matches!(request.operation, Operation::ProjectStatus);
         let is_wake = matches!(request.operation, Operation::ProjectWake);
         let is_usage = matches!(request.operation, Operation::ProjectUsage);
@@ -1987,7 +1989,7 @@ impl Project {
             }
             return self.economy_reclaim(grant_bytes, deadline);
         }
-        if (is_usage || is_wake) && request.kv_layout.is_some() {
+        if (is_ping || is_usage || is_wake) && request.kv_layout.is_some() {
             return Err(Failure::InvalidRequest);
         }
         if request.kv_layout.is_some() && self.storage.kv_shard.is_none() {
@@ -1995,6 +1997,7 @@ impl Project {
         }
         if self.storage.kv_shard.is_some()
             && !is_usage
+            && !is_ping
             && !is_wake
             && !matches!(
                 request.operation,
@@ -2006,6 +2009,7 @@ impl Project {
         if self.storage.economy_data_bytes.is_some() {
             match &request.operation {
                 Operation::ProjectUsage
+                | Operation::ProjectPing
                 | Operation::ProjectWake
                 | Operation::KvKeys { .. }
                 | Operation::KvGet { .. }
@@ -2035,6 +2039,11 @@ impl Project {
             return Err(Failure::RateLimited);
         }
         self.counters.admitted.fetch_add(1, Ordering::Relaxed);
+        if is_ping {
+            // All credentials may check authentication. Do not reveal roles,
+            // scope, storage state, or whether a specific data key exists.
+            return Ok(json!({"authenticated": true}));
+        }
         if is_wake {
             let _lease = self.storage.lease(deadline)?;
             if Instant::now() >= deadline {
@@ -2077,6 +2086,7 @@ impl Project {
             | Operation::DocumentDelete { .. } => Role::Write,
             Operation::Sql { .. }
             | Operation::SqlRead { .. }
+            | Operation::ProjectPing
             | Operation::ProjectWake
             | Operation::ProjectStatus
             | Operation::ProjectUsage
@@ -2606,6 +2616,7 @@ fn execute_document(tx: &mut DocumentTransaction<'_, '_>, op: Operation) -> io::
         | Operation::KvDelete { .. }
         | Operation::Sql { .. }
         | Operation::SqlRead { .. }
+        | Operation::ProjectPing
         | Operation::ProjectWake
         | Operation::ProjectStatus
         | Operation::ProjectUsage
