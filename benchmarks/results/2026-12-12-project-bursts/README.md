@@ -53,3 +53,23 @@ All eight writers' last acknowledged values survived the restart. All
 reader values matched. This is a short control with small projects and
 independent keys. It does not test a whole fleet of isolated workers,
 shutdown under sustained writes or hard scheduling fairness.
+
+## Related failure tests
+
+Local checks on macOS arm64 at `da4e5539` used the following commands
+with a debug server built from the same server sources.
+
+```sh
+export EMDA_SERVER="$PWD/target/debug/emda-server"
+cargo build --locked --features server,packed-sql --bin emda-server
+python3.15 -m unittest discover -v -s scripts/tests -p 'test_harbor_*.py'
+cargo test --locked --features server,packed-sql --test service -- stalled_tls_request_releases_the_global_connection_slot sigterm_closes_the_listener_and_drains_an_admitted_mutation
+```
+
+The 61 Harbor tests and both service tests passed. The Harbor tests
+include controller death after a claim, a lost claim reply, rejection of an
+unconfirmed fence, and reconciliation under the same epoch. Provider
+responses are simulated in these cases. The service tests use actual
+connections and a local server. See also the independent Linux
+[interrupted write runs](../2026-12-12-interrupted-writes) with both profiles.
+None of these exercises loss of a physical host or fencing a real volume.

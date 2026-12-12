@@ -98,3 +98,48 @@ rebuilding over an existing selection. Original data and archive hashes
 were preserved. The temporary directory was removed. The fixture uses
 the original KV-only economy settings, even on the newer releases. It
 does not cover an economy store with document or SQL rows.
+
+## 0.7.0 to the 0.8 development tree
+
+The 44-command drill passed on macOS arm64 with Rust 1.100.0 and Python
+3.15.2 (OpenSSL 4.1.0). Both builds reported 0.7.0. The Git commits
+identify the two builds. Local edits were excluded by `git archive`.
+
+```sh
+python3.15 scripts/upgrade_drill.py --base-ref v0.7.0 --candidate-ref da4e5539
+```
+
+For a KV-only economy project, restore the authenticated single-store
+archive to a fresh private directory. **Run the offline rebuild before
+starting the worker.** A bare restored log has no managed selection.
+An economy project has no separate SQL store for the two-store backup
+command. The drill confirmed both refusals, rebuilt the selection, and
+verified the data on restart. It removed the scratch directory.
+
+```sh
+emda-server encrypted-restore "$archive" "$project/data" "$archive_key"
+emda-server rebuild-economy-data "$project/data"
+```
+
+Follow the [operations guide](OPERATIONS.md) before changing a live route.
+See the [separate mixed-data drill](../benchmarks/results/2026-12-12-cross-host-restore)
+for Linux-to-macOS witness conversion and economy SQL and documents.
+
+## Published Linux 0.7.0 package
+
+On 2026-12-12 the [GitHub release](https://github.com/Eta06/EMDA-DB/releases/tag/v0.7.0)
+archive was downloaded independently and checked with the package verifier
+against tag commit `aad4bbdd`. Both the archive and unpacked checksums passed.
+
+| Artifact | SHA-256 |
+|---|---|
+| Linux x86_64 archive | `e0273f551f80a5cdf8f640d70c266ee23dbb10c50468b39d8b0f27a34a153c4f` |
+| Unpacked emda-server | `fd7eb4cb757646b4637cd22f89a8ce99293498fc62f9aeba5fdb67c2d08b8760` |
+
+The unpacked executable passed the [cross-host verification](../scripts/cross_host_restore.py)
+on Atlas Linux x86_64 in the Python 3.15 slim trixie container with two CPUs,
+192 MiB and external networking disabled. The ordinary and economy archives
+came from the [macOS fixture](../benchmarks/results/2026-12-12-cross-host-restore).
+The four corrupt-archive and wrong-key checks were refused as expected.
+KV, SQL and documents survived restore, subsequent writes, economy reclaim
+and restart. This exercise used the default witness mode.

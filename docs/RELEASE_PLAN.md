@@ -46,6 +46,12 @@ reproduced. Use 0.6.1 for the corrected code. The
 
 ## 0.7.0 — connected operations
 
+[Experimental release](https://github.com/Eta06/EMDA-DB/releases/tag/v0.7.0)
+at `aad4bbdd`. Both toolchains passed the
+[release workflow](https://github.com/Eta06/EMDA-DB/actions/runs/48982547232).
+The published Linux archive passed independent checksum verification and
+[a mixed-data restore on Linux](UPGRADE_DRILL.md#published-linux-070-package).
+
 - [x] Add a live Harbor control path for authenticated status, usage, wake,
   idle policy and audited maintenance with tenant isolation and recovery.
   The [local operator](../apps/harbor/README.md#live-operator-mode-07-onward)
@@ -88,6 +94,9 @@ reproduced. Use 0.6.1 for the corrected code. The
 - [x] Compare [small mixed KV workloads](../benchmarks/results/2026-12-12-kv-mixed)
   with [concentrated reads and overwrites](../benchmarks/results/2026-12-12-kv-hot)
   and measure [24 projects waking together](../benchmarks/results/2026-12-12-project-bursts).
+- [x] Reconcile [concurrent interrupted writes](../benchmarks/results/2026-12-12-interrupted-writes)
+  across all three data models after SIGTERM and SIGKILL in both profiles.
+- [x] Exercise [stalled sessions, noisy neighbors and simulated ownership failures](../benchmarks/results/2026-12-12-project-bursts).
 - [ ] Exercise large datasets, skew, deletions, repeated updates, compaction
   and sustained mixed traffic. Measure SQLite, PostgreSQL, Redis and MongoDB
   against comparable workloads. Pin builds and disclose durability, transport,
