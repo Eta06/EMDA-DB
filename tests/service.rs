@@ -2805,6 +2805,25 @@ fn rust_client_verifies_the_peer_and_round_trips_all_data_models() {
             .unwrap()
             .is_null()
     );
+    // Protocol refusals can terminate the peer connection. Never allow
+    // the next operation onto that stream, even if the peer stays open.
+    assert!(matches!(
+        session.request(&Operation::KvCompareDelete {
+            key: "guarded",
+            expected_sha256: "missing",
+        }),
+        Err(Error::Server(code)) if code == "invalid_request"
+    ));
+    assert!(matches!(
+        session.request(&create),
+        Err(Error::Connect(error)) if error.kind() == std::io::ErrorKind::NotConnected
+    ));
+    assert!(
+        client
+            .request(&Operation::KvGet { key: "guarded" })
+            .unwrap()
+            .is_null()
+    );
     drop(session);
 
     let schema = CollectionSchema::default();

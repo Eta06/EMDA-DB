@@ -385,8 +385,9 @@ impl Client {
 }
 
 impl Session<'_> {
-    /// Send an authenticated request on the same connection. A transport
-    /// failure retires the session without retrying the operation.
+    /// Send an authenticated request on the same connection. Transport
+    /// failures, `invalid_request` and `unsupported_version` retire the
+    /// session without retrying. The caller still gets the original error.
     pub fn request(&mut self, operation: &Operation<'_>) -> Result<Value, Error> {
         let stream = self.stream.as_mut().ok_or_else(|| {
             Error::Connect(io::Error::new(
@@ -399,7 +400,12 @@ impl Session<'_> {
         stream.sock.deadline = deadline;
         let result = exchange(stream, &body);
         self.remaining -= 1;
-        if self.remaining == 0 || matches!(result, Err(Error::ResponseUnknown(_))) {
+        let protocol_refusal = matches!(&result, Err(Error::Server(code))
+            if matches!(code.as_str(), "invalid_request" | "unsupported_version"));
+        if self.remaining == 0
+            || protocol_refusal
+            || matches!(result, Err(Error::ResponseUnknown(_)))
+        {
             self.stream = None;
         }
         result

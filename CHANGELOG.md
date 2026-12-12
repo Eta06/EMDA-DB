@@ -8,9 +8,12 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
   keys if absent and replace or delete values if their bytes still match.
   Conditional edits require both read and write permission. A scoped
   `write_only` grant still allows ordinary puts and deletes.
-  Upgrade the server first. Confirmations never retry writes automatically.
+  Upgrade workers and Harbor ingress first. Confirmations never retry writes automatically.
 - Python validates KV replies with bounded hex conversion. Python and
-  Node close the session on malformed KV values. Exact checkpoint block
+  Node close the session on malformed KV values. Rust, Python and Node
+  sessions retire on `invalid_request` and `unsupported_version` to avoid
+  sending later writes on a connection the peer may have closed.
+  Exact checkpoint block
   boundaries skip redundant directory probes.
 - Single-log encrypted restore accepts `--new-witness v2` to start a
   fresh plaintext log identity on a protected destination volume.

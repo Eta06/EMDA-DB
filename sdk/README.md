@@ -176,9 +176,9 @@ cargo build --locked --features server --bin emda-server
 Upgrade workers and every Harbor ingress before deploying clients that
 require conditional writes. Either component at v0.7.0 rejects these
 operations with `invalid_request`. Never turn that refusal into an
-unconditional update. Current Python and Node sessions close on
+unconditional update. Current Rust, Python and Node sessions close on
 `invalid_request` or `unsupported_version` and return the original code.
-Open a fresh session for later work. Neither SDK resends the request.
+Open a fresh session for later work. No SDK resends the request.
 An expectation checks the current bytes. A change followed by an exact
 restoration of the old bytes cannot be distinguished from no change.
 
