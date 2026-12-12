@@ -417,6 +417,10 @@ class ClientTest(unittest.TestCase):
         context.set_groups("X25519MLKEM768")
         context.set_ciphersuites("TLS_AES_256_GCM_SHA384")
         context.load_cert_chain(cert, key)
+        # Do not send TLS 1.3 tickets after the handshake. The client closes
+        # immediately on missing ALPN, so a late ticket write can race the
+        # close and raise EPIPE on the server's first SSL_read on Linux.
+        context.num_tickets = 0
         # A valid TLS endpoint without session ALPN must see no request.
         with socket.socket() as plain:
             plain.bind(("127.0.0.1", 0))
