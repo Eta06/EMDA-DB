@@ -37,11 +37,40 @@ def check_accessibility(page, state):
             ] }
         });
         if (!results.passes.length) throw new Error("No accessibility rules ran");
-        return [
-            results.incomplete.map(rule => rule.id),
-            results.violations.map(v => [v.id, v.nodes.map(n => [n.target, n.failureSummary])])
-        ];
+        const problems = results.violations.map(v => [v.id, v.nodes.map(n => [n.target, n.failureSummary])]);
+        const manual = [];
+        for (const rule of results.incomplete) {
+            for (const node of rule.nodes) {
+                const el = rule.id === "color-contrast" && node.target.length === 1
+                    ? document.querySelector(node.target[0]) : null;
+                if (!el) {
+                    manual.push([rule.id, node.target]);
+                    continue;
+                }
+                // Sticky headers can overlap text at the scroll offset left by a click.
+                // Recheck only inconclusive nodes, preserving every real violation.
+                const offsets = [];
+                for (let parent = el.parentElement; parent; parent = parent.parentElement)
+                    offsets.push([parent, parent.scrollTop, parent.scrollLeft]);
+                try {
+                    el.scrollIntoView({block: "center", behavior: "instant"});
+                    const retry = await axe.run(el, {runOnly: ["color-contrast"]});
+                    for (const v of retry.violations)
+                        problems.push([v.id, v.nodes.map(n => [n.target, n.failureSummary])]);
+                    if (retry.incomplete.length || !retry.passes.length)
+                        manual.push([rule.id, node.target]);
+                } finally {
+                    for (const [parent, top, left] of offsets)
+                        if (parent.scrollTop !== top || parent.scrollLeft !== left)
+                            parent.scrollTo({top, left, behavior: "instant"});
+                }
+            }
+        }
+        return [manual, problems];
     }""")
+    if state == "sheet JSON":
+        # Long preformatted content may extend beyond the visible drawer.
+        assert solid_contrast(page.locator(".detail pre.json")) >= 4.5
     if manual:
         print("Manual review", state, page.viewport_size["width"], manual)
     assert not problems, (state, page.viewport_size, problems)
@@ -57,29 +86,33 @@ def check_solid_button_contrast(page, selector):
     for state in ("enabled", "hover"):
         if state == "hover":
             button.hover()
-        ratio = button.evaluate("""async el => {
-            const style = getComputedStyle(el);
-            // Flush the hover change before waiting on color transitions.
-            void style.backgroundColor;
-            await Promise.allSettled(el.getAnimations().map(a => a.finished));
-            const ctx = document.createElement("canvas").getContext("2d");
-            function luminance(color) {
-                ctx.clearRect(0, 0, 1, 1);
-                ctx.fillStyle = color;
-                ctx.fillRect(0, 0, 1, 1);
-                const rgb = ctx.getImageData(0, 0, 1, 1).data;
-                if (rgb[3] !== 255) throw Error("Expected an opaque button color");
-                const [r, g, b] = Array.from(rgb, c => {
-                    const s = c / 255;
-                    return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
-                });
-                return 0.2126*r + 0.7152*g + 0.0722*b;
-            }
-            const fg = luminance(style.color), bg = luminance(style.backgroundColor);
-            return (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05);
-        }""")
+        ratio = solid_contrast(button)
         assert ratio >= 4.5, (selector, state, page.viewport_size, ratio)
     page.mouse.move(0, 0)
+
+
+def solid_contrast(locator):
+    return locator.evaluate("""async el => {
+        const style = getComputedStyle(el);
+        // Flush the hover change before waiting on color transitions.
+        void style.backgroundColor;
+        await Promise.allSettled(el.getAnimations().map(a => a.finished));
+        const ctx = document.createElement("canvas").getContext("2d");
+        function luminance(color) {
+            ctx.clearRect(0, 0, 1, 1);
+            ctx.fillStyle = color;
+            ctx.fillRect(0, 0, 1, 1);
+            const rgb = ctx.getImageData(0, 0, 1, 1).data;
+            if (rgb[3] !== 255) throw Error("Expected an opaque color");
+            const [r, g, b] = Array.from(rgb, c => {
+                const s = c / 255;
+                return s <= 0.04045 ? s / 12.92 : ((s + 0.055) / 1.055) ** 2.4;
+            });
+            return 0.2126*r + 0.7152*g + 0.0722*b;
+        }
+        const fg = luminance(style.color), bg = luminance(style.backgroundColor);
+        return (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05);
+    }""")
 
 
 def check_viewport(page, width):

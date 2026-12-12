@@ -477,9 +477,8 @@ main {
   padding: clamp(28px, 5vh, 48px) clamp(20px, 4vw, 40px);
   border: 1.5px dashed color-mix(in oklab, var(--border) 75%, var(--mark) 25%);
   border-radius: 16px;
-  background:
-    radial-gradient(ellipse at 50% 0%, color-mix(in oklab, var(--mark) 7%, transparent), transparent 68%),
-    var(--card);
+  background: var(--card);
+  --art-glow: color-mix(in oklab, var(--mark) 7%, transparent);
   text-align: center;
   transition:
     border-color 160ms var(--ease),
@@ -490,13 +489,13 @@ main {
 .dropzone[data-dragging="true"] {
   border-style: solid;
   border-color: var(--mark);
-  background:
-    radial-gradient(ellipse at 50% 0%, color-mix(in oklab, var(--mark) 14%, transparent), transparent 72%),
-    var(--card);
+  --art-glow: color-mix(in oklab, var(--mark) 14%, transparent);
   box-shadow: 0 0 0 4px color-mix(in oklab, var(--mark) 15%, transparent);
 }
 
 .import-art {
+  /* Keep the glow behind the artwork so the instructions sit on a solid surface. */
+  background: radial-gradient(ellipse at center, var(--art-glow), transparent 70%);
   width: 196px;
   margin-bottom: 14px;
   color: var(--mark);
@@ -1051,6 +1050,11 @@ main {
 .json {
   font-family: var(--font-mono);
   font-size: 12.5px;
+}
+
+.detail .json {
+  color: var(--foreground);
+  background: var(--background);
 }
 
 .json {

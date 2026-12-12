@@ -272,7 +272,12 @@ an uncertain operation. A delayed reply must preserve focus if the operator
 has already moved to another control.
 
 Automation fails on reported violations in the WCAG 2.0 and 2.1 A/AA
-and 2.2 AA rule groups. Incomplete results still need human review.
+and 2.2 AA rule groups. If the scroll position obscures text, the test
+centers the affected node and reruns inconclusive contrast checks, then
+restores scroll positions. It keeps any original violations. It also checks
+the computed colors of the JSON drawer and of enabled and hovered solid
+action buttons against a 4.5:1 threshold. Remaining incomplete results
+still need human review.
 Before release, check reading order, focus visibility and announcements
 with a screen reader. In particular, verify the operator hears that a
 write result is unknown before attempting another action.

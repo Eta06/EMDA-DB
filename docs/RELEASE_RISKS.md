@@ -36,7 +36,8 @@ before making another change.
   durability, matched data and client resource accounting before making
   speed or cost claims. Measure tail latency alongside throughput.
 - **Accessibility.** Run the [Harbor checks](../apps/harbor/README.md)
-  and [Lens checks](../apps/lens/README.md) on packaged builds. Resolve
-  inconclusive contrast cases. Validate spoken state changes, keyboard
+  and [Lens checks](../apps/lens/README.md) on packaged builds. The Harbor
+  tests on local Chrome completed without inconclusive contrast results
+  after the alpha. Repeat on packaged builds. Validate spoken state changes, keyboard
   focus, reduced motion and confirmation flows with assistive technology.
   Treat an inaccessible destructive-action warning as a blocker.
