@@ -1,0 +1,169 @@
+"""Interrupt only a fresh, private TLS worker over SSH and check its state from another host."""
+import argparse
+from contextlib import contextmanager
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import shlex
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+
+import upgrade_drill as drill
+
+PROFILES = ("ordinary", "economy")
+
+
+def require(condition, message):
+    if not condition:
+        raise RuntimeError(message)
+
+
+def serve(binary, profile, expected):
+    """Private control pipe. Never accept an existing project, store, PID or config."""
+    binary = Path(binary).resolve(strict=True)
+    require(hashlib.sha256(binary.read_bytes()).hexdigest() == expected, "binary mismatch")
+    token = sys.stdin.readline(66).strip()
+    require(re.fullmatch("[0-9a-f]{64}", token), "missing test credential")
+    with tempfile.TemporaryDirectory(dir=".") as tmp:
+        root = Path(tmp).resolve()
+        cert, key = drill.generate_self_signed_tls(root / "tls", [])
+        spec = drill.build_project_spec("durability-test-" + profile, token,
+                                        economy_bytes=16 << 20 if profile == "economy" else None)
+        config = drill.write_server_config(root / "config", data_root=drill.make_private_dir(root / "data"),
+                                           tls_cert=cert, tls_key=key, projects=[spec])
+        for action in ("interrupt", "done"):
+            with subprocess.Popen([binary, config], stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                                  text=True, stdin=subprocess.DEVNULL) as worker:
+                try:
+                    port = drill.wait_ready_port(worker)
+                    print(json.dumps([port, cert.read_text()]), flush=True)
+                    require(sys.stdin.readline(16).strip() == action, "controller disconnected")
+                    if action == "interrupt":
+                        worker.kill()
+                        require(worker.wait(timeout=10) == -9, "did not observe SIGKILL")
+                    else:
+                        worker.terminate()
+                        require(worker.wait(timeout=10) == 0, "unclean exit")
+                finally:
+                    if worker.poll() is None:
+                        worker.kill()
+
+
+@contextmanager
+def tunnel(host, target):
+    require(type(target) is int and 0 < target < 65536, "invalid remote port")
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    forward = f"127.0.0.1:{port}:127.0.0.1:{target}"
+    with subprocess.Popen(["ssh", "-oBatchMode=yes", "-oExitOnForwardFailure=yes",
+                           "-N", "-L", forward, host], stdin=subprocess.DEVNULL) as child:
+        try:
+            for _ in range(200):
+                require(child.poll() is None, "SSH forwarding failed")
+                try:
+                    with socket.create_connection(("127.0.0.1", port), .25):
+                        break
+                except OSError:
+                    time.sleep(.05)
+            else:
+                raise TimeoutError("no local listener")
+            yield port
+        finally:
+            child.terminate()
+
+
+def send(conn, value):
+    conn.stdin.write(value + "\n")
+    conn.stdin.flush()
+
+
+def trial(args, profile, trigger, out):
+    folder = out / f"{profile}-{trigger}"
+    folder.mkdir(mode=0o700)
+    cert, log = folder / "ca.pem", folder / "oracle"
+    token = secrets.token_hex(32)
+    command = shlex.join(["python3", "-B", "scripts/observer_process_drill.py",
+                          "serve", args.binary, args.sha256, profile])
+    with subprocess.Popen(["ssh", "-T", "-oBatchMode=yes", "-oClearAllForwardings=yes",
+                           args.host, f"cd {shlex.quote(args.remote_root)} && {command}"],
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as conn:
+        send(conn, token)
+        for phase in ("record", "verify"):
+            remote, pem = json.loads(conn.stdout.readline())
+            if phase == "record":
+                cert.write_text(pem)
+            else:
+                require(cert.read_text() == pem, "server certificate changed")
+            with tunnel(args.host, remote) as port:
+                cmd = [sys.executable, "-B", str(Path(__file__).with_name("durability_observer.py")),
+                       phase, "--project", "durability-test-" + profile, "--profile", profile,
+                       "--disposable-target", "--host", "127.0.0.1", "--port", str(port),
+                       "--server-name", "localhost", "--credential", "operator",
+                       "--ca-file", str(cert), "--oracle", str(log)]
+                if phase == "record":
+                    cmd.extend(["--groups", "128"])
+                with subprocess.Popen(cmd, env=dict(os.environ, EMDA_OBSERVER_TOKEN=token),
+                                      stdout=subprocess.PIPE, text=True) as client:
+                    try:
+                        if phase == "record":
+                            until = time.monotonic() + 120
+                            while not log.exists() or log.read_bytes().count(b"\nack ") < trigger:
+                                require(client.poll() is None and time.monotonic() < until,
+                                        "observer did not reach trigger")
+                                time.sleep(.005)
+                            send(conn, "interrupt")
+                        output = client.communicate(timeout=180)[0]
+                        require(client.returncode == (1 if phase == "record" else 0) and output,
+                                "unexpected observer exit")
+                    finally:
+                        if client.poll() is None:
+                            client.kill()
+                result = json.loads(output)
+                require(trigger <= result["acknowledged"] < 384 and result["stop"] == "unknown",
+                        "did not interrupt a pending run")
+                if phase == "record":
+                    initial = result
+                else:
+                    require(all(initial[k] == result[k] for k in ("acknowledged", "run_id", "stop")),
+                            "journal changed")
+        send(conn, "done")
+        require(conn.wait(timeout=15) == 0, "remote supervisor failed")
+    return dict(result, binary=args.sha256, trigger=trigger, signal=9)
+
+
+def main():
+    os.umask(0o077)
+    parser = argparse.ArgumentParser(description=__doc__)
+    modes = parser.add_subparsers(dest="mode", required=True)
+    for action in ("run", "serve"):
+        sub = modes.add_parser(action)
+        sub.add_argument("binary")
+        sub.add_argument("sha256")
+        if action == "serve":
+            sub.add_argument("profile", choices=PROFILES)
+        else:
+            sub.add_argument("host")
+            sub.add_argument("remote_root")
+            sub.add_argument("output", type=Path)
+    args = parser.parse_args()
+    require(re.fullmatch("[0-9a-f]{64}", args.sha256), "invalid binary digest")
+    if args.mode == "serve":
+        serve(args.binary, args.profile, args.sha256)
+        return
+    require(re.fullmatch("[A-Za-z0-9][A-Za-z0-9._-]*", args.host), "expected an SSH alias")
+    require(args.remote_root.startswith("/"), "use an absolute remote directory")
+    args.output.mkdir(mode=0o700)
+    for profile in PROFILES:
+        for trigger in (8, 37, 96):
+            print(json.dumps(trial(args, profile, trigger, args.output)), flush=True)
+
+
+if __name__ == "__main__":
+    main()

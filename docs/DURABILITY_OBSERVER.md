@@ -111,3 +111,42 @@ process restart. Other tests use an in-memory SDK stand-in.
 EMDA_SERVER="$PWD/target/debug/emda-server" \
   python3.15 -B -m unittest -v scripts.tests.test_durability_observer
 ```
+
+## Two-host process-loss drill
+
+Use [observer_process_drill.py](../scripts/observer_process_drill.py)
+only with a trusted, disposable Linux lab worker. The local client needs
+Python 3.15 and an SSH alias that permits loopback forwarding and batch
+authentication. Use a dedicated account with no access to production
+stores. On the remote machine, use a private directory on a real disk
+with Python 3.13 or later, the OpenSSL CLI, the trusted server executable
+and matching copies of `scripts/observer_process_drill.py` and
+`scripts/upgrade_drill.py`. Keep the same directory layout as the repository.
+Verify the binary independently before setting its SHA-256 below.
+
+From the local checkout, with an absolute remote directory and a **new**
+local output directory on separate durable storage, run
+
+```bash
+python3.15 -B scripts/observer_process_drill.py run \
+  ./bin/emda-server "$BINARY_SHA256" "$LAB_SSH_ALIAS" "$REMOTE_DIRECTORY" \
+  "$NEW_LOCAL_DIRECTORY"
+```
+
+Each run starts a private worker with a fresh certificate, token and
+empty store. The supervisor only sends SIGKILL to the child it started.
+The observer writes conditional mutations over TLS through a loopback
+SSH tunnel. The controller requests interruption after seeing at least
+8, 37 or 96 ACK lines in separate runs per profile. More operations may
+complete before delivery. The observer must report an uncertain operation
+and verification must account for that operation separately. The test
+does not observe the precise syscall or persistence boundary at interruption.
+
+After restarting the worker, the observer checks all 256 keys and the
+full live listing. The supervisor removes the disposable remote store on
+normal exit. The client retains the six journals and public test
+certificates under the new directory, and prints one JSON object per
+successful trial. Require six reports and exit status zero. A failed
+trial can leave a partial evidence set. Inspect it before starting a
+new run in a different directory. This tests process loss with the
+server host and its page cache still running.

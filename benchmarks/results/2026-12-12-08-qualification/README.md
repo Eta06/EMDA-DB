@@ -99,3 +99,19 @@ Both remote reports were published by conditional rename on driver
 success, both error logs were empty, and the drivers and their
 containers had exited. The downloaded reports matched their remote
 SHA-256 digests before the idle client was stopped.
+
+## Surviving external client
+
+The [two-host process-loss drill](../../../docs/DURABILITY_OBSERVER.md#two-host-process-loss-drill)
+used this lab binary on Linux and a separate macOS arm64 client with
+Python 3.15, an SSH tunnel and the 0.8 SDK. For each run the client
+journaled 1 KiB conditional writes to a fresh project. A Linux supervisor
+requested SIGKILL after the client observed the target count. The worker
+ran directly on the host without a separate cgroup cap.
+
+[Six reports](observer.jsonl) account for 285 acknowledged mutations.
+All six restarts matched point reads of the 256 planned keys and the
+complete live listing. In three runs the last unconfirmed operation had
+taken effect. In the other three the previous state remained. The client
+made no second attempt. These are process interruptions with a surviving
+filesystem and no simulated media failure.
