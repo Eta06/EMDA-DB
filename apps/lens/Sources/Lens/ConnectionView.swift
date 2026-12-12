@@ -406,7 +406,7 @@ private struct RouteLink: View {
                 let time = timeline.date.timeIntervalSinceReferenceDate
                 for index in 0..<2 {
                     let progress = (time / 1.3 + Double(index) / 2).truncatingRemainder(dividingBy: 1)
-                    let dot = CGRect(x: size.width * progress - 3, y: size.height / 2 - 3, width: 6, height: 6)
+                    let dot = CGRect(x: size.width * CGFloat(progress) - 3, y: size.height / 2 - 3, width: 6, height: 6)
                     context.fill(
                         Path(ellipseIn: dot), with: .color(Theme.accent.opacity(min(1, 4 * sin(progress * .pi)))))
                 }
