@@ -88,3 +88,17 @@ wake and maintenance. A process RSS reading excludes part of the cgroup cost.
 | Limit or low disk | Check request size, configured limits, quota reserve, and filesystem space. Deleting a key also consumes log bytes. Test a grant-zero reclaim in a maintenance window. An increased grant needs room for both generations. |
 | Outcome unknown or connection loss after send | Record request identity and time, stop automatic retries, verify durable state and reconcile concurrent changes. A current read alone cannot prove who wrote a value. |
 | Mismatch, unresolved ownership, failed verification, repeated OOM or I/O errors | Withdraw affected traffic. Preserve logs, markers, witness, mount information and last verified backup. Escalate to the storage owner with redacted events and the exact build. Resume only after recovery and application reconciliation. |
+
+## Choosing a wake queue
+
+Each queued wake holds a connection and a project slot. Keep capacity
+available for warm projects and status checks. Start from the maximum
+simultaneous cold projects, then cap the queue by the remaining connection
+budget and the number of opens that can finish before request deadlines.
+Keep the concurrent open and weight limits within the worker memory budget.
+Test with real recovery sizes and check the slowest accepted request.
+
+In the [128-project stress test](../benchmarks/results/2026-12-12-project-bursts/max-projects),
+increasing the queue from 4 to 128 eliminated first-read refusals but
+increased the slowest response from 52 to 207 ms. The test deliberately
+used every connection. Its queue size is unsuitable as a general default.

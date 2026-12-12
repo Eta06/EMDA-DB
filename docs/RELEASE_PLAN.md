@@ -99,6 +99,11 @@ The published Linux archive passed independent checksum verification and
 - [x] Exercise [stalled sessions, noisy neighbors and simulated ownership failures](../benchmarks/results/2026-12-12-project-bursts).
 - [x] Run the [160k operation trial](../benchmarks/results/2026-12-12-kv-160k)
   with six profiles and [12 reclaims during mixed writes](../benchmarks/results/2026-12-12-mixed-reclaim).
+- [x] Measure [4 KiB mixed KV in both engine orders](../benchmarks/results/2026-12-12-kv-4k)
+  with client-inclusive cost bounds and [warm Python GET](../benchmarks/results/2026-12-12-kv-wire).
+  SQLite retains lower p99 and CPU cost on this mixed workload.
+- [x] Exercise [128 projects on one worker](../benchmarks/results/2026-12-12-project-bursts/max-projects)
+  with two queue sizes, concurrent wakes, stalled clients and restart.
 - [ ] Exercise large datasets, skew, deletions, repeated updates, compaction
   and sustained mixed traffic. Measure SQLite, PostgreSQL, Redis and MongoDB
   against comparable workloads. Pin builds and disclose durability, transport,
@@ -110,6 +115,8 @@ The published Linux archive passed independent checksum verification and
 
 ## 0.9.x — compatibility and fault qualification
 
+- [x] Exercise [persistent SDK and ingress version skew](UPGRADE_DRILL.md#persistent-sessions-and-harbor-version-skew)
+  and previous readers on disposable copies before and after reclaim.
 - [ ] Freeze supported API, SDK, wire and storage contracts. Maintain fixtures
   for old readers, upgrades and rollback. Resolve unsupported combinations
   before advertising feature parity.
