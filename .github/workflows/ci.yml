@@ -43,8 +43,6 @@ jobs:
   check:
     name: Rust ${{ matrix.toolchain }} / Linux
     runs-on: ubuntu-24.04
-    # Debug and optimized test runs plus benchmark smoke tests take about
-    # 14 minutes on a cold runner.
     timeout-minutes: 25
     strategy:
       fail-fast: false
@@ -103,11 +101,22 @@ jobs:
         run: bash scripts/tests/systemd_project_isolation.sh target/debug/emda-server
       - name: Run tests
         run: cargo +${{ matrix.toolchain }} test --all-targets --locked
+
+  # The two Cargo profiles build independently. Keep the optimized suite
+  # and its benchmark smoke tests together so they reuse release artifacts.
+  optimized:
+    name: Optimized tests and benchmark smoke / Linux
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - name: Install Rust toolchain
+        run: rustup toolchain install stable --profile minimal
       - name: Test optimized build
-        if: matrix.toolchain == 'stable'
-        run: cargo +${{ matrix.toolchain }} test --release --all-targets --locked
+        run: cargo +stable test --release --all-targets --locked
       - name: Benchmark smoke tests
-        if: matrix.toolchain == 'stable'
         run: |
           source scripts/benchmarks/record_case.sh
           record_benchmark document-bench-prototype cargo +stable run --release --locked --example document_bench -- prototype "$RUNNER_TEMP" 5
@@ -183,7 +192,7 @@ jobs:
           cargo +stable build --release --locked --example checkpoint_compaction_bench
           record_benchmark checkpoint-compaction-smoke python3 scripts/checkpoint_compaction_compare.py --directory "$RUNNER_TEMP" --output "$RUNNER_TEMP/checkpoint-compaction-smoke.json" --rounds 2 --keys 32 --key-bytes 8 --tail-keys 4
       - name: Preserve benchmark smoke attempts
-        if: always() && matrix.toolchain == 'stable'
+        if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ci-benchmark-smoke
