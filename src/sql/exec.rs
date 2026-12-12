@@ -59,6 +59,13 @@ pub(crate) struct SqlCache {
 }
 
 impl SqlCache {
+    #[cfg(feature = "server")]
+    pub(super) fn single_read() -> Self {
+        let mut cache = Self::new();
+        cache.tables.single_read = true;
+        cache
+    }
+
     pub(crate) fn tables(&self) -> &TableCache {
         &self.tables
     }
@@ -2873,8 +2880,11 @@ pub(crate) fn get_or_build_select_plan_with_outer(
     }
 
     let plan = build_select_plan(stmt, cached_table, outer_scopes, limits)?;
+    if cache.tables.single_read && !cached_table.cacheable_for_single_read() {
+        return Ok(plan);
+    }
     let mut guard = cache.select_plans.write();
-    if guard.len() >= MAX_CACHED_PLANS {
+    if cache.tables.single_read || guard.len() >= MAX_CACHED_PLANS {
         guard.clear();
     }
     guard.insert(key, Arc::clone(&plan));
@@ -8504,4 +8514,50 @@ fn explain(
         columns: EXPLAIN_COLUMNS.iter().map(|c| (*c).to_owned()).collect(),
         rows,
     })
+}
+
+#[cfg(all(test, feature = "server"))]
+#[test]
+fn single_read_cache_reuses_one_plan_and_evicts_on_schema_change() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = crate::Store::open(dir.path().join("store")).unwrap();
+    let db = DocumentDatabase::new(&store);
+    let writer = super::SqlDatabase::new(DocumentDatabase::new(&store));
+    for name in ["a", "b"] {
+        writer
+            .execute(
+                &format!("CREATE TABLE {name} (id INTEGER PRIMARY KEY)"),
+                &[],
+            )
+            .unwrap();
+    }
+    let cache = SqlCache::single_read();
+    let limits = SqlLimits::default();
+    let read = |stmt: &SqlStatement| {
+        execute_read_until(
+            &db,
+            stmt,
+            &[],
+            &limits,
+            &cache,
+            std::time::Instant::now() + std::time::Duration::from_secs(5),
+        )
+        .unwrap();
+        let plans = cache.select_plans.read();
+        assert_eq!(plans.len(), 1);
+        Arc::clone(plans.values().next().unwrap())
+    };
+    let first = SqlStatement::parse_with_limits("SELECT * FROM a", &limits).unwrap();
+    let other = SqlStatement::parse_with_limits("SELECT * FROM b", &limits).unwrap();
+    let plan = read(&first);
+    assert!(Arc::ptr_eq(&plan, &read(&first)));
+    writer
+        .execute("ALTER TABLE a ADD COLUMN v INTEGER", &[])
+        .unwrap();
+    let new = read(&first);
+    assert!(!Arc::ptr_eq(&plan, &new));
+    assert!(Arc::ptr_eq(&new, &read(&first)));
+    read(&other);
+    let rebound = read(&first);
+    assert!(!Arc::ptr_eq(&new, &rebound));
 }

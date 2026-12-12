@@ -60,6 +60,53 @@ pub struct SqlDatabase<'a> {
     cache: SqlCacheHandle<'a>,
 }
 
+/// One isolated table and one SELECT plan per open economy store.
+/// Bind both the store and the execution limits for the reader's lifetime.
+#[cfg(feature = "server")]
+#[doc(hidden)]
+pub struct IsolatedSqlReader {
+    store: std::sync::Arc<CheckpointStore>,
+    limits: SqlLimits,
+    cache: exec::SqlCache,
+}
+
+#[cfg(feature = "server")]
+impl IsolatedSqlReader {
+    pub fn new(
+        store: std::sync::Arc<CheckpointStore>,
+        limits: SqlLimits,
+    ) -> Result<Self, SqlError> {
+        limits.validate()?;
+        Ok(Self {
+            store,
+            limits,
+            cache: exec::SqlCache::single_read(),
+        })
+    }
+
+    pub fn read_until(
+        &self,
+        stmt: &SqlStatement,
+        params: &[SqlValue],
+        deadline: std::time::Instant,
+    ) -> Result<SqlOutcome, SqlError> {
+        if stmt.kind() != SqlStatementKind::Query || stmt.isolated_table().is_none() {
+            return Err(SqlError::Unsupported {
+                feature: "expected an isolated SELECT".into(),
+                offset: None,
+            });
+        }
+        exec::execute_read_until(
+            &DocumentDatabase::isolated_sql(&self.store),
+            stmt,
+            params,
+            &self.limits,
+            &self.cache,
+            deadline,
+        )
+    }
+}
+
 // Keep the ordinary embedded handle allocation-free to construct.
 #[allow(clippy::large_enum_variant)]
 enum SqlCacheHandle<'a> {

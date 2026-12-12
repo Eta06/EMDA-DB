@@ -1,6 +1,6 @@
 use super::protocol::{self, Failure, Operation, Request};
 use database_engine::kv_shard::{self, KvShard};
-use database_engine::sql::{SqlQueryAccess, SqlStatementKind, SqlStore};
+use database_engine::sql::{IsolatedSqlReader, SqlQueryAccess, SqlStatementKind, SqlStore};
 use database_engine::{
     BatchOperation, CheckpointStore, DEFAULT_CHECKPOINT_BLOCK_CACHE_BYTES, DeltaMaintenanceWorker,
     DocumentDatabase, DocumentTransaction, DocumentTransactionMode, MutationFailure, SqlDatabase,
@@ -785,6 +785,7 @@ struct EconomyOptions {
 }
 
 struct EconomyData {
+    reader: Option<Box<IsolatedSqlReader>>,
     worker: Option<DeltaMaintenanceWorker>,
     store: Arc<CheckpointStore>,
 }
@@ -2491,6 +2492,15 @@ impl Project {
                     .map_err(sql_failure)?
             }
             StoreKind::Economy(data) if self.storage.economy_sql.is_some() => {
+                // Only reuse metadata on an authorized syntax hit. Filtered
+                // and scoped reads always bind in a private cache.
+                if share_plans && credential.scope.is_none() {
+                    let reader = data.reader.as_ref().ok_or(Failure::InvalidOperation)?;
+                    return reader
+                        .read_until(statement, &params, deadline)
+                        .map_err(sql_failure)
+                        .and_then(protocol::sql_result);
+                }
                 SqlDatabase::with_isolated_checkpoint_store(&data.store, limits)
                     .map_err(sql_failure)?
             }
@@ -2745,8 +2755,13 @@ fn start_economy_data(
         )?;
     }
     store.set_delta_inline_values(inline)?;
+    let reader = sql
+        .then(|| IsolatedSqlReader::new(Arc::clone(&store), economy_sql_limits()).map(Box::new))
+        .transpose()
+        .map_err(io::Error::other)?;
     let worker = CheckpointStore::start_delta_maintenance_worker(&store)?;
     Ok(EconomyData {
+        reader,
         worker: Some(worker),
         store,
     })

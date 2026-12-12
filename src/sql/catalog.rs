@@ -28,6 +28,14 @@ pub(crate) struct CachedTable {
 pub(crate) struct TableCache {
     entries: RwLock<HashMap<String, Arc<CachedTable>>>,
     next_gen: AtomicU64,
+    pub(super) single_read: bool,
+}
+
+impl CachedTable {
+    // Larger definitions remain valid but are transient in the economy reader.
+    pub(super) fn cacheable_for_single_read(&self) -> bool {
+        self.raw_bytes.len() <= 16 * 1024
+    }
 }
 
 impl TableCache {
@@ -35,6 +43,7 @@ impl TableCache {
         Self {
             entries: RwLock::new(HashMap::new()),
             next_gen: AtomicU64::new(1),
+            single_read: false,
         }
     }
 }
@@ -463,7 +472,12 @@ pub(crate) fn load_table_cached(
         generation,
     });
     let mut guard = cache.entries.write();
-    if guard.len() >= MAX_CACHED_TABLES && !guard.contains_key(table_name) {
+    if cache.single_read {
+        guard.clear();
+        if !entry.cacheable_for_single_read() {
+            return Ok(entry);
+        }
+    } else if guard.len() >= MAX_CACHED_TABLES && !guard.contains_key(table_name) {
         guard.clear();
     }
     guard.insert(table_name.to_owned(), Arc::clone(&entry));

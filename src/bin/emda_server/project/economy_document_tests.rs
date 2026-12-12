@@ -1114,3 +1114,53 @@ fn mixed_admission_releases_sql_on_timeout_and_never_blocks_kv() {
     server.owner(statement(ddl)).unwrap();
     server.owner(create("notes")).unwrap();
 }
+
+#[test]
+fn repeated_economy_reads_rebind_after_ddl_and_obey_each_credential() {
+    let dir = root();
+    let server = Server::open(
+        dir.path(),
+        json!({"economy_data_bytes":8 << 20,"economy_sql":true}),
+    )
+    .unwrap();
+    server
+        .owner(statement(
+            "CREATE TABLE notes (id INTEGER PRIMARY KEY, tenant VARCHAR(16))",
+        ))
+        .unwrap();
+    server
+        .owner(statement("INSERT INTO notes VALUES (1,'red'),(2,'blue')"))
+        .unwrap();
+    let read = |id: i64| Operation::SqlRead {
+        statement: "SELECT * FROM notes WHERE id = ?".into(),
+        params: vec![json!(id)],
+    };
+    for id in [1, 2, 1, 2] {
+        let tenant = if id == 1 { "red" } else { "blue" };
+        assert_eq!(
+            server.owner(read(id)).unwrap()["rows"],
+            json!([[id, tenant]])
+        );
+    }
+    assert_eq!(server.run("notes-reader", read(2)), Err(Failure::Forbidden));
+    assert_eq!(server.run("tenant", read(2)).unwrap()["rows"], json!([]));
+    assert_eq!(
+        server.run("tenant", read(1)).unwrap()["rows"],
+        json!([[1, "red"]])
+    );
+    server
+        .owner(statement("ALTER TABLE notes ADD COLUMN n INTEGER"))
+        .unwrap();
+    assert_eq!(
+        server.owner(read(2)).unwrap()["rows"],
+        json!([[2, "blue", null]])
+    );
+    server
+        .owner(statement("UPDATE notes SET n=8 WHERE id=2"))
+        .unwrap();
+    assert_eq!(
+        server.owner(read(2)).unwrap()["rows"],
+        json!([[2, "blue", 8]])
+    );
+    assert_eq!(server.run("tenant", read(2)).unwrap()["rows"], json!([]));
+}

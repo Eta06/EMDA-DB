@@ -1592,6 +1592,12 @@ Only an unscoped admin can create a collection. SQL access requires a separate
 uses the same data directory with its own catalog and lower execution limits. See
 [quota, reclaim and operating limits](../deploy/harbor/README.md#economy-documents).
 
+An open economy SQL project can retain one decoded table and one SELECT
+plan for repeated, unscoped, single-table `sql_read` requests. The server
+still checks permissions and reads the current catalog entry in each
+transaction. Entries larger than 16 KiB are decoded on demand. Closing
+or replacing the store drops this cache.
+
 To bound cached checkpoint blocks per economy project, set
 `economy_block_cache_bytes` to 0–8388608 bytes (default 8388608).
 Zero disables retention. Ordinary projects reject this option.
