@@ -116,3 +116,25 @@ The first credential also fails to connect under a stale list, an altered
 signature and a list from a different issuer. Each case starts a new
 gateway. No hot reload, server-certificate revocation, network CRL fetch,
 or protection against replay of an older still-valid list is implied.
+
+## Management trust reload
+
+[Live reload results](reload.log) come from the combined local pilot with
+`--management --harbor`. Both ECDSA and ML-DSA gateways accepted two client
+credentials issued by the same CA before the serial was listed. After SIGHUP,
+the gateway rejected the revoked credential and still served its sibling.
+Removing the CRL field from the on-disk JSON before signaling did not
+disable the configured check.
+
+On the same listener, a mismatched key and then an invalid DER file
+triggered reload failure. The old identity still served requests and the
+revoked credential remained blocked. Loading a complete replacement server
+identity, client CA and matching CRL succeeded. The pilot checked the new
+trust pair and rejection in both directions under retired trust. The Rust
+service regression also holds an admitted connection across a successful
+swap and verifies the peer leaf on a subsequent connection.
+
+This covers the management listener on local debug builds. The earlier
+restart-only measurements above remain historical. Live reload does not
+guarantee that a syntactically valid CRL will pass issuer and expiry checks
+at handshake time.

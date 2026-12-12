@@ -340,16 +340,24 @@ fn run_tls(authority: Authority, path: &Path) -> Result<(), Box<dyn std::error::
         return Err(config_error("invalid key API connection limits").into());
     }
     let parent = path.parent().unwrap_or_else(|| Path::new("."));
+    // Pin the paths and revocation policy at startup. SIGHUP replaces the
+    // entire TLS configuration for subsequent accepts, never individual parts.
     let crl = gateway.client_crl.map(|path| parent.join(path));
-    let tls = Arc::new(crate::load_server_tls(
-        &parent.join(gateway.tls_cert),
-        &parent.join(gateway.tls_key),
-        true,
-        Some((&parent.join(gateway.client_ca), crl.as_deref())),
-    )?);
+    let load_tls = || {
+        crate::load_server_tls(
+            &parent.join(&gateway.tls_cert),
+            &parent.join(&gateway.tls_key),
+            true,
+            Some((&parent.join(&gateway.client_ca), crl.as_deref())),
+        )
+        .map(Arc::new)
+    };
+    let mut tls = load_tls()?;
     let (signal, notify) = UnixStream::pair()?;
     signal_hook::low_level::pipe::register(signal_hook::consts::SIGTERM, notify.try_clone()?)?;
     signal_hook::low_level::pipe::register(signal_hook::consts::SIGINT, notify)?;
+    let (mut reload, notify_reload) = UnixStream::pair()?;
+    signal_hook::low_level::pipe::register(signal_hook::consts::SIGHUP, notify_reload)?;
     let listener = TcpListener::bind(gateway.bind)?;
     listener.set_nonblocking(true)?;
     crate::notify_ready()?;
@@ -361,6 +369,7 @@ fn run_tls(authority: Authority, path: &Path) -> Result<(), Box<dyn std::error::
     let result = loop {
         let mut fds = [
             PollFd::new(&signal, PollFlags::IN),
+            PollFd::new(&reload, PollFlags::IN),
             PollFd::new(&listener, PollFlags::IN),
         ];
         match poll(&mut fds, None) {
@@ -370,6 +379,27 @@ fn run_tls(authority: Authority, path: &Path) -> Result<(), Box<dyn std::error::
         }
         if !fds[0].revents().is_empty() {
             break Ok(());
+        }
+        let accept = !fds[2].revents().is_empty();
+        if !fds[1].revents().is_empty() {
+            match reload.read(&mut [0; 256]) {
+                Ok(0) => break Err(io::Error::from(io::ErrorKind::UnexpectedEof).into()),
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(error) => break Err(error.into()),
+                Ok(_) => {}
+            }
+            match load_tls() {
+                Ok(updated) => {
+                    tls = updated;
+                    eprintln!("emda-server key API TLS configuration reloaded");
+                }
+                Err(_) => eprintln!(
+                    "emda-server key API TLS reload failed, keeping previous configuration"
+                ),
+            }
+        }
+        if !accept {
+            continue;
         }
         match listener.accept() {
             Ok((socket, _)) => {

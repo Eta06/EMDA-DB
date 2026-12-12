@@ -150,15 +150,24 @@ fn load_server_tls(
     require_hybrid: bool,
     client_auth: Option<(&Path, Option<&Path>)>,
 ) -> Result<ServerConfig, Box<dyn std::error::Error>> {
+    // Management reload runs on the listener thread. Never block opening
+    // a FIFO substituted for one of its configured files.
+    let open = |path: &Path| {
+        if client_auth.is_some() {
+            open_config_file(path)
+        } else {
+            Ok(File::open(path)?)
+        }
+    };
     let certificates =
-        CertificateDer::pem_file_iter(certificate)?.collect::<Result<Vec<_>, _>>()?;
-    let key = PrivateKeyDer::from_pem_file(key)?;
+        CertificateDer::pem_reader_iter(open(certificate)?).collect::<Result<Vec<_>, _>>()?;
+    let key = PrivateKeyDer::from_pem_reader(open(key)?)?;
     let provider = Arc::new(tls_provider(require_hybrid));
     let builder = ServerConfig::builder_with_provider(Arc::clone(&provider))
         .with_protocol_versions(&[&rustls::version::TLS13])?;
     let builder = if let Some((path, crl)) = client_auth {
         let mut roots = rustls::RootCertStore::empty();
-        for certificate in CertificateDer::pem_file_iter(path)? {
+        for certificate in CertificateDer::pem_reader_iter(open_config_file(path)?) {
             roots.add(certificate?)?;
         }
         let mut verifier =

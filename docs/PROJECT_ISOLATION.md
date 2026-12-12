@@ -122,8 +122,9 @@ exercises separate ingress and worker issuers and checks rejected writes
 against stored data after a restart. The [management pilot](../benchmarks/results/2026-12-13-tls-identity/README.md#management-gateway-follow-up)
 checks both mTLS signatures and live rotation and revocation of account
 tokens and data keys. The [client CRL pilot](../benchmarks/results/2026-12-13-tls-identity/README.md#management-client-certificate-revocation)
-covers same-issuer client revocation after gateway restart. Server
-certificate revocation and live certificate reload remain open.
+covers same-issuer client revocation. The [management reload trial](../benchmarks/results/2026-12-13-tls-identity/README.md#management-trust-reload)
+also covers server and client trust replacement on SIGHUP. Data-plane
+certificate reload and server certificate revocation remain open.
 Repeat on the release build
 and qualify the remaining paths above.
 

@@ -448,6 +448,8 @@ default_md = default
 default_crl_days = 1
 """, encoding="utf-8")
     command = (openssl, "ca", "-config", authority, "-batch")
+    run(*command, "-gencrl", "-out", root / "before.crl")
+    run(openssl, "crl", "-in", root / "before.crl", "-outform", "DER", "-out", root / "before.der")
     run(*command, "-revoke", cert)
     for name, opts in (
         ("current", []),
@@ -457,6 +459,29 @@ default_crl_days = 1
         run(*command, "-gencrl", *opts, "-out", pem)
         run(openssl, "crl", "-in", pem, "-outform", "DER", "-out", root / f"{name}.der")
     return cert, key
+
+
+def reload_gateway(proc, *, success):
+    import select
+    import signal
+
+    proc.send_signal(signal.SIGHUP)
+    if not select.select([proc.stderr], [], [], 5)[0]:
+        raise RuntimeError("No key gateway reload acknowledgement")
+    expected = ("configuration reloaded" if success
+                else "reload failed, keeping previous configuration")
+    if proc.stderr.readline().strip() != f"emda-server key API TLS {expected}":
+        raise RuntimeError("Unexpected key gateway reload outcome")
+
+
+def reject_client(connect, reason):
+    try:
+        connect()
+    except ssl.SSLError as error:
+        if error.reason != reason:
+            raise
+    else:
+        raise RuntimeError(f"Missing management TLS refusal: {reason}")
 
 
 def probe_management(binary, sdk, openssl, directory, identity, key_args, label, sigalg):
@@ -500,9 +525,9 @@ def probe_management(binary, sdk, openssl, directory, identity, key_args, label,
     expired = client_cert.with_name("expired.pem")
 
     def request(secret, *, peer=(client_cert, client_key), project="alpha", operation=None,
-                classical=False, other_cipher=False):
+                classical=False, other_cipher=False, trust=ca):
         ctx = tls_context(ssl.PROTOCOL_TLS_CLIENT)
-        ctx.load_verify_locations(cafile=ca)
+        ctx.load_verify_locations(cafile=trust)
         if classical:
             ctx.set_groups("X25519")
         if other_cipher:
@@ -541,11 +566,11 @@ def probe_management(binary, sdk, openssl, directory, identity, key_args, label,
             stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, umask=0o077,
         )
         stack.callback(drill.stop_server, proc, "management")
-        return drill.wait_ready_port(proc)
+        return drill.wait_ready_port(proc), proc
 
     second = revocation_fixture(openssl, root, client_config, client_ca, key_args)
     with ExitStack() as stack:
-        port = start(stack)
+        port, _ = start(stack)
         expect(token, peer=second)
     settings = json.loads(gateway.read_text())
     bad_signature = bytearray((root / "current.der").read_bytes())
@@ -560,7 +585,7 @@ def probe_management(binary, sdk, openssl, directory, identity, key_args, label,
     ):
         save(gateway, dict(settings, client_crl=f"{name}.der"))
         with ExitStack() as stack:
-            port = start(stack)
+            port, _ = start(stack)
             try:
                 request(token)
             except ssl.SSLError as error:
@@ -569,9 +594,67 @@ def probe_management(binary, sdk, openssl, directory, identity, key_args, label,
                 print(f"REJECTED {label} management {name} CRL (expected): {reason}")
             else:
                 raise RuntimeError(f"Management accepted {name} CRL")
+    # Use a separate listener so later checks can still exercise the initial
+    # issuer without rolling back an in-use revocation list.
+    def publish(name, source):
+        temporary = root / (name + ".new")
+        temporary.write_bytes(source.read_bytes())
+        temporary.chmod(0o600)
+        temporary.replace(root / name)
+
+    publish("live.pem", cert)
+    publish("live.key", key)
+    publish("live-ca.pem", client_ca)
+    publish("live.der", root / "before.der")
+    save(gateway, dict(settings, tls_cert="live.pem", tls_key="live.key",
+                       client_ca="live-ca.pem", client_crl="live.der"))
+    server_config = root / "server.cnf"
+    server_config.write_text(CERT_CONFIG, encoding="ascii")
+    new_ca, new_cert, new_key = issue_identity(
+        openssl, server_config, drill.make_private_dir(root / "replacement"), key_args,
+    )
+    with ExitStack() as stack:
+        port, proc = start(stack)
+        expect(token)
+        expect(token, peer=second)
+        # Even an edited gateway.json cannot disable the configured list.
+        save(gateway, settings)
+        publish("live.der", root / "current.der")
+        reload_gateway(proc, success=True)
+        expect(token)
+        reject_client(lambda: request(token, peer=second), "TLS_ALERT_CERTIFICATE_REVOKED")
+        print(f"PASSED {label} live CRL reload, revoked serial refused, sibling retained")
+
+        # A mismatched key and a broken CRL must leave the old identity and
+        # revocation policy together, without accepting a partial update.
+        publish("live.pem", new_cert)
+        reload_gateway(proc, success=False)
+        expect(token)
+        publish("live.key", new_key)
+        (root / "live.der").write_bytes(b"invalid")
+        reload_gateway(proc, success=False)
+        expect(token)
+        reject_client(lambda: request(token, peer=second), "TLS_ALERT_CERTIFICATE_REVOKED")
+        print(f"PASSED {label} mismatched key and malformed CRL retained previous TLS policy")
+
+        publish("live-ca.pem", other_ca)
+        publish("live.der", root / "foreign/current.der")
+        reload_gateway(proc, success=True)
+        replacement = (other_cert, other_key)
+        expect(token, peer=replacement, trust=new_ca)
+        reject_client(lambda: request(token, trust=new_ca), "TLSV1_ALERT_UNKNOWN_CA")
+        try:
+            request(token, peer=replacement)
+        except ssl.SSLCertVerificationError as error:
+            if error.verify_code != 20:
+                raise
+        else:
+            raise RuntimeError("Retired server trust unexpectedly succeeded")
+        print(f"PASSED {label} live server identity and client CA rotation, retired trust refused")
+
     save(gateway, dict(settings, client_crl="current.der"))
     with ExitStack() as stack:
-        port = start(stack)
+        port, _ = start(stack)
         details = expect(token)
         print(f"PASSED {label} management mTLS: {details}, client_sigalg={sigalg}, list")
         for case, options, reason in (

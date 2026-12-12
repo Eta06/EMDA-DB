@@ -1,0 +1,34 @@
+Python 3.15.2 / OpenSSL 4.1.0 23 Oct 2026
+server_sha256=f683730cef9eb3751b6a75de488a87dd879796a455f14fc263e1ab868b4d5bb1
+REJECTED ECDSA P-256 management stale CRL (expected): TLSV1_ALERT_UNKNOWN_CA
+REJECTED ECDSA P-256 management tampered CRL (expected): TLS_ALERT_HANDSHAKE_FAILURE
+REJECTED ECDSA P-256 management foreign/current CRL (expected): TLSV1_ALERT_UNKNOWN_CA
+PASSED ECDSA P-256 live CRL reload, revoked serial refused, sibling retained
+PASSED ECDSA P-256 mismatched key and malformed CRL retained previous TLS policy
+PASSED ECDSA P-256 live server identity and client CA rotation, retired trust refused
+PASSED ECDSA P-256 management mTLS: TLSv1.3 X25519MLKEM768 TLS_AES_256_GCM_SHA384, server_sigalg=ecdsa_secp256r1_sha256, client_sigalg=ecdsa_secp256r1_sha256, list
+REJECTED ECDSA P-256 management revoked serial (expected): TLS_ALERT_CERTIFICATE_REVOKED
+REJECTED ECDSA P-256 management no certificate (expected): TLSV13_ALERT_CERTIFICATE_REQUIRED
+REJECTED ECDSA P-256 management untrusted issuer (expected): TLSV1_ALERT_UNKNOWN_CA
+REJECTED ECDSA P-256 management expired leaf (expected): TLS_ALERT_CERTIFICATE_EXPIRED
+REJECTED ECDSA P-256 management classical only (expected): TLS_ALERT_HANDSHAKE_FAILURE
+REJECTED ECDSA P-256 management AES-128 only (expected): TLS_ALERT_HANDSHAKE_FAILURE
+REJECTED ECDSA P-256 management invalid token, other project and writer grant (expected)
+PASSED ECDSA P-256 live data-key issue, read-only access, rotation and revocation
+PASSED ECDSA P-256 management grants, live token rotation and revocation, data-key policy preserved
+REJECTED ML-DSA-65 management stale CRL (expected): TLSV1_ALERT_UNKNOWN_CA
+REJECTED ML-DSA-65 management tampered CRL (expected): TLS_ALERT_HANDSHAKE_FAILURE
+REJECTED ML-DSA-65 management foreign/current CRL (expected): TLSV1_ALERT_UNKNOWN_CA
+PASSED ML-DSA-65 live CRL reload, revoked serial refused, sibling retained
+PASSED ML-DSA-65 mismatched key and malformed CRL retained previous TLS policy
+PASSED ML-DSA-65 live server identity and client CA rotation, retired trust refused
+PASSED ML-DSA-65 management mTLS: TLSv1.3 X25519MLKEM768 TLS_AES_256_GCM_SHA384, server_sigalg=mldsa65, client_sigalg=mldsa65, list
+REJECTED ML-DSA-65 management revoked serial (expected): TLS_ALERT_CERTIFICATE_REVOKED
+REJECTED ML-DSA-65 management no certificate (expected): TLSV13_ALERT_CERTIFICATE_REQUIRED
+REJECTED ML-DSA-65 management untrusted issuer (expected): TLSV1_ALERT_UNKNOWN_CA
+REJECTED ML-DSA-65 management expired leaf (expected): TLS_ALERT_CERTIFICATE_EXPIRED
+REJECTED ML-DSA-65 management classical only (expected): TLS_ALERT_HANDSHAKE_FAILURE
+REJECTED ML-DSA-65 management AES-128 only (expected): TLS_ALERT_HANDSHAKE_FAILURE
+REJECTED ML-DSA-65 management invalid token, other project and writer grant (expected)
+PASSED ML-DSA-65 live data-key issue, read-only access, rotation and revocation
+PASSED ML-DSA-65 management grants, live token rotation and revocation, data-key policy preserved

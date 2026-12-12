@@ -4198,11 +4198,17 @@ fn remote_key_gateway_requires_client_certificate_and_management_grant() {
         assert!(!output.stderr.is_empty());
     }
     fs::write(&gateway, valid_gateway).unwrap();
+    let next = Fixture::new();
+    let next_leaf = CertificateDer::from_pem_file(next.dir.path().join("cert.pem")).unwrap();
+    let mut trust = fixture.tls.clone();
+    trust.add(next_leaf.clone()).unwrap();
+    let log = root.join("gateway.stderr");
     let running = Fixture::wait_ready(
         Command::new(env!("CARGO_BIN_EXE_emda-server"))
             .arg("key-api-tls")
             .args([&path, &accounts, &policy, &gateway])
             .stdout(Stdio::piped())
+            .stderr(fs::File::create(&log).unwrap())
             .spawn()
             .unwrap(),
     );
@@ -4215,7 +4221,7 @@ fn remote_key_gateway_requires_client_certificate_and_management_grant() {
         let builder = ClientConfig::builder_with_provider(Arc::new(provider))
             .with_protocol_versions(&[&rustls::version::TLS13])
             .unwrap()
-            .with_root_certificates(fixture.tls.clone());
+            .with_root_certificates(trust.clone());
         let config = if with_cert {
             builder
                 .with_client_auth_cert(
@@ -4387,6 +4393,36 @@ fn remote_key_gateway_requires_client_certificate_and_management_grant() {
         error("invalid_request")
     );
     assert_eq!(roundtrip(available(), issue("read", now + 120))["ok"], true);
+
+    let reload = |message: &str| {
+        use rustix::process::{Pid, Signal, kill_process};
+        kill_process(
+            Pid::from_raw(running.child.id() as i32).unwrap(),
+            Signal::HUP,
+        )
+        .unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(5);
+        while !fs::read_to_string(&log).unwrap().contains(message) {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "missing gateway acknowledgement"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    };
+    let original_leaf = CertificateDer::from_pem_file(root.join("cert.pem")).unwrap();
+    fs::copy(next.dir.path().join("cert.pem"), root.join("cert.pem")).unwrap();
+    reload("key API TLS reload failed");
+    let held = available();
+    assert_eq!(held.conn.peer_certificates().unwrap()[0], original_leaf);
+    fs::copy(next.dir.path().join("key.pem"), root.join("key.pem")).unwrap();
+    reload("key API TLS configuration reloaded");
+    // A connection accepted before the swap can finish under the old identity.
+    assert_eq!(roundtrip(held, body(&token, "alpha"))["ok"], true);
+    let updated = available();
+    assert_eq!(updated.conn.peer_certificates().unwrap()[0], next_leaf);
+    assert_eq!(roundtrip(updated, body(&token, "alpha"))["ok"], true);
+    assert!(!fs::read_to_string(&log).unwrap().contains(&token));
 
     assert!(manage(&["revoke", "operator"]).status.success());
     assert_eq!(

@@ -8,7 +8,8 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 - The management TLS gateway accepts an optional [client certificate
   revocation list](docs/SELF_HOSTED_SERVER.md#management-client-certificate-revocation)
-  from a dedicated issuer. Restart the gateway to load each new list.
+  from a dedicated issuer. SIGHUP reloads the gateway certificate, key,
+  client CA and configured list together for new connections.
 
 ### Changed
 

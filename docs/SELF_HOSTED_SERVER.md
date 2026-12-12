@@ -315,12 +315,31 @@ unknown revocation status, invalid signature or expired list blocks
 authentication. Test a valid client and a revoked client after rollout.
 A ready listener alone cannot confirm that the issuer matches.
 
-The gateway reads the list at startup. Publish the latest complete list
-atomically and restart the gateway before expiry and after each revocation.
-Keep the file and its directory under operator control. Protect against
-rollback to an older list that is still within its validity period. The
-gateway does not fetch updates, persist a highest CRL number or terminate
-already admitted requests. Revoke compromised management tokens separately.
+#### Reloading management TLS material
+
+The `key-api-tls` process reads its server certificate, private key,
+client CA and optional client CRL at startup and again on SIGHUP. Keep
+these paths private and use regular files. The gateway keeps the paths
+from startup. Changing paths, enabling or disabling CRL checking, or
+changing listener settings in `gateway.json` requires a restart.
+
+1. Stage matching files and verify the new trust chain. Publish each file
+   by atomic rename and finish all replacements before signaling. Serialize
+   deployments so files cannot change during reload.
+2. Send `kill -HUP "$gateway_pid"` to the management process. Check stderr
+   for `key API TLS configuration reloaded`. A file read or parse failure
+   or mismatched key logs `key API TLS reload failed` and retains the entire
+   prior configuration. A failed update leaves a newly revoked certificate
+   usable under the previous list. Restrict access until the update succeeds.
+3. Verify the served leaf and repeat positive and negative client probes.
+   A successful reload confirms construction of the TLS configuration.
+   Issuer, signature and expiry checks on the CRL happen during handshakes.
+
+Newly accepted connections use the replacement configuration. Already
+admitted requests can finish with the prior one. Revoke compromised
+management tokens separately. Reload before CRL expiry and after each
+revocation. The gateway does not fetch updates or track the highest CRL
+number. Protect the files against rollback to an older still-valid list.
 
 #### Federated management tokens
 
