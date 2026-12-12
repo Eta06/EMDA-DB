@@ -1,7 +1,7 @@
 """Summarize one matched set of durable Docker lab reports as Markdown."""
+import argparse
 import json
 from pathlib import Path
-import sys
 
 from .docker_lab import ENGINES
 
@@ -21,11 +21,24 @@ def measure(sample):
             sum(w for _, w in traffic))
 
 
-def summarize(directory):
+def resources(record, name, prefix):
+    start = measure(record[prefix + "before"])
+    end = record[prefix + "after"]
+    cpu, read, written = [a - b for a, b in zip(measure(end), start)]
+    events = dict(line.split() for line in end["memory.events"].splitlines())
+    peak = int(end["memory.peak"])
+    if min(cpu, read, written) < 0 or peak <= 0 or int(events["oom"]) or int(events["oom_kill"]):
+        raise ValueError(f"{name} has invalid {prefix}resource measurements")
+    return cpu, read, written, peak
+
+
+def summarize(directory, *, include_driver=False):
     lines = [
         "| Profile | ops/s | p50 ms | p99 ms | Max ms | CPU s | Peak MiB | Read MiB | Written MiB |",
         "|---|---:|---:|---:|---:|---:|---:|---:|---:|",
     ]
+    if include_driver:
+        lines[0] = lines[0].replace("Peak MiB", "Peak bounds MiB")
     reference = None
     binary = None
     for name in ENGINES:
@@ -54,24 +67,30 @@ def summarize(directory):
                     check["final_deleted_keys_verified"] != plan["expected_final_deleted_keys"] or
                     (name == "sqlite" and check["reopen_storage_verified"] is not True)):
                 raise ValueError(f"{name} has incomplete validation")
-        prefix = "client_" if name == "sqlite" else ""
-        start = measure(record[prefix + "before"])
-        end = record[prefix + "after"]
-        cpu, read, written = [a - b for a, b in zip(measure(end), start)]
-        events = dict(line.split() for line in end["memory.events"].splitlines())
-        if min(cpu, read, written) < 0 or int(events["oom"]) or int(events["oom_kill"]):
-            raise ValueError(f"{name} has invalid resource measurements")
-        peak = int(end["memory.peak"])
+        client = resources(record, name, "client_")
+        cpu, read, written, peak = (client if name == "sqlite" else resources(record, name, ""))
+        peak_label = f"{peak/2**20:.2f}"
+        if include_driver and name != "sqlite":
+            cpu += client[0]
+            read += client[1]
+            written += client[2]
+            # Independent high-water marks need not occur at the same instant.
+            peak_label = f"{max(peak, client[3])/2**20:.2f}–{(peak + client[3])/2**20:.2f}"
         summary = run["summary"]
         latency = summary["median_round_overall_us"]
         lines.append(
             f"| {name} | {summary['median_wall_ops_per_sec']:.0f} | "
             f"{latency['p50_us']/1000:.3f} | {latency['p99_us']/1000:.3f} | "
-            f"{latency['max_us']/1000:.2f} | {cpu/1e6:.2f} | {peak/2**20:.2f} | "
+            f"{latency['max_us']/1000:.2f} | {cpu/1e6:.2f} | {peak_label} | "
             f"{read/2**20:.2f} | {written/2**20:.2f} |"
         )
     return "\n".join(lines)
 
 
 if __name__ == "__main__":
-    print(summarize(Path(sys.argv[1])))
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("directory", type=Path)
+    parser.add_argument("--include-driver", action="store_true",
+                        help="combine CPU and block I/O, bound simultaneous peak memory")
+    args = parser.parse_args()
+    print(summarize(args.directory, include_driver=args.include_driver))

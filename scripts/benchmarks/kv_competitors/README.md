@@ -158,3 +158,18 @@ Apple's system SQLite can leave WAL and shared-memory sidecars on clean
 close. Run WAL trials with `--keep-fixture` in an empty, exclusively owned
 temporary directory on such systems. Cleanup refuses unexpected sidecars
 and leaves the database in place. Do not reuse a previous trial directory.
+
+The Docker driver accepts `--value-bytes` from 1 through 65536 (default 64).
+Choose a preload and write count that fit the log and live-key limits.
+Each container, including the workload driver, gets two CPUs and a 512 MiB
+limit without swap. SQLite shares its container with the workload. Server
+deployments get two containers, so the limits are per process group and
+the total CPU budget differs. Older results may lack a client memory cap.
+
+Add `--include-driver` to the report command to include both process groups.
+CPU and block I/O are summed over each group's sampling interval. Memory
+shows the larger of the two observed peaks through their sum. These are
+bounds on the simultaneous peak over the measured lifetimes. Peaks need
+not coincide. The SQLite row stays unchanged. Counters include file cache
+and Python's workload model, so they cannot establish database-only RSS.
+The report refuses OOM events and negative counter deltas on either side.

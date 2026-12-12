@@ -34,3 +34,27 @@ class ComparisonTest(unittest.TestCase):
                 sql.write_text(json.dumps(data))
                 with self.assertRaises(ValueError):
                     summarize(target)
+
+    def test_driver_cost_and_separate_peaks(self):
+        source = Path(__file__).resolve().parents[3] / "benchmarks/results/2026-12-12-kv-hot"
+        with TemporaryDirectory() as tmp:
+            target = Path(tmp)
+            for name in ENGINES:
+                filename = f"{name}.json"
+                (target / filename).write_bytes((source / filename).read_bytes())
+            path = target / "ordinary.json"
+            record = json.loads(path.read_text())
+            for prefix, size in (("", 7), ("client_", 10)):
+                record[prefix + "before"]["cpu.stat"] = "usage_usec 1"
+                record[prefix + "after"]["cpu.stat"] = f"usage_usec {size * 1000000 + 1}"
+                record[prefix + "after"]["memory.peak"] = str(size * 2**20)
+            path.write_text(json.dumps(record))
+            table = summarize(target, include_driver=True)
+            self.assertIn("| 17.00 | 10.00–17.00 |", table)
+            self.assertIn("| 7.00 | 7.00 |", summarize(target))
+            sqlite = next(row for row in table.splitlines() if row.startswith("| sqlite "))
+            self.assertIn(sqlite, summarize(target).splitlines())
+            record["client_after"]["memory.events"] = "oom 1\noom_kill 0"
+            path.write_text(json.dumps(record))
+            with self.assertRaises(ValueError):
+                summarize(target, include_driver=True)

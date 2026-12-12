@@ -82,7 +82,7 @@ def run(args, name, folder):
                        "kvbench_disposable_data"], 27017
     else:
         flags = ["--db-dir", "/kvbench_disposable_trial"]
-    client = ["--rm", "--cpus=2", "-v", f"{ROOT}/scripts/benchmarks/kv_competitors:/b/scripts/benchmarks/kv_competitors:ro",
+    client = ["--rm", *limits, "-v", f"{ROOT}/scripts/benchmarks/kv_competitors:/b/scripts/benchmarks/kv_competitors:ro",
               "-v", f"{ROOT}/sdk/python:/b/sdk/python:ro", "-v", f"{args.drivers}:/clients:ro",
               "-w", "/b", "-e", "PYTHONPATH=/clients", "-e", "PYTHONDONTWRITEBYTECODE=1"]
     env = os.environ.copy()
@@ -108,7 +108,7 @@ for _ in range(150):
 else: raise RuntimeError('server did not start')""", str(port))
             report["before"] = sample(cid)
         else:
-            client += ["--network=none", "--memory=512m", "--memory-swap=512m",
+            client += ["--network=none",
                        "-v", f"{folder}:/kvbench_disposable_trial"]
         result = docker("run", *client, PY, "python", "-c", """
 from pathlib import Path
@@ -128,7 +128,7 @@ print(json.dumps(dict(benchmark=json.loads(buf.getvalue()), client_before=before
                         "--clients", str(args.clients), "--rounds", str(args.rounds),
                         "--ops-per-client", str(args.ops), "--preload-keys-per-client", str(args.preload),
                         *(["--hot-set"] if args.hot_set else []),
-                        "--value-bytes", "64", *flags, env=env)
+                        "--value-bytes", str(args.value_bytes), *flags, env=env)
         report.update(json.loads(result))
         if cid:
             report["after"] = sample(cid)
@@ -149,8 +149,11 @@ if __name__ == "__main__":
     parser.add_argument("--rounds", type=int, default=1)
     parser.add_argument("--ops", type=int, default=200)
     parser.add_argument("--preload", type=int, default=50)
+    parser.add_argument("--value-bytes", type=int, default=64)
     parser.add_argument("--hot-set", action="store_true")
     opts = parser.parse_args()
+    if not 1 <= opts.value_bytes <= 65536:
+        parser.error("--value-bytes must be between 1 and 65536")
     opts.binary = opts.binary.resolve(strict=True)
     opts.drivers = opts.drivers.resolve(strict=True)
     with tempfile.TemporaryDirectory(dir=ROOT) as temp:
