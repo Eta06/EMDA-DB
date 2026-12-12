@@ -19,6 +19,7 @@ server refusal leaves the model unchanged; any other failure accepts both the
 old and attempted value and is counted separately. Nothing is retried.
 """
 import argparse
+import re
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import io
@@ -586,7 +587,7 @@ def remote_main(args):
                               check=True, capture_output=True, **kw).stdout
 
     lab = ssh("umask 077; mktemp -d /var/tmp/emda-docaccept.XXXXXXXX", timeout=30).decode().strip()
-    if not lab.startswith("/var/tmp/emda-docaccept."):
+    if not re.fullmatch(r"/var/tmp/emda-docaccept\.[A-Za-z0-9]{8}", lab):
         raise SystemExit("unexpected lab directory")
     try:
         ssh(f"tar -xzf - -C {lab} --no-same-owner", input=archive.getvalue(), timeout=120)
