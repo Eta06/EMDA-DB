@@ -23,7 +23,21 @@ const MAGIC_INLINE: &[u8; 8] = b"EMDAIDX2";
 /// In `EMDAIDX2`, set in an entry's value length when its value bytes follow
 /// the entry's fixed fields. Value lengths are at most 16 MiB, so the bit is
 /// never part of a length.
-pub(crate) const INLINE_FLAG: u32 = 1 << 31;
+const INLINE_FLAG: u32 = 1 << 31;
+/// Format limit, independent of the current writer's threshold.
+pub(crate) const MAX_INLINE_VALUE_BYTES: usize = 1024;
+
+pub(crate) fn decode_value_length(raw: u32) -> io::Result<(usize, bool)> {
+    let inline = raw & INLINE_FLAG != 0;
+    let length = (raw & !INLINE_FLAG) as usize;
+    if inline && length > MAX_INLINE_VALUE_BYTES {
+        return Err(record::invalid_data(
+            "checkpoint inline value exceeds format limit",
+        ));
+    }
+    Ok((length, inline))
+}
+
 /// Values of at most this many bytes are stored inline when a writer opts
 /// in. Experimental `EMDA_PROBE_INLINE_VALUE_BYTES` (0 to 1,024) changes it.
 pub(crate) fn inline_threshold() -> usize {
@@ -32,7 +46,7 @@ pub(crate) fn inline_threshold() -> usize {
         std::env::var("EMDA_PROBE_INLINE_VALUE_BYTES")
             .ok()
             .and_then(|value| value.parse().ok())
-            .filter(|bytes| *bytes <= 1024)
+            .filter(|bytes| *bytes <= MAX_INLINE_VALUE_BYTES)
             .unwrap_or(64)
     })
 }
@@ -1436,13 +1450,12 @@ fn visit_index_reader(
         read_checked(&mut reader, &mut digest, &mut tail)?;
         let offset = u64::from_le_bytes(tail[..8].try_into().expect("eight bytes"));
         let raw_len = u32::from_le_bytes(tail[8..12].try_into().expect("four bytes"));
-        let is_inline = raw_len & INLINE_FLAG != 0;
+        let (value_len, is_inline) = decode_value_length(raw_len)?;
         if is_inline && !inline_allowed {
             return Err(record::invalid_data(
                 "inline value in an EMDAIDX1 checkpoint",
             ));
         }
-        let value_len = (raw_len & !INLINE_FLAG) as usize;
         let checksum = u32::from_le_bytes(tail[12..].try_into().expect("four bytes"));
         if value_len > record::MAX_VALUE
             || offset < crate::witness::LOG_HEADER_SIZE as u64

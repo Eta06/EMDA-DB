@@ -162,7 +162,7 @@ fn newer_versions_shadow_inline_values_and_snapshots_keep_theirs() {
 fn inline_reads_do_not_see_later_log_damage_but_reopen_refuses_it() {
     let (_dir, path) = delta_fixture();
     let store = folded_inline(&path);
-    let inline_key = key(3); // 63 bytes
+    let inline_key = key(3); // 64 bytes
     let large_key = key(4); // 65 bytes
     let inline_at = store
         .read()
@@ -222,7 +222,7 @@ fn damaged_inline_bytes_fail_the_open_with_no_fallback() {
     let base = base_path(&store);
     drop(store);
     let mut bytes = fs::read(&base).unwrap();
-    // The 64-byte value of key 2 is stored inline right after its entry.
+    // The 63-byte value of key 2 is stored inline right after its entry.
     let needle = key(2);
     let at = bytes
         .windows(needle.len())
@@ -329,4 +329,27 @@ fn the_block_cache_limit_survives_folds_and_reclaims() {
     drop(store);
     let reopened = open(&path, false);
     assert_ne!(status(&reopened), limit, "a reopen starts at the default");
+}
+
+#[test]
+fn oversized_inline_length_is_rejected_before_reading_its_bytes() {
+    let (_dir, path) = delta_fixture();
+    let store = folded_inline(&path);
+    let base = base_path(&store);
+    drop(store);
+    let mut bytes = fs::read(&base).unwrap();
+    // First entry is "base", with the length after the eight-byte offset.
+    let at = 68 + 2 + b"base".len() + 8;
+    assert_eq!(&bytes[70..74], b"base");
+    bytes[at..at + 4].copy_from_slice(&((1_u32 << 31) | 1025).to_le_bytes());
+    fs::write(&base, bytes).unwrap();
+    let err = CheckpointStore::open_managed_with_deltas(&path)
+        .err()
+        .expect("must fail");
+    assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+    assert!(
+        err.to_string()
+            .contains("inline value exceeds format limit"),
+        "{err}"
+    );
 }

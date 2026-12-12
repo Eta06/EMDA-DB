@@ -52,7 +52,11 @@ fn block_target(requested: usize, limits: CheckpointViewLimits, file_bytes: u64)
     if requested >= MAX_CHECKPOINT_VIEW_BLOCK_BYTES {
         return MAX_CHECKPOINT_VIEW_BLOCK_BYTES;
     }
-    let max_entry = checkpoint::ENTRY_FIXED_BYTES as usize + record::MAX_KEY;
+    // The target is chosen before reading the header. Allow for the largest
+    // entry any supported writer could have produced, even with inline off now.
+    let max_entry = checkpoint::ENTRY_FIXED_BYTES as usize
+        + record::MAX_KEY
+        + checkpoint::MAX_INLINE_VALUE_BYTES;
     let min_fill = (requested - max_entry) as u64;
     if file_bytes.div_ceil(min_fill) <= limits.max_blocks as u64 {
         requested
@@ -1479,8 +1483,7 @@ impl<'a> BlockCursor<'a> {
         let tail = &self.bytes[key_end..end];
         let offset = u64::from_le_bytes(tail[..8].try_into().expect("eight bytes"));
         let raw_length = u32::from_le_bytes(tail[8..12].try_into().expect("four bytes"));
-        let is_inline = raw_length & checkpoint::INLINE_FLAG != 0;
-        let length = (raw_length & !checkpoint::INLINE_FLAG) as usize;
+        let (length, is_inline) = checkpoint::decode_value_length(raw_length)?;
         let checksum = u32::from_le_bytes(tail[12..16].try_into().expect("four bytes"));
         if length > record::MAX_VALUE
             || offset < crate::witness::LOG_HEADER_SIZE as u64

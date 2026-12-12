@@ -80,7 +80,11 @@ fn check_reads(
 #[test]
 fn small_block_target_is_exact_and_respects_max_blocks() {
     // SAFETY: set before any checkpoint is opened, and this binary runs one test.
-    unsafe { std::env::set_var("EMDA_PROBE_CHECKPOINT_BLOCK_BYTES", "4096") };
+    unsafe {
+        std::env::set_var("EMDA_PROBE_CHECKPOINT_BLOCK_BYTES", "4096");
+        std::env::set_var("EMDA_PROBE_INLINE_VALUE_BYTES", "1024");
+    }
+    inline_entries_use_the_large_block_fallback();
     let root = tempfile::tempdir().unwrap();
     let path = root.path().join("store");
     let checkpoint = root.path().join("checkpoint");
@@ -165,4 +169,46 @@ fn small_block_target_is_exact_and_respects_max_blocks() {
         .err()
         .expect("too few blocks must be refused");
     assert_eq!(error.kind(), ErrorKind::InvalidInput);
+}
+
+// Four 2,066-byte entries need four 4 KiB blocks even though the
+// old key-only packing estimate predicted just three.
+fn inline_entries_use_the_large_block_fallback() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("store");
+    let initial = dir.path().join("initial");
+    let store = Store::open(&path).unwrap();
+    let digest = store.checkpoint_to(&initial).unwrap();
+    drop(store);
+    CheckpointStore::open(&path, initial, &digest)
+        .unwrap()
+        .rollover_managed(path.join("managed.emda-cp"))
+        .unwrap();
+    let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+    store.set_delta_quota(Some(1 << 24)).unwrap();
+    store.set_delta_reclaim_reserve(true).unwrap();
+    store.set_delta_inline_values(true).unwrap();
+    for n in 1..=4 {
+        store.put(&[n; 1024], &[n; 1024]).unwrap();
+    }
+    store.publish_delta().unwrap();
+    store.fold_deltas_into_base().unwrap();
+    assert_eq!(store.audit_delta_inline_values().unwrap(), 4);
+    drop(store);
+    let base = std::fs::read_dir(&path)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .find(|p| p.extension().is_some_and(|x| x == "emda-base"))
+        .unwrap();
+    let bytes = std::fs::read(&base).unwrap();
+    let digest = bytes[bytes.len() - 32..].try_into().unwrap();
+    let limits = CheckpointViewLimits {
+        max_blocks: 3,
+        ..Default::default()
+    };
+    let view = CheckpointView::open_with_limits(&path, &base, &digest, limits).unwrap();
+    assert_eq!(view.block_count(), 1);
+    for n in 1..=4 {
+        assert_eq!(view.get(&[n; 1024]).unwrap(), Some(vec![n; 1024]));
+    }
 }
