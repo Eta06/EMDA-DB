@@ -754,6 +754,68 @@ fn grow_worker(dir: &Path, keys: usize) -> R<()> {
     Ok(())
 }
 
+/// Prefault the same timing buffer in every engine before the first sample.
+/// Anonymous memory deltas include the allocator and any worker threads.
+fn read_base(kind: &str, dir: &Path, keys: usize) -> R<()> {
+    fn memory() -> R<serde_json::Value> {
+        let file = "/proc/self/smaps_rollup";
+        let rss = proc_field(file, "Rss:");
+        let anon = proc_field(file, "Anonymous:");
+        if rss == 0 || anon == 0 || anon > rss {
+            return Err("missing or invalid smaps_rollup counters".into());
+        }
+        Ok(serde_json::json!({"rss_kib":rss, "anonymous_kib":anon}))
+    }
+    let mut latency = vec![1.0_f64; READS];
+    std::hint::black_box(&mut latency);
+    let before = memory()?;
+    let (r0, w0) = io();
+    let t = Instant::now();
+    let engine = Engine::open(kind, dir)?;
+    let open_s = t.elapsed().as_secs_f64();
+    let (r1, w1) = io();
+    let opened = memory()?;
+    let mut passes = Vec::new();
+    for pass in ["first", "repeat"] {
+        let mut rng = Rng(0x5eed_0003);
+        let cpu = proc_cpu_ticks();
+        let (r, w) = io();
+        let start = Instant::now();
+        for sample in &mut latency {
+            let n = rng.next(keys);
+            let k = key(n);
+            let t = Instant::now();
+            let got = engine.get(&k)?;
+            *sample = t.elapsed().as_secs_f64() * 1e6;
+            if got.as_deref() != Some(&[(n % 251) as u8; VALUE_BYTES][..]) {
+                return Err(format!("missing or incorrect value for ordinal {n}").into());
+            }
+        }
+        let elapsed = start.elapsed().as_secs_f64();
+        let (end_r, end_w) = io();
+        let cpu_ticks = proc_cpu_ticks() - cpu;
+        let mem = memory()?;
+        latency.sort_unstable_by(f64::total_cmp);
+        passes.push(serde_json::json!({
+            "pass":pass, "memory":mem, "verified":READS,
+            "elapsed_s":elapsed, "ops_s":READS as f64 / elapsed,
+            "p50_us":latency[READS/2-1], "p99_us":latency[READS*99/100-1],
+            "max_us": latency[READS-1], "cpu_ticks":cpu_ticks,
+            "read_bytes":end_r-r, "write_bytes":end_w-w,
+            "cache":engine.cache(),
+        }));
+    }
+    println!(
+        "{}",
+        serde_json::json!({
+            "engine":kind, "keys":keys, "before":before, "opened":opened,
+            "open_s":open_s, "open_read_bytes":r1-r0, "open_write_bytes":w1-w0,
+            "passes":passes, "peak_rss_mib":peak_mib(), "sqlite":rusqlite::version()
+        })
+    );
+    Ok(())
+}
+
 fn read(kind: &str, dir: &Path, keys: usize) -> R<()> {
     let base_rss = rss_mib();
     let (r0, _) = io();
@@ -986,6 +1048,7 @@ fn main() -> R<()> {
         "churn-worker" => churn_worker(dir, keys),
         "verify-churn" => verify_churn(dir, keys),
         "read" => read(kind, dir, keys),
+        "read-base" => read_base(kind, dir, keys),
         name @ ("write-same" | "write-distinct" | "maint") => write(kind, dir, keys, name),
         "verify-maint" => verify_with(kind, dir, keys, &["maint"]),
         "verify" => verify(kind, dir, keys, true),

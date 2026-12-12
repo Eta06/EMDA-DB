@@ -104,6 +104,9 @@ The published Linux archive passed independent checksum verification and
 - [x] Measure [4 KiB mixed KV in both engine orders](../benchmarks/results/2026-12-12-kv-4k)
   with client-inclusive cost bounds and [warm Python GET](../benchmarks/results/2026-12-12-kv-wire).
   SQLite retains lower p99 and CPU cost on this mixed workload.
+- [x] Separate [embedded read and memory costs](../benchmarks/results/2026-12-12-embedded-reads)
+  from TLS and driver overhead. Measure [warm delta reads](../benchmarks/results/2026-12-12-delta-get)
+  independently. Default economy still trails SQLite on the 64 MiB base test.
 - [x] Exercise [128 projects on one worker](../benchmarks/results/2026-12-12-project-bursts/max-projects)
   with two queue sizes, concurrent wakes, stalled clients and restart.
 - [ ] Exercise large datasets, skew, deletions, repeated updates, compaction

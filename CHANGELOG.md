@@ -4,6 +4,11 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 ## [Unreleased]
 
+- Economy point reads verify the entire delta block without allocating a
+  key per entry. Full checkpoint maintenance uses a reusable buffer and
+  leaves the point cache available for queries. Inline checkpoints validate
+  value lengths before allocation and account for payloads in block planning.
+
 - Harbor ingress holds each project's in-flight slot until the TLS reply
   finishes or fails, including replies to failed forwards. Idle sessions
   release their project slot before waiting for another frame.
