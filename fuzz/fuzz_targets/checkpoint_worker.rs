@@ -20,6 +20,57 @@ fn request(worker: &CheckpointWorker) {
     }
 }
 
+// Only for this private fixture, after the worker has joined. Check the
+// owner was released separately from nonblocking filesystem admission.
+fn reopen(store: Arc<CheckpointStore>, path: &std::path::Path) -> CheckpointStore {
+    let former = Arc::downgrade(&store);
+    drop(store);
+    assert!(
+        former.upgrade().is_none(),
+        "worker retained the store after join"
+    );
+    let started = Instant::now();
+    let mut attempts = 0;
+    loop {
+        match CheckpointStore::open_managed_with_resource_limits(path, 4096, 4, 64, None) {
+            Err(error)
+                if error.kind() == std::io::ErrorKind::WouldBlock
+                    && started.elapsed() < Duration::from_millis(100) =>
+            {
+                if attempts == 0 {
+                    eprintln!("checkpoint worker reopen contention: {error:?}");
+                    #[cfg(target_os = "linux")]
+                    {
+                        use std::os::unix::fs::MetadataExt;
+                        let lock = path.join("store.lock").metadata().expect("store.lock");
+                        for entry in std::fs::read_dir("/proc/self/fd").expect("open fd list") {
+                            if let Ok(file) = entry.expect("fd entry").path().metadata() {
+                                assert_ne!(
+                                    (file.dev(), file.ino()),
+                                    (lock.dev(), lock.ino()),
+                                    "store.lock descriptor still open after join"
+                                );
+                            }
+                        }
+                    }
+                }
+                attempts += 1;
+                std::thread::sleep(Duration::from_millis(1));
+            }
+            Ok(store) => {
+                if attempts > 0 {
+                    eprintln!(
+                        "checkpoint worker acquired after {attempts} retries in {:?}",
+                        started.elapsed()
+                    );
+                }
+                return store;
+            }
+            Err(error) => panic!("reopen failed after {attempts} retries: {error:?}"),
+        }
+    }
+}
+
 fn check(store: &CheckpointStore, model: &BTreeMap<Vec<u8>, Vec<u8>>) {
     let expected = model
         .iter()
@@ -97,11 +148,7 @@ fuzz_target!(|data: &[u8]| {
             }
             5 => {
                 worker.stop().expect("stop");
-                drop(store);
-                let reopened =
-                    CheckpointStore::open_managed_with_resource_limits(&path, 4096, 4, 64, None)
-                        .expect("reopen");
-                store = Arc::new(reopened);
+                store = Arc::new(reopen(store, &path));
                 if !enabled {
                     store
                         .enable_automatic_checkpoints()
@@ -133,8 +180,6 @@ fuzz_target!(|data: &[u8]| {
     }
     let status = worker.stop().expect("stop");
     assert!(status.stopped && status.last_error.is_none());
-    drop(store);
-    let reopened = CheckpointStore::open_managed_with_resource_limits(&path, 4096, 4, 64, None)
-        .expect("final reopen");
+    let reopened = reopen(store, &path);
     check(&reopened, &model);
 });

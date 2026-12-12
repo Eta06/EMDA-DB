@@ -84,7 +84,7 @@ have separate tests.
 ## Fixed-input regression gate
 
 Run `bash scripts/replay_fuzz_regressions.sh` from the repository root.
-Stable Rust builds five targets and replays their checked-in inputs on CI
+Stable Rust builds six targets and replays their checked-in inputs on CI
 and before publishing. This includes four inputs from the
 [December 7 run](https://github.com/Eta06/EMDA-DB/actions/runs/47834323492)
 and a zero-match primary-key update from the local SQL campaign.
@@ -96,3 +96,16 @@ ranges and membership probes as well as the query results. The SQL model
 stages key moves, checks the resulting key set and applies the changes only
 on success. This quick replay has no sanitizer coverage or mutations.
 The scheduled nightly campaigns remain necessary.
+
+The [December 12 run](https://github.com/Eta06/EMDA-DB/actions/runs/48984273251)
+added two regression inputs. The exclusive prefix following encoded -1
+sorts strictly before encoded zero. The range oracle distinguishes this
+case and still compares the entire result against a scan.
+
+The checkpoint worker input hit OS error 11 on final reopen in Linux CI.
+The cause was not reproduced on macOS. The worker model now asserts the
+last strong store reference is gone after joining. If reopening this
+private fixture returns WouldBlock, Linux also checks for a leaked
+store.lock descriptor. The model logs contention and allows up to 100 ms
+for admission before failing. All other errors still fail immediately.
+No production path retries and the reopened state must still match.

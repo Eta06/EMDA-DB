@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/../fuzz"
 export CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0
-targets=(bounded_rebuild managed_checkpoint document_membership_union document_range_planner sql)
+targets=(bounded_rebuild checkpoint_worker managed_checkpoint document_membership_union document_range_planner sql)
 bins=()
 for target in "${targets[@]}"; do bins+=(--bin "$target"); done
 cargo +stable build --locked "${bins[@]}"
