@@ -1,0 +1,247 @@
+{
+  "release": "v0.8.0",
+  "commit": "09d5af8ed21d9321fe5eb7a0a1f674ba11cda18b",
+  "exchanges": [
+    {
+      "request": {
+        "version": 1,
+        "project": "app",
+        "credential": "operator",
+        "token": "abababababababababababababababababababababababababababababababab",
+        "operation": {
+          "op": "kv_compare_put",
+          "key": "old/🐈",
+          "expected_sha256": "missing",
+          "value_hex": "00ff"
+        }
+      },
+      "reply": {
+        "ok": true,
+        "result": null
+      }
+    },
+    {
+      "request": {
+        "version": 1,
+        "project": "app",
+        "credential": "operator",
+        "token": "abababababababababababababababababababababababababababababababab",
+        "operation": {
+          "op": "kv_compare_put",
+          "key": "old/🐈",
+          "expected_sha256": "06eb7d6a69ee19e5fbdf749018d3d2abfa04bcbd1365db312eb86dc7169389b8",
+          "value_hex": "01fe"
+        }
+      },
+      "reply": {
+        "ok": true,
+        "result": null
+      }
+    },
+    {
+      "request": {
+        "version": 1,
+        "project": "app",
+        "credential": "operator",
+        "token": "abababababababababababababababababababababababababababababababab",
+        "operation": {
+          "op": "kv_compare_delete",
+          "key": "old/🐈",
+          "expected_sha256": "6077f477043ae8cefee8bd0f88b7db444863c754a0fb128ecec260de45f50b4e"
+        }
+      },
+      "reply": {
+        "ok": true,
+        "result": null
+      }
+    },
+    {
+      "request": {
+        "version": 1,
+        "project": "app",
+        "credential": "operator",
+        "token": "abababababababababababababababababababababababababababababababab",
+        "operation": {
+          "op": "sql",
+          "statement": "INSERT INTO items (id, label, active, score, note) VALUES (?, ?, ?, ?, ?)",
+          "params": [
+            1,
+            "after",
+            true,
+            -1.25,
+            null
+          ]
+        }
+      },
+      "reply": {
+        "ok": true,
+        "result": {
+          "status": "inserted",
+          "rows": 1
+        }
+      }
+    },
+    {
+      "request": {
+        "version": 1,
+        "project": "app",
+        "credential": "operator",
+        "token": "abababababababababababababababababababababababababababababababab",
+        "operation": {
+          "op": "sql",
+          "statement": "CREATE TABLE items (id INTEGER PRIMARY KEY, label TEXT)"
+        }
+      },
+      "reply": {
+        "ok": true,
+        "result": {
+          "status": "table_created"
+        }
+      }
+    },
+    {
+      "request": {
+        "version": 1,
+        "project": "app",
+        "credential": "operator",
+        "token": "abababababababababababababababababababababababababababababababab",
+        "operation": {
+          "op": "project_ping"
+        }
+      },
+      "reply": {
+        "ok": true,
+        "result": {
+          "authenticated": true
+        }
+      }
+    },
+    {
+      "request": {
+        "version": 1,
+        "project": "app",
+        "credential": "operator",
+        "token": "abababababababababababababababababababababababababababababababab",
+        "operation": {
+          "op": "project_status"
+        }
+      },
+      "reply": {
+        "ok": true,
+        "result": {
+          "storage": "open",
+          "idle_timeout_ms": 300000,
+          "wake_weight": 1,
+          "max_in_flight": 16,
+          "in_flight": 0,
+          "request_rate": null,
+          "data_log_bytes": 16777216,
+          "sql_log_bytes": 16777216,
+          "max_volume_bytes": null,
+          "luks2_volume_required": false,
+          "requests": {
+            "admitted": 1,
+            "busy": 0,
+            "rate_limited": 0
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "version": 1,
+        "project": "app",
+        "credential": "operator",
+        "token": "abababababababababababababababababababababababababababababababab",
+        "operation": {
+          "op": "project_usage"
+        }
+      },
+      "reply": {
+        "ok": true,
+        "result": {
+          "data": {
+            "records_file_bytes": 4096,
+            "records_allocated_bytes": 4096,
+            "log_limit_bytes": 16777216
+          },
+          "sql": {
+            "records_file_bytes": 0,
+            "records_allocated_bytes": 0,
+            "log_limit_bytes": 16777216
+          },
+          "volume": null,
+          "worker": null,
+          "economy_data": {
+            "limit_bytes": 67108864,
+            "used_bytes": 4096
+          }
+        }
+      }
+    },
+    {
+      "request": {
+        "version": 1,
+        "project": "app",
+        "credential": "operator",
+        "token": "abababababababababababababababababababababababababababababababab",
+        "operation": {
+          "op": "economy_reclaim",
+          "grant_bytes": 1048576
+        }
+      },
+      "reply": {
+        "ok": true,
+        "result": {
+          "old_bytes": 8192,
+          "new_bound_bytes": 4096,
+          "new_bytes": 4096,
+          "live_keys": 1,
+          "folded_runs": 1
+        }
+      }
+    }
+  ],
+  "rejection": {
+    "error": "invalid_request",
+    "ok": false
+  },
+  "rejections": [
+    {
+      "error": "invalid_request",
+      "ok": false
+    },
+    {
+      "error": "conflict",
+      "ok": false
+    },
+    {
+      "error": "forbidden",
+      "ok": false
+    },
+    {
+      "error": "busy",
+      "ok": false
+    },
+    {
+      "error": "limit",
+      "ok": false
+    },
+    {
+      "error": "invalid_operation",
+      "ok": false
+    },
+    {
+      "error": "outcome_unknown",
+      "ok": false
+    },
+    {
+      "error": "wrong_shard",
+      "ok": false
+    },
+    {
+      "error": "write_frozen",
+      "ok": false
+    }
+  ]
+}

@@ -453,7 +453,7 @@ pub fn sql_result(outcome: SqlOutcome) -> Result<Value, Failure> {
 mod tests {
     use super::*;
 
-    fn request(operation: &str) -> Result<Request, Failure> {
+    pub(super) fn request(operation: &str) -> Result<Request, Failure> {
         let body = format!(
             r#"{{"version":1,"project":"p","credential":"c","token":"t","operation":{operation}}}"#
         );
@@ -649,3 +649,6 @@ mod tests {
         }
     }
 }
+
+#[cfg(test)]
+mod wire_tests;

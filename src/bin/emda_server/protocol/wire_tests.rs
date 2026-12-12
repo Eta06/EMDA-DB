@@ -1,0 +1,383 @@
+use super::tests::request;
+use super::*;
+
+const ALL_FAILURES: &[(Failure, &str)] = &[
+    (Failure::InvalidRequest, "invalid_request"),
+    (Failure::UnsupportedVersion, "unsupported_version"),
+    (Failure::Unauthorized, "unauthorized"),
+    (Failure::Forbidden, "forbidden"),
+    (Failure::Busy, "busy"),
+    (Failure::RateLimited, "rate_limited"),
+    (Failure::Unavailable, "unavailable"),
+    (Failure::Limit, "limit"),
+    (Failure::Timeout, "timeout"),
+    (Failure::Conflict, "conflict"),
+    (Failure::OutcomeUnknown, "outcome_unknown"),
+    (Failure::NotFound, "not_found"),
+    (Failure::InvalidOperation, "invalid_operation"),
+    (Failure::WrongShard, "wrong_shard"),
+    (Failure::WriteFrozen, "write_frozen"),
+    (Failure::Internal, "internal"),
+];
+
+fn failure_from_code(code: &str) -> Failure {
+    ALL_FAILURES
+        .iter()
+        .find_map(|&(failure, name)| (name == code).then_some(failure))
+        .unwrap_or_else(|| panic!("unexpected failure code: {code}"))
+}
+
+fn decode_frame(frame: &[u8]) -> Vec<u8> {
+    let mut cursor = io::Cursor::new(frame);
+    let body = read_frame(&mut cursor)
+        .expect("valid frame IO")
+        .expect("frame within limit");
+    assert_eq!(cursor.position() as usize, frame.len());
+    assert_eq!(
+        u32::from_be_bytes(frame[..4].try_into().unwrap()) as usize,
+        body.len()
+    );
+    body
+}
+
+fn assert_rejection_frame(rejection: &Value) {
+    assert_eq!(rejection["ok"], json!(false));
+    let code = rejection["error"]
+        .as_str()
+        .expect("rejection error must be string");
+    let failure = failure_from_code(code);
+    let frame = response_frame(Err(failure)).unwrap();
+    let body = decode_frame(&frame);
+    assert_eq!(
+        body,
+        format!(r#"{{"error":"{code}","ok":false}}"#).into_bytes()
+    );
+    assert_eq!(serde_json::from_slice::<Value>(&body).unwrap(), *rejection);
+}
+
+#[test]
+fn wire_v07_and_v08_fixtures_parse_and_frame_with_historical_semantics() {
+    use std::collections::BTreeSet;
+
+    let fixtures = [
+        (
+            "v0.7.0",
+            "aad4bbdd7c3c544437975aa98c326b8f0464f9bc",
+            include_str!("../../../../scripts/tests/fixtures/sdk_wire_v07.json"),
+        ),
+        (
+            "v0.8.0",
+            "09d5af8ed21d9321fe5eb7a0a1f674ba11cda18b",
+            include_str!("../../../../scripts/tests/fixtures/sdk_wire_v08.json"),
+        ),
+    ];
+
+    let mut seen_ops = BTreeSet::new();
+
+    for (expected_release, expected_commit, raw) in fixtures {
+        let fixture: Value = serde_json::from_str(raw).expect("valid fixture JSON");
+        assert_eq!(fixture["release"], json!(expected_release));
+        let commit = fixture["commit"].as_str().expect("commit string");
+        assert_eq!(commit, expected_commit);
+
+        let exchanges = fixture["exchanges"].as_array().expect("exchanges array");
+        assert!(!exchanges.is_empty());
+
+        for exchange in exchanges {
+            let req_value = &exchange["request"];
+            let reply_value = &exchange["reply"];
+
+            let req_bytes = serde_json::to_vec(req_value).unwrap();
+            let mut framed = Vec::new();
+            write_frame(&mut framed, &req_bytes).unwrap();
+            assert_eq!(decode_frame(&framed), req_bytes);
+
+            let parsed = parse_request(&req_bytes).expect("fixture request must parse");
+            assert_eq!(parsed.version, VERSION);
+            assert_eq!(parsed.project, "app");
+            assert_eq!(parsed.credential, "operator");
+            assert!(from_hex_array::<32>(&parsed.token).is_some());
+            assert_eq!(
+                parsed.kv_layout.as_deref(),
+                req_value.get("kv_layout").and_then(Value::as_str)
+            );
+
+            let op_name = match &parsed.operation {
+                Operation::ProjectPing => {
+                    assert_eq!(reply_value["result"], json!({"authenticated": true}));
+                    "project_ping"
+                }
+                Operation::ProjectStatus => {
+                    assert_eq!(reply_value["result"]["storage"], json!("open"));
+                    "project_status"
+                }
+                Operation::ProjectWake => {
+                    assert_eq!(reply_value["result"], json!({"storage": "open"}));
+                    "project_wake"
+                }
+                Operation::ProjectUsage => {
+                    assert!(reply_value["result"]["data"].is_object());
+                    assert!(reply_value["result"]["sql"].is_object());
+                    assert!(reply_value["result"]["economy_data"].is_object());
+                    "project_usage"
+                }
+                Operation::EconomyReclaim { grant_bytes } => {
+                    assert_eq!(*grant_bytes, 1_048_576);
+                    assert!(reply_value["result"]["live_keys"].is_u64());
+                    "economy_reclaim"
+                }
+                Operation::KvKeys {
+                    prefix,
+                    after,
+                    limit,
+                } => {
+                    assert_eq!(prefix, "old/");
+                    assert_eq!(after.as_deref(), None);
+                    assert_eq!(*limit, 64);
+                    "kv_keys"
+                }
+                Operation::KvGet { key } => {
+                    assert_eq!(key, "old/🐈");
+                    "kv_get"
+                }
+                Operation::KvPut { key, value_hex } => {
+                    assert_eq!(key, "old/🐈");
+                    assert_eq!(from_hex(value_hex), Some(vec![0x00, 0xff]));
+                    "kv_put"
+                }
+                Operation::KvDelete { key } => {
+                    assert_eq!(key, "old/🐈");
+                    "kv_delete"
+                }
+                Operation::KvComparePut {
+                    key,
+                    expected_sha256,
+                    value_hex,
+                } => {
+                    assert_eq!(key, "old/🐈");
+                    assert!(
+                        expected_sha256 == "missing"
+                            || from_hex_array::<32>(expected_sha256).is_some()
+                    );
+                    assert!(from_hex(value_hex).is_some());
+                    "kv_compare_put"
+                }
+                Operation::KvCompareDelete {
+                    key,
+                    expected_sha256,
+                } => {
+                    assert_eq!(key, "old/🐈");
+                    assert!(from_hex_array::<32>(expected_sha256).is_some());
+                    "kv_compare_delete"
+                }
+                Operation::DocumentCreate { collection, schema } => {
+                    assert_eq!(collection, "items");
+                    assert!(schema.fields.is_empty());
+                    "document_create"
+                }
+                Operation::DocumentGet { collection, id } => {
+                    assert_eq!(collection, "items");
+                    assert_eq!(id, "1");
+                    "document_get"
+                }
+                Operation::DocumentInsert {
+                    collection,
+                    id,
+                    document,
+                } => {
+                    assert_eq!(collection, "items");
+                    assert_eq!(id, "1");
+                    assert_eq!(document, &json!({"label": "before"}));
+                    "document_insert"
+                }
+                Operation::DocumentReplace {
+                    collection,
+                    id,
+                    document,
+                } => {
+                    assert_eq!(collection, "items");
+                    assert_eq!(id, "1");
+                    assert_eq!(document, &json!({"label": "after"}));
+                    "document_replace"
+                }
+                Operation::DocumentDelete { collection, id } => {
+                    assert_eq!(collection, "items");
+                    assert_eq!(id, "1");
+                    "document_delete"
+                }
+                Operation::Sql { statement, params } => {
+                    assert!(!statement.is_empty());
+                    let expected_params = req_value["operation"]
+                        .get("params")
+                        .and_then(Value::as_array)
+                        .map_or(0, Vec::len);
+                    assert_eq!(params.len(), expected_params);
+                    for param in params {
+                        sql_value(param.clone()).expect("scalar SQL param");
+                    }
+                    if expected_params > 0 {
+                        assert_eq!(
+                            sql_result(SqlOutcome::Inserted { rows: 1 }).unwrap(),
+                            reply_value["result"]
+                        );
+                    } else {
+                        assert_eq!(
+                            sql_result(SqlOutcome::TableCreated).unwrap(),
+                            reply_value["result"]
+                        );
+                    }
+                    "sql"
+                }
+                Operation::SqlRead { statement, params } => {
+                    assert_eq!(statement, "SELECT label FROM items WHERE id = ?");
+                    assert_eq!(params, &vec![json!(1)]);
+                    assert_eq!(sql_value(params[0].clone()).unwrap(), SqlValue::Integer(1));
+                    assert_eq!(
+                        sql_result(SqlOutcome::Rows {
+                            columns: vec!["label".into()],
+                            rows: vec![vec![SqlValue::Text("after".into())]],
+                        })
+                        .unwrap(),
+                        reply_value["result"]
+                    );
+                    "sql_read"
+                }
+            };
+            seen_ops.insert(op_name);
+
+            // Round-trip serialization preserves historical field names and defaults.
+            let mut expected_roundtrip = req_value.clone();
+            let obj = expected_roundtrip.as_object_mut().unwrap();
+            obj.entry("kv_layout").or_insert(Value::Null);
+            if matches!(op_name, "sql" | "sql_read") {
+                obj["operation"]
+                    .as_object_mut()
+                    .unwrap()
+                    .entry("params")
+                    .or_insert_with(|| json!([]));
+            }
+            assert_eq!(serde_json::to_value(&parsed).unwrap(), expected_roundtrip);
+
+            assert_eq!(reply_value["ok"], json!(true));
+            let result = reply_value
+                .get("result")
+                .expect("success reply must contain result");
+            let frame = response_frame(Ok(result.clone())).unwrap();
+            let body = decode_frame(&frame);
+            assert!(body.starts_with(br#"{"ok":true,"result":"#));
+            assert_eq!(
+                serde_json::from_slice::<Value>(&body).unwrap(),
+                *reply_value
+            );
+            if result.is_null() {
+                assert_eq!(body, br#"{"ok":true,"result":null}"#);
+            } else if op_name == "kv_get" {
+                assert_eq!(body, br#"{"ok":true,"result":"00ff"}"#);
+            }
+        }
+
+        assert_rejection_frame(&fixture["rejection"]);
+        if let Some(rejections) = fixture.get("rejections").and_then(Value::as_array) {
+            assert!(!rejections.is_empty());
+            for rejection in rejections {
+                assert_rejection_frame(rejection);
+            }
+        }
+    }
+
+    assert_eq!(
+        seen_ops.len(),
+        18,
+        "v07 + v08 fixtures cover every Operation"
+    );
+}
+
+#[test]
+fn wire_historical_rejections_and_frame_semantics() {
+    // Unknown operation maps to InvalidRequest, matching v0.7.0 server semantics.
+    assert_eq!(
+        request(r#"{"op":"future_operation"}"#).err(),
+        Some(Failure::InvalidRequest)
+    );
+    // Unknown top-level or operation fields are denied.
+    let extra_top = br#"{"version":1,"project":"p","credential":"c","token":"t","extra":1,"operation":{"op":"project_status"}}"#;
+    assert_eq!(
+        parse_request(extra_top).err(),
+        Some(Failure::InvalidRequest)
+    );
+    for bad_op in [
+        r#"{"op":"kv_compare_put","key":"k","expected_sha256":"missing","value_hex":"00","extra":true}"#,
+        r#"{"op":"kv_compare_put","key":"k","value_hex":"00"}"#,
+        r#"{"op":"kv_compare_delete","key":"k"}"#,
+        r#"{"op":"kv_compare_delete","key":"k","expected_sha256":"00","value_hex":"00"}"#,
+        r#"{"op":"economy_reclaim"}"#,
+        r#"{"op":"economy_reclaim","grant_bytes":-1}"#,
+        r#"{"op":"economy_reclaim","grant_bytes":0,"extra":1}"#,
+        r#"{"op":"sql","params":[1]}"#,
+        r#"{"op":"sql","statement":"SELECT 1","extra":1}"#,
+    ] {
+        assert_eq!(
+            request(bad_op).err(),
+            Some(Failure::InvalidRequest),
+            "bad op: {bad_op}"
+        );
+    }
+
+    // Frame length boundaries fail closed with Limit.
+    for bad_len in [0u32, (MAX_FRAME as u32) + 1] {
+        let header = bad_len.to_be_bytes();
+        let mut cursor = io::Cursor::new(&header[..]);
+        assert_eq!(read_frame(&mut cursor).unwrap(), Err(Failure::Limit));
+    }
+
+    // Every Failure variant frames with canonical {"error":...,"ok":false}.
+    for &(failure, code) in ALL_FAILURES {
+        assert_eq!(failure.code(), code);
+        assert_rejection_frame(&json!({"error": code, "ok": false}));
+    }
+
+    // SQL scalar decoding and outcome encoding preserve historical shapes.
+    assert_eq!(sql_value(Value::Null).unwrap(), SqlValue::Null);
+    assert_eq!(sql_value(json!(false)).unwrap(), SqlValue::Boolean(false));
+    assert_eq!(sql_value(json!(-42)).unwrap(), SqlValue::Integer(-42));
+    assert_eq!(sql_value(json!(2.5)).unwrap(), SqlValue::Real(2.5));
+    assert_eq!(sql_value(json!("ok")).unwrap(), SqlValue::Text("ok".into()));
+    for bad_val in [json!((i64::MAX as u64) + 1), json!([]), json!({})] {
+        assert_eq!(sql_value(bad_val).err(), Some(Failure::InvalidRequest));
+    }
+
+    for (outcome, expected) in [
+        (
+            SqlOutcome::Rows {
+                columns: ["a", "b", "c", "d", "e"].map(String::from).to_vec(),
+                rows: vec![vec![
+                    SqlValue::Null,
+                    SqlValue::Boolean(true),
+                    SqlValue::Integer(7),
+                    SqlValue::Real(1.5),
+                    SqlValue::Text("x".into()),
+                ]],
+            },
+            json!({"columns": ["a", "b", "c", "d", "e"], "rows": [[null, true, 7, 1.5, "x"]]}),
+        ),
+        (
+            SqlOutcome::Inserted { rows: 2 },
+            json!({"status": "inserted", "rows": 2}),
+        ),
+        (
+            SqlOutcome::Updated { rows: 3 },
+            json!({"status": "updated", "rows": 3}),
+        ),
+        (
+            SqlOutcome::Deleted { rows: 4 },
+            json!({"status": "deleted", "rows": 4}),
+        ),
+        (SqlOutcome::TableCreated, json!({"status": "table_created"})),
+        (SqlOutcome::IndexCreated, json!({"status": "index_created"})),
+        (SqlOutcome::IndexDropped, json!({"status": "index_dropped"})),
+        (SqlOutcome::TableDropped, json!({"status": "table_dropped"})),
+        (SqlOutcome::TableAltered, json!({"status": "table_altered"})),
+    ] {
+        assert_eq!(sql_result(outcome).unwrap(), expected);
+    }
+}

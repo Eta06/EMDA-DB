@@ -4,6 +4,8 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 ## [Unreleased]
 
+### Changed
+
 - Fixed KV shards reject `packed_sql` during configuration validation.
   Previous servers could accept the combination even though shards
   refuse SQL requests. Remove the unused packed configuration before

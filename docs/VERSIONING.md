@@ -53,11 +53,16 @@ live store. Keep trusted backups separately.
 The [SDK signature baseline](../scripts/tests/fixtures/sdk_api_v08.json)
 comes from the 0.8.0 candidate at `86ae79ad`. The
 [wire baseline](../scripts/tests/fixtures/sdk_wire_v07.json) captures
-protocol 1 requests from the 0.7.0 clients. With Node 24 on PATH, run
-both checks without a server:
+protocol 1 requests from the 0.7.0 clients. The
+[0.8 supplement](../scripts/tests/fixtures/sdk_wire_v08.json) contains
+constructed examples of conditional edits, SQL and administration.
+The Rust tests check request parsing and response encoding for these
+independent examples. They do not execute a sequence of operations
+against live data. With Node 24 on PATH, run the offline checks below.
 
 ```sh
-python3 -m unittest -v scripts.tests.test_sdk_api_contract scripts.tests.test_sdk_wire_compat
+python3 -m unittest -v scripts.tests.test_sdk_api_contract scripts.tests.test_sdk_wire_compat scripts.tests.test_sdk_frame_parity
+cargo test --locked --features server --bin emda-server protocol::wire_tests
 ```
 
 The signature check covers Python call shapes, named defaults, exported
