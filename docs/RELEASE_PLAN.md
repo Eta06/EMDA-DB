@@ -76,8 +76,8 @@ The published Linux archive passed independent checksum verification and
   and [worker suspension](../benchmarks/results/2026-12-12-harbor-auto-idle)
   cover one project. Six writers overwrote a fixed set of 72 values while
   five grant-zero reclaims ran. The [result](../benchmarks/results/2026-12-12-economy-sql-64m/maintenance.json)
-  recorded 113 busy replies and 344,906 acknowledgements. Fleet limits,
-  sustained large datasets and long-duration tests remain open below.
+  recorded 113 busy replies and 344,906 acknowledgements. Subsequent tests cover fleet limits and larger data.
+  Long-duration testing remains open.
 
 ## 0.8.x — scale and operational readiness
 
@@ -112,11 +112,15 @@ The published Linux archive passed independent checksum verification and
 - [x] Verify a [200,000-key preload and 128,000 mixed operations](../benchmarks/results/2026-12-12-kv-wide)
   on both profiles and four other engines. This is one timed round per
   profile, with client-inclusive resource bounds.
-- [ ] Exercise large datasets, skew, deletions, repeated updates, compaction
+- [x] Exercise large datasets, skew, deletions, repeated updates, compaction
   and sustained mixed traffic. Measure SQLite, PostgreSQL, Redis and MongoDB
   against comparable workloads. Pin builds and disclose durability, transport,
   dataset and cache state. Publish latency distributions, throughput, CPU,
   peak memory, disk traffic and correctness in the same reports.
+  See the [six-profile comparison](../benchmarks/results/2026-12-12-kv-wide)
+  and [five-minute mixed service trials](../benchmarks/results/2026-12-12-mixed-soak)
+  on ext4. The ordinary worker exhausted 64 MiB with logs stored on tmpfs.
+  These runs do not establish long-term stability or a performance lead.
 - [x] Run [eight isolated worker processes](../benchmarks/results/2026-12-12-harbor-transfer)
   with claim reply loss, in-flight drain, process loss, idle and restart.
   [Stalled TLS replies](../benchmarks/results/2026-12-12-harbor-transfer#stalled-tls-responses)
