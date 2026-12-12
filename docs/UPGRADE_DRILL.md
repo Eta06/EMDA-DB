@@ -56,10 +56,11 @@ keep the archive and retry the restore in a fresh destination. See the
 
 ## Recorded run
 
-On macOS arm64, the drill upgraded `ec51c284` (v0.5.0) to `2453567b`
-using Python 3.15.2, OpenSSL 4.1.0 and Rust 1.100.0. Both source trees
-still reported package version 0.5.0. The candidate was identified by
-commit. All 44 recorded commands met their expected outcomes, including
+On macOS arm64, the drill upgraded `ec51c284` (v0.5.0) to `a4bea8cb`
+(v0.6.1) using Python 3.15.2, OpenSSL 4.1.0 and Rust 1.100.0.
+Use `--candidate-ref v0.6.1` to reproduce the tagged run. Both builds used
+Git archives, excluding local edits.
+All 44 recorded commands met their expected outcomes, including
 deliberate refusals. The temporary directory was removed.
 
 - Ordinary projects retained short, inline and heap keys, binary values,

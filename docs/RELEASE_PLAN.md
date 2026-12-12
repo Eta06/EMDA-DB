@@ -4,7 +4,11 @@ The released baseline is 0.5.0. This is the delivery order for the
 [engineering roadmap](ROADMAP.md). An item remains open until its acceptance
 evidence is recorded. A version number does not establish production readiness.
 
-## 0.6.0 — usable projects and recovery
+## 0.6.x — usable projects and recovery
+
+The 0.6.0 publication was cancelled after a reclaim ownership race was
+reproduced. Use 0.6.1 for the corrected code. The
+[upgrade drill](UPGRADE_DRILL.md#recorded-run) ran against the exact tag.
 
 - [x] Serve document collection creation, inserts, lookups, replacements
   and deletes on an explicitly enabled economy project. Test credentials,
@@ -38,8 +42,13 @@ evidence is recorded. A version number does not establish production readiness.
 
 ## 0.7.0 — connected operations
 
-- [ ] Add a live Harbor control path for authenticated status, usage, wake,
+- [x] Add a live Harbor control path for authenticated status, usage, wake,
   idle policy and audited maintenance with tenant isolation and recovery.
+  The [local operator](../apps/harbor/README.md#live-operator-mode-07-onward)
+  displays the configured timeout. Changes require a worker restart.
+  [TLS and browser tests](../scripts/tests/test_harbor_live.py) exercise
+  wake, grant-zero reclaim and project binding. Ambiguous responses require
+  manual inspection before further maintenance.
 - [ ] Provide Lens with bounded KV browsing and edits, document CRUD and a
   SQL workspace. Require explicit destructive actions. Preserve ambiguous
   write outcomes instead of silently retrying.
