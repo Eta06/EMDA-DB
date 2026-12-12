@@ -127,8 +127,10 @@ also covers server and client trust replacement on SIGHUP. The service tests
 cover [data and ingress certificate reload](SELF_HOSTED_SERVER.md#live-listener-certificate-rotation),
 including mismatched keys and independent policy failures. Server certificate
 revocation remains open.
-Repeat on the release build
-and qualify the remaining paths above.
+The [0.9.0 release exercises](../benchmarks/results/2026-12-13-09-shipped/tls)
+include both directions of Harbor downgrade refusal on the published Linux
+server. [Timing and memory](../benchmarks/results/2026-12-13-identity-cost)
+cover direct storage wake on macOS. Repeat for each candidate.
 
 Scope any public claim to the tested component and version. Hybrid session
 confidentiality alone says nothing about the authenticity of future releases.

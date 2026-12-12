@@ -90,7 +90,11 @@ and compound range checks. Verify those runs before pushing the tag.
 The release workflow's stable job runs the release checks, builds the server,
 and calls `scripts/package_linux_release.py build`. Before upload, it unpacks
 the server and tests it over TLS, including eight Harbor projects with
-separate workers in a loopback-only container. The drill injects lost claim
+separate workers in a loopback-only container. In the same container,
+the packaged binary must pass direct, Harbor and mutual TLS management
+checks with both ECDSA P-256 and ML-DSA-65 test identities. The probe
+requires rejection of classical-only key agreement and AES-128-only
+peers on each path. The drill injects lost claim
 replies and worker process loss. A local provider substitutes for physical
 volume fencing. The worker writes a fresh KV, document and SQL revision
 after transfer and must recover it after SIGKILL. The unpacked server

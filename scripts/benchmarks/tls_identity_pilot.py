@@ -10,12 +10,14 @@ to require both the OpenSSL control and real SDK/server exchange to succeed.
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 import hashlib
 import json
 import os
 from pathlib import Path
 import re
+import socket
 import ssl
 import subprocess
 import sys
@@ -55,6 +57,16 @@ TLS_REJECTIONS = {
     "NO_SUITABLE_SIGNATURE_ALGORITHM",
     "SSLV3_ALERT_HANDSHAKE_FAILURE",
 }
+
+
+def alert_reason(error):
+    # OpenSSL 3.5 uses SSLV3 names for these TLS 1.3 alerts. Preserve
+    # the precise alert and never accept an unrelated handshake error.
+    return {
+        "SSLV3_ALERT_HANDSHAKE_FAILURE": "TLS_ALERT_HANDSHAKE_FAILURE",
+        "SSLV3_ALERT_CERTIFICATE_REVOKED": "TLS_ALERT_CERTIFICATE_REVOKED",
+        "SSLV3_ALERT_CERTIFICATE_EXPIRED": "TLS_ALERT_CERTIFICATE_EXPIRED",
+    }.get(error.reason, error.reason)
 
 
 def run(*args):
@@ -226,6 +238,7 @@ def probe_server(binary, sdk, label, directory, identity, wrong_ca, sigalg, expe
                     raise RuntimeError(f"{label} SDK project_status did not report open storage")
             print(f"PASSED {label} Python SDK handshake: {details}, authenticated project_status=open")
 
+            reject_downgrade(f"{label} direct", port, ca)
             check_peers(sdk, port, project, token, ca, wrong_ca, label, clients)
             return True
     except RuntimeError as error:
@@ -300,6 +313,61 @@ def check_client(name, command, port, project, token, ca, label, wrong_ca=None, 
         raise RuntimeError(f"{label} {name} probe failed")
 
 
+def restricted_context(protocol, classical):
+    context = tls_context(protocol)
+    if classical:
+        context.set_groups("X25519")
+    else:
+        context.set_ciphersuites("TLS_AES_128_GCM_SHA256")
+    return context
+
+
+def reject_downgrade(label, port, ca):
+    for classical, case in ((True, "classical only"), (False, "AES-128 only")):
+        client = restricted_context(ssl.PROTOCOL_TLS_CLIENT, classical)
+        client.load_verify_locations(cafile=ca)
+        with socket.create_connection(("127.0.0.1", port), timeout=5) as sock:
+            try:
+                with client.wrap_socket(sock, server_hostname="localhost"):
+                    raise RuntimeError(f"{label} accepted {case}")
+            except ssl.SSLError as error:
+                if alert_reason(error) != "TLS_ALERT_HANDSHAKE_FAILURE":
+                    raise
+                print(f"REJECTED {label} {case} (expected): {error.reason}")
+
+
+def restricted_worker(identity, exercise):
+    # Observe the worker side too. An unavailable response alone could
+    # mean a broken route, a mismatched name or a TCP connection failure.
+    ca, cert, key = identity
+
+    def accept(listener, context):
+        connection, _ = listener.accept()
+        with connection:
+            connection.settimeout(5)
+            with context.wrap_socket(connection, server_side=True):
+                raise RuntimeError("Harbor negotiated a restricted worker connection")
+
+    for classical, case, expected in (
+        (True, "classical only", "NO_SUITABLE_KEY_SHARE"),
+        (False, "AES-128 only", "NO_SHARED_CIPHER"),
+    ):
+        ctx = restricted_context(ssl.PROTOCOL_TLS_SERVER, classical)
+        ctx.load_cert_chain(cert, key)
+        with socket.create_server(("127.0.0.1", 0)) as listener, ThreadPoolExecutor(1) as pool:
+            listener.settimeout(10)
+            result = pool.submit(accept, listener, ctx)
+            exercise(listener.getsockname()[1], case, ca, "localhost")
+            try:
+                result.result()
+            except ssl.SSLError as error:
+                if error.reason != expected:
+                    raise
+                print(f"REJECTED worker-side {case} (expected): {error.reason}")
+            else:
+                raise RuntimeError("Missing worker TLS refusal")
+
+
 def probe_harbor(binary, sdk, label, directory, identity, frontend, sigalg, clients):
     """Keep the two issuers distinct and change one worker trust input per trial."""
     ca, cert, key = identity
@@ -356,6 +424,7 @@ def probe_harbor(binary, sdk, label, directory, identity, frontend, sigalg, clie
                 if session.kv_get("proof") != marker:
                     raise RuntimeError("Harbor readback mismatch")
             print(f"PASSED {label} Harbor Python SDK: {details}, authenticated KV round trip")
+            reject_downgrade(f"{label} Harbor ingress", ingress, front_ca)
             check_peers(sdk, ingress, project, token, front_ca, ca, f"{label} Harbor", clients)
 
     with ExitStack() as stack:
@@ -364,6 +433,7 @@ def probe_harbor(binary, sdk, label, directory, identity, frontend, sigalg, clie
         exercise(port, "expired ingress", ca, "localhost")
         exercise(port, "wrong root", front_ca, "localhost")
         exercise(port, "wrong name", ca, "wrong-name.invalid")
+    restricted_worker(identity, exercise)
     with ExitStack() as stack:
         port = worker(stack, directory / "expired.pem")
         check_expired_peers(sdk, port, project, token, ca, f"{label} worker control", [])
@@ -478,7 +548,7 @@ def reject_client(connect, reason):
     try:
         connect()
     except ssl.SSLError as error:
-        if error.reason != reason:
+        if alert_reason(error) != reason:
             raise
     else:
         raise RuntimeError(f"Missing management TLS refusal: {reason}")
@@ -486,7 +556,6 @@ def reject_client(connect, reason):
 
 def probe_management(binary, sdk, openssl, directory, identity, key_args, label, sigalg):
     """Exercise the actual key authority using disposable files and separate issuers."""
-    import socket
 
     ca, cert, key = identity
     root = drill.make_private_dir(directory / "management")
@@ -525,7 +594,7 @@ def probe_management(binary, sdk, openssl, directory, identity, key_args, label,
     expired = client_cert.with_name("expired.pem")
 
     def request(secret, *, peer=(client_cert, client_key), project="alpha", operation=None,
-                classical=False, other_cipher=False, trust=ca):
+                classical=False, other_cipher=False, trust=ca, expect_alert=False):
         ctx = tls_context(ssl.PROTOCOL_TLS_CLIENT)
         ctx.load_verify_locations(cafile=trust)
         if classical:
@@ -538,8 +607,13 @@ def probe_management(binary, sdk, openssl, directory, identity, key_args, label,
                                operation=operation or {"op": "list"})).encode()
         with socket.create_connection(("127.0.0.1", port), timeout=5) as sock:
             with ctx.wrap_socket(sock, server_hostname="localhost") as stream:
+                if expect_alert:
+                    # TLS 1.3 client authentication can fail after wrap_socket.
+                    # Writing now can race close and hide the specific alert
+                    # behind a TCP reset. EOF, timeout and data all fail.
+                    stream.recv(1)
+                    raise RuntimeError("Missing management TLS alert")
                 stream.sendall(len(body).to_bytes(4, "big") + body)
-                # TLS 1.3 client authentication can fail on the first read.
                 with stream.makefile("rb") as incoming:
                     header = incoming.read(4)
                     size = int.from_bytes(header, "big")
@@ -587,11 +661,11 @@ def probe_management(binary, sdk, openssl, directory, identity, key_args, label,
         with ExitStack() as stack:
             port, _ = start(stack)
             try:
-                request(token)
+                request(token, expect_alert=True)
             except ssl.SSLError as error:
-                if error.reason != reason:
+                if alert_reason(error) != reason:
                     raise
-                print(f"REJECTED {label} management {name} CRL (expected): {reason}")
+                print(f"REJECTED {label} management {name} CRL (expected): {error.reason}")
             else:
                 raise RuntimeError(f"Management accepted {name} CRL")
     # Use a separate listener so later checks can still exercise the initial
@@ -622,7 +696,7 @@ def probe_management(binary, sdk, openssl, directory, identity, key_args, label,
         publish("live.der", root / "current.der")
         reload_gateway(proc, success=True)
         expect(token)
-        reject_client(lambda: request(token, peer=second), "TLS_ALERT_CERTIFICATE_REVOKED")
+        reject_client(lambda: request(token, expect_alert=True, peer=second), "TLS_ALERT_CERTIFICATE_REVOKED")
         print(f"PASSED {label} live CRL reload, revoked serial refused, sibling retained")
 
         # A mismatched key and a broken CRL must leave the old identity and
@@ -634,7 +708,7 @@ def probe_management(binary, sdk, openssl, directory, identity, key_args, label,
         (root / "live.der").write_bytes(b"invalid")
         reload_gateway(proc, success=False)
         expect(token)
-        reject_client(lambda: request(token, peer=second), "TLS_ALERT_CERTIFICATE_REVOKED")
+        reject_client(lambda: request(token, expect_alert=True, peer=second), "TLS_ALERT_CERTIFICATE_REVOKED")
         print(f"PASSED {label} mismatched key and malformed CRL retained previous TLS policy")
 
         publish("live-ca.pem", other_ca)
@@ -642,7 +716,7 @@ def probe_management(binary, sdk, openssl, directory, identity, key_args, label,
         reload_gateway(proc, success=True)
         replacement = (other_cert, other_key)
         expect(token, peer=replacement, trust=new_ca)
-        reject_client(lambda: request(token, trust=new_ca), "TLSV1_ALERT_UNKNOWN_CA")
+        reject_client(lambda: request(token, expect_alert=True, trust=new_ca), "TLSV1_ALERT_UNKNOWN_CA")
         try:
             request(token, peer=replacement)
         except ssl.SSLCertVerificationError as error:
@@ -666,11 +740,11 @@ def probe_management(binary, sdk, openssl, directory, identity, key_args, label,
             ("AES-128 only", {"other_cipher": True}, "TLS_ALERT_HANDSHAKE_FAILURE"),
         ):
             try:
-                request(token, **options)
+                request(token, expect_alert=True, **options)
             except ssl.SSLError as error:
-                if error.reason != reason:
+                if alert_reason(error) != reason:
                     raise
-                print(f"REJECTED {label} management {case} (expected): {reason}")
+                print(f"REJECTED {label} management {case} (expected): {error.reason}")
             else:
                 raise RuntimeError(f"Management accepted {case}")
         expect(os.urandom(32).hex(), "unauthorized")

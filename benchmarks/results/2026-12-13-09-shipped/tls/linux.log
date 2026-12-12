@@ -1,0 +1,90 @@
+Python 3.15.3 / OpenSSL 3.5.10 1 Dec 2026
+/usr/bin/openssl: OpenSSL 3.5.10 1 Dec 2026 (Library: OpenSSL 3.5.10 1 Dec 2026)
+/server: emda-server 0.9.0
+server_sha256=60f1d0c1f1ffc544a6a0d77db87e9e983a7423e8ad91bfd705fba4fcf4f8e9b6
+PASSED ECDSA P-256 certificate chain: OpenSSL strict server verification for localhost
+PASSED ECDSA P-256 memory BIO: TLSv1.3 X25519MLKEM768 TLS_AES_256_GCM_SHA384, server_sigalg=ecdsa_secp256r1_sha256, client_to_server=1496 B, server_to_client=1936 B
+REJECTED ECDSA P-256 memory BIO wrong root (expected): 20 unable to get local issuer certificate
+REJECTED ECDSA P-256 memory BIO wrong name (expected): 62 Hostname mismatch, certificate is not valid for 'wrong-name.invalid'.
+PASSED ECDSA P-256 emda-server startup: READY 127.0.0.1:41535
+PASSED ECDSA P-256 Python SDK handshake: TLSv1.3 X25519MLKEM768 TLS_AES_256_GCM_SHA384, server_sigalg=ecdsa_secp256r1_sha256, authenticated project_status=open
+REJECTED ECDSA P-256 direct classical only (expected): SSLV3_ALERT_HANDSHAKE_FAILURE
+REJECTED ECDSA P-256 direct AES-128 only (expected): SSLV3_ALERT_HANDSHAKE_FAILURE
+REJECTED ECDSA P-256 Python SDK wrong root (expected): 20 unable to get local issuer certificate
+REJECTED ECDSA P-256 Python SDK wrong name (expected): 62 Hostname mismatch, certificate is not valid for 'wrong-name.invalid'.
+REJECTED ECDSA P-256 Python SDK expired leaf (expected): 10
+REJECTED ECDSA P-256 management stale CRL (expected): TLSV1_ALERT_UNKNOWN_CA
+REJECTED ECDSA P-256 management tampered CRL (expected): SSLV3_ALERT_HANDSHAKE_FAILURE
+REJECTED ECDSA P-256 management foreign/current CRL (expected): TLSV1_ALERT_UNKNOWN_CA
+PASSED ECDSA P-256 live CRL reload, revoked serial refused, sibling retained
+PASSED ECDSA P-256 mismatched key and malformed CRL retained previous TLS policy
+PASSED ECDSA P-256 live server identity and client CA rotation, retired trust refused
+PASSED ECDSA P-256 management mTLS: TLSv1.3 X25519MLKEM768 TLS_AES_256_GCM_SHA384, server_sigalg=ecdsa_secp256r1_sha256, client_sigalg=ecdsa_secp256r1_sha256, list
+REJECTED ECDSA P-256 management revoked serial (expected): SSLV3_ALERT_CERTIFICATE_REVOKED
+REJECTED ECDSA P-256 management no certificate (expected): TLSV13_ALERT_CERTIFICATE_REQUIRED
+REJECTED ECDSA P-256 management untrusted issuer (expected): TLSV1_ALERT_UNKNOWN_CA
+REJECTED ECDSA P-256 management expired leaf (expected): SSLV3_ALERT_CERTIFICATE_EXPIRED
+REJECTED ECDSA P-256 management classical only (expected): SSLV3_ALERT_HANDSHAKE_FAILURE
+REJECTED ECDSA P-256 management AES-128 only (expected): SSLV3_ALERT_HANDSHAKE_FAILURE
+REJECTED ECDSA P-256 management invalid token, other project and writer grant (expected)
+PASSED ECDSA P-256 live data-key issue, read-only access, rotation and revocation
+PASSED ECDSA P-256 management grants, live token rotation and revocation, data-key policy preserved
+PASSED ECDSA P-256 Harbor Python SDK: TLSv1.3 X25519MLKEM768 TLS_AES_256_GCM_SHA384, server_sigalg=ecdsa_secp256r1_sha256, authenticated KV round trip
+REJECTED ECDSA P-256 Harbor ingress classical only (expected): SSLV3_ALERT_HANDSHAKE_FAILURE
+REJECTED ECDSA P-256 Harbor ingress AES-128 only (expected): SSLV3_ALERT_HANDSHAKE_FAILURE
+REJECTED ECDSA P-256 Harbor Python SDK wrong root (expected): 20 unable to get local issuer certificate
+REJECTED ECDSA P-256 Harbor Python SDK wrong name (expected): 62 Hostname mismatch, certificate is not valid for 'wrong-name.invalid'.
+REJECTED ECDSA P-256 Harbor Python SDK expired leaf (expected): 10
+REJECTED ECDSA P-256 Harbor worker wrong root (expected): unavailable
+REJECTED ECDSA P-256 Harbor worker wrong name (expected): unavailable
+REJECTED ECDSA P-256 Harbor worker classical only (expected): unavailable
+REJECTED worker-side classical only (expected): NO_SUITABLE_KEY_SHARE
+REJECTED ECDSA P-256 Harbor worker AES-128 only (expected): unavailable
+REJECTED worker-side AES-128 only (expected): NO_SHARED_CIPHER
+REJECTED ECDSA P-256 worker control Python SDK expired leaf (expected): 10
+REJECTED ECDSA P-256 Harbor worker expired leaf (expected): unavailable
+PASSED ECDSA P-256 Harbor worker original marker after restart
+PASSED ECDSA P-256 Harbor restored route readback
+PASSED ML-DSA-65 certificate chain: OpenSSL strict server verification for localhost
+PASSED ML-DSA-65 memory BIO: TLSv1.3 X25519MLKEM768 TLS_AES_256_GCM_SHA384, server_sigalg=mldsa65, client_to_server=1496 B, server_to_client=10300 B
+REJECTED ML-DSA-65 memory BIO wrong root (expected): 20 unable to get local issuer certificate
+REJECTED ML-DSA-65 memory BIO wrong name (expected): 62 Hostname mismatch, certificate is not valid for 'wrong-name.invalid'.
+PASSED ML-DSA-65 emda-server startup: READY 127.0.0.1:33351
+PASSED ML-DSA-65 Python SDK handshake: TLSv1.3 X25519MLKEM768 TLS_AES_256_GCM_SHA384, server_sigalg=mldsa65, authenticated project_status=open
+REJECTED ML-DSA-65 direct classical only (expected): SSLV3_ALERT_HANDSHAKE_FAILURE
+REJECTED ML-DSA-65 direct AES-128 only (expected): SSLV3_ALERT_HANDSHAKE_FAILURE
+REJECTED ML-DSA-65 Python SDK wrong root (expected): 20 unable to get local issuer certificate
+REJECTED ML-DSA-65 Python SDK wrong name (expected): 62 Hostname mismatch, certificate is not valid for 'wrong-name.invalid'.
+REJECTED ML-DSA-65 Python SDK expired leaf (expected): 10
+REJECTED ML-DSA-65 management stale CRL (expected): TLSV1_ALERT_UNKNOWN_CA
+REJECTED ML-DSA-65 management tampered CRL (expected): SSLV3_ALERT_HANDSHAKE_FAILURE
+REJECTED ML-DSA-65 management foreign/current CRL (expected): TLSV1_ALERT_UNKNOWN_CA
+PASSED ML-DSA-65 live CRL reload, revoked serial refused, sibling retained
+PASSED ML-DSA-65 mismatched key and malformed CRL retained previous TLS policy
+PASSED ML-DSA-65 live server identity and client CA rotation, retired trust refused
+PASSED ML-DSA-65 management mTLS: TLSv1.3 X25519MLKEM768 TLS_AES_256_GCM_SHA384, server_sigalg=mldsa65, client_sigalg=mldsa65, list
+REJECTED ML-DSA-65 management revoked serial (expected): SSLV3_ALERT_CERTIFICATE_REVOKED
+REJECTED ML-DSA-65 management no certificate (expected): TLSV13_ALERT_CERTIFICATE_REQUIRED
+REJECTED ML-DSA-65 management untrusted issuer (expected): TLSV1_ALERT_UNKNOWN_CA
+REJECTED ML-DSA-65 management expired leaf (expected): SSLV3_ALERT_CERTIFICATE_EXPIRED
+REJECTED ML-DSA-65 management classical only (expected): SSLV3_ALERT_HANDSHAKE_FAILURE
+REJECTED ML-DSA-65 management AES-128 only (expected): SSLV3_ALERT_HANDSHAKE_FAILURE
+REJECTED ML-DSA-65 management invalid token, other project and writer grant (expected)
+PASSED ML-DSA-65 live data-key issue, read-only access, rotation and revocation
+PASSED ML-DSA-65 management grants, live token rotation and revocation, data-key policy preserved
+PASSED ML-DSA-65 Harbor Python SDK: TLSv1.3 X25519MLKEM768 TLS_AES_256_GCM_SHA384, server_sigalg=mldsa65, authenticated KV round trip
+REJECTED ML-DSA-65 Harbor ingress classical only (expected): SSLV3_ALERT_HANDSHAKE_FAILURE
+REJECTED ML-DSA-65 Harbor ingress AES-128 only (expected): SSLV3_ALERT_HANDSHAKE_FAILURE
+REJECTED ML-DSA-65 Harbor Python SDK wrong root (expected): 20 unable to get local issuer certificate
+REJECTED ML-DSA-65 Harbor Python SDK wrong name (expected): 62 Hostname mismatch, certificate is not valid for 'wrong-name.invalid'.
+REJECTED ML-DSA-65 Harbor Python SDK expired leaf (expected): 10
+REJECTED ML-DSA-65 Harbor worker wrong root (expected): unavailable
+REJECTED ML-DSA-65 Harbor worker wrong name (expected): unavailable
+REJECTED ML-DSA-65 Harbor worker classical only (expected): unavailable
+REJECTED worker-side classical only (expected): NO_SUITABLE_KEY_SHARE
+REJECTED ML-DSA-65 Harbor worker AES-128 only (expected): unavailable
+REJECTED worker-side AES-128 only (expected): NO_SHARED_CIPHER
+REJECTED ML-DSA-65 worker control Python SDK expired leaf (expected): 10
+REJECTED ML-DSA-65 Harbor worker expired leaf (expected): unavailable
+PASSED ML-DSA-65 Harbor worker original marker after restart
+PASSED ML-DSA-65 Harbor restored route readback
