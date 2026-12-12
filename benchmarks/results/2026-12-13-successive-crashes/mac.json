@@ -1,0 +1,59 @@
+{
+  "released_sha256": "3e78b38b75500c57ff052c2cca85a45b9261e98d45cdc949276d1fd4ba822f0e",
+  "candidate_sha256": "f713250379d27c9a5f04e4e349d385032e23ed3536af7f5c68f4da592bcffc8b",
+  "results": [
+    {
+      "project": "ordinary",
+      "signal": "SIGKILL",
+      "visible_signal": "SIGKILL",
+      "visible_frame_bytes_sent": 232,
+      "observed_revision": 3,
+      "recovered_revision": 3,
+      "last_frame_bytes_sent": 131265,
+      "candidate_signal": "SIGKILL",
+      "candidate_last_frame_bytes_sent": 232,
+      "candidate_sql_revision": {
+        "candidate_recovery": 1,
+        "candidate_restart": 1
+      },
+      "last_value": {
+        "recovery": "before",
+        "restart": "before",
+        "candidate_recovery": "before",
+        "candidate_restart": "before",
+        "visible_recovery": "before"
+      },
+      "preserved_files": 6,
+      "linux_xattrs_checked": 0,
+      "preserved_unchanged": true
+    },
+    {
+      "project": "economy",
+      "signal": "SIGKILL",
+      "visible_signal": "SIGKILL",
+      "visible_frame_bytes_sent": 231,
+      "observed_revision": 3,
+      "recovered_revision": 3,
+      "last_frame_bytes_sent": 131264,
+      "candidate_signal": "SIGKILL",
+      "candidate_last_frame_bytes_sent": 231,
+      "candidate_sql_revision": {
+        "candidate_recovery": 1,
+        "candidate_restart": 1
+      },
+      "last_value": {
+        "recovery": "before",
+        "restart": "before",
+        "after_reclaim": "before",
+        "restart_after_reclaim": "before",
+        "candidate_recovery": "before",
+        "candidate_restart": "before",
+        "visible_recovery": "before"
+      },
+      "preserved_files": 5,
+      "linux_xattrs_checked": 0,
+      "preserved_unchanged": true
+    }
+  ],
+  "scope": "Three SIGKILLs with unread replies. First two execution points unknown. Revision 3 observed through a separate session before the last kill."
+}

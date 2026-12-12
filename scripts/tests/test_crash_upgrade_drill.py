@@ -28,6 +28,29 @@ class CrashUpgradeTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "acknowledged"):
             crash.verify(session)
 
+    def test_candidate_requires_whole_sql_and_acknowledged_controls(self):
+        session = Mock()
+        session.kv_get.return_value = b"committed"
+        session.document_get.return_value = {"label": "new"}
+        for rev in (1, 2):
+            session.sql_read.return_value = {"rows": [[1, rev], [2, rev], [3, 7]]}
+            self.assertEqual(crash.candidate_state(session), rev)
+        for rows in ([], [[1, 1], [2, 2], [3, 7]], [[1, 2], [2, 1], [3, 7]],
+                     [[1, 1], [2, 1]], [[1, 0], [2, 0], [3, 7]],
+                     [[1, True], [2, 1], [3, 7]], [[1, 2], [2, 2], [3, 8]]):
+            session.sql_read.return_value = {"rows": rows}
+            with self.assertRaisesRegex(RuntimeError, "SQL state"):
+                crash.candidate_state(session)
+        session.sql_read.return_value = {"rows": [[1, 1], [2, 1], [3, 7]]}
+        with self.assertRaisesRegex(RuntimeError, "SQL state"):
+            crash.candidate_state(session, (3,))
+        session.document_get.return_value = None
+        with self.assertRaisesRegex(RuntimeError, "document acknowledgement"):
+            crash.candidate_state(session)
+        session.kv_get.return_value = b""
+        with self.assertRaisesRegex(RuntimeError, "KV acknowledgement"):
+            crash.candidate_state(session)
+
     def test_clone_has_original_absolute_path_and_independent_files(self):
         with tempfile.TemporaryDirectory() as tmp:
             active = Path(tmp).resolve() / "active"
@@ -94,6 +117,17 @@ class CrashUpgradeTest(unittest.TestCase):
             self.assertGreater(result["last_frame_bytes_sent"], len(crash.AFTER) * 2)
             self.assertTrue(result["preserved_unchanged"])
             self.assertEqual(len(set(result["last_value"].values())), 1)
-        self.assertEqual(set(ordinary["last_value"]), {"recovery", "restart"})
+            self.assertEqual(result["candidate_signal"], "SIGKILL")
+            self.assertGreater(result["candidate_last_frame_bytes_sent"], len(crash.UPDATE))
+            revisions = result["candidate_sql_revision"]
+            self.assertEqual(set(revisions), {"candidate_recovery", "candidate_restart"})
+            self.assertIn(revisions["candidate_recovery"], (1, 2))
+            self.assertEqual(len(set(revisions.values())), 1)
+            self.assertEqual(result["visible_signal"], "SIGKILL")
+            self.assertGreater(result["visible_frame_bytes_sent"], len(crash.UPDATE))
+            self.assertEqual(result["observed_revision"], 3)
+            self.assertEqual(result["recovered_revision"], 3)
+        phases = {"recovery", "restart", "candidate_recovery", "candidate_restart", "visible_recovery"}
+        self.assertEqual(set(ordinary["last_value"]), phases)
         self.assertEqual(set(economy["last_value"]),
-                         {"recovery", "restart", "after_reclaim", "restart_after_reclaim"})
+                         phases | {"after_reclaim", "restart_after_reclaim"})

@@ -246,7 +246,7 @@ before and after reclaim and recovery from the preserved copy. Both binaries
 for the SDK exercise were local debug builds with `server,packed-sql`.
 This is source compatibility evidence. The release artifact drill is separate.
 
-## Process loss during the 0.7.0 upgrade
+## Successive writer crashes
 
 Use two trusted server binaries and a Python installation with the hybrid
 TLS support described in the [SDK guide](../sdk/python/README.md). Point
@@ -255,6 +255,18 @@ TMPDIR at a private disk-backed directory on the filesystem under test.
 ```sh
 python3.15 -B scripts/crash_upgrade_drill.py /path/to/released/emda-server /path/to/candidate/emda-server
 ```
+
+The current drill kills the released writer after a KV send and preserves
+its stopped storage. It opens a copy with the candidate, tests clean
+restart and exercises economy reclaim. On the upgraded copy it kills
+the candidate after fresh acknowledged KV, document and SQL edits and
+an unanswered two-row SQL update. Both rows must recover together and
+stay stable at restart. A third kill follows a separate session observing
+a distinct update to both rows while its write reply remains unread.
+The observed revision must survive. See the [two-platform results](../benchmarks/results/2026-12-13-successive-crashes).
+Use only disposable storage. Process loss leaves the kernel running.
+
+## Process loss during the 0.7.0 upgrade
 
 The [Linux run](../benchmarks/results/2026-12-12-upgrade-07/crash-linux.json)
 used the [published 0.7.0 archive](https://github.com/Eta06/EMDA-DB/releases/tag/v0.7.0)

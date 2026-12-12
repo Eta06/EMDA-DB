@@ -96,7 +96,10 @@ volume fencing. The worker writes a fresh KV, document and SQL revision
 after transfer and must recover it after SIGKILL. The unpacked server
 must also recover its own acknowledged writes after SIGKILL and recover
 both profiles after the published 0.8.0 server is killed with an unread
-reply. The workflow pins that older archive by SHA-256 and rejects
+reply. The [successive crash drill](UPGRADE_DRILL.md#successive-writer-crashes)
+also kills the candidate twice on the upgraded copy and checks SQL
+atomicity and persistence after a separate session observes a write.
+The workflow pins that older archive by SHA-256 and rejects
 skipped drills. Both profiles must pass a same-host encrypted backup and
 restore using the packaged binary, including offline economy rebuild.
 The candidate must also restore archives created by 0.8.0. The SDK
