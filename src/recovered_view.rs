@@ -673,10 +673,20 @@ impl RecoveredCheckpointView {
         before: Option<&[u8]>,
         limit: usize,
     ) -> io::Result<Vec<Entry>> {
-        self.scan_admitted(after, before, limit, |_, _| true)
+        self.scan_page::<true>(after, before, limit, |_, _| true)
     }
 
     pub(crate) fn scan_admitted(
+        &self,
+        after: Option<&[u8]>,
+        before: Option<&[u8]>,
+        limit: usize,
+        admit: impl FnMut(&[u8], usize) -> bool,
+    ) -> io::Result<Vec<Entry>> {
+        self.scan_page::<false>(after, before, limit, admit)
+    }
+
+    fn scan_page<const PREFETCH: bool>(
         &self,
         after: Option<&[u8]>,
         before: Option<&[u8]>,
@@ -698,6 +708,8 @@ impl RecoveredCheckpointView {
         let mut result = Vec::new();
         let mut bytes = 0_usize;
         let mut read_ahead = crate::log::LogReadAhead::new(&self.base.log);
+        #[cfg(target_os = "linux")]
+        let mut hints = ScanHints::new(PREFETCH && limit >= 64);
         self.visit_entries_with_peek(after, before, |key, location, peek| {
             let size = key.len() + location.length();
             if result.len() == limit
@@ -705,6 +717,12 @@ impl RecoveredCheckpointView {
                 || !admit(key, location.length())
             {
                 return Ok(ControlFlow::Break(()));
+            }
+            #[cfg(target_os = "linux")]
+            if hints.queue(&self.base.log, location, &mut result)? {
+                bytes += size;
+                result.push((key.to_vec(), Vec::new()));
+                return Ok(ControlFlow::Continue(()));
             }
             let remaining = limit - result.len() - 1;
             let value = read_ahead.read_with_peek(location, |push| {
@@ -721,6 +739,8 @@ impl RecoveredCheckpointView {
             result.push((key.to_vec(), value));
             Ok(ControlFlow::Continue(()))
         })?;
+        #[cfg(target_os = "linux")]
+        hints.finish(&self.base.log, &mut result)?;
         Ok(result)
     }
 
@@ -833,4 +853,123 @@ impl RecoveredCheckpointView {
         updates.take_error()?;
         Ok(())
     }
+}
+
+// Keep the existing sequential read-ahead path for clustered reads and warm
+// pages. For slow, scattered pages, let Linux overlap a bounded window of
+// independent reads. Hints cannot supply a value: each location still passes
+// through Log::read, in key order. No work crosses the page boundary.
+#[cfg(target_os = "linux")]
+struct ScanHints {
+    started: Option<std::time::Instant>,
+    previous: Option<u64>,
+    scattered: usize,
+    file: Option<Arc<std::fs::File>>,
+    pending: Vec<ValueLocation>,
+}
+
+#[cfg(target_os = "linux")]
+impl ScanHints {
+    const WINDOW: usize = 32;
+
+    fn new(enabled: bool) -> Self {
+        Self {
+            started: enabled.then(std::time::Instant::now),
+            previous: None,
+            scattered: 0,
+            file: None,
+            pending: Vec::new(),
+        }
+    }
+
+    fn queue(&mut self, log: &Log, loc: ValueLocation, entries: &mut [Entry]) -> io::Result<bool> {
+        if let Some(start) = self.started {
+            if self
+                .previous
+                .replace(loc.offset)
+                .is_some_and(|prev| prev.abs_diff(loc.offset) > 65536)
+            {
+                self.scattered += 1;
+            }
+            if entries.len() == 8 {
+                self.started = None;
+                if self.scattered >= 6 && start.elapsed().as_micros() >= 200 {
+                    self.file = log.scan_file();
+                }
+            }
+        }
+        let Some(file) = &self.file else {
+            return Ok(false);
+        };
+        if loc.length() > 4096 {
+            self.finish(log, entries)?;
+            return Ok(false);
+        }
+        if let Some(len) = std::num::NonZeroU64::new(loc.length() as u64) {
+            let _ = rustix::fs::fadvise(
+                file.as_ref(),
+                loc.offset,
+                Some(len),
+                rustix::fs::Advice::WillNeed,
+            );
+        }
+        if self.pending.len() == Self::WINDOW {
+            self.finish(log, entries)?;
+        }
+        self.pending.push(loc);
+        Ok(true)
+    }
+
+    fn finish(&mut self, log: &Log, entries: &mut [Entry]) -> io::Result<()> {
+        let start = entries.len() - self.pending.len();
+        for ((_, value), loc) in entries[start..].iter_mut().zip(self.pending.drain(..)) {
+            *value = log.read(loc)?;
+        }
+        Ok(())
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn scan_hints_drain_in_order_and_propagate_checksum_errors() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = crate::Store::open(dir.path()).unwrap();
+    for i in 0..70_u8 {
+        let size = match i {
+            2 => 0,
+            67 => 4097,
+            _ => 64,
+        };
+        store.put(&[i], &vec![i; size]).unwrap();
+    }
+    drop(store);
+    let (log, index) = Log::open(dir.path(), false).unwrap();
+    let mut hints = ScanHints::new(false);
+    hints.file = Some(Arc::new(
+        std::fs::File::open(dir.path().join("records.log")).unwrap(),
+    ));
+    let mut result = Vec::new();
+    for (i, &loc) in index.values().enumerate() {
+        let queued = hints.queue(&log, loc, &mut result).unwrap();
+        assert_eq!(queued, i != 67);
+        let value = if queued {
+            Vec::new()
+        } else {
+            log.read(loc).unwrap()
+        };
+        result.push((vec![i as u8], value));
+    }
+    hints.finish(&log, &mut result).unwrap();
+    assert_eq!(result.len(), 70);
+    for ((_, value), &loc) in result.iter().zip(index.values()) {
+        assert_eq!(value, &log.read(loc).unwrap());
+    }
+    let mut corrupt = *index.values().next().unwrap();
+    corrupt.checksum ^= 1;
+    assert!(hints.queue(&log, corrupt, &mut result).unwrap());
+    result.push((vec![70], Vec::new()));
+    assert_eq!(
+        hints.finish(&log, &mut result).unwrap_err().kind(),
+        io::ErrorKind::InvalidData
+    );
 }

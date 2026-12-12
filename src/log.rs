@@ -1113,6 +1113,11 @@ impl Log {
         Ok((log, index, replayed_end))
     }
 
+    #[cfg(target_os = "linux")]
+    pub(crate) fn scan_file(&self) -> Option<Arc<File>> {
+        self.file.shared_file()
+    }
+
     pub(crate) fn read(&self, location: ValueLocation) -> io::Result<Vec<u8>> {
         let mut value = vec![0; location.length()];
         self.read_into(location, &mut value)?;

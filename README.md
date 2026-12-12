@@ -237,6 +237,21 @@ includes one and three clients, the one-read mix, and resource data.
 
 ### Key-value against Redis, LMDB, and SQLite
 
+**Economy scans on Linux.** On Atlas with a 64 MiB memory limit,
+one million ordered key/value pairs took **33.93 s**, down from 250.38 s
+(7.4× faster in this run). SQLite 3.49.1 took **8.51 s**. EMDA still
+read 3,346 MiB from disk against SQLite’s 117 MiB and used 12.2 MiB
+peak process RSS against 6.6 MiB. All three streams matched an
+independent model. Database creation ran outside the memory limit.
+
+**Concurrent durable writes.** With 16 clients on Pi 5, the default
+Store completed 13,188 write/read pairs per second against 1,553 on
+SQLite 3.54.1, with peak process RSS of 6.41 versus 10.14 MiB.
+SQLite had the shorter median write at 466 µs versus 1,180 µs.
+The [scan and contention report](benchmarks/results/2026-12-12-kv-scan-and-contention/README.md)
+separates default and preallocated runs, includes three clients and
+documents a rejected write optimization.
+
 On main after v0.5.0, the in-memory index stores keys up to 22 bytes
 inline. With four million 16-byte keys on a Mac, peak process memory
 during index construction fell from 313 to 252 MiB. The

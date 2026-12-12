@@ -16,6 +16,11 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 ### Changed
 
+- Overlap scattered small value reads on Linux during large public
+  checkpoint-store scans while preserving ordered, checksum-verified results.
+  The economy scan benchmark now compares complete key/value pages on SQLite
+  and EMDA and records a digest of the returned stream.
+
 - Store 16–22 byte live keys directly in the in-memory index on the
   normal path, retaining the short-key comparison and existing disk format.
 

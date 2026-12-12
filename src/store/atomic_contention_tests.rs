@@ -214,3 +214,57 @@ fn a_blind_batch_queues_behind_a_syncing_write_with_or_without_key_limits() {
         );
     }
 }
+
+#[test]
+fn point_writes_interleaved_with_two_batches_publish_in_queue_order() {
+    use crate::BatchOperation::{Delete, Put};
+    let dir = tempfile::tempdir().unwrap();
+    let (store, armed, started, resume) = blocking_store(dir.path());
+    armed.store(true, Ordering::SeqCst);
+    thread::scope(|scope| {
+        scope.spawn(|| store.put(b"first", b"keep").unwrap());
+        started.recv_timeout(Duration::from_secs(10)).unwrap();
+        let wait = |count| {
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while store.commits.queued_len() != count {
+                assert!(Instant::now() < deadline);
+                thread::sleep(Duration::from_millis(1));
+            }
+        };
+        scope.spawn(|| store.put(b"batch-a", b"old").unwrap());
+        wait(1);
+        scope.spawn(|| store.write_batch(&batch()).unwrap());
+        wait(2);
+        scope.spawn(|| store.delete(b"batch-b").unwrap());
+        wait(3);
+        scope.spawn(|| {
+            store
+                .write_batch(&[
+                    Delete { key: b"batch-a" },
+                    Put {
+                        key: b"batch-b",
+                        value: b"new",
+                    },
+                ])
+                .unwrap()
+        });
+        wait(4);
+        scope.spawn(|| store.put(b"last", b"keep").unwrap());
+        wait(5);
+        resume.send(()).unwrap();
+    });
+    let expected = vec![
+        (b"batch-b".to_vec(), b"new".to_vec()),
+        (b"first".to_vec(), b"keep".to_vec()),
+        (b"last".to_vec(), b"keep".to_vec()),
+    ];
+    assert_eq!(store.scan(None, None, 10).unwrap(), expected);
+    drop(store);
+    assert_eq!(
+        Store::open(dir.path())
+            .unwrap()
+            .scan(None, None, 10)
+            .unwrap(),
+        expected
+    );
+}

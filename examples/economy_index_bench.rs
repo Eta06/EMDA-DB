@@ -252,39 +252,40 @@ impl Engine {
             None => String::new(),
         }
     }
-    fn scan_all(&self) -> R<usize> {
+    fn scan_all(&self) -> R<(usize, String)> {
+        use sha2::{Digest, Sha256};
         let mut after: Option<Vec<u8>> = None;
         let mut total = 0;
+        let mut digest = Sha256::new();
         loop {
-            let page: Vec<Vec<u8>> = match self {
-                Engine::Store(s) => s
-                    .scan(after.as_deref(), None, 1024)?
-                    .into_iter()
-                    .map(|e| e.0)
-                    .collect(),
-                Engine::Checkpoint(s) => s
-                    .scan(after.as_deref(), None, 1024)?
-                    .into_iter()
-                    .map(|e| e.0)
-                    .collect(),
-                Engine::Economy(s, _) => s
-                    .scan(after.as_deref(), None, 1024)?
-                    .into_iter()
-                    .map(|e| e.0)
-                    .collect(),
+            let page = match self {
+                Engine::Store(s) => s.scan(after.as_deref(), None, 1024)?,
+                Engine::Checkpoint(s) => s.scan(after.as_deref(), None, 1024)?,
+                Engine::Economy(s, _) => s.scan(after.as_deref(), None, 1024)?,
                 Engine::Sqlite(c) => {
                     let mut st =
-                        c.prepare_cached("SELECT k FROM kv WHERE k > ?1 ORDER BY k LIMIT 1024")?;
-                    let start: Vec<u8> = after.clone().unwrap_or_default();
-                    let rows = st.query_map([start], |r| r.get::<_, Vec<u8>>(0))?;
+                        c.prepare_cached("SELECT k, v FROM kv WHERE k > ?1 ORDER BY k LIMIT 1024")?;
+                    let start = after.as_deref().unwrap_or_default();
+                    let rows = st.query_map([start], |r| Ok((r.get(0)?, r.get(1)?)))?;
                     rows.collect::<Result<_, _>>()?
                 }
             };
             if page.is_empty() {
-                return Ok(total);
+                return Ok((total, format!("{:x}", digest.finalize())));
+            }
+            let mut prev = after.as_deref();
+            for (key, value) in &page {
+                if prev.is_some_and(|p| p >= key.as_slice()) {
+                    return Err("scan returned duplicate or out-of-order key".into());
+                }
+                prev = Some(key);
+                for bytes in [key, value] {
+                    digest.update((bytes.len() as u64).to_le_bytes());
+                    digest.update(bytes);
+                }
             }
             total += page.len();
-            after = page.last().cloned();
+            after = page.last().map(|(key, _)| key.clone());
         }
     }
     fn overlay_keys(&self) -> Option<usize> {
@@ -861,11 +862,11 @@ fn scan(kind: &str, dir: &Path, keys: usize) -> R<()> {
     let engine = Engine::open(kind, dir)?;
     let (r0, _) = io();
     let start = Instant::now();
-    let total = engine.scan_all()?;
+    let (total, digest) = engine.scan_all()?;
     let seconds = start.elapsed().as_secs_f64();
     let (r1, _) = io();
     println!(
-        "phase=scan engine={kind} keys={keys} scanned={total} seconds={seconds:.2} keys_per_s={:.0} disk_read_mib={:.1} rss_mib={:.1} peak_mib={:.1} {}",
+        "phase=scan engine={kind} keys={keys} scanned={total} sha256={digest} seconds={seconds:.4} keys_per_s={:.0} disk_read_mib={:.1} rss_mib={:.1} peak_mib={:.1} {}",
         total as f64 / seconds,
         (r1 - r0) as f64 / 1048576.0,
         rss_mib(),

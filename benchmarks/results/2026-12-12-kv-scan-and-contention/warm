@@ -1,0 +1,11 @@
+set -eu
+cd "$1"
+for mode in control candidate candidate control; do
+ docker run --rm --cpus=2 --memory=128m --memory-swap=128m -v "$PWD:/bench" debian:bookworm-slim sh -ec '
+  echo "variant=$1 limit=128"
+  cat /bench/db-economy-240000/store/records.log >/dev/null
+  /bench/"$1" economy /bench/db-economy-240000 240000 scan
+  cat /sys/fs/cgroup/memory.peak
+  grep oom /sys/fs/cgroup/memory.events
+ ' sh "$mode"
+done

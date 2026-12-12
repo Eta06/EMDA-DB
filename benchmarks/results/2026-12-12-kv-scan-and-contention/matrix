@@ -1,0 +1,9 @@
+set -eu
+cd "$1"
+for kind in economy sqlite; do
+ sh pressure "$PWD" prepare 1000000 64 "$kind"
+done
+for pair in "candidate economy" "control sqlite" "control economy"; do
+ set -- $pair
+ sh pressure "$PWD" "$1" 1000000 64 "$2"
+done

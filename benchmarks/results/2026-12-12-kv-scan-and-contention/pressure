@@ -1,0 +1,23 @@
+set -eu
+cd "$1"
+mode="$2"; n="$3"; mem="$4"; kind="${5:-economy}"
+dest="db-$kind-$n"
+mkdir -p "$dest"
+if [ "$mode" = prepare ]; then
+ docker run --rm --cpus=2 -v "$PWD:/bench" debian:bookworm-slim /bench/control "$kind" "/bench/$dest" "$n" prepare
+else
+ python3 - "$dest" <<'PY'
+import os,sys,pathlib
+for path in pathlib.Path(sys.argv[1]).rglob('*'):
+ if path.is_file():
+  with path.open('rb') as f:
+   os.fsync(f.fileno())
+   os.posix_fadvise(f.fileno(),0,0,os.POSIX_FADV_DONTNEED)
+PY
+ docker run --rm --cpus=2 --memory="${mem}m" --memory-swap="${mem}m" -v "$PWD:/bench" debian:bookworm-slim sh -ec '
+ echo "variant=$1 limit=$5"
+ /bench/"$1" "$2" "/bench/$3" "$4" scan
+ cat /sys/fs/cgroup/memory.peak
+ grep oom /sys/fs/cgroup/memory.events
+ ' sh "$mode" "$kind" "$dest" "$n" "$mem"
+fi

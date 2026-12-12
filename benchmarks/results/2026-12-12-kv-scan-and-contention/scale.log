@@ -1,0 +1,20 @@
+phase=prepare engine=economy keys=1000000 seconds=6.24 rss_mib=121.3 peak_mib=121.3
+phase=prepare engine=sqlite keys=1000000 seconds=39.10 rss_mib=4.4 peak_mib=6.2
+variant=candidate limit=64
+phase=scan engine=economy keys=1000000 scanned=1000000 sha256=00b24bcb45cd154b76d0e3a763444996ac05a1591955f3933442cb0338d6afbc seconds=33.9266 keys_per_s=29475 disk_read_mib=3345.7 rss_mib=12.2 peak_mib=12.2 blocks=1039 directory_kib=288 cache_hits=978 cache_misses=2078 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768
+67108864
+oom 0
+oom_kill 0
+oom_group_kill 0
+variant=control limit=64
+phase=scan engine=sqlite keys=1000000 scanned=1000000 sha256=00b24bcb45cd154b76d0e3a763444996ac05a1591955f3933442cb0338d6afbc seconds=8.5147 keys_per_s=117443 disk_read_mib=116.9 rss_mib=6.6 peak_mib=6.6
+67108864
+oom 0
+oom_kill 0
+oom_group_kill 0
+variant=control limit=64
+phase=scan engine=economy keys=1000000 scanned=1000000 sha256=00b24bcb45cd154b76d0e3a763444996ac05a1591955f3933442cb0338d6afbc seconds=250.3832 keys_per_s=3994 disk_read_mib=4308.9 rss_mib=12.4 peak_mib=12.4 blocks=1039 directory_kib=288 cache_hits=978 cache_misses=2078 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768
+67108864
+oom 0
+oom_kill 0
+oom_group_kill 0
