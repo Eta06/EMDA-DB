@@ -34,6 +34,8 @@ const partitionIdentity = Symbol('partitionIdentity');
 const requestBefore = Symbol('requestBefore');
 const sessionProtocol = 'emda-session-v1';
 const maxSessionRequests = 8192;
+const maxKvKeyBytes = 1023;
+const maxKvKeysLimit = 128;
 
 function encodeSqlValue(value) {
   if (typeof value === 'bigint') {
@@ -107,6 +109,24 @@ class OperationMethods {
 
   projectUsage() {
     return this.request({ op: 'project_usage' });
+  }
+
+  /**
+   * List live KV keys with `prefix` in unsigned UTF-8 byte order.
+   *
+   * Pages are not backed by a cross-page snapshot: keys added, updated, or
+   * deleted between pages may appear or disappear on subsequent pages.
+   * Never retries.
+   */
+  async kvKeys(prefix = '', after = null, limit = 64) {
+    const query = validateKvKeysQuery(prefix, after, limit);
+    const result = await this.request(query.operation);
+    try {
+      return validateKvKeysResult(result, query);
+    } catch (error) {
+      if (this instanceof Session) this.close();
+      throw error;
+    }
   }
 
   async kvGet(key, kvLayout) {
@@ -378,6 +398,78 @@ export class Session extends OperationMethods {
   }
 }
 
+
+function encodeKvUtf8(value, { allowEmpty, label }) {
+  if (typeof value !== 'string' || !value.isWellFormed()) {
+    throw new TypeError(`${label} must be a valid Unicode string`);
+  }
+  const encoded = Buffer.from(value, 'utf8');
+  const min = allowEmpty ? 0 : 1;
+  if (encoded.length < min || encoded.length > maxKvKeyBytes) {
+    throw new RangeError(`Invalid ${label} length`);
+  }
+  return encoded;
+}
+
+function validateKvKeysQuery(prefix, after, limit) {
+  const prefixBytes = encodeKvUtf8(prefix, { allowEmpty: true, label: 'KV prefix' });
+  let afterBytes = null;
+  if (after !== null) {
+    afterBytes = encodeKvUtf8(after, { allowEmpty: false, label: 'KV after key' });
+    if (!after.startsWith(prefix)) {
+      throw new RangeError('KV after key must start with prefix');
+    }
+  }
+  if (!Number.isInteger(limit) || limit < 1 || limit > maxKvKeysLimit) {
+    throw new RangeError('KV keys limit must be an integer between 1 and 128');
+  }
+  return {
+    operation: { op: 'kv_keys', prefix, after, limit },
+    prefixBytes,
+    afterBytes,
+    limit,
+  };
+}
+
+function validateKvKeysResult(result, { prefixBytes, afterBytes, limit }) {
+  if (result === null || typeof result !== 'object' || Array.isArray(result)) {
+    throw new ResponseUnknownError('Invalid EMDA-DB KV keys response');
+  }
+  const fields = Object.keys(result);
+  if (fields.length !== 2 || !Object.hasOwn(result, 'keys') || !Object.hasOwn(result, 'next_after')) {
+    throw new ResponseUnknownError('Invalid EMDA-DB KV keys response');
+  }
+  const { keys, next_after: nextAfter } = result;
+  if (!Array.isArray(keys) || keys.length > limit) {
+    throw new ResponseUnknownError('Invalid EMDA-DB KV keys response');
+  }
+  const validated = [];
+  let previous = afterBytes;
+  for (let index = 0; index < keys.length; index += 1) {
+    const key = keys[index];
+    if (typeof key !== 'string' || !key.isWellFormed()) {
+      throw new ResponseUnknownError('Invalid EMDA-DB KV keys response');
+    }
+    const keyBytes = Buffer.from(key, 'utf8');
+    if (keyBytes.length < 1 || keyBytes.length > maxKvKeyBytes
+        || keyBytes.length < prefixBytes.length
+        || !keyBytes.subarray(0, prefixBytes.length).equals(prefixBytes)) {
+      throw new ResponseUnknownError('Invalid EMDA-DB KV keys response');
+    }
+    if (previous !== null && Buffer.compare(keyBytes, previous) <= 0) {
+      throw new ResponseUnknownError('Invalid EMDA-DB KV keys response');
+    }
+    previous = keyBytes;
+    validated.push(key);
+  }
+  if (nextAfter !== null) {
+    if (typeof nextAfter !== 'string' || validated.length === 0
+        || nextAfter !== validated[validated.length - 1]) {
+      throw new ResponseUnknownError('Invalid EMDA-DB KV keys response');
+    }
+  }
+  return { keys: validated, next_after: nextAfter };
+}
 
 function sqlOperation(op, statement, params) {
   if (!Array.isArray(params) || params.length > 256) throw new RangeError('Invalid SQL parameter list');

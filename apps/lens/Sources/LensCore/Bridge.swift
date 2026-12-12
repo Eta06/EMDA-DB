@@ -1,7 +1,7 @@
 import Foundation
 
 public struct BridgeRequest: Encodable, Equatable, Sendable {
-    public enum Operation: String, Encodable, Sendable { case check, connect, get }
+    public enum Operation: String, Encodable, Sendable { case check, connect, get, keys }
 
     public var op: Operation
     public var host: String
@@ -12,6 +12,8 @@ public struct BridgeRequest: Encodable, Equatable, Sendable {
     public var credential: String
     public var apiKey: String
     public var key: String?
+    public var prefix: String?
+    public var after: String?
 
     public init(
         op: Operation, host: String, port: Int, serverName: String, caFile: String,
@@ -29,7 +31,7 @@ public struct BridgeRequest: Encodable, Equatable, Sendable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case op, host, port, project, credential, key
+        case op, host, port, project, credential, key, prefix, after
         case serverName = "server_name"
         case caFile = "ca_file"
         case apiKey = "api_key"
@@ -40,11 +42,15 @@ public struct BridgeResponse: Decodable, Equatable, Sendable {
     public var ok: Bool
     public var error: String?
     public var value: String?
+    public var keys: [String]?
+    public var next: String?
 
-    public init(ok: Bool, error: String? = nil, value: String? = nil) {
+    public init(ok: Bool, error: String? = nil, value: String? = nil, keys: [String]? = nil, next: String? = nil) {
         self.ok = ok
         self.error = error
         self.value = value
+        self.keys = keys
+        self.next = next
     }
 }
 

@@ -19,7 +19,7 @@ from emda_db import Client, ConnectError, ResponseUnknownError, ServerError
 
 
 def execute(request):
-    if not isinstance(request, dict) or request.get("op") not in ("check", "connect", "get"):
+    if not isinstance(request, dict) or request.get("op") not in ("check", "connect", "get", "keys"):
         raise ValueError
     if request["op"] == "check":
         # No network: build the SDK's own TLS setup, trusting the macOS root bundle.
@@ -35,8 +35,14 @@ def execute(request):
     )
     if request["op"] == "connect":
         # project_status requires admin. A read-only probe also checks KV access.
-        client.kv_get("lens-probe-" + secrets.token_hex(16))
+        prefix = request.get("prefix", "")
+        if not isinstance(prefix, str) or len(prefix.encode()) > 1023:
+            raise ValueError
+        client.kv_get(prefix or "lens-probe-" + secrets.token_hex(16))
         return {"ok": True}
+    if request["op"] == "keys":
+        page = client.kv_keys(prefix=request["prefix"], after=request.get("after"), limit=40)
+        return {"ok": True, "keys": page["keys"], "next": page["next_after"]}
     key = request["key"]
     if not isinstance(key, str) or not 1 <= len(key.encode("utf-8")) <= 1023:
         return {"ok": False, "error": "Enter a key of 1 to 1,023 UTF-8 bytes."}
@@ -53,8 +59,13 @@ def handle(raw):
     if sys.version_info < (3, 15):
         return {"ok": False, "error": "Lens requires Python 3.15 or later."}
     try:
-        return execute(json.loads(raw))
+        request = json.loads(raw)
+        return execute(request)
     except ServerError as exc:
+        if request.get("op") == "keys" and exc.code in ("invalid_request", "invalid_operation"):
+            return {"ok": False, "error": "Browsing needs an unsharded EMDA-DB 0.7 or later project. You can still look up an exact key."}
+        if request.get("op") == "keys" and exc.code == "forbidden":
+            return {"ok": False, "error": "Choose a prefix your credential can read in full."}
         message = {
             "unauthorized": "Check your project, credential ID and token.",
             "forbidden": "This credential cannot read this key.",

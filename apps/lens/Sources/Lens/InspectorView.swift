@@ -8,6 +8,7 @@ struct InspectorView: View {
     @StateObject private var draft = Local("")
     /// Keeps the shown value on screen while it is refreshed. Gone with this view on disconnect.
     @StateObject private var shown = Local<Reading?>(nil)
+    @StateObject private var browsing = Local(false)
     @FocusState private var keyFocused: Bool
 
     var body: some View {
@@ -26,6 +27,12 @@ struct InspectorView: View {
                 .keyboardShortcut("k")
                 .opacity(0)
                 .accessibilityHidden(true))
+        .sheet(isPresented: $browsing.value) {
+            KeyBrowser(session: session) { key in
+                draft.value = key
+                session.inspect(key)
+            }
+        }
         .onAppear { keyFocused = true }
         .onChange(of: session.lookup) {
             switch session.lookup {
@@ -49,6 +56,11 @@ struct InspectorView: View {
                 }
             }
             Spacer(minLength: 0)
+            Button { browsing.value = true } label: {
+                Label("Browse", systemImage: "list.bullet")
+            }
+            .buttonStyle(SecondaryButtonStyle())
+            .keyboardShortcut("b")
             Button("Disconnect") { session.disconnect() }
                 .buttonStyle(SecondaryButtonStyle())
                 .help("Disconnect and forget the token (⇧⌘D)")

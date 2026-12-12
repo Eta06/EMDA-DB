@@ -237,3 +237,17 @@ private func connectedSession(_ bridge: ManualBridge) async -> SessionModel {
         #expect(Date().timeIntervalSince(started) < 10)
     }
 }
+
+@Test @MainActor func browsingDropsRepliesFromDisconnectedProfiles() async throws {
+    let bridge = ManualBridge()
+    let session = await connectedSession(bridge)
+    let task = Task { try await session.browse(prefix: "team/", after: "team/a") }
+    await bridge.waitForRequests(2)
+    let request = await bridge.requests[1]
+    #expect(request.op == .keys)
+    #expect(request.prefix == "team/")
+    #expect(request.after == "team/a")
+    session.disconnect()
+    await bridge.answer(1, BridgeResponse(ok: true, keys: ["team/b"]))
+    await #expect(throws: CancellationError.self) { try await task.value }
+}

@@ -21,6 +21,8 @@ _GROUP = "X25519MLKEM768"
 _CIPHER = "TLS_AES_256_GCM_SHA384"
 _SESSION_ALPN = "emda-session-v1"
 _MAX_SESSION_REQUESTS = 8192
+_MAX_KV_KEY_BYTES = 1023
+_MAX_KV_KEYS_LIMIT = 128
 _ERROR_CODE = re.compile(r"[a-z_]{1,48}")
 _KV_LAYOUT = re.compile(r"[a-z0-9-]{1,48}")
 
@@ -116,6 +118,24 @@ class _OperationMethods:
 
     def project_usage(self):
         return self.request({"op": "project_usage"})
+
+    def kv_keys(self, prefix="", after=None, limit=64):
+        """List live KV keys with prefix in unsigned UTF-8 byte order.
+
+        Pages are not backed by a cross-page snapshot: keys added, updated, or
+        deleted between pages may appear or disappear on subsequent pages.
+        Never retries.
+        """
+        operation, prefix_bytes, after_bytes, validated_limit = _validate_kv_keys_query(
+            prefix, after, limit
+        )
+        result = self.request(operation)
+        try:
+            return _validate_kv_keys_result(result, prefix_bytes, after_bytes, validated_limit)
+        except ResponseUnknownError:
+            if isinstance(self, Session):
+                self.close()
+            raise
 
     def kv_get(self, key, *, kv_layout=None):
         result = self.request({"op": "kv_get", "key": key}, kv_layout=kv_layout)
@@ -287,6 +307,60 @@ class Session(_OperationMethods):
             finally:
                 if self._remaining_requests == 0:
                     self._close_stream()
+
+
+def _encode_kv_utf8(value, *, allow_empty, label):
+    if not isinstance(value, str):
+        raise TypeError(f"{label} must be a string")
+    try:
+        encoded = value.encode("utf-8")
+    except UnicodeEncodeError as error:
+        raise ValueError(f"{label} must be valid UTF-8") from error
+    minimum = 0 if allow_empty else 1
+    if not minimum <= len(encoded) <= _MAX_KV_KEY_BYTES:
+        raise ValueError(f"Invalid {label} length")
+    return encoded
+
+
+def _validate_kv_keys_query(prefix, after, limit):
+    prefix_bytes = _encode_kv_utf8(prefix, allow_empty=True, label="KV prefix")
+    after_bytes = None
+    if after is not None:
+        after_bytes = _encode_kv_utf8(after, allow_empty=False, label="KV after key")
+        if not after_bytes.startswith(prefix_bytes):
+            raise ValueError("KV after key must start with prefix")
+    if isinstance(limit, bool) or not isinstance(limit, int) or not 1 <= limit <= _MAX_KV_KEYS_LIMIT:
+        raise ValueError("KV keys limit must be an integer between 1 and 128")
+    operation = {"op": "kv_keys", "prefix": prefix, "after": after, "limit": limit}
+    return operation, prefix_bytes, after_bytes, limit
+
+
+def _validate_kv_keys_result(result, prefix_bytes, after_bytes, limit):
+    if not isinstance(result, dict) or set(result.keys()) != {"keys", "next_after"}:
+        raise ResponseUnknownError("Invalid EMDA-DB KV keys response")
+    keys = result["keys"]
+    next_after = result["next_after"]
+    if not isinstance(keys, list) or len(keys) > limit:
+        raise ResponseUnknownError("Invalid EMDA-DB KV keys response")
+    validated = []
+    previous = after_bytes
+    for key in keys:
+        if not isinstance(key, str):
+            raise ResponseUnknownError("Invalid EMDA-DB KV keys response")
+        try:
+            key_bytes = key.encode("utf-8")
+        except UnicodeEncodeError as error:
+            raise ResponseUnknownError("Invalid EMDA-DB KV keys response") from error
+        if not 1 <= len(key_bytes) <= _MAX_KV_KEY_BYTES or not key_bytes.startswith(prefix_bytes):
+            raise ResponseUnknownError("Invalid EMDA-DB KV keys response")
+        if previous is not None and key_bytes <= previous:
+            raise ResponseUnknownError("Invalid EMDA-DB KV keys response")
+        previous = key_bytes
+        validated.append(key)
+    if next_after is not None:
+        if not isinstance(next_after, str) or not validated or next_after != validated[-1]:
+            raise ResponseUnknownError("Invalid EMDA-DB KV keys response")
+    return {"keys": validated, "next_after": next_after}
 
 
 def _sql_operation(operation, statement, params):

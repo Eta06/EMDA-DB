@@ -39,7 +39,7 @@ public struct ConnectionProfile: Codable, Identifiable, Equatable, Sendable {
 }
 
 public enum ProfileField: Hashable, Sendable {
-    case name, host, port, serverName, caFile, project, credential, token
+    case name, host, port, serverName, caFile, project, credential, prefix, token
 }
 
 public enum Validation {

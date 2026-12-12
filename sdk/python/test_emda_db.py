@@ -795,6 +795,15 @@ class ClientTest(unittest.TestCase):
             eco_admin.document_delete("items", "same-doc-deleted")
 
             eco_scoped.kv_put("allowed/eco", b"scoped-eco")
+            self.assertEqual(eco_scoped.kv_keys("allowed/"), {"keys": ["allowed/eco"], "next_after": None})
+            with self.assertRaises(ServerError) as denied:
+                eco_scoped.kv_keys()
+            self.assertEqual(denied.exception.code, "forbidden")
+            with eco_admin.open_session() as session:
+                first = session.kv_keys("same-", limit=1)
+                self.assertEqual(first, {"keys": ["same-both"], "next_after": "same-both"})
+                self.assertEqual(session.kv_keys("same-", after=first["next_after"], limit=1),
+                                 {"keys": ["same-doc-deleted"], "next_after": None})
             eco_scoped.document_insert("items", "scoped-eco-doc", {"ok": True})
 
             for round_idx in range(3):

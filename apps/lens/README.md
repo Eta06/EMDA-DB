@@ -80,9 +80,17 @@ Pick System, Light or Dark in the appearance control. Lens remembers your
 choice and respects the macOS Reduce Motion setting.
 
 Fill in the profile, choose the CA certificate, paste the token and press Return.
-Lens issues one read of a random key to check KV permissions. This can wake
+For scoped access, enter a readable key prefix. It stays in memory until
+disconnect. Lens checks KV access with one read of the prefix itself or a
+random key when the field is blank. This can wake
 a sleeping project. It works with a read credential and does not need admin
 status access. Enter an exact key to inspect a value.
+
+Choose **Browse** on an unsharded server running 0.7 or later. Search by
+prefix, then use Next and Previous to page through up to 40 key names at a
+time. Select a key to read its value. A restricted credential needs read
+access to the entire prefix. Each page reflects the current store and can
+change while you browse. Exact-key lookup still works on older servers.
 
 | Shortcut | Action |
 | --- | --- |
@@ -92,6 +100,7 @@ status access. Enter an exact key to inspect a value.
 | ⌘N, ⌘D | New or duplicate profile |
 | ⇧⌘[ , ⇧⌘] | Previous or next profile |
 | ⌘K | Focus the key field |
+| ⌘B | Browse keys |
 | ⌘R, ⇧⌘C | Refresh or copy the value |
 | ⇧⌘D | Disconnect |
 
@@ -125,8 +134,7 @@ existing folder to keep the snapshots.
 
 ## Limitations
 
-- KV reads by exact key only. There is no key listing, SQL, document browser or
-  any write operation.
+- KV browsing and exact-key reads only. SQL, documents and writes are unavailable.
 - Values must be UTF-8. Binary values are reported, not shown.
 - `host` must be an IP address.
 - Each request starts a Python process and a new TLS connection. "Connected"

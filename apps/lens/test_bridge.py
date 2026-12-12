@@ -40,13 +40,14 @@ class LensBridgeTest(unittest.TestCase):
             subprocess.run(["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes",
                             "-days", "1", "-config", tls, "-keyout", key, "-out", cert],
                            capture_output=True, check=True)
-            tokens = {role: secrets.token_hex(32) for role in ("read", "admin")}
+            tokens = {role: secrets.token_hex(32) for role in ("read", "admin", "scoped")}
             config.write_text(json.dumps({
                 "bind": "127.0.0.1:0", "data_root": str(data), "tls_cert": str(cert),
                 "tls_key": str(key), "max_connections": 8, "timeout_ms": 3000,
                 "projects": [{**profile, "id": "app", "max_live_keys_per_store": 128, "max_in_flight": 4,
                               "data_log_bytes": 65536, "sql_log_bytes": 65536,
-                              "credentials": [{"id": role, "role": role,
+                              "credentials": [{"id": role, "role": "read" if role == "scoped" else role,
+                                  **({"scope": {"kv_prefixes": {"a/": "read"}}} if role == "scoped" else {}),
                                   "expires_unix_seconds": 4102444800,
                                   "token_sha256": hashlib.sha256(bytes.fromhex(token)).hexdigest()}
                                   for role, token in tokens.items()]}],
@@ -73,6 +74,16 @@ class LensBridgeTest(unittest.TestCase):
 
                     self.assertEqual(call("check"), {"ok": True})
                     self.assertTrue(call("connect")["ok"])
+                    scoped = {"credential": "scoped", "api_key": tokens["scoped"]}
+                    self.assertTrue(call("connect", prefix="a/", **scoped)["ok"])
+                    self.assertFalse(call("keys", prefix="", **scoped)["ok"])
+                    keys = [f"a/{i:02d}" for i in range(40)] + ["a/e\u0301", "a/é"]
+                    for name in keys:
+                        writer.kv_put(name, b"v")
+                    first = call("keys", prefix="a/", **scoped)
+                    self.assertEqual(first, {"ok": True, "keys": keys[:40], "next": keys[39]})
+                    second = call("keys", prefix="a/", after=first["next"], **scoped)
+                    self.assertEqual(second, {"ok": True, "keys": keys[40:], "next": None})
                     self.assertFalse(call("connect", api_key="00" * 32)["ok"])
                     self.assertFalse(call("connect", server_name="other.invalid")["ok"])
                     self.assertFalse(call("get", key="binary")["ok"])

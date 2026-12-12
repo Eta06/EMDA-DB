@@ -136,6 +136,11 @@ extendedKeyUsage=serverAuth
   const session = await client.openSession();
   try {
     await session.kvPut('node-session', bytes);
+    await session.kvPut('node-İzmir', bytes);
+    const page = await client.kvKeys('node-', null, 1);
+    assert.deepEqual(page, { keys: ['node-session'], next_after: 'node-session' });
+    assert.deepEqual(await session.kvKeys('node-', page.next_after, 1),
+      { keys: ['node-İzmir'], next_after: null });
     const pending = session.kvGet('node-session');
     await assert.rejects(session.kvGet('node-session'), ConnectError);
     assert.deepEqual(await pending, bytes);

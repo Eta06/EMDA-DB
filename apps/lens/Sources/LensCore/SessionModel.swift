@@ -32,6 +32,7 @@ public final class SessionModel: ObservableObject {
     @Published public private(set) var connectionError: String?
     /// Held in memory only. Cleared on disconnect and when another profile is selected.
     @Published public var token = ""
+    @Published public var readPrefix = ""
 
     private let bridge: any BridgeClient
     private var connectionGeneration = 0
@@ -57,6 +58,7 @@ public final class SessionModel: ObservableObject {
         stopWork()
         phase = .disconnected
         token = ""
+        readPrefix = ""
         connectionError = nil
     }
 
@@ -71,14 +73,18 @@ public final class SessionModel: ObservableObject {
         guard phase == .disconnected else { return }
         problems = Validation.problems(in: profile, token: token)
         connectionError = nil
+        if readPrefix.utf8.count > Validation.maximumKeyBytes {
+            problems[.prefix] = "A prefix is at most 1,023 UTF-8 bytes."
+        }
         guard problems.isEmpty, let port = Validation.portNumber(profile.port) else { return }
 
-        let request = BridgeRequest(
+        var request = BridgeRequest(
             op: .connect, host: profile.host.trimmed, port: port,
             serverName: profile.serverName.trimmed,
             caFile: (profile.caFile.trimmed as NSString).expandingTildeInPath,
             project: profile.project.trimmed, credential: profile.credential.trimmed,
             apiKey: token.trimmed)
+        request.prefix = readPrefix.isEmpty ? nil : readPrefix
         phase = .connecting
         connectionGeneration += 1
         let generation = connectionGeneration
@@ -98,6 +104,31 @@ public final class SessionModel: ObservableObject {
 
     public func clearProblems() {
         if !problems.isEmpty { problems = [:] }
+    }
+
+    public struct KeyPage: Sendable {
+        public let keys: [String]
+        public let next: String?
+    }
+
+    public func browse(prefix: String, after: String?) async throws -> KeyPage {
+        guard case .connected(let connection) = phase else { throw CancellationError() }
+        guard prefix.utf8.count <= Validation.maximumKeyBytes else {
+            throw BridgeFailure("A prefix is at most 1,023 UTF-8 bytes.")
+        }
+        let generation = connectionGeneration
+        var request = connection.request
+        request.op = .keys
+        request.prefix = prefix
+        request.after = after
+        let outcome = await Self.perform(request, with: bridge)
+        try Task.checkCancellation()
+        guard generation == connectionGeneration else { throw CancellationError() }
+        let response = try outcome.get()
+        guard let keys = response.keys, keys.count <= 40 else {
+            throw BridgeFailure("Invalid key page.")
+        }
+        return KeyPage(keys: keys, next: response.next)
     }
 
     public func inspect(_ key: String) {

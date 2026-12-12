@@ -12,7 +12,7 @@ struct ConnectionView: View {
     @StateObject private var nameHovered = Local(false)
 
     private static let order: [ProfileField] = [
-        .host, .port, .serverName, .caFile, .project, .credential, .token,
+        .host, .port, .serverName, .caFile, .project, .credential, .prefix, .token,
     ]
 
     private var connecting: Bool { session.phase == .connecting }
@@ -70,6 +70,7 @@ struct ConnectionView: View {
         }
         .onSubmit(connect)
         .onChange(of: profile) { session.clearProblems() }
+        .onChange(of: session.readPrefix) { session.clearProblems() }
         .onChange(of: session.token) { session.clearProblems() }
         .onAppear {
             guard takesFocus else { return }
@@ -154,6 +155,9 @@ struct ConnectionView: View {
             }
             row("Credential", problems: [.credential]) {
                 input("Credential ID", .credential, text: binding(\.credential), prompt: "operator")
+            }
+            row("Key prefix", problems: [.prefix]) {
+                input("Readable prefix", .prefix, text: $session.readPrefix, prompt: "Optional for scoped keys, e.g. team/")
             }
             row("Token", problems: [.token], note: "Held in memory for this session. Never saved.") {
                 tokenInput
