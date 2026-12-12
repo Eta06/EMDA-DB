@@ -250,18 +250,34 @@ pub fn response_frame(result: Result<Value, Failure>) -> io::Result<Vec<u8>> {
         Ok(result) => Response::Success { ok: true, result },
         Err(failure) => error_body(failure),
     };
-    // Leave space for the envelope and a typical small reply without
-    // repeatedly growing the four-byte length header.
-    let capacity = match &response {
+    let text = match &response {
         Response::Success {
+            ok: true,
             result: Value::String(text),
-            ..
-        } => text.len().saturating_add(32).min(MAX_FRAME + 4),
-        _ => 64,
+        } => Some(text.as_bytes()),
+        _ => None,
     };
+    let capacity = text.map_or(64, |s| s.len().saturating_add(32).min(MAX_FRAME + 4));
     let mut body = Frame(Vec::with_capacity(capacity));
     body.0.extend_from_slice(&[0; 4]);
-    if serde_json::to_writer(&mut body, &response).is_err() {
+
+    // KV GET returns lowercase hex, which needs no escaping. Use the
+    // bounded serializer for other shapes, short replies and overflow.
+    const PREFIX: &[u8] = br#"{"ok":true,"result":""#;
+    const SUFFIX: &[u8] = br#""}"#;
+    if let Some(bytes) = text.filter(|s| {
+        s.len() >= 128
+            && s.len() <= MAX_FRAME - PREFIX.len() - SUFFIX.len()
+            && s.len() % 2 == 0
+            // A non-short-circuiting fold enables vectorized validation.
+            && s.iter().fold(true, |valid, &b| {
+                valid & (b.is_ascii_digit() | matches!(b, b'a'..=b'f'))
+            })
+    }) {
+        body.0.extend_from_slice(PREFIX);
+        body.0.extend_from_slice(bytes);
+        body.0.extend_from_slice(SUFFIX);
+    } else if serde_json::to_writer(&mut body, &response).is_err() {
         body.0.truncate(4);
         serde_json::to_writer(&mut body, &error_body(Failure::Limit))?;
     }
@@ -568,6 +584,53 @@ mod tests {
         let mut bad = text;
         bad.replace_range(1023..1025, "å");
         assert!(from_hex(&bad).is_none());
+    }
+
+    #[test]
+    fn string_frames_match_serde_including_escapes_and_overflow() {
+        fn check(text: String) {
+            let value = Value::String(text);
+            let expected = serde_json::to_vec(&Response::Success {
+                ok: true,
+                result: value.clone(),
+            })
+            .unwrap();
+            let frame = response_frame(Ok(value)).unwrap();
+            let len = u32::from_be_bytes(frame[..4].try_into().unwrap()) as usize;
+            assert_eq!(len, frame.len() - 4);
+            if expected.len() <= MAX_FRAME {
+                assert_eq!(&frame[4..], expected);
+            } else {
+                assert_eq!(&frame[4..], br#"{"error":"limit","ok":false}"#);
+            }
+        }
+
+        let overhead = br#"{"ok":true,"result":""}"#.len();
+        for n in [
+            0,
+            126,
+            127,
+            128,
+            129,
+            130,
+            MAX_FRAME - overhead - 1,
+            MAX_FRAME - overhead,
+            MAX_FRAME - overhead + 1,
+        ] {
+            check("0123456789abcdef".repeat(n.div_ceil(16))[..n].to_owned());
+        }
+        for replacement in ["\"", "\\", "\n", "\0", "A", "é", "😺"] {
+            for offset in [0, 31, 127, 254 - replacement.len()] {
+                let mut text = "af".repeat(127);
+                text.replace_range(offset..offset + replacement.len(), replacement);
+                check(text);
+            }
+        }
+        // Raw bytes fit, but escaping the last control byte exceeds the limit.
+        let mut text = "a".repeat(MAX_FRAME - overhead - 1);
+        text.pop();
+        text.push('\0');
+        check(text);
     }
 
     #[test]

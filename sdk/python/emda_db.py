@@ -21,6 +21,7 @@ _GROUP = "X25519MLKEM768"
 _CIPHER = "TLS_AES_256_GCM_SHA384"
 _SESSION_ALPN = "emda-session-v1"
 _MAX_SESSION_REQUESTS = 8192
+_STRING_RESULT_PREFIX = b'{"ok":true,"result":"'
 _MAX_KV_KEY_BYTES = 1023
 _MAX_KV_KEYS_LIMIT = 128
 _ERROR_CODE = re.compile(r"[a-z_]{1,48}")
@@ -73,6 +74,12 @@ def _decode_response(stream, deadline):
     # Match only the complete canonical write ACK or missing-key reply.
     if body == b'{"ok":true,"result":null}':
         return None
+    # bytearray.isalnum permits only ASCII letters and digits, excluding
+    # escapes, quotes and controls. kv_get still checks canonical hex.
+    if body.startswith(_STRING_RESULT_PREFIX) and body.endswith(b'"}'):
+        value = body[len(_STRING_RESULT_PREFIX):-2]
+        if value.isalnum():
+            return value.decode("ascii")
     envelope = json.loads(body.decode("utf-8"))
     if isinstance(envelope, dict):
         if envelope.get("ok") is True and "result" in envelope:

@@ -86,6 +86,48 @@ class FrameTest(unittest.TestCase):
                 self.assertEqual(session.request({"op": "test"}), "🐈")
             self.assertEqual(wire.wire, b"")
 
+    def test_canonical_get_and_raw_string_results(self):
+        value = bytes(range(256)) * 256
+        data = (frame(b'{"ok":true,"result":"' + value.hex().encode() + b'"}') +
+                frame(b'{"ok":true,"result":"NotHex123"}'))
+        wire = Stream(data, chunk=4096)
+        with sdk.Session(self.client(), wire) as session:
+            self.assertEqual(session.kv_get("key"), value)
+            self.assertEqual(session.request({"op": "test"}), "NotHex123")
+        self.assertEqual(wire.wire, b"")
+
+    def test_string_envelopes_match_json_for_all_single_bytes_and_escapes(self):
+        client = self.client()
+        values = [bytes([i]) for i in range(256)]
+        values.extend([b"", br"\u0031", br"\"", br"\\", "🐈".encode(),
+                       b'","extra":"text', b'"}{"ok":true,"result":"'])
+        for value in values:
+            with self.subTest(value=value):
+                body = b'{"ok":true,"result":"' + value + b'"}'
+                wire = Stream(frame(body), chunk=7)
+                with sdk.Session(client, wire) as session:
+                    try:
+                        expected = json.loads(body.decode("utf-8"))["result"]
+                    except ValueError:
+                        with self.assertRaises(sdk.ResponseUnknownError):
+                            session.request({"op": "test"})
+                        self.assertTrue(wire.closed)
+                    else:
+                        self.assertEqual(session.request({"op": "test"}), expected)
+                        self.assertFalse(wire.closed)
+                self.assertEqual(len(wire.sent), 1)
+
+    def test_get_still_rejects_noncanonical_hex_without_retry(self):
+        for invalid in (b"AA", b"a", b"gg", b"ab cd", b"ab" * 65535 + b"Z0"):
+            wire = Stream(frame(b'{"ok":true,"result":"' + invalid + b'"}'), chunk=4096)
+            with sdk.Session(self.client(), wire) as session:
+                with self.assertRaises(sdk.ResponseUnknownError):
+                    session.kv_get("key")
+                self.assertTrue(wire.closed)
+                with self.assertRaises(sdk.ConnectError):
+                    session.kv_get("key")
+            self.assertEqual(len(wire.sent), 1)
+
     def test_invalid_ack_closes_session_without_retry(self):
         ack = b'{"ok":true,"result":null}'
         for data in (frame(ack)[:-1], frame(ack + b"{}"), frame(ack + b"\xff"),
