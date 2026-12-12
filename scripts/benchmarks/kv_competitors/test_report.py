@@ -22,6 +22,9 @@ class ComparisonTest(unittest.TestCase):
             sql = target / "sqlite.json"
             original = sql.read_text()
             for change in (
+                lambda r: r.update(budget="equal-total", container_limits=[
+                    "--cpus=4", "--memory=1024m", "--memory-swap=1024m"]),
+                lambda r: r.update(budget="equal-total", container_limits=[]),
                 lambda r: r["benchmark"]["engine_profile"]["durability"].update(mode="wal_normal"),
                 lambda r: r["benchmark"]["workload"].update(seed=0),
                 lambda r: r["benchmark"]["summary"].update(median_wall_ops_per_sec=9999999),

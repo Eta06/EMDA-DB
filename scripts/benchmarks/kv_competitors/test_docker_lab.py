@@ -20,6 +20,16 @@ def options(name, *flags):
 
 
 class DockerLabTest(unittest.TestCase):
+    def test_sqlite_combined_allowance_is_explicit(self):
+        for flags, scale in (([], 1), (["--equal-total"], 2)):
+            with patch.object(lab, "docker", return_value=json.dumps({"client_after": CLEAN})) as docker:
+                record = lab.run(options("sqlite", *flags), "sqlite", Path("."))
+            self.assertEqual(record["budget"], "equal-total" if flags else "per-container")
+            self.assertEqual(record["container_limits"], [
+                f"--cpus={2 * scale}", f"--memory={512 * scale}m", f"--memory-swap={512 * scale}m"])
+            docker.assert_called_once()
+            self.assertEqual(list(docker.call_args.args[2:5]), record["container_limits"])
+
     def test_project_caps_and_workload(self):
         for name in ("ordinary", "economy"):
             for large in (False, True):

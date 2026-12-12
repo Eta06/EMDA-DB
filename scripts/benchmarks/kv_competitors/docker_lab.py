@@ -96,7 +96,11 @@ def setup_emda(folder, name, binary, large_fixture=False, *, runtime="debian"):
 
 
 def run(args, name, folder):
-    limits = ["--cpus=2", "--memory=512m", "--memory-swap=512m"]
+    # SQLite shares one process with its client. Give it the combined
+    # allowance of both containers in the equal-total comparison.
+    scale = 2 if args.equal_total and name == "sqlite" else 1
+    limits = [f"--cpus={2 * scale}", f"--memory={512 * scale}m",
+              f"--memory-swap={512 * scale}m"]
     prefix = ["--key-prefix", "kvbench_disposable_trial:"]
     server, token, flags = [], None, []
     engine = name
@@ -129,7 +133,9 @@ def run(args, name, folder):
     if token:
         client += ["-e", "BENCH_TOKEN", "-v", f"{folder}/cert:/ca:ro"]
         env["BENCH_TOKEN"] = token
-    report = dict(name=name, clients=args.clients, client_image=PY, load=os.getloadavg())
+    report = dict(name=name, clients=args.clients, client_image=PY, load=os.getloadavg(),
+                  budget="equal-total" if args.equal_total else "per-container",
+                  container_limits=limits)
     cid = None
     try:
         if server:
@@ -195,6 +201,8 @@ def parse_args(argv=None):
     parser.add_argument("--binary", type=Path, required=True)
     parser.add_argument("--emda-runtime", choices=EMDA_RUNTIMES, default="debian",
                         help="pinned EMDA server image (python for newer glibc)")
+    parser.add_argument("--equal-total", action="store_true",
+                        help="give embedded SQLite the combined CPU and memory of a server and driver")
     parser.add_argument("--clients", type=int, default=1)
     parser.add_argument("--rounds", type=int, default=1)
     parser.add_argument("--ops", type=int, default=200)

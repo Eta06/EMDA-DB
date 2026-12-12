@@ -161,10 +161,18 @@ and leaves the database in place. Do not reuse a previous trial directory.
 
 The Docker driver accepts `--value-bytes` from 1 through 65536 (default 64).
 Choose a preload and write count that fit the log and live-key limits.
-Each container, including the workload driver, gets two CPUs and a 512 MiB
+By default each container, including the driver, gets two CPUs and a 512 MiB
 limit without swap. SQLite shares its container with the workload. Server
 deployments get two containers, so the limits are per process group and
 the total CPU budget differs. Older results may lack a client memory cap.
+
+Use `--equal-total` on **all** six invocations to allocate the same
+aggregate CPU and memory ceilings to each deployment including its
+driver. SQLite gets one container with four CPUs and 1,024 MiB. Each
+server and its driver keep separate two-CPU, 512 MiB limits. Unused
+capacity cannot move between those two containers. Network, durability
+and client implementation costs still differ. The report rejects mixed
+budget modes and comparisons of new records with unmarked older ones.
 
 Add `--include-driver` to the report command to include both process groups.
 CPU and block I/O are summed over each group's sampling interval. Memory

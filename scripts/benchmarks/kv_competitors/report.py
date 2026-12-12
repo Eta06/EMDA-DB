@@ -119,7 +119,16 @@ def summarize(directory, *, include_driver=False):
             binary = binary or record["sha256"]
             if not binary or record["sha256"] != binary:
                 raise ValueError("EMDA binaries differ")
-        signature = (plan, len(run["rounds"]), record["client_image"])
+        budget = record.get("budget", "legacy")
+        if "budget" in record or "container_limits" in record:
+            if budget not in ("equal-total", "per-container"):
+                raise ValueError(f"{name} has unknown resource budget")
+            expected = (["--cpus=4", "--memory=1024m", "--memory-swap=1024m"]
+                        if name == "sqlite" and budget == "equal-total"
+                        else ["--cpus=2", "--memory=512m", "--memory-swap=512m"])
+            if record.get("container_limits") != expected:
+                raise ValueError(f"{name} has inconsistent resource limits")
+        signature = (plan, len(run["rounds"]), record["client_image"], budget)
         if reference is None:
             reference = signature
         if (signature != reference or not run["rounds"] or record["name"] != name
