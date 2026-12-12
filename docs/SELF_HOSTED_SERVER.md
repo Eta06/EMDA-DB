@@ -615,11 +615,20 @@ operator plan. The order of the source entries is arbitrary.
     "destination_layout": "events-v2",
     "destination_shards": 3,
     "max_log_bytes_per_shard": 536870912,
-    "max_live_keys_per_shard": 100000
+    "max_live_keys_per_shard": 100000,
+    "max_live_key_bytes_per_shard": 8388608
   },
   "destination_store_key_file": "/etc/emda/events-new.key"
 }
 ```
+
+The optional `max_live_key_bytes_per_shard` defaults to 8 MiB (1–67,108,864
+bytes). It applies to each store opened during redistribution, including
+encrypted stores. Use the same limit across preparation and cutover and
+match the serving projects' `max_live_key_bytes_per_store`. Account for
+encoded key prefixes, layout metadata and historical peaks during replay.
+Deleting keys does not remove those peaks from the log. Older operators
+require the default limit and omission of the new field.
 
 ```sh
 emda-server kv-reshard /etc/emda/events-reshard.json /srv/events-v2
@@ -661,7 +670,8 @@ keys:
     "destination_layout": "events-v2",
     "destination_shards": 3,
     "max_log_bytes_per_shard": 536870912,
-    "max_live_keys_per_shard": 100000
+    "max_live_keys_per_shard": 100000,
+    "max_live_key_bytes_per_shard": 8388608
   },
   "destination_store_key_file": "/etc/emda/events-new.key",
   "max_scan_bytes_per_store": 4294967296

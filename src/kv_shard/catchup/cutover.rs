@@ -246,6 +246,7 @@ mod tests {
             destination_shards: 3,
             max_log_bytes_per_shard: 65_536,
             max_live_keys_per_shard: 128,
+            max_live_key_bytes_per_shard: 8 << 20,
         };
         let key = [8; 32];
         let archive_key = [9; 32];

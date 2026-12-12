@@ -86,6 +86,13 @@ pub struct ReshardOptions {
     pub destination_shards: u16,
     pub max_log_bytes_per_shard: u64,
     pub max_live_keys_per_shard: usize,
+    /// Live encoded key bytes per store, including historical replay peaks.
+    #[serde(default = "default_shard_key_bytes")]
+    pub max_live_key_bytes_per_shard: usize,
+}
+
+fn default_shard_key_bytes() -> usize {
+    8 << 20
 }
 
 impl ReshardOptions {
@@ -95,6 +102,7 @@ impl ReshardOptions {
             || self.source_layout == self.destination_layout
             || !(2..=256).contains(&self.destination_shards)
             || self.max_log_bytes_per_shard < 4096
+            || !(1..=(64 << 20)).contains(&self.max_live_key_bytes_per_shard)
             || !(2..=1_000_000).contains(&self.max_live_keys_per_shard)
         {
             return Err(invalid("invalid KV reshard options"));
@@ -103,7 +111,7 @@ impl ReshardOptions {
     }
 
     fn open_store(&self, path: &Path, key: Option<&[u8; 32]>) -> io::Result<Store> {
-        const KEY_BYTES: usize = 8 * 1024 * 1024;
+        self.validate()?;
         if let Some(key) = key {
             Store::open_encrypted_with_limits(
                 path,
@@ -111,7 +119,7 @@ impl ReshardOptions {
                 StoreRecoveryLimits {
                     max_log_bytes: Some(self.max_log_bytes_per_shard),
                     max_live_keys: Some(self.max_live_keys_per_shard),
-                    max_live_key_bytes: Some(KEY_BYTES),
+                    max_live_key_bytes: Some(self.max_live_key_bytes_per_shard),
                     ..Default::default()
                 },
             )
@@ -120,7 +128,7 @@ impl ReshardOptions {
                 path,
                 Some(self.max_log_bytes_per_shard),
                 Some(self.max_live_keys_per_shard),
-                Some(KEY_BYTES),
+                Some(self.max_live_key_bytes_per_shard),
             )
         }
     }
@@ -488,4 +496,84 @@ fn publish_reshard(mut stage: Stage, destination: &Path, parent: &Path) -> io::R
         })?;
     stage.publication_synchronized();
     Ok(())
+}
+
+#[cfg(test)]
+mod limit_tests {
+    use super::*;
+
+    fn plan_small_encrypted(path: &Path, key: &[u8; 32], legacy: &ReshardOptions) {
+        let mut small = ReshardOptions {
+            source_layout: "old".into(),
+            destination_layout: "new".into(),
+            destination_shards: 2,
+            max_log_bytes_per_shard: 65536,
+            max_live_keys_per_shard: 100,
+            max_live_key_bytes_per_shard: 2,
+        };
+        let store = small.open_store(path, Some(key)).unwrap();
+        store.put(b"Ka", b"a").unwrap();
+        assert!(store.put(b"Kb", b"b").is_err());
+        drop(store);
+        small.max_live_key_bytes_per_shard = 1;
+        assert!(small.open_store(path, Some(key)).is_err());
+        let reopened = legacy.open_store(path, Some(key)).unwrap();
+        assert!(reopened.get(b"Kb").unwrap().is_none());
+        assert_eq!(
+            reopened.get(b"Ka").unwrap().as_deref(),
+            Some(b"a".as_slice())
+        );
+    }
+
+    #[test]
+    fn reshard_key_budget_covers_historical_peaks() {
+        let mut plan = serde_json::json!({
+            "source_layout": "old", "destination_layout": "new",
+            "destination_shards": 2, "max_log_bytes_per_shard": 33554432,
+            "max_live_keys_per_shard": 10000
+        });
+        let legacy: ReshardOptions = serde_json::from_value(plan.clone()).unwrap();
+        assert_eq!(legacy.max_live_key_bytes_per_shard, 8 << 20);
+        for bytes in [0, (64 << 20) + 1] {
+            plan["max_live_key_bytes_per_shard"] = bytes.into();
+            assert!(
+                serde_json::from_value::<ReshardOptions>(plan.clone())
+                    .unwrap()
+                    .validate()
+                    .is_err()
+            );
+        }
+        plan["max_live_key_bytes_per_shard"] = (16 << 20).into();
+        let raised: ReshardOptions = serde_json::from_value(plan).unwrap();
+        let dir = tempfile::tempdir().unwrap();
+        let encrypted = dir.path().join("encrypted");
+        let key = [17; 32];
+        plan_small_encrypted(&encrypted, &key, &legacy);
+        let path = dir.path().join("store");
+        let store = raised.open_store(&path, None).unwrap();
+        for page in 0..16_u32 {
+            let keys: Vec<_> = (0..512)
+                .map(|slot| {
+                    let mut raw = vec![0; 1024];
+                    raw[..4].copy_from_slice(&(page * 512 + slot).to_be_bytes());
+                    raw
+                })
+                .collect();
+            let ops: Vec<_> = keys
+                .iter()
+                .map(|key| BatchOperation::Put { key, value: b"" })
+                .collect();
+            store.write_batch(&ops).unwrap();
+        }
+        store.put(b"K", b"kept").unwrap();
+        store.delete(&[0; 1024]).unwrap();
+        drop(store);
+        assert!(legacy.open_store(&path, None).is_err());
+        let store = raised.open_store(&path, None).unwrap();
+        assert_eq!(
+            store.get(b"K").unwrap().as_deref(),
+            Some(b"kept".as_slice())
+        );
+        assert!(store.get(&[0; 1024]).unwrap().is_none());
+    }
 }

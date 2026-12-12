@@ -6,7 +6,10 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 - Ordinary projects can configure `max_live_key_bytes_per_store` for the
   data and SQL stores. Both default to 8 MiB. Recovery also enforces this
-  cap, including historical live sets.
+  cap, including historical live sets. KV redistribution JSON accepts
+  `max_live_key_bytes_per_shard` with the same default and range.
+  Rust callers constructing `ReshardOptions` literals must add
+  `max_live_key_bytes_per_shard: 8 << 20` to retain prior behavior.
 
 - Graceful shutdown joins the idle monitor before closing economy stores.
   This fixes a race where the server could exit while an idle close was
