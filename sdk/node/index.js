@@ -107,6 +107,10 @@ class OperationMethods {
     return this.request({ op: 'project_status' });
   }
 
+  projectWake() {
+    return this.request({ op: 'project_wake' });
+  }
+
   projectUsage() {
     return this.request({ op: 'project_usage' });
   }

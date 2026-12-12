@@ -15,7 +15,10 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 - Browse keys by prefix on unsharded ordinary and economy projects with
   `kv_keys`. Each page requires read access across the whole prefix. Pages
   have exclusive cursors and do not share a snapshot. Rust applications
-  matching every `remote::Operation` variant must handle `KvKeys`.
+  matching every `remote::Operation` variant must handle `KvKeys` and
+  `ProjectWake`.
+- Project administrators can inspect the configured idle interval through
+  `project_status` and use `project_wake` to open storage without a data query.
 
 ## [0.6.0] - 2026-12-12
 

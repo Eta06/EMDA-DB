@@ -116,6 +116,10 @@ class _OperationMethods:
     def project_status(self):
         return self.request({"op": "project_status"})
 
+    def project_wake(self):
+        """Open project storage and refresh the idle timer (project admin)."""
+        return self.request({"op": "project_wake"})
+
     def project_usage(self):
         return self.request({"op": "project_usage"})
 

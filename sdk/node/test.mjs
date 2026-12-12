@@ -82,6 +82,7 @@ extendedKeyUsage=serverAuth
   };
   const client = new Client(options);
   assert.equal((await client.projectStatus()).storage, 'open');
+  assert.deepEqual(await client.projectWake(), { storage: 'open' });
   assert.equal(await client.kvGet('key'), null);
   const bytes = Buffer.from([0, 1, 255]);
   const shardClients = shardTokens.map((secret, index) =>

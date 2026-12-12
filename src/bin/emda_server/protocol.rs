@@ -20,6 +20,8 @@ pub struct Request {
 #[serde(tag = "op", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Operation {
     ProjectStatus,
+    /// Acquire and release a store lease without reading or changing user data.
+    ProjectWake,
     ProjectUsage,
     /// Experimental, admin only, approved economy projects only: reclaims
     /// economy data into a compacted generation. The server chooses every

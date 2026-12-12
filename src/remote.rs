@@ -31,6 +31,8 @@ pub const MAX_SESSION_REQUESTS: usize = 8192;
 #[serde(tag = "op", rename_all = "snake_case")]
 pub enum Operation<'a> {
     ProjectStatus,
+    /// Acquire and release a store lease without reading or changing user data.
+    ProjectWake,
     ProjectUsage,
     /// Page through a readable KV prefix on an unsharded project.
     /// Pass the previous response's `next_after` as the exclusive cursor.

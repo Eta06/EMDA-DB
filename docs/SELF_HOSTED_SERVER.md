@@ -494,6 +494,7 @@ ambiguous write before retrying.
 | Operation | Fields in addition to `op` | Minimum role |
 | --- | --- | --- |
 | `project_status` | none | project-wide `admin` |
+| `project_wake` | none | project-wide `admin` |
 | `project_usage` | none | project-wide `admin` |
 | `kv_get` | `key` | `read` |
 | `kv_keys` | `prefix`, optional `after`, `limit` | `read` for the entire prefix |
@@ -917,7 +918,15 @@ On restart ingress opens the last durable active manifest.
   `busy` counter records per-project concurrency rejections. Counters are
   sampled independently. Only a project-wide administrator can call it.
   It uses the global TLS connection limit and does not consume project
-  tokens or wake the stores.
+  tokens or wake the stores. The `idle_timeout_ms` field reports the
+  configured inactivity interval or null on an always-on project.
+- `project_wake` opens and immediately releases the project stores through
+  normal project admission, rate limits and wake scheduling. Use an
+  unscoped project admin and omit `kv_layout`. Success returns
+  `{"storage":"open"}` and starts a fresh idle interval. A timeout can
+  leave the stores open. No user data is requested or mutated. Calling
+  `project_status` afterwards observes the current state without extending
+  that interval. Python and Node expose `project_wake()` and `projectWake()`.
 - `project_usage` samples disk usage and, for a dedicated worker, CPU and RAM.
   It requires a project-wide administrator and uses the project's admission
   and rate limits.

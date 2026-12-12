@@ -614,6 +614,8 @@ class ClientTest(unittest.TestCase):
                     lambda: eco_scoped.document_create("items", {"fields": []}),
                     lambda: eco_scoped.request({"op": "economy_reclaim", "grant_bytes": 0}),
                     lambda: eco_scoped.project_status(),
+                    lambda: ord_scoped.project_wake(),
+                    lambda: eco_scoped.project_wake(),
                 ):
                     with self.assertRaisesRegex(ServerError, "^forbidden$"):
                         fn()
@@ -747,6 +749,12 @@ class ClientTest(unittest.TestCase):
             for client in (ord_admin, other_admin, eco_admin):
                 self.assertEqual(client.project_status()["storage"], "closed")
             assert_refused_scoped(port1, expect_closed=True)
+
+            for client in (ord_admin, eco_admin):
+                self.assertEqual(client.project_status()["idle_timeout_ms"], 1000)
+                self.assertEqual(client.project_wake(), {"storage": "open"})
+                self.assertEqual(client.project_status()["storage"], "open")
+            self.assertEqual(other_admin.project_status()["storage"], "closed")
 
             # Populate ordinary project (KV, documents, SQL) and ordinary-other (SQL isolation)
             ord_admin.kv_put("plain-keep", b"v1")

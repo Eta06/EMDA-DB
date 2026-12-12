@@ -306,6 +306,7 @@ impl CredentialScope {
             Operation::DocumentCreate { .. }
             | Operation::Sql { .. }
             | Operation::SqlRead { .. }
+            | Operation::ProjectWake
             | Operation::ProjectStatus
             | Operation::ProjectUsage
             | Operation::EconomyReclaim { .. } => None,
@@ -1967,8 +1968,10 @@ impl Project {
         }
         let role = credential.role;
         let is_status = matches!(request.operation, Operation::ProjectStatus);
+        let is_wake = matches!(request.operation, Operation::ProjectWake);
         let is_usage = matches!(request.operation, Operation::ProjectUsage);
-        if (is_status || is_usage) && (role != Role::Admin || credential.scope.is_some()) {
+        if (is_status || is_usage || is_wake) && (role != Role::Admin || credential.scope.is_some())
+        {
             return Err(Failure::Forbidden);
         }
         if is_status {
@@ -1984,7 +1987,7 @@ impl Project {
             }
             return self.economy_reclaim(grant_bytes, deadline);
         }
-        if is_usage && request.kv_layout.is_some() {
+        if (is_usage || is_wake) && request.kv_layout.is_some() {
             return Err(Failure::InvalidRequest);
         }
         if request.kv_layout.is_some() && self.storage.kv_shard.is_none() {
@@ -1992,6 +1995,7 @@ impl Project {
         }
         if self.storage.kv_shard.is_some()
             && !is_usage
+            && !is_wake
             && !matches!(
                 request.operation,
                 Operation::KvGet { .. } | Operation::KvPut { .. } | Operation::KvDelete { .. }
@@ -2002,6 +2006,7 @@ impl Project {
         if self.storage.economy_data_bytes.is_some() {
             match &request.operation {
                 Operation::ProjectUsage
+                | Operation::ProjectWake
                 | Operation::KvKeys { .. }
                 | Operation::KvGet { .. }
                 | Operation::KvPut { .. }
@@ -2030,6 +2035,13 @@ impl Project {
             return Err(Failure::RateLimited);
         }
         self.counters.admitted.fetch_add(1, Ordering::Relaxed);
+        if is_wake {
+            let _lease = self.storage.lease(deadline)?;
+            if Instant::now() >= deadline {
+                return Err(Failure::Timeout);
+            }
+            return Ok(json!({"storage": "open"}));
+        }
         if is_usage {
             let usage = self.storage.usage_identity.lock().measure(
                 &self.storage,
@@ -2065,6 +2077,7 @@ impl Project {
             | Operation::DocumentDelete { .. } => Role::Write,
             Operation::Sql { .. }
             | Operation::SqlRead { .. }
+            | Operation::ProjectWake
             | Operation::ProjectStatus
             | Operation::ProjectUsage
             | Operation::EconomyReclaim { .. } => {
@@ -2171,6 +2184,7 @@ impl Project {
         });
         let mut result = json!({
             "storage": storage,
+            "idle_timeout_ms": self.storage.idle_timeout.map(|timeout| timeout.as_millis() as u64),
             "wake_weight": self.storage.wake_weight,
             "max_in_flight": self.admission.limit,
             "in_flight": self.admission.in_flight.load(Ordering::Relaxed),
@@ -2592,6 +2606,7 @@ fn execute_document(tx: &mut DocumentTransaction<'_, '_>, op: Operation) -> io::
         | Operation::KvDelete { .. }
         | Operation::Sql { .. }
         | Operation::SqlRead { .. }
+        | Operation::ProjectWake
         | Operation::ProjectStatus
         | Operation::ProjectUsage
         | Operation::EconomyReclaim { .. } => {
