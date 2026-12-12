@@ -156,6 +156,33 @@ class _OperationMethods:
             raise ValueError("KV value exceeds the frame limit")
         return self.request({"op": "kv_put", "key": key, "value_hex": value.hex()}, kv_layout=kv_layout)
 
+    def kv_compare_put(self, key, expected, value):
+        """Store only if bytes match, or only if absent when expected is None."""
+        if not isinstance(value, (bytes, bytearray)):
+            raise TypeError("KV value must be bytes")
+        if len(value) > MAX_FRAME_BYTES // 2:
+            raise ValueError("KV value exceeds the frame limit")
+        self._compare(key, expected, value)
+
+    def kv_compare_delete(self, key, expected):
+        """Remove only if the key exists and its bytes match."""
+        self._compare(key, expected, None)
+
+    def _compare(self, key, expected, value):
+        if expected is None and value is not None:
+            digest = "missing"
+        elif isinstance(expected, (bytes, bytearray)):
+            digest = hashlib.sha256(expected).hexdigest()
+        else:
+            raise TypeError("Expected KV value must be bytes")
+        operation = {"key": key, "expected_sha256": digest, "op": "kv_compare_delete"}
+        if value is not None:
+            operation.update(op="kv_compare_put", value_hex=value.hex())
+        if self.request(operation) is not None:
+            if isinstance(self, Session):
+                self.close()
+            raise ResponseUnknownError("Invalid conditional KV response")
+
     def kv_delete(self, key, *, kv_layout=None):
         return self.request({"op": "kv_delete", "key": key}, kv_layout=kv_layout)
 

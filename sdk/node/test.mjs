@@ -95,6 +95,14 @@ extendedKeyUsage=serverAuth
   await assert.rejects(shardClients[1].kvGet('alpha', 'partition-1'),
     (error) => error instanceof ServerError && error.code === 'wrong_shard');
   assert.throws(() => sharded.kvGet('\uD800'), TypeError);
+  await client.kvComparePut('conditional', null, bytes);
+  const conflict = (error) => error instanceof ServerError && error.code === 'conflict';
+  await assert.rejects(client.kvComparePut('conditional', null, bytes), conflict);
+  await client.kvComparePut('conditional', bytes, Buffer.alloc(0));
+  await assert.rejects(client.kvCompareDelete('conditional', bytes), conflict);
+  await client.kvCompareDelete('conditional', Buffer.alloc(0));
+  assert.equal(await client.kvGet('conditional'), null);
+  await assert.rejects(client.kvCompareDelete('conditional', null), TypeError);
   await client.kvPut('key', bytes);
   assert.ok((await client.projectUsage()).data.records_file_bytes > 0);
   assert.deepEqual(await client.kvGet('key'), bytes);

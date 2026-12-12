@@ -148,6 +148,30 @@ class OperationMethods {
     return this.request({ op: 'kv_put', key, value_hex: Buffer.from(value).toString('hex') }, kvLayout);
   }
 
+  async kvComparePut(key, expected, value) {
+    if (!(value instanceof Uint8Array)) throw new TypeError('KV value must be bytes');
+    if (value.byteLength > MAX_FRAME_BYTES / 2) throw new RangeError('KV value exceeds the frame limit');
+    return this.#compare(key, expected, value);
+  }
+
+  async kvCompareDelete(key, expected) {
+    return this.#compare(key, expected, null);
+  }
+
+  async #compare(key, expected, value) {
+    if (!(expected instanceof Uint8Array) && !(expected === null && value !== null)) {
+      throw new TypeError('Expected KV value must be bytes');
+    }
+    const expected_sha256 = expected === null ? 'missing' : createHash('sha256').update(expected).digest('hex');
+    const operation = value === null
+      ? { op: 'kv_compare_delete', key, expected_sha256 }
+      : { op: 'kv_compare_put', key, expected_sha256, value_hex: Buffer.from(value).toString('hex') };
+    if (await this.request(operation) !== null) {
+      if (this instanceof Session) this.close();
+      throw new ResponseUnknownError('Invalid conditional KV response');
+    }
+  }
+
   kvDelete(key, kvLayout) {
     return this.request({ op: 'kv_delete', key }, kvLayout);
   }

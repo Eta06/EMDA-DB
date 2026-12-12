@@ -503,6 +503,8 @@ ambiguous write before retrying.
 | `kv_get` | `key` | `read` |
 | `kv_keys` | `prefix`, optional `after`, `limit` | `read` for the entire prefix |
 | `kv_put` | `key`, lowercase `value_hex` | `write` |
+| `kv_compare_put` | `key`, `expected_sha256`, lowercase `value_hex` | `write` |
+| `kv_compare_delete` | `key`, `expected_sha256` | `write` |
 | `kv_delete` | `key` | `write` |
 | `document_create` | `collection`, `schema` with a `fields` array | `admin` |
 | `document_get` | `collection`, `id` | `read` |
@@ -1643,3 +1645,31 @@ starts two temporary instances, checks both directions of file access,
 checks cgroup limits and runs authenticated requests over TLS. Run it only
 on a disposable systemd host with passwordless sudo. The unit stays running
 with its listener even if the project's engine stores sleep.
+
+## Conditional key edits (0.8 development)
+
+On unsharded projects in either profile, supply the SHA-256 of the previous
+value bytes as 64 hex characters. Only compare-put accepts `"missing"` to
+insert if absent. A successful edit returns null. A mismatch or a conflicting
+write returns `conflict`. A value changed and restored to identical bytes
+can still match. A zero-length value has its own digest and is distinct
+from absence. Prefix write permission and the project write gate still apply.
+Do not automatically retry a conflict or an uncertain result.
+
+## Portable single-log restore (0.8 development)
+
+For an authenticated V2 or V3 archive on a new host, including a Linux V3
+economy backup going to macOS, stop the worker and run on a private volume.
+
+```sh
+emda-server encrypted-restore ./data.emda ./restored/data ./archive.key --new-witness v2
+emda-server rebuild-economy-data ./restored/data
+```
+
+The second command is only for economy projects. Create the private parent
+first and leave the data destination absent. The new store is plaintext.
+This option cannot be combined with `--store-key-file`. It creates a new
+identity, preserves the record bytes and installs a V2 sidecar. Start a
+fresh backup chain. Do not reuse old checkpoints, segments or replicas.
+Normal restore continues to enforce the original witness requirements.
+See the [cross-host drill](../benchmarks/results/2026-12-12-cross-host-restore).

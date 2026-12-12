@@ -83,3 +83,13 @@ try {
 ```sh
 node --test test_kv_keys.mjs
 ```
+
+## Conditional edits (0.8 development)
+
+On unsharded projects use `kvComparePut(key, expected, value)` and
+`kvCompareDelete(key, expected)` on a client or session. Pass the bytes from the
+original read. Only a put accepts `null` for a missing key. The SDK
+sends a SHA-256 digest of existing bytes. The server checks and writes
+atomically. Identical bytes still match after a change and reversal.
+On `conflict`, read again and reconcile. Never fall back to an unconditional
+write or automatically retry an ambiguous result.

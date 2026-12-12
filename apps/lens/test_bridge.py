@@ -5,6 +5,8 @@ ordinary project and on an economy project (``economy_sql`` + ``economy_document
 including scoped refusals, the read-only SQL default, exact int64 values, Unicode
 round-trips and survival across a server restart.
 """
+from concurrent.futures import ThreadPoolExecutor
+from threading import Barrier
 import hashlib
 import json
 import os
@@ -19,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[2]
 # test_app.sh points this at the copy inside a relocated Lens.app.
 BRIDGE = os.getenv("EMDA_LENS_BRIDGE", Path(__file__).with_name("bridge.py"))
 sys.path.insert(0, str(ROOT / "sdk" / "python"))
-from emda_db import Client
+from emda_db import Client, ServerError
 from test_emda_db import ready_port
 
 INT64_MAX = (1 << 63) - 1
@@ -105,6 +107,27 @@ class LensBridgeTest(unittest.TestCase):
                     endpoint = dict(host="127.0.0.1", port=ready_port(server), project="app",
                                     ca_file=str(cert), server_name="localhost")
                     writer = Client(**endpoint, credential="admin", token=tokens["admin"])
+                    # All four contenders use the same original bytes. Only one can win.
+                    ready = Barrier(4, timeout=5)
+                    writer.kv_put("race", b"before")
+
+                    def replace(value):
+                        with writer.open_session() as session:
+                            ready.wait()
+                            try:
+                                session.kv_compare_put("race", b"before", value)
+                                return value
+                            except ServerError as error:
+                                self.assertEqual(error.code, "conflict")
+                                return None
+
+                    with ThreadPoolExecutor(max_workers=4) as pool:
+                        results = list(pool.map(replace, [b"a", b"b", b"c", b"d"]))
+                    self.assertEqual([v for v in results if v], [writer.kv_get("race")])
+                    with self.assertRaises(ServerError) as rejected:
+                        writer.request({"op": "kv_compare_delete", "key": "race", "expected_sha256": "missing"})
+                    self.assertEqual(rejected.exception.code, "invalid_request")
+                    writer.kv_delete("race")
                     writer.kv_put("şehir", "İzmir".encode())
                     writer.kv_put("binary", b"\xff")
                     call = self._caller(endpoint, "read", tokens["read"])
@@ -130,22 +153,32 @@ class LensBridgeTest(unittest.TestCase):
 
                     self.assertEqual(call("put", key="w/new", value="hello", **admin), {"ok": True})
                     self.assertEqual(call("get", key="w/new", **admin), {"ok": True, "value": "hello"})
-                    self.assertEqual(call("put", key="w/new", value="changed", **admin), {"ok": True})
+                    self.assertEqual(call("put", key="w/new", expected="hello", value="changed", **admin), {"ok": True})
+                    for stale in (
+                        call("put", key="w/new", value="create again", **admin),
+                        call("put", key="w/new", expected="hello", value="stale", **admin),
+                        call("delete", key="w/new", expected="hello", **admin),
+                        call("put", key="binary", value="text", **admin),
+                    ):
+                        self.assertFalse(stale["ok"])
+                        self.assertIn("re-read", stale["error"])
+                    self.assertEqual(writer.kv_get("w/new"), b"changed")
+                    self.assertEqual(writer.kv_get("binary"), b"\xff")
                     unicode_value = "İzmir café crépe 😀 \U0001F30D"
                     self.assertEqual(call("put", key="w/ünïcode", value=unicode_value, **admin), {"ok": True})
                     self.assertEqual(call("get", key="w/ünïcode", **admin), {"ok": True, "value": unicode_value})
                     self.assertEqual(call("put", key="w/empty", value="", **admin), {"ok": True})
                     self.assertEqual(call("get", key="w/empty", **admin), {"ok": True, "value": ""})
-                    self.assertEqual(call("delete", key="w/new", **admin), {"ok": True})
+                    self.assertEqual(call("delete", key="w/new", expected="changed", **admin), {"ok": True})
                     self.assertEqual(call("get", key="w/new", **admin), {"ok": True, "value": None})
                     oversize = call("put", key="w/big", value="x" * (128 * 1024 + 1), **admin)
                     self.assertFalse(oversize["ok"])
                     self.assertNotIn("indeterminate", oversize)
 
                     self.assertFalse(call("put", key="şehir", value="nope")["ok"])
-                    self.assertFalse(call("delete", key="şehir")["ok"])
+                    self.assertFalse(call("delete", key="şehir", expected="İzmir")["ok"])
                     self.assertFalse(call("put", key="a/00", value="nope", **scoped)["ok"])
-                    self.assertFalse(call("delete", key="a/00", **scoped)["ok"])
+                    self.assertFalse(call("delete", key="a/00", expected="v", **scoped)["ok"])
                     self.assertEqual(call("get", key="şehir"), {"ok": True, "value": "İzmir"})
                     self.assertEqual(call("get", key="a/00", **scoped), {"ok": True, "value": "v"})
                 finally:

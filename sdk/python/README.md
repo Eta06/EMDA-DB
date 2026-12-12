@@ -77,3 +77,13 @@ with db.open_session() as session:
 ```sh
 python3.15 -m unittest -v test_kv_keys.py
 ```
+
+## Conditional edits (0.8 development)
+
+On unsharded projects use `kv_compare_put(key, expected, value)` and
+`kv_compare_delete(key, expected)` on a client or session. Pass the bytes from the
+original read. Only a put accepts `None` for a missing key. The SDK
+sends a SHA-256 digest of existing bytes. The server checks and writes
+atomically. Identical bytes still match after a change and reversal.
+On `conflict`, read again and reconcile. Never fall back to an unconditional
+write or automatically retry an ambiguous result.

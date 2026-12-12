@@ -47,6 +47,17 @@ pub enum Operation {
     KvDelete {
         key: String,
     },
+    /// Require the previous SHA-256 in hex, or "missing" for insert only.
+    KvComparePut {
+        key: String,
+        expected_sha256: String,
+        value_hex: String,
+    },
+    /// Require the SHA-256 of an existing value before deleting it.
+    KvCompareDelete {
+        key: String,
+        expected_sha256: String,
+    },
     DocumentCreate {
         collection: String,
         schema: CollectionSchema,

@@ -25,6 +25,7 @@ public struct BridgeRequest: Encodable, Equatable, Sendable {
     public var after: String?
     /// The UTF-8 text to store for a `put`. Never set for a read.
     public var value: String?
+    public var expected: String?
     public var collection: String?
     public var id: String?
     /// A document body as JSON text, for an insert or replace. Never set for a read.
@@ -49,7 +50,7 @@ public struct BridgeRequest: Encodable, Equatable, Sendable {
     }
 
     enum CodingKeys: String, CodingKey {
-        case op, host, port, project, credential, key, prefix, after, value
+        case op, host, port, project, credential, key, prefix, after, value, expected
         case collection, id, document, statement, params
         case serverName = "server_name"
         case caFile = "ca_file"

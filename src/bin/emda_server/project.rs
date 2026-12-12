@@ -291,6 +291,8 @@ impl CredentialScope {
             }
             Operation::KvGet { key }
             | Operation::KvPut { key, .. }
+            | Operation::KvComparePut { key, .. }
+            | Operation::KvCompareDelete { key, .. }
             | Operation::KvDelete { key } => self
                 .kv_prefixes
                 .iter()
@@ -2090,6 +2092,8 @@ impl Project {
                 | Operation::KvKeys { .. }
                 | Operation::KvGet { .. }
                 | Operation::KvPut { .. }
+                | Operation::KvComparePut { .. }
+                | Operation::KvCompareDelete { .. }
                 | Operation::KvDelete { .. } => {}
                 Operation::DocumentCreate { .. }
                 | Operation::DocumentInsert { .. }
@@ -2156,6 +2160,8 @@ impl Project {
             }
             Operation::DocumentCreate { .. } => Role::Admin,
             Operation::KvPut { .. }
+            | Operation::KvComparePut { .. }
+            | Operation::KvCompareDelete { .. }
             | Operation::KvDelete { .. }
             | Operation::DocumentInsert { .. }
             | Operation::DocumentReplace { .. }
@@ -2232,7 +2238,9 @@ impl Project {
             return Ok(result);
         }
         let _transaction = match &request.operation {
-            Operation::DocumentCreate { .. }
+            Operation::KvComparePut { .. }
+            | Operation::KvCompareDelete { .. }
+            | Operation::DocumentCreate { .. }
             | Operation::DocumentInsert { .. }
             | Operation::DocumentGet { .. }
             | Operation::DocumentReplace { .. }
@@ -2254,6 +2262,29 @@ impl Project {
             None
         };
         let lease = self.storage.lease(deadline)?;
+        match &request.operation {
+            Operation::KvComparePut {
+                key,
+                expected_sha256,
+                value_hex,
+            } => {
+                let value = protocol::from_hex(value_hex).ok_or(Failure::InvalidOperation)?;
+                return compare_kv(
+                    &lease.stores.kind,
+                    key,
+                    expected_sha256,
+                    Some(&value),
+                    deadline,
+                );
+            }
+            Operation::KvCompareDelete {
+                key,
+                expected_sha256,
+            } => {
+                return compare_kv(&lease.stores.kind, key, expected_sha256, None, deadline);
+            }
+            _ => {}
+        }
         match &lease.stores.kind {
             StoreKind::Plain { data, .. } => execute_data(data, request.operation, deadline),
             StoreKind::Economy(economy) => match request.operation {
@@ -2425,6 +2456,51 @@ impl Project {
             });
         }
         protocol::sql_result(result)
+    }
+}
+
+// A conditional edit is one read-set transaction. The snapshot predicate
+// and concurrent replacements are checked before any write can be admitted.
+fn compare_kv(
+    stores: &StoreKind,
+    key: &str,
+    expected: &str,
+    value: Option<&[u8]>,
+    deadline: Instant,
+) -> Result<Value, Failure> {
+    let key = kv_key(key).map_err(|e| io_failure(&e))?;
+    let expected = if expected == "missing" && value.is_some() {
+        None
+    } else {
+        Some(decode_secret(expected).ok_or(Failure::InvalidRequest)?)
+    };
+    macro_rules! apply {
+        ($store:expr, $mode:expr) => {
+            $store.transaction_detailed($mode, Some(deadline), None, |tx| {
+                let current = tx.get(&key)?.map(|v| <[u8; 32]>::from(Sha256::digest(v)));
+                if current != expected {
+                    return Ok(false);
+                }
+                match value {
+                    Some(bytes) => tx.put(&key, bytes)?,
+                    None => tx.delete(&key)?,
+                }
+                Ok(true)
+            })
+        };
+    }
+    let applied = match stores {
+        StoreKind::Plain { data, .. } => apply!(data, database_engine::TransactionMode::ReadSet),
+        StoreKind::Economy(data) => apply!(
+            data.store,
+            database_engine::CheckpointTransactionMode::ReadSet
+        ),
+    }
+    .map_err(transaction_failure)?;
+    if applied {
+        Ok(Value::Null)
+    } else {
+        Err(Failure::Conflict)
     }
 }
 
@@ -2702,6 +2778,8 @@ fn execute_document(tx: &mut DocumentTransaction<'_, '_>, op: Operation) -> io::
         Operation::KvKeys { .. }
         | Operation::KvGet { .. }
         | Operation::KvPut { .. }
+        | Operation::KvComparePut { .. }
+        | Operation::KvCompareDelete { .. }
         | Operation::KvDelete { .. }
         | Operation::Sql { .. }
         | Operation::SqlRead { .. }

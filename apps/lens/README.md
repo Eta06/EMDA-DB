@@ -98,9 +98,10 @@ Editing is always an explicit, confirmed step; browsing and reading never change
 anything. When a key's value is on screen, **Edit** replaces it and **Delete**
 removes the key. When a lookup reports no value, **Create** adds the key. Each of
 these opens a confirmation that spells out the exact key, project and server, and
-warns that Lens does not check versions (there is no compare-and-set): a save
-overwrites whatever is there now, and a delete removes it, losing any change made
-since you last read the key.
+checks the original bytes on the server at commit time. Creation requires a
+missing key. If another writer changes the value, close the editor, read the
+key again and decide how to merge your draft. Requires an unsharded server
+with 0.8 conditional edits. Lens never falls back to unconditional writes.
 
 Values are UTF-8 text, up to 128 KiB. A key whose stored value is binary cannot
 be read as text, so it is never offered for editing through this text UI.
@@ -184,8 +185,8 @@ existing folder to keep the snapshots.
   SQL follows the server subset. No multi-statement editor transactions.
 - Values must be UTF-8 text, at most 128 KiB. Binary values are reported, not
   shown, and cannot be edited through this text UI.
-- There is no compare-and-set. A write overwrites the current value with no
-  version check, so a concurrent change made since you last read the key is lost.
+- The comparison checks content, so a value changed and then restored to the
+  same bytes still matches. Document and SQL writes use their own contracts.
   Writes are never retried automatically, and an unconfirmed result is reported
   as such rather than guessed.
 - `host` must be an IP address.

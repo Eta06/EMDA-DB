@@ -182,7 +182,7 @@ public final class SessionModel: ObservableObject {
     ///
     /// Secrets never escape: the token is scrubbed from any message, and neither the
     /// submitted value nor the token appears in `.indeterminate`.
-    public func write(_ kind: WriteKind, key: String, value: String?) async -> WriteOutcome {
+    public func write(_ kind: WriteKind, key: String, value: String?, expected: String?) async -> WriteOutcome {
         guard case .connected(let connection) = phase else {
             return .indeterminate("The connection is no longer active. Re-read the key before editing it again.")
         }
@@ -192,6 +192,10 @@ public final class SessionModel: ObservableObject {
         var request = connection.request
         request.after = nil
         request.prefix = nil
+        guard (kind == .create) == (expected == nil) else {
+            return .refused("Read the key again before editing.")
+        }
+        request.expected = expected
         switch kind {
         case .create, .update:
             request.op = .put

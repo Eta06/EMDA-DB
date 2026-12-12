@@ -14,7 +14,7 @@ struct KeyValuePane: View {
     /// A composing session for a create or update. Nil unless the person asked to edit.
     @StateObject private var editing = Local<EditTarget?>(nil)
     /// The key a delete confirmation is asking about.
-    @StateObject private var deleting = Local<String?>(nil)
+    @StateObject private var deleting = Local<Reading?>(nil)
     @StateObject private var deleteBusy = Local(false)
     /// A refused delete, shown after the fact. A refused create or update stays in the editor.
     @StateObject private var actionError = Local<String?>(nil)
@@ -49,14 +49,14 @@ struct KeyValuePane: View {
                     session.markUncertain(key: key, message: message)
                 })
         }
-        .alert("Delete this key?", isPresented: deletingBinding, presenting: deleting.value) { key in
-            Button("Delete", role: .destructive) { performDelete(key) }
+        .alert("Delete this key?", isPresented: deletingBinding, presenting: deleting.value) { reading in
+            Button("Delete", role: .destructive) { performDelete(reading) }
             Button("Cancel", role: .cancel) {}
-        } message: { key in
+        } message: { reading in
             Text(destructiveDetail(
                 action: "This permanently removes the value",
-                key: key,
-                caveat: "Lens does not check versions, so any change made since you last read it is removed too."))
+                key: reading.key,
+                caveat: "Delete only if the stored value still matches what you read."))
         }
         .alert(
             "The change was declined", isPresented: actionErrorBinding,
@@ -84,7 +84,7 @@ struct KeyValuePane: View {
         Binding(get: { actionError.value != nil }, set: { if !$0 { actionError.value = nil } })
     }
 
-    /// Spells out exactly what is about to change: the key, where it lives, and the no-version caveat.
+    /// Spells out exactly what is about to change: the key, where it lives, and the value check.
     private func destructiveDetail(action: String, key: String, caveat: String) -> String {
         """
         \(action) of this key:
@@ -97,10 +97,11 @@ struct KeyValuePane: View {
         """
     }
 
-    private func performDelete(_ key: String) {
+    private func performDelete(_ reading: Reading) {
+        let key = reading.key
         deleteBusy.value = true
         Task {
-            let outcome = await session.write(.delete, key: key, value: nil)
+            let outcome = await session.write(.delete, key: key, value: nil, expected: reading.value)
             deleteBusy.value = false
             switch outcome {
             case .applied: session.inspect(key)
@@ -232,7 +233,7 @@ struct KeyValuePane: View {
                 reading: Reading(key: key, value: value, date: date), refreshing: false,
                 refresh: { session.inspect(key) },
                 edit: { editing.value = EditTarget(kind: .update, key: key, initialValue: value) },
-                delete: { deleting.value = key },
+                delete: { deleting.value = Reading(key: key, value: value, date: date) },
                 busy: deleteBusy.value)
         }
     }
@@ -493,8 +494,8 @@ private struct ValueEditor: View {
 
     private var confirmationDetail: String {
         let caveat = creating
-            ? "Lens cannot verify the key is still absent; if it already exists, this overwrites its value. Lens does not check versions."
-            : "Lens does not check versions, so any change made since you last read it is lost."
+            ? "Create only if this key is still absent."
+            : "Save only if the stored value still matches what you read."
         let action = creating ? "This stores a value for this key" : "This overwrites the current value of this key"
         return """
         \(action):
@@ -513,7 +514,7 @@ private struct ValueEditor: View {
         error.value = nil
         let value = text.value
         task.value = Task {
-            let outcome = await session.write(target.kind, key: target.key, value: value)
+            let outcome = await session.write(target.kind, key: target.key, value: value, expected: creating ? nil : target.initialValue)
             working.value = false
             switch outcome {
             case .applied:

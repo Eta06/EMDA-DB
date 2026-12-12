@@ -222,10 +222,11 @@ def execute(request):
         encoded = value.encode("utf-8")
         if len(encoded) > MAX_VALUE_BYTES:
             raise Refused("The value is larger than Lens can store (128 KiB maximum).")
-        client.kv_put(key, encoded)  # One attempt only.
+        expected = request.get("expected")
+        client.kv_compare_put(key, None if expected is None else expected.encode("utf-8"), encoded)
         return {"ok": True}
     if op == "delete":
-        client.kv_delete(_key(request))
+        client.kv_compare_delete(_key(request), request["expected"].encode("utf-8"))
         return {"ok": True}
     if op == "get":
         key = _key(request)
@@ -333,6 +334,10 @@ def handle(raw):
         return {"ok": False, "error": exc.message}
     except ServerError as exc:
         op = request.get("op") if isinstance(request, dict) else None
+        if op in ("put", "delete") and exc.code == "conflict":
+            return {"ok": False, "error": "The key changed. Close this dialog and re-read the key before editing."}
+        if op in ("put", "delete") and exc.code == "invalid_request":
+            return {"ok": False, "error": "Conditional edits require an unsharded EMDA-DB 0.8 or later project."}
         if op == "keys" and exc.code in ("invalid_request", "invalid_operation"):
             return {"ok": False, "error": "Browsing needs an unsharded EMDA-DB 0.7 or later project. You can still look up an exact key."}
         if op == "keys" and exc.code == "forbidden":

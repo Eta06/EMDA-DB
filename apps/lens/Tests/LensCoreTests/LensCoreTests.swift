@@ -222,12 +222,13 @@ private struct CancellableBridge: BridgeClient {
     @Test func appliedWriteSendsPutWithTheValue() async {
         let bridge = ManualBridge()
         let session = await connectedSession(bridge)
-        async let outcome = session.write(.update, key: "k", value: "hello")
+        async let outcome = session.write(.update, key: "k", value: "hello", expected: "old")
         await bridge.waitForRequests(2)
         let request = await bridge.requests[1]
         #expect(request.op == .put)
         #expect(request.key == "k")
         #expect(request.value == "hello")
+        #expect(request.expected == "old")
         // A write must not carry stale browse cursors from the connection request.
         #expect(request.prefix == nil && request.after == nil)
         await bridge.answer(1, BridgeResponse(ok: true))
@@ -237,7 +238,7 @@ private struct CancellableBridge: BridgeClient {
     @Test func deleteSendsNoValue() async {
         let bridge = ManualBridge()
         let session = await connectedSession(bridge)
-        async let outcome = session.write(.delete, key: "k", value: nil)
+        async let outcome = session.write(.delete, key: "k", value: nil, expected: "old")
         await bridge.waitForRequests(2)
         let request = await bridge.requests[1]
         #expect(request.op == .delete && request.value == nil)
@@ -248,7 +249,7 @@ private struct CancellableBridge: BridgeClient {
     @Test func refusalIsDefiniteAndHidesTheToken() async {
         let bridge = ManualBridge()
         let session = await connectedSession(bridge)
-        async let outcome = session.write(.update, key: "k", value: "v")
+        async let outcome = session.write(.update, key: "k", value: "v", expected: "old")
         await bridge.waitForRequests(2)
         await bridge.answer(1, BridgeResponse(ok: false, error: "denied \(token)"))
         #expect(await outcome == .refused("denied ••••"))
@@ -257,7 +258,7 @@ private struct CancellableBridge: BridgeClient {
     @Test func serverIndeterminateFlagIsReportedWithoutLeakingTheValue() async {
         let bridge = ManualBridge()
         let session = await connectedSession(bridge)
-        async let outcome = session.write(.update, key: "k", value: "secret-value")
+        async let outcome = session.write(.update, key: "k", value: "secret-value", expected: "old")
         await bridge.waitForRequests(2)
         await bridge.answer(1, BridgeResponse(ok: false, indeterminate: true))
         let result = await outcome
@@ -274,8 +275,8 @@ private struct CancellableBridge: BridgeClient {
         await session.settle()
         #expect(session.connectedProfileID != nil)
         // The bridge threw (as a timeout would), so the write may already have reached the server.
-        #expect(await session.write(.update, key: "k", value: "v") == .indeterminate(SessionModel.uncertainMessage))
-        #expect(await session.write(.delete, key: "k", value: nil) == .indeterminate(SessionModel.uncertainMessage))
+        #expect(await session.write(.update, key: "k", value: "v", expected: "old") == .indeterminate(SessionModel.uncertainMessage))
+        #expect(await session.write(.delete, key: "k", value: nil, expected: "old") == .indeterminate(SessionModel.uncertainMessage))
     }
 
     @Test func cancellationAfterDispatchIsIndeterminate() async {
@@ -284,7 +285,7 @@ private struct CancellableBridge: BridgeClient {
         session.connect(validProfile())
         await session.settle()
         #expect(session.connectedProfileID != nil)
-        let task = Task { await session.write(.update, key: "k", value: "v") }
+        let task = Task { await session.write(.update, key: "k", value: "v", expected: "old") }
         task.cancel()
         #expect(await task.value == .indeterminate(SessionModel.uncertainMessage))
     }
@@ -306,7 +307,7 @@ private struct CancellableBridge: BridgeClient {
     @Test func writingWhileDisconnectedIsIndeterminate() async {
         let bridge = ManualBridge()
         let session = SessionModel(bridge: bridge)
-        let outcome = await session.write(.update, key: "k", value: "v")
+        let outcome = await session.write(.update, key: "k", value: "v", expected: "old")
         guard case .indeterminate = outcome else {
             Issue.record("expected indeterminate, got \(outcome)")
             return
