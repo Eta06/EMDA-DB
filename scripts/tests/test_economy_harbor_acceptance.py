@@ -1,0 +1,450 @@
+import json
+from pathlib import Path
+import sys
+import tempfile
+import threading
+import unittest
+from unittest.mock import patch
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "benchmarks"))
+import economy_harbor_acceptance as harness  # noqa: E402
+
+
+class _FakeError(Exception):
+    def __init__(self, code):
+        super().__init__(code)
+        self.code = code
+
+
+class ServerError(_FakeError):
+    pass
+
+
+class ConnectError(_FakeError):
+    pass
+
+
+class ResponseUnknownError(_FakeError):
+    pass
+
+
+class FakeClient:
+    """In-memory mock of emda_db.Client supporting KV, documents, SQL, and scopes."""
+
+    def __init__(self, backend, credential="owner"):
+        self.backend = backend
+        self.credential = credential
+
+    def project_status(self):
+        return self.backend.project_status()
+
+    def document_create(self, collection, schema):
+        assert self.credential == "owner"
+        self.backend.schemas[collection] = schema
+        self.backend.docs.setdefault(collection, {})
+
+    def document_insert(self, collection, key, doc):
+        if self.credential != "owner":
+            raise ServerError("forbidden")
+        if doc.get("rev", 0) > 1000 or not isinstance(doc.get("owner"), str):
+            raise ServerError("invalid_operation")
+        col = self.backend.docs[collection]
+        if key in col:
+            raise ServerError("invalid_operation")
+        col[key] = doc
+
+    def document_replace(self, collection, key, doc):
+        if self.credential != "owner":
+            raise ServerError("forbidden")
+        if doc.get("rev", 0) > 1000 or not isinstance(doc.get("owner"), str):
+            raise ServerError("invalid_operation")
+        col = self.backend.docs[collection]
+        if key not in col:
+            raise ServerError("not_found")
+        col[key] = doc
+
+    def document_delete(self, collection, key):
+        if self.credential != "owner":
+            raise ServerError("forbidden")
+        return self.backend.docs[collection].pop(key, None) is not None
+
+    def document_get(self, collection, key):
+        if self.credential not in ("owner", "doc-reader"):
+            raise ServerError("forbidden")
+        return self.backend.docs.get(collection, {}).get(key)
+
+    def kv_put(self, key, value):
+        if self.credential != "owner":
+            raise ServerError("forbidden")
+        self.backend.kv[key] = bytes(value)
+
+    def kv_delete(self, key):
+        if self.credential != "owner":
+            raise ServerError("forbidden")
+        self.backend.kv.pop(key, None)
+
+    def kv_get(self, key):
+        if self.credential not in ("owner", "kv-writer"):
+            raise ServerError("forbidden")
+        return self.backend.kv.get(key)
+
+    def sql(self, statement, params=()):
+        if self.credential != "owner":
+            raise ServerError("forbidden")
+        upper = statement.strip().upper()
+        if upper.startswith("CREATE INDEX") or upper.startswith("DROP TABLE"):
+            raise ServerError("invalid_operation")
+        if upper.startswith("CREATE TABLE"):
+            self.backend.sql_rows = {}
+            return {"rows": 0}
+        if upper.startswith("INSERT INTO"):
+            k, rev, note = params
+            if k in self.backend.sql_rows:
+                raise ServerError("conflict")
+            self.backend.sql_rows[k] = [k, rev, note]
+            return {"rows": 1}
+        if upper.startswith("UPDATE"):
+            rev, note, k = params
+            if k not in self.backend.sql_rows:
+                return {"rows": 0}
+            self.backend.sql_rows[k] = [k, rev, note]
+            return {"rows": 1}
+        if upper.startswith("DELETE FROM"):
+            (k,) = params
+            removed = self.backend.sql_rows.pop(k, None) is not None
+            return {"rows": 1 if removed else 0}
+        raise AssertionError(f"unexpected SQL write: {statement}")
+
+    def sql_read(self, statement, params=()):
+        upper = statement.strip().upper()
+        if upper.startswith("DELETE "):
+            raise ServerError("invalid_operation")
+        if self.credential not in ("owner", "sql-reader"):
+            raise ServerError("forbidden")
+        if "COUNT(*)" in upper:
+            return {"rows": [[len(self.backend.sql_rows)]]}
+        if "WHERE K = ?" in upper:
+            (k,) = params
+            row = self.backend.sql_rows.get(k)
+            return {"rows": [row] if row is not None else []}
+        if "ORDER BY K" in upper:
+            return {
+                "rows": sorted(self.backend.sql_rows.values(), key=lambda row: row[0]),
+            }
+        raise AssertionError(f"unexpected SQL read: {statement}")
+
+
+class FakeBackend:
+    def __init__(self):
+        self.kv = {}
+        self.docs = {}
+        self.schemas = {}
+        self.sql_rows = {}
+
+    def project_status(self):
+        return {"storage": "open"}
+
+
+class ParseArgsTests(unittest.TestCase):
+    def base_argv(self):
+        return [
+            "--binary", "/tmp/emda-server",
+            "--sdk", "/tmp/sdk",
+            "--deploy", "/tmp/deploy",
+            "--root", "/tmp/root",
+        ]
+
+    def test_auto_idle_seconds_default_absent_preserves_legacy_mode(self):
+        args = harness.parse_args(self.base_argv())
+        self.assertIsNone(args.auto_idle_seconds)
+
+    def test_auto_idle_seconds_valid_and_bounds(self):
+        args = harness.parse_args([*self.base_argv(), "--auto-idle-seconds", "5"])
+        self.assertEqual(args.auto_idle_seconds, 5)
+        for bad in ("0", "-1", "86401"):
+            with self.assertRaises(SystemExit):
+                harness.parse_args([*self.base_argv(), "--auto-idle-seconds", bad])
+
+
+class ProcessAndIdleTests(unittest.TestCase):
+    def _write_proc_entry(self, proc_root, pid, cmd_args):
+        pid_dir = proc_root / str(pid)
+        pid_dir.mkdir(parents=True)
+        (pid_dir / "cmdline").write_bytes(b"\0".join(a.encode("utf-8") for a in cmd_args) + b"\0")
+
+    def test_worker_pids_for_config_matches_exact_nul_arg(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            proc_root = Path(tmp) / "proc"
+            cfg = Path("/var/tmp/run1/worker.json")
+            self._write_proc_entry(proc_root, 101, ["/var/tmp/run1/emda-server", "--single-project", str(cfg)])
+            self._write_proc_entry(proc_root, 202, ["/var/tmp/run1/emda-server", "--single-project", f"{cfg}.bak"])
+            self._write_proc_entry(proc_root, 303, ["python3", "other.py"])
+            (proc_root / "self").mkdir()
+
+            self.assertEqual(harness.worker_pids_for_config(cfg, proc_root=proc_root), [101])
+            self.assertTrue(harness.pid_exists(101, proc_root=proc_root))
+            self.assertFalse(harness.pid_exists(999, proc_root=proc_root))
+
+    def test_wait_for_auto_idle_requires_unit_stopped_and_cgroup_and_process_gone(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            proc_root = root / "proc"
+            cgroup_path = root / "cgroup" / "emda-server-economy@atlas-1.service"
+            cgroup_path.mkdir(parents=True)
+            worker_cfg = root / "worker.json"
+            self._write_proc_entry(proc_root, 4242, ["emda-server", "--single-project", str(worker_cfg)])
+
+            states = [
+                {"ActiveState": "active", "SubState": "running", "MainPID": "4242", "ExecMainStatus": "0", "ControlGroup": "/cg"},
+                {"ActiveState": "deactivating", "SubState": "stop-sigterm", "MainPID": "4242", "ExecMainStatus": "0", "ControlGroup": "/cg"},
+                # Unit reports inactive before cgroup/proc cleanup completes on the next tick.
+                {"ActiveState": "inactive", "SubState": "dead", "MainPID": "0", "ExecMainStatus": "0", "ControlGroup": ""},
+                {"ActiveState": "inactive", "SubState": "dead", "MainPID": "0", "ExecMainStatus": "0", "ControlGroup": ""},
+            ]
+            step = {"i": 0}
+
+            def fake_props(_unit, *_props):
+                idx = step["i"]
+                step["i"] += 1
+                if idx == 3:
+                    cgroup_path.rmdir()
+                    (proc_root / "4242" / "cmdline").unlink()
+                    (proc_root / "4242").rmdir()
+                return states[min(idx, len(states) - 1)]
+
+            with patch.object(harness, "systemctl_props", side_effect=fake_props):
+                result = harness.wait_for_auto_idle(
+                    "emda-server-economy@atlas-1.service",
+                    cgroup_path,
+                    4242,
+                    worker_cfg,
+                    timeout_seconds=5,
+                    poll_interval=0.01,
+                    proc_root=proc_root,
+                )
+
+            self.assertFalse(result["timed_out"])
+            self.assertEqual(result["active_state"], "inactive")
+            self.assertEqual(result["stop_exit_status"], 0)
+            self.assertTrue(result["cgroup_gone"])
+            self.assertTrue(result["pid_gone"])
+            self.assertEqual(result["matching_pids"], [])
+            self.assertEqual(step["i"], 4)
+
+    def test_wait_for_auto_idle_times_out_if_cgroup_remains(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            proc_root = root / "proc"
+            proc_root.mkdir()
+            cgroup_path = root / "cgroup"
+            cgroup_path.mkdir()
+            worker_cfg = root / "worker.json"
+
+            props = {"ActiveState": "inactive", "SubState": "dead", "MainPID": "0", "ExecMainStatus": "0", "ControlGroup": ""}
+            with patch.object(harness, "systemctl_props", return_value=props):
+                result = harness.wait_for_auto_idle(
+                    "emda-server-economy@atlas-1.service",
+                    cgroup_path,
+                    4242,
+                    worker_cfg,
+                    timeout_seconds=0.03,
+                    poll_interval=0.01,
+                    proc_root=proc_root,
+                )
+
+            self.assertTrue(result["timed_out"])
+            self.assertFalse(result["cgroup_gone"])
+
+
+class ConcurrentAutoWakeTests(unittest.TestCase):
+    def _setup_wake_env(self, tmp_dir, pids_after_wake, cgroup_pids, busy_first=False, err_first=False):
+        root = Path(tmp_dir)
+        proc_root = root / "proc"
+        proc_root.mkdir()
+        worker_cfg = root / "worker.json"
+        for pid in pids_after_wake:
+            pdir = proc_root / str(pid)
+            pdir.mkdir()
+            (pdir / "cmdline").write_bytes(b"emda-server\0--single-project\0" + str(worker_cfg).encode() + b"\0")
+        cgroup_path = root / "cgroup" / "system.slice" / "emda.service"
+        cgroup_path.mkdir(parents=True)
+        (cgroup_path / "cgroup.procs").write_text("\n".join(str(p) for p in cgroup_pids) + ("\n" if cgroup_pids else ""))
+
+        lock = threading.Lock()
+        counter = {"n": 0}
+
+        class WakeClient:
+            def project_status(self):
+                with lock:
+                    idx = counter["n"]
+                    counter["n"] += 1
+                if busy_first and idx == 0:
+                    raise ServerError("busy")
+                if err_first and idx == 0:
+                    raise ServerError("unavailable")
+                return {"storage": "open", "in_flight": 0}
+
+        return proc_root, worker_cfg, cgroup_path, lambda timeout=30: WakeClient()
+
+    def test_concurrent_wake_proves_exactly_one_new_worker_and_records_busy(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            proc_root, worker_cfg, cgroup_path, make_client = self._setup_wake_env(
+                tmp, pids_after_wake=[5555], cgroup_pids=[5555], busy_first=True
+            )
+            props = {
+                "ActiveState": "active",
+                "SubState": "running",
+                "MainPID": "5555",
+                "InvocationID": "inv-2",
+                "ControlGroup": "",
+            }
+            with patch.object(harness, "systemctl_props", return_value=props):
+                res = harness.concurrent_auto_wake(
+                    make_client,
+                    4,
+                    "emda-server-economy@atlas-1.service",
+                    cgroup_path,
+                    worker_cfg,
+                    pid_before_idle=1111,
+                    invocation_before_idle="inv-1",
+                    proc_root=proc_root,
+                )
+
+            self.assertEqual(res["ok"], 3)
+            self.assertEqual(res["busy"], 1)
+            self.assertEqual(res["errors"], {})
+            self.assertTrue(res["exactly_one_new_worker"])
+            self.assertEqual(res["pid_after_wake"], 5555)
+            self.assertIsNotNone(res["timings_ms"]["p50"])
+
+    def test_concurrent_wake_fails_worker_proof_when_multiple_workers_exist(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            proc_root, worker_cfg, cgroup_path, make_client = self._setup_wake_env(
+                tmp, pids_after_wake=[5555, 6666], cgroup_pids=[5555, 6666], err_first=True
+            )
+            props = {
+                "ActiveState": "active",
+                "SubState": "running",
+                "MainPID": "5555",
+                "InvocationID": "inv-2",
+                "ControlGroup": "",
+            }
+            with patch.object(harness, "systemctl_props", return_value=props):
+                res = harness.concurrent_auto_wake(
+                    make_client,
+                    3,
+                    "emda-server-economy@atlas-1.service",
+                    cgroup_path,
+                    worker_cfg,
+                    pid_before_idle=1111,
+                    invocation_before_idle="inv-1",
+                    proc_root=proc_root,
+                )
+
+            self.assertFalse(res["exactly_one_new_worker"])
+            self.assertEqual(res["errors"], {"ServerError:unavailable": 1})
+            self.assertEqual(res["ok"], 2)
+
+
+class SameNameSuiteAndFailuresTests(unittest.TestCase):
+    def test_same_name_suite_end_to_end_with_mock_backend(self):
+        backend = FakeBackend()
+        tokens = {name: "aa" * 32 for name in harness.SAME_NAME_SCOPES}
+
+        def make_client(timeout=15, credential="owner", token=None):
+            return FakeClient(backend, credential=credential)
+
+        suite = harness.SameNameSuite()
+        setup = suite.setup_and_churn(make_client)
+        self.assertNotIn("setup_error", setup)
+        self.assertTrue(all(v["ok"] for v in setup["refusals"].values()), setup["refusals"])
+        scoped = suite.check_scoped(make_client, tokens)
+        self.assertTrue(all(v["ok"] for v in scoped.values()), scoped)
+        verified = suite.verify(make_client)
+        self.assertEqual(verified["mismatches"], 0, verified)
+        self.assertEqual(verified["errors"], {})
+        self.assertEqual(suite.outcomes["refused"], 0)
+        self.assertEqual(suite.outcomes["unknown"], 0)
+        self.assertGreater(suite.outcomes["acknowledged"], 0)
+
+        # Mutate backend out-of-band and confirm verification catches mismatch.
+        backend.sql_rows["same-0001"][1] = 999
+        bad = suite.verify(make_client)
+        self.assertGreater(bad["mismatches"], 0)
+
+    def test_same_name_ack_model_handles_refused_and_unknown_outcomes(self):
+        suite = harness.SameNameSuite()
+        suite.record_write("kv", "k1", b"v1", lambda: None)
+        self.assertEqual(suite.models["kv"]["k1"], b"v1")
+
+        # Definite refusal leaves ACK model unchanged.
+        def fail_limit():
+            raise ServerError("limit")
+
+        suite.record_write("kv", "k1", b"v2", fail_limit)
+        self.assertEqual(suite.models["kv"]["k1"], b"v1")
+        self.assertEqual(suite.outcomes["refused"], 1)
+
+        # Unknown outcome keeps both old and attempted values acceptable.
+        def fail_unknown():
+            raise ResponseUnknownError("")
+
+        suite.record_write("kv", "k1", b"v3", fail_unknown)
+        self.assertEqual(suite.outcomes["unknown"], 1)
+        self.assertEqual(suite.unknown["kv/k1"], [b"v1", b"v3"])
+
+    def test_evaluate_failures_auto_mode_and_legacy_mode(self):
+        legacy_report = {
+            "verify": {"mismatches": 0, "errors": {}, "unknown_keys": 0},
+            "reclaim": {"result": {"new_bytes": 100}, "cgroup_after": {"oom": 0, "oom_kill": 0}},
+            "cgroup_before_stop": {"oom": 0, "oom_kill": 0},
+            "cgroup_after_verify": {"oom": 0, "oom_kill": 0},
+            "restart": {"stop_exit_status": 0, "pid_before_stop": 10, "pid_after_wake": 20, "wake_status": {"storage": "open"}},
+        }
+        self.assertEqual(harness.evaluate_failures(legacy_report, {"unknown": 0}, auto_mode=False), [])
+
+        auto_report = {
+            "verify": {"mismatches": 0, "errors": {}, "unknown_keys": 0},
+            "reclaim": {"result": {"new_bytes": 100}, "cgroup_after": {"oom": 0, "oom_kill": 0}},
+            "cgroup_before_idle": {"oom": 0, "oom_kill": 0},
+            "cgroup_after_verify": {"oom": 0, "oom_kill": 0},
+            "auto_idle": {
+                "pid_before_idle": 10,
+                "timed_out": False,
+                "stop_exit_status": 0,
+                "cgroup_gone": True,
+                "pid_gone": True,
+                "matching_pids": [],
+            },
+            "auto_wake": {
+                "ok": 15,
+                "busy": 1,
+                "errors": {},
+                "exactly_one_new_worker": True,
+            },
+            "same_name": {
+                "outcomes": {"acknowledged": 10, "refused": 0, "unknown": 0},
+                "errors": {},
+                "setup": {"refusals": {"create_index": {"ok": True}}},
+                "scoped_before_reclaim": {"doc_reader_get": {"ok": True}},
+                "scoped_after_wake": {"doc_reader_get": {"ok": True}},
+                "verify_before_reclaim": {"mismatches": 0, "errors": {}},
+                "verify_after_reclaim": {"mismatches": 0, "errors": {}},
+                "verify_after_wake": {"mismatches": 0, "errors": {}},
+            },
+            "sql_store_file_created": False,
+        }
+        # Graceful busy during concurrent wake is allowed when ok >= 1 and errors == {}.
+        self.assertEqual(harness.evaluate_failures(auto_report, {"unknown": 0}, auto_mode=True), [])
+
+        auto_report["auto_idle"]["cgroup_gone"] = False
+        auto_report["auto_wake"]["exactly_one_new_worker"] = False
+        auto_report["sql_store_file_created"] = True
+        failures = harness.evaluate_failures(auto_report, {"unknown": 0}, auto_mode=True)
+        self.assertIn("idle_cgroup_not_gone", failures)
+        self.assertIn("auto_wake_worker_count", failures)
+        self.assertIn("separate_sql_store_created", failures)
+
+
+if __name__ == "__main__":
+    unittest.main()

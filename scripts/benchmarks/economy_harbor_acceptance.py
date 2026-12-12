@@ -1,4 +1,4 @@
-"""KV acceptance for the EMDA-DB economy profile through the real Harbor chain.
+"""KV (and optional 0.7 auto-idle + SQL/documents) acceptance for the EMDA-DB economy profile.
 
 Runs as root on a Linux host with systemd, cgroup v2 and OpenSSL. Traffic
 flows through the full Harbor entry path:
@@ -7,11 +7,20 @@ flows through the full Harbor entry path:
   socket) -> systemd unit emda-server-economy@<id>.service (emda-server
   --single-project, 64 MiB MemoryMax, swap disabled, running as nobody)
 
-Phases: grow (distinct keys), churn (updates and deletes), operator reclaim
-with a disk-peak sampler, graceful worker stop via systemctl followed by
-router-driven wake on the next request, exact verification of every key
-against the per-key acknowledgement model, and (if any writes were refused
-before reclaim) rewriting those refused keys and verifying again.
+Default mode (without --auto-idle-seconds) preserves the original KV acceptance:
+grow (distinct keys), churn (updates and deletes), operator reclaim with a
+disk-peak sampler, graceful worker stop via systemctl followed by router-driven
+wake on the next request, exact verification of every key against the per-key
+acknowledgement model, and (if any writes were refused before reclaim) rewriting
+those refused keys and verifying again.
+
+Optional --auto-idle-seconds mode additionally enables economy_documents and
+economy_sql, runs same-name SQL/document/KV checks through ingress (including
+scoped credential isolation and refusals), waits for route.py to automatically
+stop the idle worker (no manual systemctl stop), proves its cgroup and process
+are gone, wakes it via concurrent independent project_status clients through
+ingress, proves exactly one new worker starts, and verifies the full KV,
+document, and SQL ACK state after automatic wake.
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -89,6 +98,62 @@ def systemctl(*args, timeout=60, check=True):
 
 def systemctl_prop(unit, prop):
     return systemctl("show", f"--property={prop}", "--value", unit).stdout.strip()
+
+
+def systemctl_props(unit, *props):
+    """Fetch multiple systemd unit properties in a single systemctl show call."""
+    out = systemctl("show", *(f"--property={prop}" for prop in props), unit).stdout
+    result = {}
+    for line in out.splitlines():
+        key, sep, value = line.partition("=")
+        if sep:
+            result[key] = value
+    return result
+
+
+def worker_pids_for_config(worker_config_path, proc_root=Path("/proc")):
+    """Return sorted PIDs whose /proc/<pid>/cmdline contains worker_config_path."""
+    needle = str(worker_config_path).encode("utf-8")
+    pids = []
+    try:
+        entries = list(proc_root.iterdir())
+    except OSError:
+        return pids
+    for entry in entries:
+        if not entry.name.isdigit():
+            continue
+        try:
+            cmdline = (entry / "cmdline").read_bytes()
+        except OSError:
+            continue
+        if needle in cmdline.split(b"\0"):
+            pids.append(int(entry.name))
+    return sorted(pids)
+
+
+def pid_exists(pid, proc_root=Path("/proc")):
+    """Return True if pid is still present in proc_root or the process table."""
+    if pid <= 0:
+        return False
+    if (proc_root / str(pid)).exists():
+        return True
+    if proc_root != Path("/proc"):
+        return False
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+
+
+def read_cgroup_pids(cgroup_path):
+    """Return sorted integer PIDs currently listed in cgroup.procs."""
+    procs = cgroup_path / "cgroup.procs"
+    if not procs.is_file():
+        return []
+    return sorted(int(line) for line in procs.read_text().splitlines() if line.strip())
 
 
 def unit_cgroup_dir(unit):
@@ -375,13 +440,559 @@ def run_verify(make_client, key_slices, total_keys, cgroup_path):
     return result
 
 
+SAME_NAME_DATASET = "items"
+SAME_NAME_KEYS = [f"same-{i:04d}" for i in range(16)]
+SAME_NAME_SCHEMA = {
+    "fields": [
+        {"path": ["owner"], "field_type": "String", "required": True, "nullable": False},
+        {
+            "path": ["rev"],
+            "field_type": {"IntegerRange": {"min": 0, "max": 1000}},
+            "required": True,
+            "nullable": False,
+        },
+        {
+            "path": ["meta", "note"],
+            "field_type": {"StringBytes": {"min": 0, "max": 256}},
+            "required": False,
+            "nullable": True,
+        },
+    ],
+}
+SAME_NAME_SCOPES = {
+    "doc-reader": ("read", {"document_collections": {SAME_NAME_DATASET: "read"}}),
+    "sql-reader": ("read", {"sql_tables": {SAME_NAME_DATASET: "read"}}),
+    "kv-writer": ("write", {"kv_prefixes": {SAME_NAME_KEYS[1]: "write"}}),
+}
+
+
+def same_doc(i, rev):
+    return {
+        "owner": f"user-{i % 4}",
+        "rev": rev,
+        "meta": {"note": f"doc-{i}-{rev}"},
+        "tags": [i, True],
+    }
+
+
+def same_sql_row(i, rev):
+    return [SAME_NAME_KEYS[i], rev, f"sql-{i}-{rev}"]
+
+
+def canonical_same_value(kind, value):
+    if kind == "kv":
+        return None if value is None else value.hex()
+    return json.dumps(value, sort_keys=True, ensure_ascii=False)
+
+
+class SameNameSuite:
+    """Tracks ACKed state for KV, documents, and SQL sharing dataset and key names."""
+
+    def __init__(self):
+        self.models = {"kv": {}, "doc": {}, "sql": {}}
+        self.unknown = {}
+        self.outcomes = {"acknowledged": 0, "refused": 0, "unknown": 0}
+        self.errors = {}
+        self.mismatches = []
+
+    def _note_error(self, error):
+        name = type(error).__name__ + ":" + str(getattr(error, "code", ""))
+        self.errors[name] = self.errors.get(name, 0) + 1
+        return name
+
+    def record_write(self, kind, key, new_val, call):
+        try:
+            call()
+        except Exception as error:  # recorded, never retried
+            self._note_error(error)
+            code = getattr(error, "code", None)
+            definite = (
+                (type(error).__name__ == "ServerError" and code in base.DEFINITE)
+                or type(error).__name__ == "ConnectError"
+            )
+            if definite:
+                self.outcomes["refused"] += 1
+            else:
+                self.outcomes["unknown"] += 1
+                slot = self.unknown.setdefault(
+                    f"{kind}/{key}", [self.models[kind].get(key)]
+                )
+                slot.append(new_val)
+            return False
+        self.outcomes["acknowledged"] += 1
+        self.models[kind][key] = new_val
+        self.unknown.pop(f"{kind}/{key}", None)
+        return True
+
+    def _sql_mutate(self, client, statement, params, expected_rows):
+        result = client.sql(statement, params)
+        if result.get("rows") != expected_rows:
+            self.mismatches.append(
+                f"sql affected rows {result.get('rows')} != {expected_rows}"
+            )
+
+    def setup_and_churn(self, make_client):
+        admin = make_client(timeout=20)
+        began = time.monotonic()
+        try:
+            admin.document_create(SAME_NAME_DATASET, SAME_NAME_SCHEMA)
+            admin.sql(
+                f"CREATE TABLE {SAME_NAME_DATASET} ("
+                "k VARCHAR(32) PRIMARY KEY, "
+                "rev INTEGER NOT NULL, "
+                "note VARCHAR(128) NOT NULL)"
+            )
+        except Exception as error:
+            self._note_error(error)
+            return {
+                "seconds": round(time.monotonic() - began, 3),
+                "setup_error": type(error).__name__ + ":" + str(getattr(error, "code", "")),
+                "refusals": {},
+            }
+
+        for i, key in enumerate(SAME_NAME_KEYS):
+            kv_val = f"kv-{i}-0".encode("utf-8")
+            self.record_write("kv", key, kv_val, lambda k=key, v=kv_val: admin.kv_put(k, v))
+            doc_val = same_doc(i, 0)
+            self.record_write(
+                "doc",
+                key,
+                doc_val,
+                lambda k=key, v=doc_val: admin.document_insert(SAME_NAME_DATASET, k, v),
+            )
+            row = same_sql_row(i, 0)
+            self.record_write(
+                "sql",
+                key,
+                row,
+                lambda r=row: self._sql_mutate(
+                    admin, f"INSERT INTO {SAME_NAME_DATASET} VALUES (?,?,?)", r, 1
+                ),
+            )
+
+        # Distinct updates/deletes/re-inserts across KV, documents, and SQL on identical keys.
+        for i, key in enumerate(SAME_NAME_KEYS):
+            if i % 2 == 0:
+                kv_val = f"kv-{i}-10".encode("utf-8")
+                self.record_write("kv", key, kv_val, lambda k=key, v=kv_val: admin.kv_put(k, v))
+            if i % 5 == 0:
+                self.record_write("kv", key, None, lambda k=key: admin.kv_delete(k))
+
+            doc_val = same_doc(i, 20)
+            self.record_write(
+                "doc",
+                key,
+                doc_val,
+                lambda k=key, v=doc_val: admin.document_replace(SAME_NAME_DATASET, k, v),
+            )
+            if i % 3 == 0:
+                self.record_write(
+                    "doc",
+                    key,
+                    None,
+                    lambda k=key: admin.document_delete(SAME_NAME_DATASET, k),
+                )
+            if i == 0:
+                reused_doc = same_doc(0, 99)
+                self.record_write(
+                    "doc",
+                    key,
+                    reused_doc,
+                    lambda k=key, v=reused_doc: admin.document_insert(SAME_NAME_DATASET, k, v),
+                )
+
+            row = same_sql_row(i, 30)
+            self.record_write(
+                "sql",
+                key,
+                row,
+                lambda k=key, r=row: self._sql_mutate(
+                    admin,
+                    f"UPDATE {SAME_NAME_DATASET} SET rev = ?, note = ? WHERE k = ?",
+                    [r[1], r[2], k],
+                    1,
+                ),
+            )
+            if i % 4 == 0:
+                self.record_write(
+                    "sql",
+                    key,
+                    None,
+                    lambda k=key: self._sql_mutate(
+                        admin, f"DELETE FROM {SAME_NAME_DATASET} WHERE k = ?", [k], 1
+                    ),
+                )
+            if i == 0:
+                reused_row = same_sql_row(0, 199)
+                self.record_write(
+                    "sql",
+                    key,
+                    reused_row,
+                    lambda r=reused_row: self._sql_mutate(
+                        admin, f"INSERT INTO {SAME_NAME_DATASET} VALUES (?,?,?)", r, 1
+                    ),
+                )
+
+        return {
+            "seconds": round(time.monotonic() - began, 3),
+            "refusals": self.check_refusals(admin),
+        }
+
+    def check_refusals(self, admin):
+        live_key = SAME_NAME_KEYS[1]
+        cases = {
+            "create_index": (
+                {"invalid_operation"},
+                lambda: admin.sql(f"CREATE INDEX idx_items_rev ON {SAME_NAME_DATASET}(rev)"),
+            ),
+            "drop_table": (
+                {"invalid_operation"},
+                lambda: admin.sql(f"DROP TABLE {SAME_NAME_DATASET}"),
+            ),
+            "dml_through_sql_read": (
+                {"invalid_operation"},
+                lambda: admin.sql_read(f"DELETE FROM {SAME_NAME_DATASET}"),
+            ),
+            "schema_out_of_range": (
+                {"invalid_operation"},
+                lambda: admin.document_replace(
+                    SAME_NAME_DATASET, live_key, {"owner": "u", "rev": 1001}
+                ),
+            ),
+            "duplicate_insert": (
+                {"invalid_operation", "conflict"},
+                lambda: admin.document_insert(
+                    SAME_NAME_DATASET, live_key, same_doc(1, 20)
+                ),
+            ),
+            "duplicate_primary_key": (
+                {"conflict", "invalid_operation"},
+                lambda: admin.sql(
+                    f"INSERT INTO {SAME_NAME_DATASET} VALUES (?,?,?)",
+                    same_sql_row(1, 999),
+                ),
+            ),
+        }
+        out = {}
+        for name, (expected_codes, call) in cases.items():
+            try:
+                call()
+                code = "ACCEPTED"
+            except Exception as error:
+                code = getattr(error, "code", type(error).__name__)
+            out[name] = {"code": code, "ok": code in expected_codes}
+        return out
+
+    def check_scoped(self, make_client, scoped_tokens):
+        key = SAME_NAME_KEYS[1]
+        doc_c = make_client(timeout=15, credential="doc-reader", token=scoped_tokens["doc-reader"])
+        sql_c = make_client(timeout=15, credential="sql-reader", token=scoped_tokens["sql-reader"])
+        kv_c = make_client(timeout=15, credential="kv-writer", token=scoped_tokens["kv-writer"])
+        result = {}
+
+        def allowed(name, kind, call):
+            accept = self.unknown.get(f"{kind}/{key}", [self.models[kind].get(key)])
+            try:
+                actual = call()
+            except Exception as error:
+                result[name] = {
+                    "code": getattr(error, "code", type(error).__name__),
+                    "ok": False,
+                }
+            else:
+                ok = canonical_same_value(kind, actual) in [
+                    canonical_same_value(kind, v) for v in accept
+                ]
+                result[name] = {"code": "ACCEPTED", "ok": ok}
+
+        def refused(name, call):
+            try:
+                call()
+                code = "ACCEPTED"
+            except Exception as error:
+                code = getattr(error, "code", type(error).__name__)
+            result[name] = {"code": code, "ok": code == "forbidden"}
+
+        def sql_point_or_none(client):
+            rows = client.sql_read(
+                f"SELECT k, rev, note FROM {SAME_NAME_DATASET} WHERE k = ?", [key]
+            )["rows"]
+            return rows[0] if rows else None
+
+        allowed("doc_reader_get", "doc", lambda: doc_c.document_get(SAME_NAME_DATASET, key))
+        refused(
+            "doc_reader_same_named_sql",
+            lambda: doc_c.sql_read(f"SELECT k FROM {SAME_NAME_DATASET} WHERE k = ?", [key]),
+        )
+        refused("doc_reader_kv_get", lambda: doc_c.kv_get(key))
+
+        allowed("sql_reader_query", "sql", lambda: sql_point_or_none(sql_c))
+        refused(
+            "sql_reader_same_named_doc",
+            lambda: sql_c.document_get(SAME_NAME_DATASET, key),
+        )
+        refused("sql_reader_kv_get", lambda: sql_c.kv_get(key))
+
+        allowed("kv_writer_get", "kv", lambda: kv_c.kv_get(key))
+        refused(
+            "kv_writer_same_named_doc",
+            lambda: kv_c.document_get(SAME_NAME_DATASET, key),
+        )
+        refused(
+            "kv_writer_same_named_sql",
+            lambda: kv_c.sql_read(f"SELECT k FROM {SAME_NAME_DATASET} WHERE k = ?", [key]),
+        )
+        return result
+
+    def verify(self, make_client):
+        client = make_client(timeout=20)
+        mismatches = list(self.mismatches)
+        errors = {}
+        began = time.monotonic()
+
+        def read_checked(label, call):
+            try:
+                return True, call()
+            except Exception as error:
+                name = type(error).__name__ + ":" + str(getattr(error, "code", ""))
+                errors[name] = errors.get(name, 0) + 1
+                mismatches.append(f"{label}:{name}")
+                return False, None
+
+        for key in SAME_NAME_KEYS:
+            ok, actual_kv = read_checked(f"kv/{key}", lambda k=key: client.kv_get(k))
+            if ok:
+                accept_kv = self.unknown.get(f"kv/{key}", [self.models["kv"].get(key)])
+                if canonical_same_value("kv", actual_kv) not in [
+                    canonical_same_value("kv", v) for v in accept_kv
+                ]:
+                    mismatches.append(f"kv/{key}")
+
+            ok, actual_doc = read_checked(
+                f"doc/{key}", lambda k=key: client.document_get(SAME_NAME_DATASET, k)
+            )
+            if ok:
+                accept_doc = self.unknown.get(f"doc/{key}", [self.models["doc"].get(key)])
+                if canonical_same_value("doc", actual_doc) not in [
+                    canonical_same_value("doc", v) for v in accept_doc
+                ]:
+                    mismatches.append(f"doc/{key}")
+
+            ok, rows = read_checked(
+                f"sql/{key}",
+                lambda k=key: client.sql_read(
+                    f"SELECT k, rev, note FROM {SAME_NAME_DATASET} WHERE k = ?", [k]
+                )["rows"],
+            )
+            if ok:
+                accept_sql = self.unknown.get(f"sql/{key}", [self.models["sql"].get(key)])
+                if canonical_same_value("sql", rows) not in [
+                    canonical_same_value("sql", [] if v is None else [v])
+                    for v in accept_sql
+                ]:
+                    mismatches.append(f"sql/{key}")
+
+        sql_unknown = any(k.startswith("sql/") for k in self.unknown)
+        if not sql_unknown:
+            live_rows = sorted(
+                (r for r in self.models["sql"].values() if r is not None),
+                key=lambda r: r[0],
+            )
+            ok, count_rows = read_checked(
+                "sql_count",
+                lambda: client.sql_read(f"SELECT COUNT(*) FROM {SAME_NAME_DATASET}")["rows"],
+            )
+            if ok and count_rows != [[len(live_rows)]]:
+                mismatches.append(f"sql_count:{count_rows}!={len(live_rows)}")
+
+            ok, ordered_rows = read_checked(
+                "sql_order",
+                lambda: client.sql_read(
+                    f"SELECT k, rev, note FROM {SAME_NAME_DATASET} ORDER BY k"
+                )["rows"],
+            )
+            if ok and canonical_same_value("sql", ordered_rows) != canonical_same_value(
+                "sql", live_rows
+            ):
+                mismatches.append("sql_order")
+
+        return {
+            "seconds": round(time.monotonic() - began, 3),
+            "checked": len(SAME_NAME_KEYS) * 3,
+            "mismatches": len(mismatches),
+            "examples": mismatches[:10],
+            "errors": errors,
+        }
+
+
+def wait_for_auto_idle(
+    unit_name,
+    cgroup_path,
+    pid_before_idle,
+    worker_config_path,
+    timeout_seconds,
+    poll_interval=0.1,
+    proc_root=Path("/proc"),
+):
+    """Wait until route.py automatically stops the idle worker and cgroup/process vanish."""
+    began = time.monotonic()
+    deadline = began + timeout_seconds
+    while True:
+        props = systemctl_props(
+            unit_name, "ActiveState", "SubState", "MainPID", "ExecMainStatus", "ControlGroup"
+        )
+        active_state = props.get("ActiveState", "")
+        sub_state = props.get("SubState", "")
+        main_pid = int(props.get("MainPID") or 0)
+        exec_status = int(props.get("ExecMainStatus") or -1)
+        cgroup_gone = not cgroup_path.exists()
+        matching_pids = worker_pids_for_config(worker_config_path, proc_root=proc_root)
+        pid_gone = not pid_exists(pid_before_idle, proc_root=proc_root)
+        snapshot = {
+            "timed_out": False,
+            "stop_seconds": round(time.monotonic() - began, 3),
+            "active_state": active_state,
+            "sub_state": sub_state,
+            "main_pid": main_pid,
+            "stop_exit_status": exec_status,
+            "control_group": props.get("ControlGroup", ""),
+            "cgroup_gone": cgroup_gone,
+            "pid_gone": pid_gone,
+            "matching_pids": matching_pids,
+        }
+        if (
+            active_state == "inactive"
+            and sub_state == "dead"
+            and main_pid == 0
+            and cgroup_gone
+            and pid_gone
+            and not matching_pids
+        ):
+            return snapshot
+        if time.monotonic() >= deadline:
+            snapshot["timed_out"] = True
+            return snapshot
+        time.sleep(poll_interval)
+
+
+def concurrent_auto_wake(
+    make_client,
+    clients,
+    unit_name,
+    cgroup_path,
+    worker_config_path,
+    pid_before_idle,
+    invocation_before_idle="",
+    proc_root=Path("/proc"),
+):
+    """Wake the stopped worker with concurrent independent project_status calls through ingress."""
+    barrier = threading.Barrier(clients)
+    stop_sampling = threading.Event()
+    observed_pids = set()
+    observed_lock = threading.Lock()
+
+    def sample_workers():
+        while not stop_sampling.is_set():
+            pids = worker_pids_for_config(worker_config_path, proc_root=proc_root)
+            if pids:
+                with observed_lock:
+                    observed_pids.update(pids)
+            stop_sampling.wait(0.01)
+
+    def probe_one(_idx):
+        barrier.wait(timeout=30)
+        started = time.perf_counter_ns()
+        try:
+            status = make_client(timeout=30).project_status()
+            elapsed_ns = time.perf_counter_ns() - started
+            storage = status.get("storage") if isinstance(status, dict) else None
+            tag = "ok" if storage == "open" else f"storage:{storage}"
+            return tag, elapsed_ns, status
+        except Exception as error:
+            elapsed_ns = time.perf_counter_ns() - started
+            code = getattr(error, "code", "")
+            if type(error).__name__ == "ServerError" and code == "busy":
+                return "busy", elapsed_ns, None
+            return f"{type(error).__name__}:{code}", elapsed_ns, None
+
+    sampler = threading.Thread(target=sample_workers, daemon=True)
+    sampler.start()
+    began = time.monotonic()
+    try:
+        with ThreadPoolExecutor(max_workers=clients) as pool:
+            results = list(pool.map(probe_one, range(clients)))
+    finally:
+        stop_sampling.set()
+        sampler.join()
+    wall_seconds = round(time.monotonic() - began, 3)
+
+    props = systemctl_props(
+        unit_name, "ActiveState", "SubState", "MainPID", "InvocationID", "ControlGroup"
+    )
+    pid_after_wake = int(props.get("MainPID") or 0)
+    invocation_after_wake = props.get("InvocationID", "")
+    active_state_after_wake = props.get("ActiveState", "")
+    matching_pids_after_wake = worker_pids_for_config(worker_config_path, proc_root=proc_root)
+    cg_prop = props.get("ControlGroup", "")
+    actual_cgroup = (
+        Path("/sys/fs/cgroup") / cg_prop.lstrip("/") if cg_prop else cgroup_path
+    )
+    cgroup_pids_after_wake = read_cgroup_pids(actual_cgroup)
+
+    latencies_ns = [elapsed_ns for _, elapsed_ns, _ in results]
+    ok_count = sum(1 for tag, _, _ in results if tag == "ok")
+    busy_count = sum(1 for tag, _, _ in results if tag == "busy")
+    errors = {}
+    wake_status = None
+    for tag, _, status in results:
+        if tag == "ok" and wake_status is None:
+            wake_status = status
+        elif tag not in ("ok", "busy"):
+            errors[tag] = errors.get(tag, 0) + 1
+
+    exactly_one_new_worker = (
+        active_state_after_wake == "active"
+        and pid_after_wake > 0
+        and pid_after_wake != pid_before_idle
+        and (not invocation_before_idle or invocation_after_wake != invocation_before_idle)
+        and matching_pids_after_wake == [pid_after_wake]
+        and cgroup_pids_after_wake == [pid_after_wake]
+        and len(observed_pids) <= 1
+        and (not observed_pids or observed_pids == {pid_after_wake})
+    )
+
+    return {
+        "clients": clients,
+        "seconds": wall_seconds,
+        "timings_ms": {
+            "min": base.percentile(latencies_ns, 0.0),
+            "p50": base.percentile(latencies_ns, 0.5),
+            "p99": base.percentile(latencies_ns, 0.99),
+            "max": base.percentile(latencies_ns, 1.0),
+        },
+        "ok": ok_count,
+        "busy": busy_count,
+        "errors": errors,
+        "pid_before_idle": pid_before_idle,
+        "pid_after_wake": pid_after_wake,
+        "invocation_before_idle": invocation_before_idle,
+        "invocation_after_wake": invocation_after_wake,
+        "active_state_after_wake": active_state_after_wake,
+        "matching_pids_after_wake": matching_pids_after_wake,
+        "cgroup_pids_after_wake": cgroup_pids_after_wake,
+        "observed_worker_pids_during_wake": sorted(observed_pids),
+        "exactly_one_new_worker": exactly_one_new_worker,
+        "wake_status": wake_status,
+    }
+
+
 def has_oom(snapshot):
     if not isinstance(snapshot, dict):
         return False
     return snapshot.get("oom", 0) > 0 or snapshot.get("oom_kill", 0) > 0
 
 
-def main():
+def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--binary", required=True, type=Path)
     parser.add_argument("--sdk", required=True, type=Path)
@@ -391,7 +1002,16 @@ def main():
     parser.add_argument("--clients", type=int, default=16)
     parser.add_argument("--quota", type=int, default=268_435_456)
     parser.add_argument("--grant", type=int, default=0)
-    args = parser.parse_args()
+    parser.add_argument(
+        "--auto-idle-seconds",
+        type=int,
+        default=None,
+        help=(
+            "Wait for router idle stop after this many seconds instead of manual systemctl stop, "
+            "and run economy_sql + economy_documents same-name checks through ingress."
+        ),
+    )
+    args = parser.parse_args(argv)
 
     if args.clients < 1:
         parser.error("--clients must be >= 1")
@@ -401,6 +1021,103 @@ def main():
         parser.error("--quota must be >= 1 MiB")
     if args.grant < 0:
         parser.error("--grant must be >= 0")
+    if args.auto_idle_seconds is not None and not 1 <= args.auto_idle_seconds <= 86400:
+        parser.error("--auto-idle-seconds must be between 1 and 86400")
+    return args
+
+
+def evaluate_failures(report, write_outcomes, auto_mode=False):
+    failures = []
+    if report["verify"]["mismatches"] or report["verify"]["errors"]:
+        failures.append("verify_mismatch_or_error")
+    if "verify_after_rewrite" in report and (
+        report["verify_after_rewrite"]["mismatches"]
+        or report["verify_after_rewrite"]["errors"]
+    ):
+        failures.append("verify_after_rewrite_mismatch_or_error")
+    if (
+        write_outcomes["unknown"] > 0
+        or report["verify"]["unknown_keys"] > 0
+        or report.get("verify_after_rewrite", {}).get("unknown_keys", 0) > 0
+    ):
+        failures.append("unknown_outcome")
+
+    cg_key = "cgroup_before_idle" if auto_mode else "cgroup_before_stop"
+    if any(has_oom(cg) for cg in (
+        report["reclaim"]["cgroup_after"],
+        report.get(cg_key),
+        report["cgroup_after_verify"],
+    )):
+        failures.append("cgroup_oom")
+
+    reclaim_result = report["reclaim"]["result"]
+    if (
+        not isinstance(reclaim_result, dict)
+        or "error" in reclaim_result
+        or "new_bytes" not in reclaim_result
+    ):
+        failures.append("reclaim_failed")
+
+    if not auto_mode:
+        restart = report["restart"]
+        if restart["stop_exit_status"] != 0:
+            failures.append(f"stop_exit_status:{restart['stop_exit_status']}")
+        wake_status = restart["wake_status"]
+        if (
+            not isinstance(wake_status, dict)
+            or wake_status.get("storage") != "open"
+            or restart["pid_after_wake"] <= 0
+            or restart["pid_after_wake"] == restart["pid_before_stop"]
+        ):
+            failures.append("restart_wake_failed")
+        return failures
+
+    auto_idle = report["auto_idle"]
+    if auto_idle.get("pid_before_idle", 0) <= 0:
+        failures.append("idle_missing_initial_pid")
+    if auto_idle["timed_out"]:
+        failures.append("idle_stop_timeout")
+    if auto_idle["stop_exit_status"] != 0:
+        failures.append(f"stop_exit_status:{auto_idle['stop_exit_status']}")
+    if not auto_idle["cgroup_gone"]:
+        failures.append("idle_cgroup_not_gone")
+    if not auto_idle["pid_gone"] or auto_idle["matching_pids"]:
+        failures.append("idle_process_not_gone")
+
+    auto_wake = report["auto_wake"]
+    if auto_wake["ok"] < 1:
+        failures.append("auto_wake_no_ok")
+    if auto_wake["errors"]:
+        failures.append("auto_wake_errors")
+    if not auto_wake["exactly_one_new_worker"]:
+        failures.append("auto_wake_worker_count")
+
+    same_name = report["same_name"]
+    if same_name["outcomes"]["unknown"] > 0:
+        failures.append("same_name_unknown_outcome")
+    if same_name["errors"]:
+        failures.append("same_name_client_errors")
+    if same_name.get("setup", {}).get("setup_error"):
+        failures.append("same_name_setup_failed")
+    for name, check in same_name.get("setup", {}).get("refusals", {}).items():
+        if not check.get("ok"):
+            failures.append(f"same_name_refusal:{name}")
+    for group in ("scoped_before_reclaim", "scoped_after_wake"):
+        for name, check in same_name.get(group, {}).items():
+            if not check.get("ok"):
+                failures.append(f"same_name_{group}:{name}")
+    for verify_key in ("verify_before_reclaim", "verify_after_reclaim", "verify_after_wake"):
+        part = same_name.get(verify_key, {})
+        if part.get("mismatches") or part.get("errors"):
+            failures.append(f"same_name_{verify_key}_failed")
+    if report.get("sql_store_file_created"):
+        failures.append("separate_sql_store_created")
+    return failures
+
+
+def main():
+    args = parse_args()
+    auto_mode = args.auto_idle_seconds is not None
 
     binary_src = args.binary.resolve()
     sdk_dir = args.sdk.resolve()
@@ -434,6 +1151,8 @@ def main():
     project_id = f"atlas-{secrets.token_hex(4)}"
     unit_name = f"emda-server-economy@{project_id}.service"
     unit_path = Path(f"/run/systemd/system/{unit_name}")
+    if unit_path.exists():
+        raise SystemExit(f"refusing to overwrite existing systemd unit: {unit_path}")
     cgroup_path = unit_cgroup_dir(unit_name)
 
     worker_port = free_port()
@@ -462,6 +1181,18 @@ def main():
             "token_sha256": token_sha256(probe_token),
         },
     ]
+    scoped_tokens = {}
+    if auto_mode:
+        for scope_id, (role, scope) in SAME_NAME_SCOPES.items():
+            tok = secrets.token_hex(32)
+            scoped_tokens[scope_id] = tok
+            credentials.append({
+                "id": scope_id,
+                "role": role,
+                "expires_unix_seconds": 4102444800,
+                "token_sha256": token_sha256(tok),
+                "scope": scope,
+            })
 
     # Worker TLS cert/key and private data_root with a dedicated ext4 loop volume.
     worker_cert = root / "worker-cert.pem"
@@ -494,6 +1225,9 @@ def main():
         "economy_data_bytes": args.quota,
         "credentials": credentials,
     }
+    if auto_mode:
+        worker_project["economy_documents"] = True
+        worker_project["economy_sql"] = True
     if args.grant > 0:
         worker_project["economy_reclaim_max_grant_bytes"] = args.grant
 
@@ -552,7 +1286,7 @@ def main():
         json.dumps({
             "preferred_worker": "local",
             "port": worker_port,
-            "idle_seconds": 3600,
+            "idle_seconds": args.auto_idle_seconds if auto_mode else 3600,
             "ready_timeout_seconds": 30,
             "max_connections": route_max_connections,
             "connection_seconds": 60,
@@ -618,7 +1352,11 @@ def main():
     failures = []
 
     report = {
-        "label": "economy KV Harbor acceptance",
+        "label": (
+            "economy 0.7 Harbor acceptance (auto-idle + SQL/documents)"
+            if auto_mode
+            else "economy KV Harbor acceptance"
+        ),
         "project_id": project_id,
         "unit": unit_name,
         "clients": clients,
@@ -628,6 +1366,8 @@ def main():
         "grant": args.grant,
         "binary_sha256": binary_sha256,
     }
+    if auto_mode:
+        report["auto_idle_seconds"] = args.auto_idle_seconds
 
     try:
         subprocess.run(
@@ -647,8 +1387,9 @@ def main():
         os.chown(project_dir, nobody_uid, nogroup_gid)
         os.chmod(project_dir, 0o700)
 
-        unit_installed = True
-        unit_path.write_text(unit_text, encoding="utf-8")
+        with unit_path.open("x", encoding="utf-8") as unit:
+            unit_installed = True
+            unit.write(unit_text)
         os.chmod(unit_path, 0o644)
         systemctl("daemon-reload")
 
@@ -670,17 +1411,26 @@ def main():
             root / "ingress.stderr.log",
         )
 
-        def make_client(timeout=15):
+        def make_client(timeout=15, credential="owner", token=owner_token):
             return Client(
                 host="127.0.0.1",
                 port=ingress_port,
                 server_name="localhost",
                 project=project_id,
-                credential="owner",
-                token=owner_token,
+                credential=credential,
+                token=token,
                 ca_file=str(ingress_cert),
                 timeout=timeout,
             )
+
+        same_name = SameNameSuite() if auto_mode else None
+        same_name_setup = None
+        same_name_scoped_before = None
+        same_name_verify_before = None
+        if auto_mode:
+            same_name_setup = same_name.setup_and_churn(make_client)
+            same_name_scoped_before = same_name.check_scoped(make_client, scoped_tokens)
+            same_name_verify_before = same_name.verify(make_client)
 
         key_slices = [
             range(w * keys_per_client, (w + 1) * keys_per_client)
@@ -701,12 +1451,13 @@ def main():
         report["churn"] = phase(make_client, key_slices, churn, cgroup_path, failed)
         report["refused_keys_before_reclaim"] = len(failed)
 
-        # Not part of the timed phases: SQL is refused for economy data.
-        try:
-            make_client().sql("SELECT 1")
-            report["sql_refused"] = False
-        except Exception as error:
-            report["sql_refused"] = type(error).__name__ + ":" + str(getattr(error, "code", ""))
+        if not auto_mode:
+            # Not part of the timed phases: SQL is refused for economy data.
+            try:
+                make_client().sql("SELECT 1")
+                report["sql_refused"] = False
+            except Exception as error:
+                report["sql_refused"] = type(error).__name__ + ":" + str(getattr(error, "code", ""))
 
         report["usage_before_reclaim"] = base.safe(
             lambda: make_client().project_usage().get("economy_data"),
@@ -740,48 +1491,97 @@ def main():
             "cgroup_after": cgroup_snapshot(cgroup_path),
         }
 
-        report["cgroup_before_stop"] = cgroup_snapshot(cgroup_path)
-        pid_before_stop = int(systemctl_prop(unit_name, "MainPID") or 0)
-        systemctl("stop", unit_name, timeout=120)
-        stop_exit_status = int(systemctl_prop(unit_name, "ExecMainStatus") or -1)
+        if auto_mode:
+            same_name_verify_after_reclaim = same_name.verify(make_client)
+            report["cgroup_before_idle"] = cgroup_snapshot(cgroup_path)
+            idle_props = systemctl_props(unit_name, "MainPID", "InvocationID", "ControlGroup")
+            pid_before_idle = int(idle_props.get("MainPID") or 0)
+            invocation_before_idle = idle_props.get("InvocationID", "")
+            cg_before = idle_props.get("ControlGroup", "")
+            effective_cgroup = (
+                Path("/sys/fs/cgroup") / cg_before.lstrip("/") if cg_before else cgroup_path
+            )
+            idle_state = wait_for_auto_idle(
+                unit_name,
+                effective_cgroup,
+                pid_before_idle,
+                worker_config_path,
+                timeout_seconds=args.auto_idle_seconds + 45,
+            )
+            report["auto_idle"] = {
+                "idle_seconds": args.auto_idle_seconds,
+                "pid_before_idle": pid_before_idle,
+                "invocation_before_idle": invocation_before_idle,
+                **idle_state,
+            }
+            report["auto_wake"] = concurrent_auto_wake(
+                make_client,
+                clients,
+                unit_name,
+                cgroup_path,
+                worker_config_path,
+                pid_before_idle,
+                invocation_before_idle=invocation_before_idle,
+            )
+        else:
+            report["cgroup_before_stop"] = cgroup_snapshot(cgroup_path)
+            pid_before_stop = int(systemctl_prop(unit_name, "MainPID") or 0)
+            systemctl("stop", unit_name, timeout=120)
+            stop_exit_status = int(systemctl_prop(unit_name, "ExecMainStatus") or -1)
 
-        # Let the router wake the stopped worker on the next request through ingress.
-        # Because the unit was stopped out-of-band, the first connection can hit
-        # the router's cached endpoint, invalidate it (returning unavailable), and
-        # the following request triggers SystemdProject.operate("ensure", "local").
-        wake_began = time.monotonic()
-        stale_route_invalidated = False
-        wake_attempts = 0
-        wake_status = None
-        try:
-            wake_attempts += 1
-            wake_status = make_client().project_status()
-        except ServerError as error:
-            if error.code != "unavailable":
-                wake_status = {"error": f"{type(error).__name__}:{error.code}"}
-            else:
-                stale_route_invalidated = True
-                try:
-                    wake_attempts += 1
-                    wake_status = make_client().project_status()
-                except Exception as retry_error:
-                    wake_status = {
-                        "error": type(retry_error).__name__ + ":" + str(getattr(retry_error, "code", "")),
-                    }
-        except Exception as error:
-            wake_status = {"error": type(error).__name__ + ":" + str(getattr(error, "code", ""))}
-        pid_after_wake = int(systemctl_prop(unit_name, "MainPID") or 0)
-        report["restart"] = {
-            "pid_before_stop": pid_before_stop,
-            "stop_exit_status": stop_exit_status,
-            "wake_seconds": round(time.monotonic() - wake_began, 2),
-            "wake_attempts": wake_attempts,
-            "stale_route_invalidated": stale_route_invalidated,
-            "pid_after_wake": pid_after_wake,
-            "wake_status": wake_status,
-        }
+            # Let the router wake the stopped worker on the next request through ingress.
+            # Because the unit was stopped out-of-band, the first connection can hit
+            # the router's cached endpoint, invalidate it (returning unavailable), and
+            # the following request triggers SystemdProject.operate("ensure", "local").
+            wake_began = time.monotonic()
+            stale_route_invalidated = False
+            wake_attempts = 0
+            wake_status = None
+            try:
+                wake_attempts += 1
+                wake_status = make_client().project_status()
+            except ServerError as error:
+                if error.code != "unavailable":
+                    wake_status = {"error": f"{type(error).__name__}:{error.code}"}
+                else:
+                    stale_route_invalidated = True
+                    try:
+                        wake_attempts += 1
+                        wake_status = make_client().project_status()
+                    except Exception as retry_error:
+                        wake_status = {
+                            "error": type(retry_error).__name__ + ":" + str(getattr(retry_error, "code", "")),
+                        }
+            except Exception as error:
+                wake_status = {"error": type(error).__name__ + ":" + str(getattr(error, "code", ""))}
+            pid_after_wake = int(systemctl_prop(unit_name, "MainPID") or 0)
+            report["restart"] = {
+                "pid_before_stop": pid_before_stop,
+                "stop_exit_status": stop_exit_status,
+                "wake_seconds": round(time.monotonic() - wake_began, 2),
+                "wake_attempts": wake_attempts,
+                "stale_route_invalidated": stale_route_invalidated,
+                "pid_after_wake": pid_after_wake,
+                "wake_status": wake_status,
+            }
 
         report["verify"] = run_verify(make_client, key_slices, total_keys, cgroup_path)
+        if auto_mode:
+            same_name_verify_after_wake = same_name.verify(make_client)
+            same_name_scoped_after = same_name.check_scoped(make_client, scoped_tokens)
+            report["sql_store_file_created"] = (project_dir / "sql" / "records.log").exists()
+            report["same_name"] = {
+                "dataset": SAME_NAME_DATASET,
+                "keys": len(SAME_NAME_KEYS),
+                "setup": same_name_setup,
+                "scoped_before_reclaim": same_name_scoped_before,
+                "verify_before_reclaim": same_name_verify_before,
+                "verify_after_reclaim": same_name_verify_after_reclaim,
+                "verify_after_wake": same_name_verify_after_wake,
+                "scoped_after_wake": same_name_scoped_after,
+                "outcomes": dict(same_name.outcomes),
+                "errors": dict(same_name.errors),
+            }
 
         refused = sorted(failed)
         if refused:
@@ -809,37 +1609,7 @@ def main():
         if notes:
             report["server_reclaim_notes"] = notes
 
-        if report["verify"]["mismatches"] or report["verify"]["errors"]:
-            failures.append("verify_mismatch_or_error")
-        if "verify_after_rewrite" in report and (
-            report["verify_after_rewrite"]["mismatches"]
-            or report["verify_after_rewrite"]["errors"]
-        ):
-            failures.append("verify_after_rewrite_mismatch_or_error")
-        if (
-            base.OUTCOMES["unknown"] > 0
-            or report["verify"]["unknown_keys"] > 0
-            or report.get("verify_after_rewrite", {}).get("unknown_keys", 0) > 0
-        ):
-            failures.append("unknown_outcome")
-        if any(has_oom(cg) for cg in (
-            report["reclaim"]["cgroup_after"],
-            report["cgroup_before_stop"],
-            report["cgroup_after_verify"],
-        )):
-            failures.append("cgroup_oom")
-        if not isinstance(reclaim_result, dict) or "error" in reclaim_result or "new_bytes" not in reclaim_result:
-            failures.append("reclaim_failed")
-        if stop_exit_status != 0:
-            failures.append(f"stop_exit_status:{stop_exit_status}")
-        if (
-            not isinstance(wake_status, dict)
-            or wake_status.get("storage") != "open"
-            or pid_after_wake <= 0
-            or pid_after_wake == pid_before_stop
-        ):
-            failures.append("restart_wake_failed")
-
+        failures = evaluate_failures(report, base.OUTCOMES, auto_mode=auto_mode)
         report["failures"] = failures
         print(json.dumps(report, indent=1))
     finally:
