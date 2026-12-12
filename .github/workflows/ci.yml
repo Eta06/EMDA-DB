@@ -44,6 +44,12 @@ jobs:
         run: rustup toolchain install ${{ matrix.toolchain }} --profile minimal --component rustfmt --component clippy
       - name: Test release validation
         run: python3 -m unittest discover -s scripts/tests -v
+      - name: Check benchmark isolation, workload matching and result validation
+        if: matrix.toolchain == 'stable'
+        run: |
+          python3 -m unittest scripts.benchmarks.kv_competitors.test_kv_competitors \
+            scripts.benchmarks.kv_competitors.test_report \
+            scripts.benchmarks.kv_competitors.test_maintenance
       - name: Check formatting
         run: |
           cargo +${{ matrix.toolchain }} fmt --all -- --check

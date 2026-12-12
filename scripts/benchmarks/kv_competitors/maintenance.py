@@ -1,6 +1,7 @@
 """Exercise concurrent writes across grant-zero reclaim on one disposable worker."""
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+import argparse
 import hashlib
 import json
 import os
@@ -10,7 +11,7 @@ import threading
 import time
 
 
-def client():
+def client(args):
     from emda_db import Client, ServerError
 
     def connect():
@@ -30,7 +31,7 @@ def client():
             time.sleep(.1)
     admin.document_create("items", {"fields": []})
     admin.sql("CREATE TABLE items (id INTEGER PRIMARY KEY, rev INTEGER NOT NULL)")
-    count = 24
+    count = args.keys
     for i in range(count):
         admin.sql("INSERT INTO items VALUES (?, ?)", [i, 0])
         admin.document_insert("items", str(i), {"rev": 0})
@@ -77,13 +78,20 @@ def client():
         workers = [pool.submit(drive, i) for i in range(6)]
         try:
             started.wait()
-            for _ in range(5):
-                time.sleep(10)
+            begin = time.monotonic()
+            for _ in range(args.cycles):
+                for _ in range(args.interval):
+                    time.sleep(1)
+                    for worker in workers:
+                        if worker.done():
+                            worker.result()
+                            raise RuntimeError("premature writer exit")
                 t = time.monotonic()
                 result = admin.request({"op": "economy_reclaim", "grant_bytes": 0})
                 phases.append(dict(seconds=time.monotonic() - t, result=result))
         finally:
             stop.set()
+    elapsed = time.monotonic() - begin
     summaries = {}
     for future in workers:
         kind, model, samples = future.result()
@@ -104,10 +112,11 @@ def client():
         data.sort()
         summaries[name] = {"count": len(data), "p99_us": data[(99 * len(data) - 1)//100] if data else None,
                            "max_us": max(data, default=None)}
-    print(json.dumps(dict(verified=count * 3, phases=phases, requests=summaries)))
+    print(json.dumps(dict(verified=count * 3, phases=phases, requests=summaries,
+                          interval_seconds=args.interval, elapsed_seconds=elapsed)))
 
 
-def run(binary, folder):
+def run(binary, folder, args):
     from docker_lab import PY, ROOT, docker, sample, setup_emda
     server, token = setup_emda(folder, "economy", binary)
     config = folder / "config"
@@ -121,6 +130,8 @@ def run(binary, folder):
                         "-v", f"{folder}/cert:/ca:ro", "-v", f"{ROOT}/sdk/python:/sdk:ro",
                         "-v", f"{Path(__file__).resolve()}:/drive.py:ro", "-e", "PYTHONPATH=/sdk",
                         PY, "python", "-B", "/drive.py", "client",
+                        "--keys", str(args.keys), "--interval", str(args.interval),
+                        "--cycles", str(args.cycles),
                         env=dict(os.environ, BENCH_TOKEN=token))
         print(json.dumps(dict(binary=hashlib.sha256(binary.read_bytes()).hexdigest(),
                               report=json.loads(result), cgroup=sample(cid)), indent=2))
@@ -128,9 +139,24 @@ def run(binary, folder):
         docker("rm", "-fv", cid)
 
 
+def parse_args(argv):
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("binary")
+    parser.add_argument("--keys", type=int, default=24, help="keys per data model")
+    parser.add_argument("--cycles", type=int, default=5)
+    parser.add_argument("--interval", type=int, default=10, help="seconds between reclaims")
+    args = parser.parse_args(argv)
+    if not 2 <= args.keys <= 4096 or not 1 <= args.cycles <= 120 or not 1 <= args.interval <= 60:
+        parser.error("expected 2–4096 keys, 1–120 cycles and 1–60 seconds")
+    if args.cycles * args.interval > 600:
+        parser.error("at most 600 seconds of write intervals per run")
+    return args
+
+
 if __name__ == "__main__":
-    if sys.argv[1] == "client":
-        client()
+    options = parse_args(sys.argv[1:])
+    if options.binary == "client":
+        client(options)
     else:
         with tempfile.TemporaryDirectory() as tmp:
-            run(Path(sys.argv[1]).resolve(strict=True), Path(tmp))
+            run(Path(options.binary).resolve(strict=True), Path(tmp), options)

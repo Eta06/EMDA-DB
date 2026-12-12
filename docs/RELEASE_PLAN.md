@@ -97,6 +97,8 @@ The published Linux archive passed independent checksum verification and
 - [x] Reconcile [concurrent interrupted writes](../benchmarks/results/2026-12-12-interrupted-writes)
   across all three data models after SIGTERM and SIGKILL in both profiles.
 - [x] Exercise [stalled sessions, noisy neighbors and simulated ownership failures](../benchmarks/results/2026-12-12-project-bursts).
+- [x] Run the [160k operation trial](../benchmarks/results/2026-12-12-kv-160k)
+  with six profiles and [12 reclaims during mixed writes](../benchmarks/results/2026-12-12-mixed-reclaim).
 - [ ] Exercise large datasets, skew, deletions, repeated updates, compaction
   and sustained mixed traffic. Measure SQLite, PostgreSQL, Redis and MongoDB
   against comparable workloads. Pin builds and disclose durability, transport,

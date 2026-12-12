@@ -153,3 +153,8 @@ container lifetime through sampling, including file cache. SQLite includes
 the driver and workload generator. Other rows cover the server only.
 Reported device totals sum cgroup device rows. On layered devices check
 for double accounting before interpreting them as physical traffic.
+
+Apple's system SQLite can leave WAL and shared-memory sidecars on clean
+close. Run WAL trials with `--keep-fixture` in an empty, exclusively owned
+temporary directory on such systems. Cleanup refuses unexpected sidecars
+and leaves the database in place. Do not reuse a previous trial directory.

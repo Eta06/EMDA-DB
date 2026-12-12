@@ -850,6 +850,22 @@ class CorrectnessDetectionTests(unittest.TestCase):
 # ---------------------------------------------------------------------------
 
 class LocalSqliteEndToEndTests(unittest.TestCase):
+    def test_delete_mode_cleanup_and_unowned_sidecar_refusal(self):
+        with tempfile.TemporaryDirectory(prefix="kvbench_disposable_cleanup_") as tmp:
+            adapter = SqliteAdapter(db_dir=Path(tmp), disposable=True, durability_mode="delete_full")
+            adapter.prepare_round(0)
+            target = Path(tmp) / "kvbench_disposable_round0.sqlite"
+            sidecar = Path(f"{target}-shm")
+            sidecar.write_bytes(b"foreign")
+            with self.assertRaises(IsolationError):
+                adapter.cleanup_round(0)
+            self.assertEqual(sidecar.read_bytes(), b"foreign")
+            self.assertTrue(target.exists())
+            sidecar.unlink()
+            self.assertTrue(adapter.cleanup_round(0))
+            self.assertEqual(list(Path(tmp).iterdir()), [])
+
+
     def test_sqlite_1_client_and_n_clients_wal_full_and_reopen_verified(self) -> None:
         for clients in (1, 4):
             with tempfile.TemporaryDirectory(prefix="kvbench_disposable_sqlite_") as tmp:
@@ -865,7 +881,7 @@ class LocalSqliteEndToEndTests(unittest.TestCase):
                     db_dir=Path(tmp),
                     disposable=True,
                     durability_mode="wal_full",
-                    cleanup=True,
+                    cleanup=False,
                 )
                 report = run_benchmark(adapter, spec, rounds=2)
 
@@ -891,20 +907,21 @@ class LocalSqliteEndToEndTests(unittest.TestCase):
                     self.assertLessEqual(overall["p99_us"], overall["max_us"])
                     self.assertTrue(rnd["correctness"]["reopen_storage_verified"])
                     self.assertEqual(rnd["correctness"]["mismatches"], 0)
-                    self.assertTrue(rnd["cleanup_performed"])
+                    self.assertFalse(rnd["cleanup_performed"])
 
-                # Disposable files were cleaned up cleanly
-                self.assertEqual(list(Path(tmp).iterdir()), [])
+                # Apple's SQLite can keep -wal and -shm after clean close.
+                # The private temporary directory owns the entire fixture.
+                self.assertEqual(len(list(Path(tmp).glob("*.sqlite"))), 2)
 
     def test_sqlite_distinguishes_durable_vs_relaxed_wal_normal(self) -> None:
         with tempfile.TemporaryDirectory(prefix="kvbench_disposable_modes_") as tmp:
             spec = WorkloadSpec(seed=99, clients=1, preload_keys_per_client=10, ops_per_client=30)
             full_report = run_benchmark(
-                SqliteAdapter(db_dir=Path(tmp) / "full", disposable=True, durability_mode="wal_full"),
+                SqliteAdapter(db_dir=Path(tmp) / "full", disposable=True, cleanup=False, durability_mode="wal_full"),
                 spec,
             )
             normal_report = run_benchmark(
-                SqliteAdapter(db_dir=Path(tmp) / "normal", disposable=True, durability_mode="wal_normal"),
+                SqliteAdapter(db_dir=Path(tmp) / "normal", disposable=True, cleanup=False, durability_mode="wal_normal"),
                 spec,
             )
             self.assertEqual(full_report["workload"]["digest_sha256"], normal_report["workload"]["digest_sha256"])
@@ -937,7 +954,7 @@ class LocalSqliteEndToEndTests(unittest.TestCase):
             with redirect_stdout(buf_out), redirect_stderr(buf_err):
                 rc = cli_main([
                     "run", "--engine", "sqlite", "--disposable-target",
-                    "--db-dir", tmp, "--durability", "wal_full",
+                    "--db-dir", tmp, "--durability", "wal_full", "--keep-fixture",
                     "--clients", "2", "--rounds", "2",
                     "--preload-keys-per-client", "10", "--ops-per-client", "30",
                     "--output", str(out_file),
