@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 574 108" width="574" height="108" role="img" aria-labelledby="title">
+  <title id="title">EMDA-DB</title>
+  <g fill="#42DDB0">
+    <path d="M4 31 30 5h85L93 30H35L4 59Z"/>
+    <path d="M4 66 30 40h76L84 65H35L4 93Z"/>
+    <path d="M24 76h91l-24 27H24Z"/>
+  </g>
+  <g fill="#EFF6FF" fill-rule="evenodd">
+    <path d="M4 93 24 75v28Z"/>
+    <path d="M135 22h53v14h-37v10h33v13h-33v12h38v14h-54Z"/>
+    <path d="M196 22h15l20 31 20-31h15v63h-16V50l-15 23h-8l-15-23v35h-16Z"/>
+    <path d="M274 22h44q3 0 5 2l9 8q2 2 2 5v33q0 3-2 5l-9 8q-2 2-5 2h-44Zm16 14v35h22l6-5V41l-6-5Z"/>
+    <path d="M334 85 364 22h16l30 63h-18l-5-12h-30l-5 12Zm29-25h18l-9-21Z"/>
+    <path d="M409 46h26v14h-26Z"/>
+    <path d="M442 22h44q3 0 5 2l9 8q2 2 2 5v33q0 3-2 5l-9 8q-2 2-5 2h-44Zm16 14v35h22l6-5V41l-6-5Z"/>
+    <path transform="translate(509 22)" d="M0 0h46q3 0 5 2l6 6q2 2 2 5v10q0 3-2 5l-5 4 6 5q2 2 2 5v9q0 3-2 5l-5 5q-2 2-5 2H0Zm16 13v12h23l4-3v-6l-4-3Zm0 24v13h24l4-3v-7l-4-3Z"/>
+  </g>
+</svg>

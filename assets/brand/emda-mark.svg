@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 119 108" width="119" height="108" role="img" aria-labelledby="title">
+  <title id="title">EMDA-DB</title>
+  <g fill="#009F72">
+    <path d="M4 31 30 5h85L93 30H35L4 59Z"/>
+    <path d="M4 66 30 40h76L84 65H35L4 93Z"/>
+    <path d="M24 76h91l-24 27H24Z"/>
+  </g>
+  <g fill="#0B1738" fill-rule="evenodd">
+    <path d="M4 93 24 75v28Z"/>
+  </g>
+</svg>

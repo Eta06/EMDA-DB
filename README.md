@@ -1,4 +1,9 @@
-# EMDA-DB
+<h1>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/emda-db-dark.svg">
+    <img src="assets/brand/emda-db.svg" width="342" alt="EMDA-DB">
+  </picture>
+</h1>
 
 [![CI](https://github.com/Eta06/EMDA-DB/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Eta06/EMDA-DB/actions/workflows/ci.yml)
 [![License: Apache 2.0](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
