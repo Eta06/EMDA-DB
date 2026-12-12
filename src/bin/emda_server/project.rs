@@ -273,6 +273,20 @@ impl CredentialScope {
 
     fn allows(&self, operation: &Operation, required: Role) -> bool {
         let access = match operation {
+            // A whole prefix must be readable. Even one write-only child
+            // would expose names through the page or the continuation key.
+            Operation::KvKeys { prefix, .. } => {
+                if self.kv_prefixes.iter().any(|(child, access)| {
+                    child.starts_with(prefix.as_str()) && !Self::permits(Some(access), Role::Read)
+                }) {
+                    return false;
+                }
+                self.kv_prefixes
+                    .iter()
+                    .filter(|(scope, _)| prefix.starts_with(scope.as_str()))
+                    .max_by_key(|(scope, _)| scope.len())
+                    .map(|(_, access)| access)
+            }
             Operation::KvGet { key }
             | Operation::KvPut { key, .. }
             | Operation::KvDelete { key } => self
@@ -1951,6 +1965,7 @@ impl Project {
         if self.storage.economy_data_bytes.is_some() {
             match &request.operation {
                 Operation::ProjectUsage
+                | Operation::KvKeys { .. }
                 | Operation::KvGet { .. }
                 | Operation::KvPut { .. }
                 | Operation::KvDelete { .. } => {}
@@ -2000,7 +2015,9 @@ impl Project {
         }
 
         let required = match &request.operation {
-            Operation::KvGet { .. } | Operation::DocumentGet { .. } => Role::Read,
+            Operation::KvKeys { .. } | Operation::KvGet { .. } | Operation::DocumentGet { .. } => {
+                Role::Read
+            }
             Operation::DocumentCreate { .. } => Role::Admin,
             Operation::KvPut { .. }
             | Operation::KvDelete { .. }
@@ -2036,6 +2053,45 @@ impl Project {
             if request.kv_layout.as_deref() != Some(shard.layout.as_str()) || !shard.contains(key) {
                 return Err(Failure::WrongShard);
             }
+        }
+        if let Operation::KvKeys {
+            prefix,
+            after,
+            limit,
+        } = &request.operation
+        {
+            if prefix.len() > 1023
+                || !(1..=128).contains(limit)
+                || after
+                    .as_ref()
+                    .is_some_and(|key| !(1..=1023).contains(&key.len()) || !key.starts_with(prefix))
+            {
+                return Err(Failure::InvalidRequest);
+            }
+            let mut start = Vec::with_capacity(prefix.len() + 1);
+            start.push(b'K');
+            start.extend_from_slice(prefix.as_bytes());
+            let cursor = after
+                .as_deref()
+                .map(kv_key)
+                .transpose()
+                .map_err(|_| Failure::InvalidRequest)?;
+            let lease = self.storage.lease(deadline)?;
+            let page = match &lease.stores.kind {
+                StoreKind::Plain { data, .. } => {
+                    data.scan_keys(&start, cursor.as_deref(), limit + 1)
+                }
+                StoreKind::Economy(data) => {
+                    data.store.scan_keys(&start, cursor.as_deref(), limit + 1)
+                }
+            }
+            .map_err(|e| io_failure(&e))?;
+            drop(lease);
+            let result = kv_key_page(&page, *limit)?;
+            if Instant::now() >= deadline {
+                return Err(Failure::Timeout);
+            }
+            return Ok(result);
         }
         let _write_gate = if required == Role::Write {
             self.storage
@@ -2474,7 +2530,8 @@ fn execute_document(tx: &mut DocumentTransaction<'_, '_>, op: Operation) -> io::
             Value::Null
         }
         Operation::DocumentDelete { collection, id } => json!(tx.delete(&collection, &id)?),
-        Operation::KvGet { .. }
+        Operation::KvKeys { .. }
+        | Operation::KvGet { .. }
         | Operation::KvPut { .. }
         | Operation::KvDelete { .. }
         | Operation::Sql { .. }
@@ -2485,6 +2542,35 @@ fn execute_document(tx: &mut DocumentTransaction<'_, '_>, op: Operation) -> io::
             unreachable!("handled before data access")
         }
     })
+}
+
+// Reserve room for the success envelope and one maximally escaped cursor.
+// Avoid reading any values, including those belonging to the lookahead key.
+fn kv_key_page(page: &[Vec<u8>], limit: usize) -> Result<Value, Failure> {
+    let mut remaining = protocol::MAX_FRAME - 128 - 6 * 1023;
+    let mut keys = Vec::with_capacity(limit);
+    for raw in page.iter().take(limit) {
+        let key = raw
+            .strip_prefix(b"K")
+            .filter(|bytes| (1..=1023).contains(&bytes.len()))
+            .and_then(|bytes| std::str::from_utf8(bytes).ok())
+            .ok_or(Failure::Internal)?;
+        let encoded = serde_json::to_vec(key)
+            .map_err(|_| Failure::Internal)?
+            .len()
+            + 1;
+        if encoded > remaining {
+            break;
+        }
+        remaining -= encoded;
+        keys.push(key);
+    }
+    let next = if page.len() > keys.len() {
+        keys.last().copied()
+    } else {
+        None
+    };
+    Ok(json!({"keys": keys, "next_after": next}))
 }
 
 fn kv_key(key: &str) -> io::Result<Vec<u8>> {

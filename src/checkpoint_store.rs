@@ -11,7 +11,7 @@ use crate::record::batch::{BatchLayout, BatchOperation};
 use crate::record::{self, CHECKSUM_SIZE, HEADER_SIZE, Operation};
 use crate::recovered_view::{
     MAX_RECOVERED_VIEW_TAIL_BYTES, MAX_RECOVERED_VIEW_TAIL_KEY_BYTES, MAX_RECOVERED_VIEW_TAIL_KEYS,
-    RecoveredCheckpointView,
+    RecoveredCheckpointView, key_scan,
 };
 use crate::{Entry, MAX_SCAN_BYTES, MAX_SCAN_ENTRIES};
 use std::collections::BTreeMap;
@@ -1206,6 +1206,25 @@ impl CheckpointStore {
         self.read()?.view.scan(after, before, limit)
     }
 
+    /// Returns at most `limit` keys (1 to 257) starting with `prefix`, in
+    /// bytewise order, without reading values from the log. An empty prefix
+    /// matches every key. `after` is an exclusive cursor that must start with
+    /// `prefix`. Separate calls do not form a snapshot.
+    ///
+    /// Only index blocks needed for the page are read and verified. Deleted
+    /// keys inside the range are stepped over, so a page's work grows with
+    /// the number of tombstones it crosses.
+    pub fn scan_keys(
+        &self,
+        prefix: &[u8],
+        after: Option<&[u8]>,
+        limit: usize,
+    ) -> io::Result<Vec<Vec<u8>>> {
+        key_scan::validate(prefix, after, limit)?;
+        let _admission = self.direct_reads.acquire()?;
+        self.read()?.view.scan_keys(prefix, after, limit)
+    }
+
     /// Creates a verified full-log backup at a new path. Mutations wait until
     /// the copy is synchronized and published; concurrent readers may proceed.
     /// A publication-directory sync error leaves the destination uncertain.
@@ -2351,6 +2370,9 @@ fn uncertain() -> io::Error {
         "a previous write or checkpoint publication may have an uncertain outcome; reopen the store",
     )
 }
+
+#[cfg(test)]
+mod key_scan_tests;
 
 #[cfg(test)]
 mod tests;

@@ -28,6 +28,11 @@ pub enum Operation {
     EconomyReclaim {
         grant_bytes: u64,
     },
+    KvKeys {
+        prefix: String,
+        after: Option<String>,
+        limit: usize,
+    },
     KvGet {
         key: String,
     },

@@ -11,6 +11,8 @@ use std::ops::ControlFlow;
 use std::path::Path;
 use std::sync::Arc;
 
+pub(crate) mod key_scan;
+
 /// Maximum suffix bytes replayed by one recovered checkpoint view.
 pub const MAX_RECOVERED_VIEW_TAIL_BYTES: u64 = 64 * 1024 * 1024;
 /// Maximum distinct keys recorded in one recovered checkpoint overlay.

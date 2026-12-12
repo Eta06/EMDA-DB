@@ -496,6 +496,7 @@ ambiguous write before retrying.
 | `project_status` | none | project-wide `admin` |
 | `project_usage` | none | project-wide `admin` |
 | `kv_get` | `key` | `read` |
+| `kv_keys` | `prefix`, optional `after`, `limit` | `read` for the entire prefix |
 | `kv_put` | `key`, lowercase `value_hex` | `write` |
 | `kv_delete` | `key` | `write` |
 | `document_create` | `collection`, `schema` with a `fields` array | `admin` |
@@ -519,6 +520,24 @@ exclude SQL text, storage paths, token data and engine diagnostics. Before
 commit expiry returns `timeout` if a response can be sent. If a write response
 is lost or reports `outcome_unknown`, reconcile with a read or application
 operation ID before repeating the write.
+
+### Browsing KV keys
+
+On an unsharded ordinary or economy project, send
+`{"op":"kv_keys","prefix":"orders/","after":null,"limit":64}`.
+The result contains `keys` in UTF-8 byte order and `next_after`. Continue
+with the same prefix and the returned cursor until it is null. The cursor
+is exclusive and must be a valid key starting with the prefix. A key equal
+to the prefix is included on the first page. An empty prefix selects all KV
+keys. The limit is 1–128. A page can end early to fit the response frame,
+especially when key names contain characters that need JSON escaping.
+
+Each request reads the current index. Updates between pages can change
+later results. Inserts at or before the cursor will not be seen. No values
+or document keys are returned. A scoped credential must have read access
+to the whole requested range, including all more specific rules. Request a
+narrower readable prefix if a child is write-only. Fixed-layout shards
+reject this operation.
 
 ## Fixed-layout KV shards
 

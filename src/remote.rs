@@ -32,6 +32,13 @@ pub const MAX_SESSION_REQUESTS: usize = 8192;
 pub enum Operation<'a> {
     ProjectStatus,
     ProjectUsage,
+    /// Page through a readable KV prefix on an unsharded project.
+    /// Pass the previous response's `next_after` as the exclusive cursor.
+    KvKeys {
+        prefix: &'a str,
+        after: Option<&'a str>,
+        limit: usize,
+    },
     KvGet {
         key: &'a str,
     },
@@ -416,7 +423,11 @@ impl ShardedKv {
             Operation::KvGet { key }
             | Operation::KvPut { key, .. }
             | Operation::KvDelete { key } => key,
-            _ => return Err(Error::InvalidInput("shard route requires a KV operation")),
+            _ => {
+                return Err(Error::InvalidInput(
+                    "shard route requires a point KV operation",
+                ));
+            }
         };
         let index = kv_shard_index(key, self.shards.len() as u16)
             .ok_or(Error::InvalidInput("invalid KV key length"))?;

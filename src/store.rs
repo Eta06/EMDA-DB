@@ -7,11 +7,12 @@ use crate::log::{
 };
 use crate::publication_outcome::{RecoveryOpenFailure, TailAdoptionTracker, track_recovery_open};
 use crate::record::{self, Operation};
+use crate::recovered_view::key_scan;
 use crate::{backup, directory};
 use std::collections::BTreeMap;
 use std::fs::{File, OpenOptions};
 use std::io;
-use std::ops::Bound::{Excluded, Unbounded};
+use std::ops::Bound::{Excluded, Included, Unbounded};
 use std::path::Path;
 use std::sync::atomic::AtomicBool;
 use std::sync::{Arc, Mutex, RwLock, RwLockReadGuard};
@@ -691,6 +692,34 @@ impl Store {
         let log = Arc::clone(inner.log.as_ref().expect("published log missing"));
         drop(inner);
         log.read_entries(locations)
+    }
+
+    /// Returns at most `limit` keys (1 to 257) starting with `prefix`, in
+    /// bytewise order, without reading values. An empty prefix matches every
+    /// key. `after` is an exclusive cursor that must start with `prefix`.
+    ///
+    /// Pass the last key as `after` until a page is empty. As with `scan`,
+    /// separate pages are not one snapshot.
+    pub fn scan_keys(
+        &self,
+        prefix: &[u8],
+        after: Option<&[u8]>,
+        limit: usize,
+    ) -> io::Result<Vec<Vec<u8>>> {
+        key_scan::validate(prefix, after, limit)?;
+        let _admission = self.direct_reads.acquire()?;
+        let inner = self.read()?;
+        if self.commits.failed() {
+            return Err(uncertain_error());
+        }
+        let start = after.map_or(Included(prefix), Excluded);
+        Ok(inner
+            .index
+            .range::<[u8], _>((start, Unbounded))
+            .take_while(|(key, _)| key.starts_with(prefix))
+            .take(limit)
+            .map(|(key, _)| key.to_vec())
+            .collect())
     }
 
     /// Replaces the value at `key`; synchronization completes before success.
@@ -1486,6 +1515,9 @@ mod pipelined_commit_tests;
 
 #[cfg(test)]
 mod initialization_tests;
+
+#[cfg(test)]
+mod key_scan_tests;
 
 #[cfg(all(test, target_os = "linux"))]
 mod commit_process_tests;

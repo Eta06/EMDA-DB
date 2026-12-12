@@ -4,7 +4,7 @@ use super::*;
 
 const PROJECT: &str = "free";
 // Credential ids double as the index of their token byte.
-const CREDENTIALS: [&str; 7] = [
+const CREDENTIALS: [&str; 8] = [
     "owner",
     "writer",
     "reader",
@@ -12,6 +12,7 @@ const CREDENTIALS: [&str; 7] = [
     "notes-reader",
     "notes-write-only",
     "kv-admin",
+    "nested",
 ];
 
 struct Server {
@@ -43,6 +44,9 @@ impl Server {
                 }
                 "notes-write-only" => {
                     value["scope"] = json!({"document_collections": {"notes": "write_only"}});
+                }
+                "nested" => {
+                    value["scope"] = json!({"kv_prefixes": {"k": "read", "k/secret": "write_only"}})
                 }
                 "kv-admin" => value["scope"] = json!({"kv_prefixes": {"k": "write"}}),
                 _ => {}
@@ -581,5 +585,90 @@ fn economy_documents_survive_reboot_and_reclaim_apart_from_kv() {
     assert_eq!(
         server.owner(insert("notes", "after", note("after"))),
         Ok(Value::Null)
+    );
+}
+
+#[test]
+fn kv_keys_enforces_the_entire_prefix_before_wake_and_pages_both_profiles() {
+    let list = |prefix: &str, after: Option<&str>, limit| Operation::KvKeys {
+        prefix: prefix.to_owned(),
+        after: after.map(str::to_owned),
+        limit,
+    };
+    for economy in [false, true] {
+        let directory = root();
+        let mut extra = json!({"idle_timeout_ms": 5000, "data_log_bytes": 1048576});
+        if economy {
+            extra["economy_data_bytes"] = json!(8 << 20);
+            extra["economy_documents"] = json!(true);
+        }
+        let server = Server::open(directory.path(), extra).unwrap();
+        for prefix in ["", "k", "k/secret", "k/secret/a", "x"] {
+            assert_eq!(
+                server.run("nested", list(prefix, None, 3)),
+                Err(Failure::Forbidden)
+            );
+        }
+        for op in [
+            list("", None, 0),
+            list("", None, 129),
+            list("k", Some("x"), 2),
+            list("", Some(""), 1),
+            list(&"λ".repeat(512), None, 1),
+        ] {
+            assert_eq!(server.owner(op), Err(Failure::InvalidRequest));
+        }
+        assert_eq!(
+            server.owner(Operation::ProjectStatus).unwrap()["storage"],
+            "closed"
+        );
+        server.owner(create("notes")).unwrap();
+        server
+            .owner(insert("notes", "hidden", note("document")))
+            .unwrap();
+        for key in ["k/a", "k/a1", "k/a2", "k/aé", "k/secret", "x"] {
+            server
+                .owner(Operation::KvPut {
+                    key: key.into(),
+                    value_hex: "01".into(),
+                })
+                .unwrap();
+        }
+        server
+            .owner(Operation::KvDelete { key: "k/a1".into() })
+            .unwrap();
+        assert_eq!(
+            server.run("nested", list("k/a", None, 2)).unwrap(),
+            json!({"keys":["k/a","k/a2"],"next_after":"k/a2"})
+        );
+        assert_eq!(
+            server.run("nested", list("k/a", Some("k/a2"), 2)).unwrap(),
+            json!({"keys":["k/aé"],"next_after":null})
+        );
+        assert_eq!(
+            server.run("reader", list("", None, 5)).unwrap(),
+            json!({"keys":["k/a","k/a2","k/aé","k/secret","x"],"next_after":null})
+        );
+        assert_eq!(
+            server.owner(list("", Some("x"), 2)).unwrap(),
+            json!({"keys":[],"next_after":null})
+        );
+    }
+}
+
+#[test]
+fn kv_keys_continues_at_the_last_emitted_key_when_json_escaping_fills_the_frame() {
+    let page: Vec<_> = (0..128)
+        .map(|i| kv_key(&format!("{}{:03}", "\0".repeat(1020), i)).unwrap())
+        .collect();
+    let result = kv_key_page(&page, 128).unwrap();
+    let keys = result["keys"].as_array().unwrap();
+    assert!(!keys.is_empty() && keys.len() < page.len());
+    assert_eq!(keys.last().unwrap(), &result["next_after"]);
+    let frame = protocol::response_frame(Ok(result)).unwrap();
+    assert!(frame.len() <= protocol::MAX_FRAME + 4);
+    assert_eq!(
+        serde_json::from_slice::<Value>(&frame[4..]).unwrap()["ok"],
+        true
     );
 }

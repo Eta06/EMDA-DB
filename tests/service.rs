@@ -2480,7 +2480,19 @@ fn rust_client_routes_kv_to_distinct_shards() {
     };
     let (_left_server, left_client) = start(&left, 0);
     let (_right_server, right_client) = start(&right, 1);
+    let list = Operation::KvKeys {
+        prefix: "",
+        after: None,
+        limit: 10,
+    };
+    assert!(
+        matches!(left_client.request(&list), Err(database_engine::remote::Error::Server(code)) if code == "invalid_operation")
+    );
     let client = ShardedKv::new("partition-1".into(), vec![left_client, right_client]).unwrap();
+    assert!(matches!(
+        client.request(&list),
+        Err(database_engine::remote::Error::InvalidInput(_))
+    ));
     for (key, value) in [("alpha", 1), ("çığ", 2)] {
         client
             .request(&Operation::kv_put(key, &[value]).unwrap())
@@ -2673,6 +2685,29 @@ fn rust_client_verifies_the_peer_and_round_trips_all_data_models() {
         .request(&Operation::kv_put("binary", &[0, 255]).unwrap())
         .unwrap();
     assert_eq!(client.request(&get).unwrap(), "00ff");
+    client
+        .request(&Operation::kv_put("binλ", &[42]).unwrap())
+        .unwrap();
+    let mut session = client.open_session().unwrap();
+    let first = session
+        .request(&Operation::KvKeys {
+            prefix: "bin",
+            after: None,
+            limit: 1,
+        })
+        .unwrap();
+    assert_eq!(first, json!({"keys":["binary"], "next_after":"binary"}));
+    assert_eq!(
+        session
+            .request(&Operation::KvKeys {
+                prefix: "bin",
+                after: first["next_after"].as_str(),
+                limit: 1
+            })
+            .unwrap(),
+        json!({"keys":["binλ"],"next_after":null})
+    );
+    drop(session);
 
     let schema = CollectionSchema::default();
     client
