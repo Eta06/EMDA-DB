@@ -1511,6 +1511,7 @@ impl Config {
                     || packed.table.is_empty()
                     || packed.table.len() > database_engine::sql::MAX_SQL_IDENTIFIER_BYTES
                     || spec.store_key_file.is_some()
+                    || spec.kv_shard.is_some()
                     || spec.economy_data_bytes.is_some()
             }) {
                 return Err(config_error("invalid packed SQL configuration").into());

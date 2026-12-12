@@ -179,6 +179,7 @@ fn compatibility_matrix_rejects_incompatible_profiles_and_out_of_range_limits() 
     }
     for invalid in [
         json!({"packed_sql":packed, "store_key_file":key}),
+        json!({"packed_sql":packed, "kv_shard":shard}),
         json!({"packed_sql":packed, "economy_data_bytes":1 << 20}),
         json!({"store_key_file":key, "economy_data_bytes":1 << 20}),
         json!({"kv_shard":shard, "economy_data_bytes":1 << 20}),

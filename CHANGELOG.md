@@ -4,6 +4,16 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 ## [Unreleased]
 
+- Fixed KV shards reject `packed_sql` during configuration validation.
+  Previous servers could accept the combination even though shards
+  refuse SQL requests. Remove the unused packed configuration before
+  upgrading a fixed KV shard.
+- Economy stores reuse verified checkpoint totals to initialize the
+  reclaim reserve when no delta runs are present.
+- Lens keeps the active connection when another profile is removed,
+  preserves Command-Delete for text editing and announces confirmed
+  mutations to VoiceOver.
+
 ## [0.9.0-alpha.1] - 2026-12-12
 
 Experimental qualification build. Use disposable data or verified backups.

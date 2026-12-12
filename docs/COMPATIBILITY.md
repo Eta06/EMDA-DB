@@ -13,7 +13,7 @@ It cannot establish support for a particular operation or project profile.
 | KV | Enabled | Enabled by `economy_data_bytes` |
 | Collections | Enabled on unsharded projects | Set `economy_documents: true` |
 | SQL | Enabled on unsharded projects | Set `economy_sql: true` independently of documents |
-| Packed SQL | Requires the corresponding build and project configuration. Incompatible with `store_key_file` | Unsupported |
+| Packed SQL | Requires the corresponding build and project configuration. Incompatible with `store_key_file` or `kv_shard` | Unsupported |
 | Native store encryption | Configure `store_key_file` | Unsupported. Protect the storage volume separately |
 | Fixed KV shards | Only KV get, put and delete for data requests. No key listing or conditional writes | Unsupported |
 | Capacity | Per-store log and live-index limits | Shared byte quota, maintenance reservations and temporary copies |
