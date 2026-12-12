@@ -1,9 +1,11 @@
 """Summarize one matched set of durable Docker lab reports as Markdown."""
 import argparse
 import json
+import math
 from pathlib import Path
 
 from .docker_lab import ENGINES
+from .stats import aggregate_rounds, compute_wall_throughput
 
 MODES = {"emda": "durable", "sqlite": "wal_full", "redis": "aof_always",
          "postgres": "durable", "mongodb": "journaled"}
@@ -30,6 +32,35 @@ def resources(record, name, prefix):
     if min(cpu, read, written) < 0 or peak <= 0 or int(events["oom"]) or int(events["oom_kill"]):
         raise ValueError(f"{name} has invalid {prefix}resource measurements")
     return cpu, read, written, peak
+
+
+def validate_timings(run, name):
+    plan = run["workload"]
+    counts = dict(plan["timed_op_counts"], overall=plan["timed_total_ops"],
+                  get_hit=plan["timed_get_hits"], get_miss=plan["timed_get_misses"])
+    if (counts["overall"] != plan["clients"] * plan["ops_per_client"]
+            or counts["overall"] != sum(plan["timed_op_counts"].values())
+            or counts["get_hit"] + counts["get_miss"] != counts["get"]):
+        raise ValueError(f"{name} has inconsistent operation counts")
+    for result in run["rounds"]:
+        rate = result["throughput"]
+        if rate != compute_wall_throughput(counts["overall"], rate["wall_ns"]):
+            raise ValueError(f"{name} has inconsistent wall timing")
+        for category, n in counts.items():
+            sample = result["latency_us"][category]
+            if not n and sample is None:
+                continue
+            if not sample or sample["count"] != n:
+                raise ValueError(f"{name} has missing {category} samples")
+            values = [sample[key] for key in ("min_us", "p50_us", "p95_us", "p99_us", "max_us")]
+            if not all(math.isfinite(v) and v >= 0 for v in values) or sorted(values) != values:
+                raise ValueError(f"{name} has invalid {category} latency")
+    # Per-operation timestamps are not archived, so pooled quantiles cannot
+    # be reconstructed. Verify all round aggregates used in the table.
+    expected = aggregate_rounds(run["rounds"], {})
+    del expected["pooled_latency_us"]
+    if any(run["summary"][k] != v for k, v in expected.items()):
+        raise ValueError(f"{name} summary does not match round timings")
 
 
 def summarize(directory, *, include_driver=False):
@@ -59,6 +90,7 @@ def summarize(directory, *, include_driver=False):
                 or profile["durability"]["mode"] != MODES[engine]
                 or run["status"] != "ok" or profile["durability"]["durable_per_write"] is not True):
             raise ValueError(f"{name} has incompatible run metadata")
+        validate_timings(run, name)
         for result in run["rounds"]:
             check = result["correctness"]
             if (check["mismatches"] != 0 or

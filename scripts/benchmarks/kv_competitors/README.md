@@ -173,3 +173,20 @@ bounds on the simultaneous peak over the measured lifetimes. Peaks need
 not coincide. The SQLite row stays unchanged. Counters include file cache
 and Python's workload model, so they cannot establish database-only RSS.
 The report refuses OOM events and negative counter deltas on either side.
+
+### Large fixtures
+
+The driver regenerates the deterministic initial values during preload and
+final verification. It computes expected reads and timed write payloads before
+starting the clock. Its memory still grows with the key count, timed operations
+and hit values. CPU and I/O measurements across the whole process include
+regeneration. Do not compare these totals with an older driver without
+accounting for this difference.
+
+For the isolated Docker lab, `--large-fixture` raises the EMDA project
+configuration to one million live keys, a 1 GiB ordinary data log and a
+3 GiB economy quota. It sets the barrier timeout to 1200 seconds for every
+engine. The ordinary CLI accepts `--preload-timeout-seconds` in the range
+1–86400 (default 60). Neither changes request deadlines or retries.
+Each container still has two CPUs and 512 MiB without swap. The SQLite
+process shares this limit with the driver.

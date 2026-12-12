@@ -23,6 +23,10 @@ class ComparisonTest(unittest.TestCase):
             for change in (
                 lambda r: r["benchmark"]["engine_profile"]["durability"].update(mode="wal_normal"),
                 lambda r: r["benchmark"]["workload"].update(seed=0),
+                lambda r: r["benchmark"]["summary"].update(median_wall_ops_per_sec=9999999),
+                lambda r: r["benchmark"]["rounds"][0]["throughput"].update(wall_ns=1),
+                lambda r: r["benchmark"]["rounds"][0]["latency_us"]["get"].update(count=0),
+                lambda r: r["benchmark"]["rounds"][0]["latency_us"]["overall"].update(p99_us=0),
                 lambda r: r["benchmark"]["rounds"][0]["correctness"].update(mismatches=1),
                 lambda r: r["benchmark"]["rounds"][0]["correctness"].update(reopen_storage_verified=False),
                 lambda r: r["benchmark"]["engine_profile"]["durability"].update(durable_per_write=False),

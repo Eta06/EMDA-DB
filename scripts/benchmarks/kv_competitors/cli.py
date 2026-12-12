@@ -215,6 +215,8 @@ def build_parser() -> argparse.ArgumentParser:
     run_cmd.add_argument("--durability", help="Engine durability profile")
     run_cmd.add_argument("--transport", help="Engine transport profile")
     run_cmd.add_argument("--rounds", type=int, default=1, help="Number of repeatable rounds")
+    run_cmd.add_argument("--preload-timeout-seconds", type=int, default=60,
+                         help="Time allowed to reach the timed-phase barrier (default 60)")
     run_cmd.add_argument("--timeout-seconds", type=float, default=15.0)
     run_cmd.add_argument("--keep-fixture", action="store_true", help="Do not clean up disposable fixture after round")
     run_cmd.add_argument("--no-verify-final", action="store_true", help="Skip post-run full state read-back")
@@ -272,11 +274,14 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             print(json.dumps(payload, indent=2, sort_keys=True))
             return 0
 
+        if not 1 <= args.preload_timeout_seconds <= 86400:
+            raise ConfigurationError("preload timeout must be between 1 and 86400 seconds")
         adapter = _build_adapter(args)
         report = run_benchmark(
             adapter,
             spec,
             rounds=args.rounds,
+            barrier_timeout_seconds=args.preload_timeout_seconds,
             verify_final=not args.no_verify_final,
             verify_reopen=not args.no_verify_reopen,
         )

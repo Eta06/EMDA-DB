@@ -10,7 +10,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 import hashlib
 import json
-from typing import Dict, List, Optional, Sequence, Set, Tuple
+from typing import Dict, List, Mapping, Optional, Sequence, Set, Tuple, Union
 
 OP_TYPES = ("get", "insert", "overwrite", "delete")
 WRITE_OP_TYPES = ("insert", "overwrite", "delete")
@@ -161,9 +161,29 @@ class Operation:
 
 
 @dataclass(frozen=True)
+class _Preload(Sequence[Operation]):
+    """Replayable inserts. Never retain the whole payload set in the driver."""
+
+    spec: WorkloadSpec
+    client_id: int
+
+    def __len__(self):
+        return self.spec.preload_keys_per_client
+
+    def __getitem__(self, index):
+        indices = range(len(self))
+        if isinstance(index, slice):
+            return tuple(self[i] for i in indices[index])
+        seq = indices[index]
+        key = logical_key(self.client_id, seq)
+        value = make_value(self.spec.seed, self.client_id, seq, "insert", key, self.spec.value_bytes)
+        return Operation(seq, self.client_id, "insert", key, value)
+
+
+@dataclass(frozen=True)
 class ClientWorkload:
     client_id: int
-    preload_ops: Tuple[Operation, ...]
+    preload_ops: Sequence[Operation]
     timed_ops: Tuple[Operation, ...]
 
 
@@ -234,21 +254,10 @@ def generate_workload(spec: WorkloadSpec) -> WorkloadPlan:
         )
         rng = SplitMix64(stream_seed)
 
-        live_keys: List[str] = []
-        live_pos: Dict[str, int] = {}
+        preload_ops = _Preload(spec, client_id)
+        live_keys = [logical_key(client_id, i) for i in range(len(preload_ops))]
         deleted_keys: List[str] = []
-        next_key_num = 0
-        seq = 0
-
-        preload_ops: List[Operation] = []
-        for _ in range(spec.preload_keys_per_client):
-            key = logical_key(client_id, next_key_num)
-            next_key_num += 1
-            value = make_value(spec.seed, client_id, seq, "insert", key, spec.value_bytes)
-            preload_ops.append(Operation(seq=seq, client_id=client_id, op="insert", key=key, value=value))
-            live_pos[key] = len(live_keys)
-            live_keys.append(key)
-            seq += 1
+        next_key_num = seq = len(preload_ops)
 
         # Keep the operation stream and delete decisions independent of skew.
         # Deleted slots are filled by the last live key, so the hot set evolves.
@@ -274,7 +283,6 @@ def generate_workload(spec: WorkloadSpec) -> WorkloadPlan:
                 next_key_num += 1
                 value = make_value(spec.seed, client_id, seq, "insert", key, spec.value_bytes)
                 op = Operation(seq=seq, client_id=client_id, op="insert", key=key, value=value)
-                live_pos[key] = len(live_keys)
                 live_keys.append(key)
             elif chosen == "overwrite":
                 key = pick_live()
@@ -286,8 +294,6 @@ def generate_workload(spec: WorkloadSpec) -> WorkloadPlan:
                 last = live_keys.pop()
                 if idx < len(live_keys):
                     live_keys[idx] = last
-                    live_pos[last] = idx
-                del live_pos[key]
                 deleted_keys.append(key)
                 op = Operation(seq=seq, client_id=client_id, op="delete", key=key, value=None)
             else:  # get
@@ -309,7 +315,7 @@ def generate_workload(spec: WorkloadSpec) -> WorkloadPlan:
         client_workloads.append(
             ClientWorkload(
                 client_id=client_id,
-                preload_ops=tuple(preload_ops),
+                preload_ops=preload_ops,
                 timed_ops=tuple(timed_ops),
             )
         )
@@ -324,12 +330,40 @@ def generate_workload(spec: WorkloadSpec) -> WorkloadPlan:
     )
 
 
+_StoredValue = Union[bytes, Tuple[_Preload, int]]
+
+
+def _resolve(value: _StoredValue) -> bytes:
+    if isinstance(value, bytes):
+        return value
+    preload, seq = value
+    result = preload[seq].value
+    assert result is not None
+    return result
+
+
+class _LiveValues(Mapping[str, bytes]):
+    """Reconstruct unchanged initial values only during final checks."""
+
+    def __init__(self, entries: Dict[str, _StoredValue]) -> None:
+        self.entries = entries
+
+    def __getitem__(self, key: str) -> bytes:
+        return _resolve(self.entries[key])
+
+    def __iter__(self):
+        return iter(self.entries)
+
+    def __len__(self) -> int:
+        return len(self.entries)
+
+
 @dataclass(frozen=True)
 class CompiledOracle:
     """Independent reference-model predictions for a WorkloadPlan."""
 
     expected_gets: Dict[Tuple[int, int], Optional[bytes]]
-    final_live: Dict[str, bytes]
+    final_live: Mapping[str, bytes]
     final_deleted: Tuple[str, ...]
     preload_count: int
     timed_get_hits: int
@@ -346,7 +380,7 @@ class ReferenceModel:
     """
 
     def __init__(self) -> None:
-        self._store: Dict[str, bytes] = {}
+        self._store: Dict[str, _StoredValue] = {}
         self._deleted: Set[str] = set()
         self._key_owner: Dict[str, int] = {}
 
@@ -381,7 +415,8 @@ class ReferenceModel:
             return None
 
         if op.op == "get":
-            return self._store.get(op.key)
+            value = self._store.get(op.key)
+            return None if value is None else _resolve(value)
 
         raise ValueError(f"unknown operation {op.op!r}")
 
@@ -394,9 +429,21 @@ class ReferenceModel:
         misses = 0
 
         for client in plan.clients:
-            for op in client.preload_ops:
-                model.apply(op)
-                preload_count += 1
+            preload = client.preload_ops
+            if isinstance(preload, _Preload):
+                if preload.client_id != client.client_id or preload.spec != plan.spec:
+                    raise ValueError("inconsistent preload recipe")
+                for seq in range(len(preload)):
+                    key = logical_key(client.client_id, seq)
+                    if key in model._key_owner:
+                        raise ValueError(f"duplicate preload key {key!r}")
+                    model._key_owner[key] = client.client_id
+                    model._store[key] = (preload, seq)
+                preload_count += len(preload)
+            else:
+                for op in preload:
+                    model.apply(op)
+                    preload_count += 1
             for op in client.timed_ops:
                 expected = model.apply(op)
                 if op.op == "get":
@@ -408,7 +455,7 @@ class ReferenceModel:
 
         return CompiledOracle(
             expected_gets=expected_gets,
-            final_live=dict(model._store),
+            final_live=_LiveValues(model._store),
             final_deleted=tuple(sorted(model._deleted)),
             preload_count=preload_count,
             timed_get_hits=hits,

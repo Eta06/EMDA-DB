@@ -21,6 +21,7 @@ import tempfile
 import threading
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
+from dataclasses import replace
 from typing import Any, Dict, List, Optional, Tuple
 from unittest import mock
 
@@ -413,6 +414,29 @@ class _MockEmdaSdk:
 # ---------------------------------------------------------------------------
 
 class WorkloadAndModelTests(unittest.TestCase):
+    def test_replayed_preloads_match_materialized_plan_and_oracle(self):
+        # Digests from the original tuple-backed generator at 0971c663.
+        for count, digest in (
+            (0, "40006fcd6302f224ce4e29bbaaf29c52e270a308e169b3655220c65d0f00124c"),
+            (17, "95e70a8d6d285eda3fa3f4af570c400bae93e491a7d4d9fd33aeb2fbe2e0813d"),
+            (32, "dfaa26618f71cbd3a0ea7235fd3e0ac7513af9312f0c9146964d1c8f036ae73f"),
+        ):
+            plan = generate_workload(WorkloadSpec(clients=3, preload_keys_per_client=count,
+                                                   ops_per_client=90, hot_set=True, value_bytes=73))
+            self.assertEqual(plan.digest_sha256, digest)
+            materialized = replace(plan, clients=tuple(
+                replace(c, preload_ops=tuple(c.preload_ops)) for c in plan.clients
+            ))
+            for original, saved in zip(plan.clients, materialized.clients):
+                self.assertEqual(original.preload_ops[::-1], saved.preload_ops[::-1])
+                with self.assertRaises(IndexError):
+                    original.preload_ops[count]
+            compact = ReferenceModel.compile(plan)
+            eager = ReferenceModel.compile(materialized)
+            self.assertEqual(compact, eager)
+            for _ in range(2):  # final and reopen verification
+                self.assertEqual(list(compact.final_live.items()), list(eager.final_live.items()))
+
     def test_hot_set_keeps_the_operation_mix_and_shifts_hits(self):
         options = dict(preload_keys_per_client=100, ops_per_client=3000,
                        weights=OpWeights(get=70, insert=0, overwrite=30, delete=0), miss_ratio=0)
@@ -929,6 +953,14 @@ class LocalSqliteEndToEndTests(unittest.TestCase):
             self.assertFalse(normal_report["engine_profile"]["durability"]["durable_per_write"])
             self.assertEqual(full_report["engine_profile"]["durability"]["observed"]["synchronous"], 2)
             self.assertEqual(normal_report["engine_profile"]["durability"]["observed"]["synchronous"], 1)
+
+    def test_preload_timeout_rejected_before_setup(self):
+        for limit in ("0", "-1", "86401"):
+            with self.subTest(limit=limit), redirect_stderr(io.StringIO()) as output:
+                result = cli_main(["run", "--engine", "sqlite", "--disposable-target",
+                                   "--preload-timeout-seconds", limit])
+                self.assertEqual(result, 2)
+                self.assertIn("preload timeout", json.loads(output.getvalue())["message"])
 
     def test_cli_plan_and_sqlite_run_and_isolation_exit_codes(self) -> None:
         buf_out, buf_err = io.StringIO(), io.StringIO()

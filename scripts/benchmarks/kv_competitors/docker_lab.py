@@ -30,7 +30,22 @@ def sample(cid):
             ("cpu.stat", "memory.peak", "memory.stat", "memory.events", "io.stat")}
 
 
-def setup_emda(folder, name, binary):
+def check_oom(role, snapshot):
+    events = dict(line.split() for line in snapshot["memory.events"].splitlines())
+    if int(events["oom"]) or int(events["oom_kill"]):
+        raise RuntimeError(f"{role} reported OOM events: {events}")
+
+
+def project_caps(name, large_fixture):
+    caps = dict(max_in_flight=32, sql_log_bytes=1 << 20,
+                max_live_keys_per_store=1_000_000 if large_fixture else 100_000,
+                data_log_bytes=1 << 30 if large_fixture else 128 << 20)
+    if name == "economy":
+        caps["economy_data_bytes"] = 3 << 30 if large_fixture else 256 << 20
+    return caps
+
+
+def setup_emda(folder, name, binary, large_fixture=False):
     subprocess.run(["openssl", "req", "-newkey", "rsa:2048", "-x509", "-nodes",
                     "-days", "1", "-subj", "/CN=localhost", "-addext",
                     "subjectAltName=DNS:localhost", "-addext", "basicConstraints=critical,CA:FALSE",
@@ -38,13 +53,10 @@ def setup_emda(folder, name, binary):
                    stderr=subprocess.DEVNULL)
     token = secrets.token_hex(32)
     (folder / "projects").mkdir(mode=0o700)
-    project = dict(id="kvbench-disposable-test", max_in_flight=32,
-                   max_live_keys_per_store=100000, data_log_bytes=128 << 20,
-                   sql_log_bytes=1 << 20, credentials=[dict(id="owner", role="admin",
+    project = dict(id="kvbench-disposable-test", **project_caps(name, large_fixture),
+                   credentials=[dict(id="owner", role="admin",
                    expires_unix_seconds=4102444800,
                    token_sha256=hashlib.sha256(bytes.fromhex(token)).hexdigest())])
-    if name == "economy":
-        project["economy_data_bytes"] = 256 << 20
     (folder / "config").write_text(json.dumps(dict(bind="127.0.0.1:7443",
         data_root="/lab/projects", tls_cert="/lab/cert", tls_key="/lab/key",
         max_connections=64, max_concurrent_wakes=4, max_queued_wakes=8,
@@ -63,7 +75,7 @@ def run(args, name, folder):
     engine = name
     if name in ("ordinary", "economy"):
         engine = "emda"
-        server, token = setup_emda(folder, name, args.binary)
+        server, token = setup_emda(folder, name, args.binary, args.large_fixture)
         flags = [*prefix, "--project", "kvbench-disposable-test", "--credential", "owner",
                  "--server-name", "localhost", "--ca-file", "/ca", "--token-env", "BENCH_TOKEN"]
         port = 7443
@@ -93,7 +105,9 @@ def run(args, name, folder):
     cid = None
     try:
         if server:
-            cid = docker("run", "-d", "--network=none", *limits, *server)
+            # Keep the ID for volume cleanup even when startup fails.
+            cid = docker("create", "--network=none", *limits, *server)
+            docker("start", cid)
             report["server_image"] = docker("inspect", "-f", "{{.Image}}", cid)
             client += ["--network", f"container:{cid}"]
             flags += ["--host", "127.0.0.1", "--port", str(port)]
@@ -107,6 +121,7 @@ for _ in range(150):
         time.sleep(.1)
 else: raise RuntimeError('server did not start')""", str(port))
             report["before"] = sample(cid)
+            check_oom("worker", report["before"])
         else:
             client += ["--network=none",
                        "-v", f"{folder}:/kvbench_disposable_trial"]
@@ -127,12 +142,16 @@ print(json.dumps(dict(benchmark=json.loads(buf.getvalue()), client_before=before
                         "run", "--engine", engine, "--disposable-target", "--keep-fixture",
                         "--clients", str(args.clients), "--rounds", str(args.rounds),
                         "--ops-per-client", str(args.ops), "--preload-keys-per-client", str(args.preload),
+                        *(["--preload-timeout-seconds", "1200"] if args.large_fixture else []),
                         *(["--hot-set"] if args.hot_set else []),
                         "--value-bytes", str(args.value_bytes), *flags, env=env)
         report.update(json.loads(result))
         if cid:
             report["after"] = sample(cid)
+            check_oom("worker", report["after"])
+        check_oom("client", report["client_after"])
         if token:
+            report["project_caps"] = project_caps(name, args.large_fixture)
             report["sha256"] = hashlib.sha256(args.binary.read_bytes()).hexdigest()
         return report
     finally:
@@ -140,7 +159,7 @@ print(json.dumps(dict(benchmark=json.loads(buf.getvalue()), client_before=before
             docker("rm", "-fv", cid)
 
 
-if __name__ == "__main__":
+def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("engine", choices=ENGINES)
     parser.add_argument("--drivers", type=Path, required=True)
@@ -151,10 +170,17 @@ if __name__ == "__main__":
     parser.add_argument("--preload", type=int, default=50)
     parser.add_argument("--value-bytes", type=int, default=64)
     parser.add_argument("--hot-set", action="store_true")
-    opts = parser.parse_args()
+    parser.add_argument("--large-fixture", action="store_true",
+                        help="raise EMDA project storage and key caps for large fixtures")
+    opts = parser.parse_args(argv)
     if not 1 <= opts.value_bytes <= 65536:
         parser.error("--value-bytes must be between 1 and 65536")
     opts.binary = opts.binary.resolve(strict=True)
     opts.drivers = opts.drivers.resolve(strict=True)
+    return opts
+
+
+if __name__ == "__main__":
+    opts = parse_args()
     with tempfile.TemporaryDirectory(dir=ROOT) as temp:
         print(json.dumps(run(opts, opts.engine, Path(temp)), indent=2))
