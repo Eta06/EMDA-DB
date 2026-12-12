@@ -122,6 +122,11 @@ jobs:
             --commit "$(git rev-parse HEAD)" --source-date-epoch "$(git log -1 --format=%ct)" \
             --binary target/release/emda-server --cargo-metadata "$RUNNER_TEMP/cargo-metadata.json" \
             --output "$RUNNER_TEMP/linux-release"
+      - name: Set up Node.js for the client integration test
+        if: matrix.toolchain == 'stable'
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
+        with:
+          node-version: '24'
       - name: Set up uv for the packaged server
         if: matrix.toolchain == 'stable'
         uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9 # v7
@@ -147,6 +152,14 @@ jobs:
             uv run --managed-python --no-project --python 3.15 python -B scripts/cross_host_restore.py \
               "$phase" "$EMDA_SERVER" "$restore/archives" "$restore/key"
           done
+          # Fetch the two small SDK sources without large benchmark artifacts.
+          git fetch --no-tags --depth=1 --filter=blob:limit=65536 origin 09d5af8ed21d9321fe5eb7a0a1f674ba11cda18b
+          uv run --managed-python --no-project --python 3.15 python -B scripts/sdk_upgrade_matrix.py \
+            "$EMDA_RELEASED_SERVER" "$EMDA_SERVER" --released-version 0.8.0
+          uv run --managed-python --no-project --python 3.15 python -B scripts/cross_host_restore.py \
+            create "$EMDA_RELEASED_SERVER" "$restore/old" "$restore/old-key"
+          uv run --managed-python --no-project --python 3.15 python -B scripts/cross_host_restore.py \
+            verify "$EMDA_SERVER" "$restore/old" "$restore/old-key"
           cd sdk/python
           uv run --managed-python --no-project --python 3.15 python -m unittest -v \
             test_emda_db.ClientTest.test_ordinary_and_economy_documents_idle_wake_reclaim_and_restart \

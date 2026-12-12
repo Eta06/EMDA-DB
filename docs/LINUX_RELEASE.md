@@ -99,6 +99,10 @@ both profiles after the published 0.8.0 server is killed with an unread
 reply. The workflow pins that older archive by SHA-256 and rejects
 skipped drills. Both profiles must pass a same-host encrypted backup and
 restore using the packaged binary, including offline economy rebuild.
+The candidate must also restore archives created by 0.8.0. The SDK
+matrix exercises released and current Python and Node clients, direct
+and proxied connections, an old reader on disposable upgraded and
+reclaimed copies, and rollback to a preserved generation.
 These checks do not establish hardware power-loss behaviour or cross-host
 compatibility.
 
