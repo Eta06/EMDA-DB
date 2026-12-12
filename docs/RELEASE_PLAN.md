@@ -136,6 +136,9 @@ The published Linux archive passed independent checksum verification and
 
 ## 0.9.x — compatibility and fault qualification
 
+Track promotion blockers and high-impact limitations in the
+[release risk register](RELEASE_RISKS.md).
+
 - [x] Preserve [SDK method and wire fixtures](VERSIONING.md#client-compatibility-fixtures)
   and record a [compatibility baseline](COMPATIBILITY.md). These cover
   known clients without freezing every Rust API.
@@ -144,8 +147,11 @@ The published Linux archive passed independent checksum verification and
   restart verification and 60 economy reclaims. Restore each profile
   directly after killing a released 0.7.0 writer with one reply unread.
 - [x] Check the [surviving client recorder](DURABILITY_OBSERVER.md) with
-  both profiles over loopback. A surviving independent observer and a
-  dedicated test machine are still needed to qualify hardware.
+  both profiles over loopback and [from a second host](../benchmarks/results/2026-12-12-08-qualification#surviving-external-client).
+  A dedicated power-loss setup is still needed to qualify hardware.
+- [x] Compile all ten distinct Rust library and server feature combinations
+  at Rust 1.85.0. Exercise fixed-shard restrictions and incompatible
+  project settings with and without packed SQL.
 
 - [x] Exercise [persistent SDK and ingress version skew](UPGRADE_DRILL.md#persistent-sessions-and-harbor-version-skew)
   and previous readers on disposable copies before and after reclaim.

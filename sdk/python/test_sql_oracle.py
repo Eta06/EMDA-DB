@@ -1274,6 +1274,9 @@ class SqlOracleTest(unittest.TestCase):
                         "accounts", "1", {"kind": "doc", "table": "accounts", "rev": round_idx + 1}
                     )
                     client.kv_put("accounts", f"kv-accounts-r{round_idx}".encode() + b"Z" * 128)
+            # Idle TLS sessions expire after one second even when the request
+            # budget is longer. End each SQL burst before unrelated traffic.
+            cluster._close_sessions()
             for idx in range(24):
                 cluster.eco_client.kv_put(f"churn-{idx}", bytes([idx % 251]) * 256)
             for idx in range(0, 24, 2):
@@ -1323,6 +1326,7 @@ class SqlOracleTest(unittest.TestCase):
                     "ORDER BY a.id ASC NULLS LAST, l.id ASC NULLS LAST",
                 )
 
+                cluster._close_sessions()
                 # 2. Same-name Document and KV isolation on BOTH ordinary and economy.
                 for name, client in (("ordinary", cluster.ord_client), ("economy", cluster.eco_client)):
                     self.assertEqual(
@@ -1659,6 +1663,7 @@ class SqlOracleTest(unittest.TestCase):
                     check_fuzz_oracle()
 
                 if step == 20:
+                    cluster._close_sessions()
                     reclaim = cluster.eco_client.request({"op": "economy_reclaim", "grant_bytes": 0})
                     self.assertLessEqual(reclaim["new_bytes"], reclaim["old_bytes"])
                     check_fuzz_oracle()
