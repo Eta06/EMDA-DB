@@ -378,3 +378,22 @@ fn concurrent_readers_and_limit_reductions_never_exceed_configured_limit() {
         stop.store(true, Ordering::Relaxed);
     });
 }
+
+#[test]
+fn verified_block_hit_still_checks_non_inline_log_value() {
+    let (_dir, path, store) = fixture();
+    let k = key(1);
+    assert_eq!(store.get(&k).unwrap(), Some(value(1)));
+    let location = store.read().unwrap().view.location(&k).unwrap().unwrap();
+    let before = store.checkpoint_memory_status().unwrap().block_cache;
+    let log = fs::OpenOptions::new()
+        .write(true)
+        .open(path.join("records.log"))
+        .unwrap();
+    std::os::unix::fs::FileExt::write_all_at(&log, &[0xff], location.offset).unwrap();
+    let err = store.get(&k).unwrap_err();
+    assert_eq!(err.kind(), io::ErrorKind::InvalidData);
+    let after = store.checkpoint_memory_status().unwrap().block_cache;
+    assert!(after.hits > before.hits);
+    assert_eq!(after.misses, before.misses);
+}

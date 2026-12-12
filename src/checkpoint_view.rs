@@ -1011,8 +1011,13 @@ impl CheckpointView {
             budget.charge(u64::from(block.length))?;
         }
         bytes.resize(usize::from(block.length), 0);
+        self.fill_verified_block(block, bytes)
+    }
+
+    fn fill_verified_block(&self, block: &Block, bytes: &mut [u8]) -> io::Result<()> {
+        debug_assert_eq!(bytes.len(), usize::from(block.length));
         self.index.file.read_exact_at(bytes, block.offset)?;
-        if Sha256::digest(bytes.as_slice()).as_slice() != block.digest {
+        if Sha256::digest(&*bytes).as_slice() != block.digest {
             return Err(record::invalid_data(
                 "checkpoint view block checksum mismatch",
             ));
@@ -1266,11 +1271,20 @@ impl CheckpointLookup<'_> {
                     budget.charge(u64::from(block.length))?;
                 }
                 self.shared = Some(bytes);
+            } else if cache.limit.load(Ordering::Acquire) >= usize::from(block.length) {
+                if let Some(budget) = &self.view.index.read_budget {
+                    budget.charge(u64::from(block.length))?;
+                }
+                // Fill the final allocation while uniquely owned. Only share
+                // it after verification. Insertion rechecks the current limit.
+                let mut bytes: Arc<[u8]> =
+                    std::iter::repeat_n(0, usize::from(block.length)).collect();
+                self.view
+                    .fill_verified_block(block, Arc::get_mut(&mut bytes).expect("fresh block"))?;
+                cache.insert(position, Arc::clone(&bytes))?;
+                self.shared = Some(bytes);
             } else {
                 self.view.read_block(block, &mut self.bytes)?;
-                if cache.limit.load(Ordering::Acquire) != 0 {
-                    cache.insert(position, Arc::from(self.bytes.as_slice()))?;
-                }
             }
             self.position = Some(position);
         }
