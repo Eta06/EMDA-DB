@@ -1,0 +1,147 @@
+"""Single-worker, multi-project admission and idle drill in a disposable Linux lab."""
+from concurrent.futures import ThreadPoolExecutor
+import hashlib
+import json
+import os
+from pathlib import Path
+import secrets
+import sys
+import tempfile
+import threading
+import time
+
+
+def drive(phase):
+    from emda_db import Client, ServerError, ConnectError
+    tokens = json.loads(os.environ["TRIAL_TOKENS"])
+
+    def connect(i, credential=None):
+        return Client(host="127.0.0.1", port=7443, server_name="localhost",
+                      project=f"t{i}", credential="owner", token=tokens[i if credential is None else credential],
+                      ca_file="/ca", timeout=10)
+
+    def check(condition, msg):
+        if not condition:
+            raise RuntimeError(msg)
+
+    def verify(i, session):
+        check(session.kv_get("items") == f"p{i}".encode(), "key isolation")
+        check(session.document_get("items", "1") == {"tenant": i}, "document isolation")
+        check(session.sql_read("SELECT tenant FROM items WHERE id = 1")["rows"] == [[i]], "SQL isolation")
+
+    def closed():
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            states = [connect(i).project_status()["storage"] for i in range(len(tokens))]
+            if set(states) == {"closed"}:
+                return
+            time.sleep(.05)
+        raise RuntimeError(f"projects failed to sleep: {states}")
+
+    deadline = time.monotonic() + 15
+    while True:
+        try:
+            connect(0).project_status()
+            break
+        except ConnectError:
+            if time.monotonic() >= deadline:
+                raise
+            time.sleep(.05)
+    closed()
+    ids = range(len(tokens))
+    if phase == "load":
+        for i in ids:
+            with connect(i).open_session() as session:
+                session.kv_put("items", f"p{i}".encode())
+                session.document_create("items", {"fields": []})
+                session.document_insert("items", "1", {"tenant": i})
+                session.sql("CREATE TABLE items (id INTEGER PRIMARY KEY, tenant INTEGER)")
+                session.sql("INSERT INTO items VALUES (1, ?)", [i])
+                verify(i, session)
+        closed()
+    for i in ids:
+        try:
+            connect(i, (i+1) % len(tokens)).kv_get("items")
+        except ServerError as error:
+            check(error.code == "unauthorized", "wrong denial")
+        else:
+            raise RuntimeError("accepted neighboring credential")
+    check(all(connect(i).project_status()["storage"] == "closed" for i in ids),
+          "unauthorized call woke storage")
+
+    report = {"cross_project_denials": len(tokens), "bursts": []}
+    for wave in range(3):
+        gate = threading.Barrier(len(tokens), timeout=15)
+
+        def wake(i):
+            with connect(i).open_session() as session:
+                gate.wait()
+                start = time.monotonic()
+                try:
+                    value = session.kv_get("items")
+                    check(value == f"p{i}".encode(), "wrong wake value")
+                    status = "ok"
+                except ServerError as error:
+                    if error.code != "busy":
+                        raise
+                    status = "busy"
+                return status, round(1000 * (time.monotonic() - start), 2)
+
+        with ThreadPoolExecutor(len(tokens)) as pool:
+            reads = list(pool.map(wake, ids))
+        check(any(s == "ok" for s, _ in reads), "no progress")
+        for i in ids:
+            with connect(i).open_session() as session:
+                verify(i, session)
+        end = time.monotonic()
+        closed()
+        report["bursts"].append(dict(reads=reads, idle_seconds=round(time.monotonic()-end, 3)))
+    print(json.dumps(report))
+
+
+def run(binary, folder):
+    from docker_lab import PY, ROOT, docker, sample, setup_emda
+    server, _ = setup_emda(folder, "economy", binary)
+    cfg = folder / "config"
+    obj = json.loads(cfg.read_text())
+    project = obj["projects"][0]
+    tokens = [secrets.token_hex(32) for _ in range(24)]
+    obj.update(projects=[], max_concurrent_wakes=2, max_queued_wakes=4, max_total_wake_weight=2)
+    for i, token in enumerate(tokens):
+        config = json.loads(json.dumps(project))
+        config.update(id=f"t{i}", idle_timeout_ms=500, wake_weight=1+i%2)
+        if i%2:
+            config.update(economy_documents=True, economy_sql=True)
+        else:
+            del config["economy_data_bytes"]
+        config["credentials"][0]["token_sha256"] = hashlib.sha256(bytes.fromhex(token)).hexdigest()
+        obj["projects"].append(config)
+    cfg.write_text(json.dumps(obj))
+    report = {"binary": hashlib.sha256(binary.read_bytes()).hexdigest()}
+    for phase in ("load", "restart"):
+        cid = docker("run", "-d", "--network=none", "--cpus=2", "--memory=64m",
+                     "--memory-swap=64m", *server)
+        try:
+            result = docker("run", "--rm", "--network", f"container:{cid}", "-e", "TRIAL_TOKENS",
+                            "-v", f"{folder}/cert:/ca:ro", "-v", f"{ROOT}/sdk/python:/sdk:ro",
+                            "-v", f"{Path(__file__).resolve()}:/drive.py:ro", "-e", "PYTHONPATH=/sdk",
+                            PY, "python", "-B", "/drive.py", "client", phase,
+                            env=dict(os.environ, TRIAL_TOKENS=json.dumps(tokens)))
+            sample_after = sample(cid)
+            if "oom 0" not in sample_after["memory.events"].splitlines():
+                raise RuntimeError("unexpected OOM")
+            docker("stop", "--time", "15", cid)
+            if docker("inspect", "-f", "{{.State.ExitCode}}", cid) != "0":
+                raise RuntimeError("unclean shutdown")
+            report[phase] = dict(result=json.loads(result), cgroup=sample_after)
+        finally:
+            docker("rm", "-fv", cid)
+    print(json.dumps(report, indent=2))
+
+
+if __name__ == "__main__":
+    if sys.argv[1] == "client":
+        drive(sys.argv[2])
+    else:
+        with tempfile.TemporaryDirectory() as temporary:
+            run(Path(sys.argv[1]).resolve(strict=True), Path(temporary))
