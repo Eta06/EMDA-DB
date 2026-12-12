@@ -1280,10 +1280,12 @@ impl CheckpointLookup<'_> {
                     first.cmp(key)
                 }
             };
-            if comparison == std::cmp::Ordering::Greater {
-                high = middle;
-            } else {
-                low = middle + 1;
+            match comparison {
+                std::cmp::Ordering::Greater => high = middle,
+                // Block first keys are strictly increasing, so no later
+                // block can contain this key.
+                std::cmp::Ordering::Equal => return Ok(Some(middle)),
+                std::cmp::Ordering::Less => low = middle + 1,
             }
         }
         Ok(low.checked_sub(1))
@@ -1676,6 +1678,18 @@ mod tests {
 
         let view = CheckpointView::open(&path, &checkpoint, &digest).unwrap();
         assert!(view.block_count() >= 3);
+        let middle = view.block_count() / 2;
+        let mut bytes = Vec::new();
+        view.read_block(&view.index.blocks[middle], &mut bytes)
+            .unwrap();
+        let (first, _) = BlockCursor::new(&bytes, view.prefix)
+            .next()
+            .unwrap()
+            .unwrap();
+        // Count block reads without retaining them across lookups.
+        view.set_block_cache_limit(1).unwrap();
+        assert_eq!(view.get(first).unwrap().as_deref(), Some(&b"v"[..]));
+        assert_eq!(view.block_cache_status().unwrap().misses, 1);
         for key in &keys {
             assert_eq!(view.get(key).unwrap().as_deref(), Some(&b"v"[..]));
         }
