@@ -2581,7 +2581,7 @@ fn execute_data(store: &Store, op: Operation, deadline: Instant) -> Result<Value
             // Read schema and document at a single point without reserving
             // the whole KV and document index as a transaction snapshot.
             let value = DocumentDatabase::new(store)
-                .get(&collection, &id)
+                .get_with_read_set(&collection, &id)
                 .map_err(|error| io_failure(&error))?;
             if Instant::now() >= deadline {
                 return Err(Failure::Timeout);

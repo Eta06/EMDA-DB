@@ -591,6 +591,17 @@ impl<'a> DocumentDatabase<'a> {
     /// calls do not form a snapshot. The checkpoint-backed path retains its
     /// existing transaction behavior.
     pub fn get(&self, collection: &str, id: &str) -> io::Result<Option<Value>> {
+        self.point_get(collection, id, false)
+    }
+
+    /// Reads a document with read-set validation. On ordinary stores,
+    /// unrelated writes do not invalidate the captured metadata and document.
+    /// A changed binding or replaced log can still produce a conflict.
+    pub fn get_with_read_set(&self, collection: &str, id: &str) -> io::Result<Option<Value>> {
+        self.point_get(collection, id, true)
+    }
+
+    fn point_get(&self, collection: &str, id: &str, read_set: bool) -> io::Result<Option<Value>> {
         if let Backend::Store(store) = self.backend {
             let keys = key::Namespace::Documents
                 .collection(b'M', collection)
@@ -600,10 +611,8 @@ impl<'a> DocumentDatabase<'a> {
                         .map(|document| (metadata, document))
                 });
             if let Ok((metadata, document)) = keys {
-                return store.read_two_consistent(
-                    &metadata,
-                    &document,
-                    |metadata, read_document| {
+                let decode =
+                    |metadata, read_document: &mut dyn FnMut() -> io::Result<Option<Vec<u8>>>| {
                         let metadata = DocumentTransaction::decode_metadata(
                             key::Namespace::Documents,
                             collection,
@@ -614,9 +623,16 @@ impl<'a> DocumentDatabase<'a> {
                                 DocumentTransaction::decode_document(&bytes, &metadata.schema)
                             })
                             .transpose()
-                    },
-                );
+                    };
+                return if read_set {
+                    store.read_two_validated(&metadata, &document, true, decode)
+                } else {
+                    store.read_two_consistent(&metadata, &document, decode)
+                };
             }
+        }
+        if read_set {
+            return self.transaction_with_read_set(|tx| tx.get(collection, id));
         }
         self.transaction(|tx| tx.get(collection, id))
     }

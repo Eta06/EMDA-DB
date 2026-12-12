@@ -26,6 +26,21 @@ impl Store {
             &mut dyn FnMut() -> io::Result<Option<Vec<u8>>>,
         ) -> io::Result<T>,
     ) -> io::Result<T> {
+        self.read_two_validated(first, second, false, action)
+    }
+
+    pub(crate) fn read_two_validated<T>(
+        &self,
+        first: &[u8],
+        second: &[u8],
+        read_set: bool,
+        action: impl FnOnce(
+            Option<Vec<u8>>,
+            &mut dyn FnMut() -> io::Result<Option<Vec<u8>>>,
+        ) -> io::Result<T>,
+    ) -> io::Result<T> {
+        let first_key = first;
+        let second_key = second;
         record::validate_key(first)?;
         record::validate_key(second)?;
         self.reap_expired_snapshots()?;
@@ -49,6 +64,7 @@ impl Store {
         if self.commits.failed() {
             return Err(uncertain_error());
         }
+        let first_location = first;
         let first = first.map(|location| log.read(location)).transpose()?;
         let mut read_second = || {
             if self.commits.failed() {
@@ -67,7 +83,15 @@ impl Store {
             return Err(uncertain_error());
         }
         let current = self.read()?;
-        if current.generation != generation || current.log_generation != log_generation {
+        // A read-set caller observes only these two bindings. Never compare
+        // offsets across log replacements. The default API still detects
+        // every intervening write, even to a different collection.
+        if current.log_generation != log_generation
+            || (current.generation != generation
+                && (!read_set
+                    || current.index.get(first_key).copied() != first_location
+                    || current.index.get(second_key).copied() != second))
+        {
             return Err(crate::transaction_conflict::conflict(
                 "transaction conflict: observed state changed since snapshot",
             ));
@@ -81,6 +105,29 @@ mod tests {
     use super::*;
     use crate::store::fault_tests::{Fault, open_fault_store};
     use std::sync::Arc;
+
+    #[test]
+    fn point_read_set_tracks_both_keys_including_absence() {
+        let root = tempfile::tempdir().unwrap();
+        let store = Store::open(root.path()).unwrap();
+        store.put(b"first", b"one").unwrap();
+        store
+            .read_two_validated(b"first", b"second", true, |_, read| {
+                store.put(b"unrelated", b"ok")?;
+                assert_eq!(read()?, None);
+                Ok(())
+            })
+            .unwrap();
+        for key in [b"second".as_slice(), b"first"] {
+            let error = store
+                .read_two_validated(b"first", b"second", true, |_, read| {
+                    store.put(key, b"new")?;
+                    read()
+                })
+                .unwrap_err();
+            assert!(crate::is_transaction_conflict(&error));
+        }
+    }
 
     #[test]
     fn returns_two_captured_values_and_conflicts_on_any_intervening_write() {
