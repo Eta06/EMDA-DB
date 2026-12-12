@@ -122,9 +122,13 @@ shares the data log, quota, reclaim and backup with the other operations.
 There is no separate `sql/` directory. Disabling SQL keeps its data on disk
 and counted against the quota. Preserve the configuration with your backups.
 
-Only one statement runs at a time per economy project. Overlap can return
-`busy`. The shared store allows four active transactions with a 4 MiB
-staging budget. Statements allow up to 16 columns, 512 bytes per text
+Only one statement runs at a time per economy project. SQL and document
+requests share four active transaction slots and a 4 MiB staging budget.
+When SQL is enabled, the statement and transaction queues each hold up to
+eight waiters. The combined wait is capped at 50 ms or the request deadline,
+whichever comes first. A full queue or expired queue budget returns `busy`.
+Requests waiting here hold no storage lease. KV skips both queues. The
+project-wide in-flight cap still applies across all requests. Statements allow up to 16 columns, 512 bytes per text
 value, 32 inserted or mutated rows, 64 returned rows, 512 visited rows,
 128 sort rows, groups, distinct values or subquery values, 1,024 tokens
 and expression depth 16. The response must also fit the server frame.

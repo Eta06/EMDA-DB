@@ -585,7 +585,7 @@ struct ProjectStorage {
     economy_data_bytes: Option<u64>,
     economy_group_commit: bool,
     economy_documents: bool,
-    economy_sql: Option<Arc<Admission>>,
+    economy_sql: Option<EconomyAdmission>,
     economy_reclaim_max_grant_bytes: Option<u64>,
     economy_reclaim_reserve: bool,
     economy_inline_values: bool,
@@ -596,7 +596,7 @@ struct ProjectStorage {
     idle_timeout: Option<Duration>,
     idle_reaper: Option<Arc<IdleReaper>>,
     wake_weight: usize,
-    waking: Arc<WakeScheduler>,
+    waking: Arc<AdmissionQueue>,
     state: Mutex<StorageState>,
 }
 
@@ -837,37 +837,74 @@ struct StorageState {
     last_use: Instant,
 }
 
-struct WakeScheduler {
+// SQL admission always precedes transaction admission. Waiting requests
+// own neither a storage lease nor a transaction. The existing per-project
+// in-flight limit also covers queued requests.
+struct EconomyAdmission {
+    sql: AdmissionQueue,
+    transactions: AdmissionQueue,
+}
+
+const ECONOMY_TRANSACTIONS: usize = 4;
+
+impl EconomyAdmission {
+    fn new() -> Self {
+        Self {
+            sql: AdmissionQueue::new(1, 8, 1),
+            transactions: AdmissionQueue::new(ECONOMY_TRANSACTIONS, 8, ECONOMY_TRANSACTIONS),
+        }
+    }
+
+    fn enter(
+        &self,
+        sql: bool,
+        deadline: Instant,
+    ) -> Result<(Option<QueuePermit<'_>>, QueuePermit<'_>), Failure> {
+        let until = deadline.min(Instant::now() + Duration::from_millis(50));
+        let refusal = |error| match error {
+            Failure::Timeout if Instant::now() < deadline => Failure::Busy,
+            other => other,
+        };
+        let statement = sql
+            .then(|| self.sql.enter(1, until))
+            .transpose()
+            .map_err(refusal)?;
+        let transaction = self.transactions.enter(1, until).map_err(refusal)?;
+        Ok((statement, transaction))
+    }
+}
+
+struct AdmissionQueue {
     max_running: usize,
     max_queued: usize,
     max_weight: usize,
-    state: Mutex<WakeState>,
+    state: Mutex<QueueState>,
     changed: Condvar,
 }
 
 #[derive(Default)]
-struct WakeState {
+struct QueueState {
     running: usize,
     running_weight: usize,
     queued: VecDeque<Arc<()>>,
 }
 
-impl WakeScheduler {
+impl AdmissionQueue {
     fn new(max_running: usize, max_queued: usize, max_weight: usize) -> Self {
         Self {
             max_running,
             max_queued,
             max_weight,
-            state: Mutex::new(WakeState::default()),
+            state: Mutex::new(QueueState::default()),
             changed: Condvar::new(),
         }
     }
 
-    fn has_capacity(&self, state: &WakeState, weight: usize) -> bool {
+    fn has_capacity(&self, state: &QueueState, weight: usize) -> bool {
         state.running < self.max_running && weight <= self.max_weight - state.running_weight
     }
 
-    fn enter(&self, weight: usize, deadline: Instant) -> Result<WakePermit<'_>, Failure> {
+    fn enter(&self, weight: usize, deadline: Instant) -> Result<QueuePermit<'_>, Failure> {
         let mut state = self.state.lock();
         if Instant::now() >= deadline {
             return Err(Failure::Timeout);
@@ -875,7 +912,7 @@ impl WakeScheduler {
         if self.has_capacity(&state, weight) && state.queued.is_empty() {
             state.running += 1;
             state.running_weight += weight;
-            return Ok(WakePermit {
+            return Ok(QueuePermit {
                 scheduler: self,
                 weight,
             });
@@ -901,7 +938,7 @@ impl WakeScheduler {
                 state.running += 1;
                 state.running_weight += weight;
                 self.changed.notify_all();
-                return Ok(WakePermit {
+                return Ok(QueuePermit {
                     scheduler: self,
                     weight,
                 });
@@ -911,12 +948,12 @@ impl WakeScheduler {
     }
 }
 
-struct WakePermit<'a> {
-    scheduler: &'a WakeScheduler,
+struct QueuePermit<'a> {
+    scheduler: &'a AdmissionQueue,
     weight: usize,
 }
 
-impl Drop for WakePermit<'_> {
+impl Drop for QueuePermit<'_> {
     fn drop(&mut self) {
         let mut state = self.scheduler.state.lock();
         state.running -= 1;
@@ -1454,7 +1491,7 @@ impl Config {
             .iter()
             .any(|(spec, ..)| spec.idle_timeout_ms.is_some())
             .then(|| Arc::new(IdleReaper::default()));
-        let waking = Arc::new(WakeScheduler::new(
+        let waking = Arc::new(AdmissionQueue::new(
             self.max_concurrent_wakes,
             self.max_queued_wakes,
             max_wake_weight,
@@ -1481,7 +1518,7 @@ impl Config {
                 economy_sql: spec
                     .economy_sql
                     .unwrap_or(false)
-                    .then(|| Arc::new(Admission::new(1))),
+                    .then(EconomyAdmission::new),
                 economy_reclaim_max_grant_bytes: spec
                     .economy_data_bytes
                     .map(|_| spec.economy_reclaim_max_grant_bytes.unwrap_or(0)),
@@ -2155,6 +2192,19 @@ impl Project {
             }
             return Ok(result);
         }
+        let _transaction = match &request.operation {
+            Operation::DocumentCreate { .. }
+            | Operation::DocumentInsert { .. }
+            | Operation::DocumentGet { .. }
+            | Operation::DocumentReplace { .. }
+            | Operation::DocumentDelete { .. } => self
+                .storage
+                .economy_sql
+                .as_ref()
+                .map(|gate| gate.enter(false, deadline))
+                .transpose()?,
+            _ => None,
+        };
         let _write_gate = if required == Role::Write {
             self.storage
                 .kv_writes
@@ -2234,7 +2284,7 @@ impl Project {
             .storage
             .economy_sql
             .as_ref()
-            .map(|gate| gate.enter().ok_or(Failure::Busy))
+            .map(|gate| gate.enter(true, deadline))
             .transpose()?;
         let limits = if self.storage.economy_sql.is_some() {
             economy_sql_limits()
@@ -2481,7 +2531,7 @@ fn start_economy_data(
     let store = Arc::new(store);
     if sql {
         store.set_transaction_staging_limit(4 * 1024 * 1024)?;
-        store.set_active_transaction_limit(4)?;
+        store.set_active_transaction_limit(ECONOMY_TRANSACTIONS)?;
     }
     store.set_delta_quota(Some(quota))?;
     store.set_delta_group_commit(group_commit)?;
@@ -3077,7 +3127,7 @@ mod tests {
         put("eco", "after".into(), "05".into());
     }
 
-    fn wait_for_wake_queue(scheduler: &WakeScheduler, len: usize, deadline: Instant) {
+    fn wait_for_wake_queue(scheduler: &AdmissionQueue, len: usize, deadline: Instant) {
         while scheduler.state.lock().queued.len() != len {
             assert!(Instant::now() < deadline, "wake did not enter the queue");
             std::thread::yield_now();
@@ -3088,7 +3138,7 @@ mod tests {
     fn wake_queue_is_bounded_and_serves_waiters_in_arrival_order() {
         use std::sync::mpsc;
 
-        let scheduler = WakeScheduler::new(1, 2, 1);
+        let scheduler = AdmissionQueue::new(1, 2, 1);
         let deadline = Instant::now() + Duration::from_secs(5);
         let occupied = scheduler.enter(1, deadline).unwrap();
         let (admitted, order) = mpsc::channel();
@@ -3119,7 +3169,7 @@ mod tests {
 
     #[test]
     fn weighted_wake_queue_reserves_budget_for_its_head() {
-        let scheduler = WakeScheduler::new(3, 2, 3);
+        let scheduler = AdmissionQueue::new(3, 2, 3);
         let deadline = Instant::now() + Duration::from_secs(5);
         let running = scheduler.enter(2, deadline).unwrap();
         let fits = scheduler.enter(1, deadline).unwrap();
@@ -3166,7 +3216,7 @@ mod tests {
             idle_timeout: None,
             idle_reaper: None,
             wake_weight: 1,
-            waking: Arc::new(WakeScheduler::new(1, 0, 1)),
+            waking: Arc::new(AdmissionQueue::new(1, 0, 1)),
             state: Mutex::new(StorageState {
                 lifecycle: Lifecycle::Closed { retry_at: None },
                 last_use: Instant::now(),
@@ -3599,7 +3649,7 @@ mod tests {
             idle_timeout: Some(Duration::from_millis(100)),
             idle_reaper: Some(Arc::new(IdleReaper::default())),
             wake_weight: 1,
-            waking: Arc::new(WakeScheduler::new(1, 0, 1)),
+            waking: Arc::new(AdmissionQueue::new(1, 0, 1)),
             state: Mutex::new(StorageState {
                 lifecycle: Lifecycle::Closed { retry_at: None },
                 last_use: Instant::now(),
@@ -3673,7 +3723,7 @@ mod tests {
             Lifecycle::Closed { .. }
         ));
 
-        storage.waking = Arc::new(WakeScheduler::new(1, 1, 1));
+        storage.waking = Arc::new(AdmissionQueue::new(1, 1, 1));
         let occupied = storage.waking.enter(1, deadline).unwrap();
         assert!(matches!(
             storage.lease(Instant::now() + Duration::from_millis(10)),

@@ -807,7 +807,9 @@ fn economy_sql_limits_admission_and_read_only_requests() {
         .economy_sql
         .as_ref()
         .unwrap();
-    let held = gate.enter().unwrap();
+    let held = gate
+        .enter(true, Instant::now() + Duration::from_secs(1))
+        .unwrap();
     assert_eq!(server.owner(statement(ddl)), Err(Failure::Busy));
     server.owner(kv_put("still-alive", "02")).unwrap();
     drop(held);
@@ -883,4 +885,41 @@ fn economy_sql_quota_rejection_is_atomic_across_reclaim() {
     server
         .owner(statement("UPDATE quota_test SET v = 'back'"))
         .unwrap();
+}
+
+#[test]
+fn mixed_admission_releases_sql_on_timeout_and_never_blocks_kv() {
+    let dir = root();
+    let server = Server::open(
+        dir.path(),
+        json!({"economy_data_bytes": 8 << 20, "economy_sql":true, "economy_documents":true}),
+    )
+    .unwrap();
+    let gate = server.hosted.projects[PROJECT]
+        .storage
+        .economy_sql
+        .as_ref()
+        .unwrap();
+    let deadline = || Instant::now() + Duration::from_millis(5);
+    let permits: Vec<_> = (0..ECONOMY_TRANSACTIONS)
+        .map(|_| {
+            gate.enter(false, Instant::now() + Duration::from_secs(1))
+                .unwrap()
+        })
+        .collect();
+    let ddl = "CREATE TABLE t (id INTEGER PRIMARY KEY)";
+    assert_eq!(
+        server.run_until("owner", statement(ddl), deadline()),
+        Err(Failure::Timeout)
+    );
+    assert_eq!(gate.sql.state.lock().running, 0);
+    assert_eq!(
+        server.run_until("owner", create("notes"), deadline()),
+        Err(Failure::Timeout)
+    );
+    assert!(gate.transactions.state.lock().queued.is_empty());
+    server.owner(kv_put("unrelated", "01")).unwrap();
+    drop(permits);
+    server.owner(statement(ddl)).unwrap();
+    server.owner(create("notes")).unwrap();
 }
