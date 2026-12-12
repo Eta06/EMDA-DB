@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 505 104" width="505" height="104" aria-label="EMDA-DB" role="img">
+<g fill="none" stroke="#faf9ff" stroke-linecap="round" stroke-linejoin="round">
+<path stroke-width="10" d="M47 76C35 91 7 81 7 58C7 32 45 22 45 45C45 59 25 63 7 58M91 12V78C91 83 85 83 83 79L60 41C48 19 58 8 69 8C84 8 84 24 64 40C44 56 47 83 66 83C79 83 91 68 91 48"/>
+</g>
+<g fill="none" stroke="#faf9ff" stroke-width="7.5" stroke-linejoin="round">
+<path d="M163 23H126V79H163M126 50H158M178 83V23H183L201 58L219 23H224V83M244 23H262Q285 23 285 51T262 79H244ZM299 82L320 23H326L347 82M306 64H340"/>
+<path stroke="#a799ff" d="M359 51H379M396 23H414Q437 23 437 51T414 79H396ZM456 23H478C503 23 502 50 478 50H456M456 23V79H479C505 79 504 50 478 50"/>
+</g>
+</svg>

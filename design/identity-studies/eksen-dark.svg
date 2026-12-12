@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" role="img" aria-label="EMDA-DB" viewBox="0 0 437 100" width="437" height="100">
+<path fill="#899aff" fill-rule="evenodd" d="M6 7H51C78 7 95 24 95 50S78 93 51 93H6V74H51C66 74 75 65 75 50S66 26 51 26H6Z"/>
+<path fill="#f5f7fc" d="M6 36H53L64 50 53 64H6L17 50Z"/>
+<path fill="#f5f7fc" fill-rule="evenodd" transform="translate(119 26)" d="M1 0H36V9H11V19H33V28H11V39H37V48H1Z"/>
+<path fill="#f5f7fc" fill-rule="evenodd" transform="translate(161 26)" d="M1 48V0H12L26 25 40 0H51V48H41V17L29 39H23L11 17V48Z"/>
+<path fill="#f5f7fc" fill-rule="evenodd" transform="translate(217 26)" d="M1 0H19Q44 0 44 24T19 48H1ZM11 9V39H19Q33 39 33 24T19 9Z"/>
+<path fill="#f5f7fc" fill-rule="evenodd" transform="translate(266 26)" d="M0 48 18 0H30L48 48H37L34 39H14L11 48ZM17 30H31L24 10Z"/>
+<path fill="#f5f7fc" fill-rule="evenodd" transform="translate(318 26)" d="M1 21H21V29H1Z"/>
+<path fill="#f5f7fc" fill-rule="evenodd" transform="translate(345 26)" d="M1 0H19Q44 0 44 24T19 48H1ZM11 9V39H19Q33 39 33 24T19 9Z"/>
+<path fill="#f5f7fc" fill-rule="evenodd" transform="translate(394 26)" d="M1 0H24Q40 0 40 13Q40 20 33 23Q42 26 42 35Q42 48 24 48H1ZM11 9V20H23Q30 20 30 14.5T23 9ZM11 28V39H24Q32 39 32 33.5T24 28Z"/>
+</svg>

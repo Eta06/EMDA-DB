@@ -1,0 +1,93 @@
+[
+  {
+    "id": "01",
+    "name": "Katman",
+    "assets": {
+      "light": "katman.svg",
+      "dark": "katman-dark.svg",
+      "symbol": "katman-symbol.svg",
+      "symbolDark": "katman-symbol-dark.svg"
+    }
+  },
+  {
+    "id": "02",
+    "name": "Eksen",
+    "assets": {
+      "light": "eksen.svg",
+      "dark": "eksen-dark.svg",
+      "symbol": "eksen-symbol.svg",
+      "symbolDark": "eksen-symbol-dark.svg"
+    }
+  },
+  {
+    "id": "03",
+    "name": "Odak",
+    "assets": {
+      "light": "odak.svg",
+      "dark": "odak-dark.svg",
+      "symbol": "odak-symbol.svg",
+      "symbolDark": "odak-symbol-dark.svg"
+    }
+  },
+  {
+    "id": "04",
+    "name": "Filiz",
+    "assets": {
+      "light": "type/filiz.svg",
+      "dark": "type/filiz-dark.svg",
+      "square": "square/filiz.svg"
+    }
+  },
+  {
+    "id": "05",
+    "name": "Baskı",
+    "assets": {
+      "light": "type/baski.svg",
+      "dark": "type/baski-dark.svg"
+    }
+  },
+  {
+    "id": "06",
+    "name": "İmza",
+    "assets": {
+      "light": "type/imza.svg",
+      "dark": "type/imza-dark.svg"
+    }
+  },
+  {
+    "id": "07",
+    "name": "Kesit",
+    "assets": {
+      "light": "filiz/kesit.svg",
+      "dark": "filiz/kesit-dark.svg",
+      "square": "square/kesit.svg"
+    }
+  },
+  {
+    "id": "08",
+    "name": "Ada",
+    "assets": {
+      "light": "filiz/mavi.svg",
+      "dark": "filiz/mavi-dark.svg",
+      "square": "square/mavi.svg"
+    }
+  },
+  {
+    "id": "09",
+    "name": "İvme",
+    "assets": {
+      "light": "filiz/ivme.svg",
+      "dark": "filiz/ivme-dark.svg",
+      "square": "square/ivme.svg"
+    }
+  },
+  {
+    "id": "10",
+    "name": "Nokta",
+    "assets": {
+      "light": "filiz/nokta.svg",
+      "dark": "filiz/nokta-dark.svg",
+      "square": "square/nokta.svg"
+    }
+  }
+]
