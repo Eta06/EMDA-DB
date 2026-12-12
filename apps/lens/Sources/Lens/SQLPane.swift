@@ -15,6 +15,7 @@ struct SQLPane: View {
     @StateObject private var confirmingWrite = Local(false)
     @StateObject private var task = Local<Task<Void, Never>?>(nil)
     @FocusState private var statementFocused: Bool
+    @FocusState private var paramsFocused: Bool
 
     private var canRun: Bool { !statement.value.trimmed.isEmpty && !busy.value }
 
@@ -37,7 +38,8 @@ struct SQLPane: View {
 
     private var editor: some View {
         VStack(alignment: .leading, spacing: 0) {
-            EditableCodeTextView(text: $statement.value, focused: $statementFocused, accessibilityLabel: "SQL statement")
+            EditableCodeTextView(text: $statement.value, accessibilityLabel: "SQL statement")
+                .focused($statementFocused)
                 .padding(6)
         }
         .frame(height: 150)
@@ -50,6 +52,7 @@ struct SQLPane: View {
                     .padding(.horizontal, 14)
                     .padding(.vertical, 16)
                     .allowsHitTesting(false)
+                    .accessibilityHidden(true)
             }
         }
     }
@@ -58,13 +61,15 @@ struct SQLPane: View {
         HStack(spacing: 10) {
             HStack(spacing: 8) {
                 Image(systemName: "list.number").font(.system(size: 12)).foregroundStyle(Theme.tertiary)
+                    .accessibilityHidden(true)
                 TextField("", text: $params.value, prompt: Theme.prompt("Parameters as a JSON array, e.g. [42, \"İzmir\", true, null]"))
                     .textFieldStyle(.plain)
                     .font(.system(size: 12.5, design: .monospaced))
                     .autocorrectionDisabled()
+                    .focused($paramsFocused)
                     .accessibilityLabel("Parameters (JSON array)")
             }
-            .inputChrome(focused: false, height: 38, radius: 9, fill: Theme.surface)
+            .inputChrome(focused: paramsFocused, height: 38, radius: 9, fill: Theme.surface)
             Button { run(write: false) } label: {
                 HStack(spacing: 6) {
                     if busy.value { Spinner() } else { Image(systemName: "play.fill").font(.system(size: 11)) }
@@ -261,7 +266,7 @@ private struct ResultTable: View {
                     VStack(alignment: .leading, spacing: 0) {
                         headerRow
                         ForEach(rows.indices, id: \.self) { index in
-                            dataRow(rows[index], shaded: index.isMultiple(of: 2))
+                            dataRow(rows[index], index: index, shaded: index.isMultiple(of: 2))
                         }
                     }
                 }
@@ -279,6 +284,7 @@ private struct ResultTable: View {
         HStack(spacing: 0) {
             ForEach(columns.indices, id: \.self) { column in
                 Text(columns[column])
+                    .accessibilityAddTraits(.isHeader)
                     .font(.system(size: 11.5, weight: .semibold, design: .monospaced))
                     .foregroundStyle(Theme.secondary)
                     .lineLimit(1)
@@ -291,10 +297,13 @@ private struct ResultTable: View {
         .overlay(alignment: .bottom) { Rectangle().fill(Theme.line).frame(height: 1) }
     }
 
-    private func dataRow(_ row: [SqlCell], shaded: Bool) -> some View {
+    private func dataRow(_ row: [SqlCell], index: Int, shaded: Bool) -> some View {
         HStack(spacing: 0) {
             ForEach(columns.indices, id: \.self) { column in
-                cell(column < row.count ? row[column] : .null)
+                let value = column < row.count ? row[column] : .null
+                cell(value)
+                    .accessibilityLabel("Row \(index + 1), \(columns[column])")
+                    .accessibilityValue(Self.display(value))
                     .frame(width: widths[column], alignment: .leading)
             }
         }

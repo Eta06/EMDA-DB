@@ -39,7 +39,6 @@ struct CodeTextView: NSViewRepresentable {
 /// An editable AppKit text view that keeps a SwiftUI string binding in step.
 struct EditableCodeTextView: NSViewRepresentable {
     @Binding var text: String
-    var focused: FocusState<Bool>.Binding
     var accessibilityLabel = "Value"
 
     func makeCoordinator() -> Coordinator { Coordinator(text: $text) }

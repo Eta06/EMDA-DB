@@ -20,6 +20,7 @@ struct KeyBrowser: View {
             HStack {
                 Label("Browse keys", systemImage: "list.bullet")
                     .font(.title2.weight(.semibold))
+                    .accessibilityAddTraits(.isHeader)
                 Spacer()
                 Button("Close") { dismiss() }
                     .buttonStyle(SecondaryButtonStyle())
@@ -27,6 +28,7 @@ struct KeyBrowser: View {
             }
             HStack(spacing: 10) {
                 Image(systemName: "line.3.horizontal.decrease").foregroundStyle(Theme.accent)
+                    .accessibilityHidden(true)
                 TextField("Prefix", text: $model.prefix, prompt: Theme.prompt("All keys or a prefix, e.g. users/"))
                     .textFieldStyle(.plain)
                     .font(.system(.body, design: .monospaced))
@@ -79,19 +81,24 @@ struct KeyBrowser: View {
     }
 
     private func keyButton(_ key: String) -> some View {
-        Button {
+        let displayKey = key.debugDescription.dropFirst().dropLast().description
+        return Button {
             select(key)
             dismiss()
         } label: {
             HStack(spacing: 12) {
                 Image(systemName: "key").foregroundStyle(Theme.accent)
-                Text(verbatim: key.debugDescription.dropFirst().dropLast().description)
+                Text(verbatim: displayKey)
                     .font(.system(.body, design: .monospaced)).lineLimit(1).truncationMode(.middle)
                 Spacer()
                 Image(systemName: "chevron.right").foregroundStyle(Theme.tertiary)
             }
             .padding(.horizontal, 16).frame(height: 38).contentShape(Rectangle())
-        }.buttonStyle(.plain).help(key.debugDescription)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(displayKey)
+        .accessibilityHint("Inspects this key and closes the browser.")
+        .help(key.debugDescription)
     }
 }
 

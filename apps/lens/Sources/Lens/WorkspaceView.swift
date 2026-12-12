@@ -40,19 +40,6 @@ struct WorkspaceView: View {
         .padding(.horizontal, 32)
         .padding(.top, 8)
         .padding(.bottom, 28)
-        .background(shortcuts)
-    }
-
-    /// ⌘1/⌘2/⌘3 switch workspaces without reaching for the mouse.
-    private var shortcuts: some View {
-        Group {
-            ForEach(Array(Workspace.allCases.enumerated()), id: \.element) { index, choice in
-                Button(choice.title) { workspace.value = choice }
-                    .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: .command)
-            }
-        }
-        .opacity(0)
-        .accessibilityHidden(true)
     }
 
     // MARK: Header
@@ -149,6 +136,9 @@ private struct WorkspacePicker: View {
                     .contentShape(Rectangle())
                 }
                 .buttonStyle(.plain)
+                .accessibilityLabel(choice.title)
+                .accessibilityAddTraits(selected ? .isSelected : [])
+                .keyboardShortcut(KeyEquivalent(Character("\(index + 1)")), modifiers: .command)
                 .help("Switch to the \(choice.title) workspace (⌘\(index + 1))")
             }
         }

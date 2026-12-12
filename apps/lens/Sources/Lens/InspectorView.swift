@@ -30,6 +30,8 @@ struct KeyValuePane: View {
         .background(
             Button("Focus Key") { keyFocused = true }
                 .keyboardShortcut("k")
+                .focusable(false)
+                .allowsHitTesting(false)
                 .opacity(0)
                 .accessibilityHidden(true))
         .sheet(isPresented: $browsing.value) {
@@ -444,7 +446,8 @@ private struct ValueEditor: View {
             }
 
             VStack(alignment: .leading, spacing: 0) {
-                EditableCodeTextView(text: $text.value, focused: $editorFocused)
+                EditableCodeTextView(text: $text.value, accessibilityLabel: "Value (UTF-8 text)")
+                    .focused($editorFocused)
                     .padding(6)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -457,6 +460,7 @@ private struct ValueEditor: View {
                         .padding(.horizontal, 14)
                         .padding(.vertical, 16)
                         .allowsHitTesting(false)
+                        .accessibilityHidden(true)
                 }
             }
 

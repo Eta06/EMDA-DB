@@ -496,7 +496,8 @@ private struct DocumentEditor: View {
             }
 
             VStack(alignment: .leading, spacing: 0) {
-                EditableCodeTextView(text: $text.value, focused: $editorFocused, accessibilityLabel: "Document JSON")
+                EditableCodeTextView(text: $text.value, accessibilityLabel: "Document JSON")
+                    .focused($editorFocused)
                     .padding(6)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
