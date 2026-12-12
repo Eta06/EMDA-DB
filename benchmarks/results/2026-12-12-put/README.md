@@ -65,3 +65,21 @@ PYTHONPATH=scripts:benchmarks/results/2026-12-12-payload python3.15 -B "$probe/w
 cp "$probe/report.py" "$tmp/"
 python3.15 "$tmp/report.py"
 ```
+
+## Follow-up on 64-byte economy latency
+
+The first series showed higher p99 on the economy profile at 64 bytes.
+Repeat only that case with 12 alternating pairs and 1,024 measured writes
+per run, reusing the same built executables. All 24,576 timed values and
+384 warmups matched after restart. The p99 medians were 4.201 and 4.207 ms.
+Within pairs, p99 fell in seven of twelve and changed by a median of
+−0.71%. Elapsed time changed by −0.35%. This run did not reproduce
+a consistent regression or show a meaningful small-write speedup.
+
+For the [follow-up data](small.jsonl), use the command above with
+`CASES = [(64, 1024)]`, `for profile in ("economy",):` and
+`for pair in range(12):` in a copy of writes.py. Save stdout to
+small.jsonl alongside raw.jsonl. [small_report.py](small_report.py)
+checks order and binary identities, then prints each metric, old and new
+medians in nanoseconds, median paired percentage change and number of
+pairs where the new value was smaller.
