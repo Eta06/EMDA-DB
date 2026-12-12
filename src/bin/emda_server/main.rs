@@ -27,13 +27,13 @@ use std::net::{TcpListener, TcpStream};
 use std::os::fd::AsFd;
 use std::os::unix::fs::MetadataExt;
 use std::os::unix::net::UnixStream;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 struct Server {
-    tls: Arc<ServerConfig>,
+    tls: ListenerTls,
     backend: Backend,
     connections: Arc<Admission>,
     handlers: Handlers,
@@ -150,18 +150,10 @@ fn load_server_tls(
     require_hybrid: bool,
     client_auth: Option<(&Path, Option<&Path>)>,
 ) -> Result<ServerConfig, Box<dyn std::error::Error>> {
-    // Management reload runs on the listener thread. Never block opening
-    // a FIFO substituted for one of its configured files.
-    let open = |path: &Path| {
-        if client_auth.is_some() {
-            open_config_file(path)
-        } else {
-            Ok(File::open(path)?)
-        }
-    };
-    let certificates =
-        CertificateDer::pem_reader_iter(open(certificate)?).collect::<Result<Vec<_>, _>>()?;
-    let key = PrivateKeyDer::from_pem_reader(open(key)?)?;
+    // Reload runs on the listener thread. Refuse FIFOs without blocking.
+    let certificates = CertificateDer::pem_reader_iter(open_config_file(certificate)?)
+        .collect::<Result<Vec<_>, _>>()?;
+    let key = PrivateKeyDer::from_pem_reader(open_config_file(key)?)?;
     let provider = Arc::new(tls_provider(require_hybrid));
     let builder = ServerConfig::builder_with_provider(Arc::clone(&provider))
         .with_protocol_versions(&[&rustls::version::TLS13])?;
@@ -190,17 +182,48 @@ fn load_server_tls(
     Ok(tls)
 }
 
+struct ListenerTls {
+    cert: PathBuf,
+    key: PathBuf,
+    require_hybrid: bool,
+    current: parking_lot::RwLock<Arc<ServerConfig>>,
+}
+
+impl ListenerTls {
+    fn new(
+        cert: &Path,
+        key: &Path,
+        require_hybrid: bool,
+    ) -> Result<Self, Box<dyn std::error::Error>> {
+        Ok(Self {
+            cert: cert.to_owned(),
+            key: key.to_owned(),
+            require_hybrid,
+            current: parking_lot::RwLock::new(Self::load(cert, key, require_hybrid)?),
+        })
+    }
+
+    fn load(
+        cert: &Path,
+        key: &Path,
+        require_hybrid: bool,
+    ) -> Result<Arc<ServerConfig>, Box<dyn std::error::Error>> {
+        let mut tls = load_server_tls(cert, key, require_hybrid, None)?;
+        tls.alpn_protocols.push(SESSION_ALPN.to_vec());
+        Ok(Arc::new(tls))
+    }
+
+    fn reload(&self) -> Result<(), Box<dyn std::error::Error>> {
+        let next = Self::load(&self.cert, &self.key, self.require_hybrid)?;
+        *self.current.write() = next;
+        Ok(())
+    }
+}
+
 impl Server {
     fn open(config: &Config, single_project: bool) -> Result<Self, Box<dyn std::error::Error>> {
-        let mut tls = load_server_tls(
-            &config.tls_cert,
-            &config.tls_key,
-            config.require_hybrid_kex,
-            None,
-        )?;
-        tls.alpn_protocols.push(SESSION_ALPN.to_vec());
         Ok(Self {
-            tls: Arc::new(tls),
+            tls: ListenerTls::new(&config.tls_cert, &config.tls_key, config.require_hybrid_kex)?,
             backend: Backend::Local(config.open_projects(single_project)?),
             connections: Arc::new(Admission::new(config.max_connections)),
             handlers: Handlers::default(),
@@ -319,8 +342,8 @@ impl Server {
     fn handle(&self, socket: TcpStream, deadline: Instant) -> io::Result<()> {
         socket.set_nonblocking(true)?;
         socket.set_nodelay(true)?;
-        let mut connection =
-            ServerConnection::new(Arc::clone(&self.tls)).map_err(io::Error::other)?;
+        let mut connection = ServerConnection::new(Arc::clone(&self.tls.current.read()))
+            .map_err(io::Error::other)?;
         connection.set_buffer_limit(Some(protocol::MAX_FRAME));
         let mut stream = StreamOwned::new(connection, DeadlineSocket { socket, deadline });
         let mut deadline = deadline;
@@ -587,10 +610,8 @@ fn run(
 
 fn run_ingress(path: &Path) -> Result<(), Box<dyn std::error::Error>> {
     let config: harbor_ingress::Config = read_json_file(path)?;
-    let mut tls = load_server_tls(&config.tls_cert, &config.tls_key, true, None)?;
-    tls.alpn_protocols.push(SESSION_ALPN.to_vec());
     let server = Server {
-        tls: Arc::new(tls),
+        tls: ListenerTls::new(&config.tls_cert, &config.tls_key, true)?,
         backend: Backend::Harbor(config.open()?),
         connections: Arc::new(Admission::new(config.max_connections)),
         handlers: Handlers::default(),
@@ -703,15 +724,21 @@ fn accept_until_signal(
         if flush_reload {
             let mut bytes = [0; 256];
             let _ = reload.read(&mut bytes)?;
-            match credentials_file {
-                None => eprintln!("emda-server ignored SIGHUP without a credentials file"),
-                Some(path) => match server.reload_credentials(path) {
+            if let Some(path) = credentials_file {
+                match server.reload_credentials(path) {
                     Ok(()) => eprintln!("emda-server credential policy reloaded"),
                     Err(message) => {
                         seen_policy = None;
                         eprintln!("emda-server {message}");
                     }
-                },
+                }
+            }
+            // A broken replacement identity must never prevent policy revocation.
+            match server.tls.reload() {
+                Ok(()) => eprintln!("emda-server listener TLS configuration reloaded"),
+                Err(_) => eprintln!(
+                    "emda-server listener TLS reload failed, keeping previous configuration"
+                ),
             }
         }
         if let (Some(due), Some(interval), Some(path)) = (poll_due, poll_interval, credentials_file)

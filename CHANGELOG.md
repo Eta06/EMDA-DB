@@ -6,6 +6,9 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 ### Added
 
+- Data and Harbor ingress listeners can [rotate TLS certificate pairs](docs/SELF_HOSTED_SERVER.md#live-listener-certificate-rotation)
+  on SIGHUP independently of credential policy. Workers using systemd
+  credential copies still need a restart to pick up changed source files.
 - The management TLS gateway accepts an optional [client certificate
   revocation list](docs/SELF_HOSTED_SERVER.md#management-client-certificate-revocation)
   from a dedicated issuer. SIGHUP reloads the gateway certificate, key,

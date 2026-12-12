@@ -3642,14 +3642,29 @@ fn credential_reloads_rotate_revoke_and_reject_invalid_snapshots_atomically() {
     invalid["projects"][1]["credentials"] =
         json!([credential("other", ROTATED, "admin", u64::MAX)]);
     publish(&invalid);
-    reload("rejected credential reload");
+    reload("listener TLS configuration reloaded");
+    assert!(
+        fs::read_to_string(&stderr_path)
+            .unwrap()
+            .contains("rejected credential reload")
+    );
     assert_eq!(get("alpha", "admin", ADMIN)["result"], "ab");
     assert_eq!(get("alpha", "admin", ROTATED), error("unauthorized"));
     assert_eq!(get("beta", "admin", OTHER)["ok"], true);
 
     next["projects"][1]["credentials"] = json!([]);
     publish(&next);
-    reload("credential policy reloaded");
+    // Even a broken identity update must not block revocation.
+    let key = root.join("key.pem");
+    let saved = fs::read(&key).unwrap();
+    fs::write(&key, b"invalid private key").unwrap();
+    reload("listener TLS reload failed");
+    assert!(
+        fs::read_to_string(&stderr_path)
+            .unwrap()
+            .contains("credential policy reloaded")
+    );
+    fs::write(key, saved).unwrap();
     assert_eq!(get("alpha", "admin", ADMIN), error("unauthorized"));
     assert_eq!(get("alpha", "reader", READER), error("unauthorized"));
     assert_eq!(get("beta", "admin", OTHER), error("unauthorized"));
@@ -4563,6 +4578,7 @@ fn ingress_requires_hybrid_tls_before_forwarding_to_worker() {
         Command::new(env!("CARGO_BIN_EXE_emda-server"))
             .arg("harbor-ingress")
             .arg(config)
+            .stderr(fs::File::create(root.join("listener.log")).unwrap())
             .stdout(Stdio::piped())
             .spawn()
             .unwrap(),
@@ -4649,6 +4665,53 @@ fn ingress_requires_hybrid_tls_before_forwarding_to_worker() {
             assert_eq!(response(&mut client), json!({"ok":true,"result":"ff"}));
         }
     }
+    // Credential parsing and TLS replacement have independent outcomes.
+    fs::write(policy, b"invalid").unwrap();
+    let replacement = Fixture::new();
+    replace_listener_identity(&edge, &replacement, &server);
+    assert!(
+        fs::read_to_string(root.join("listener.log"))
+            .unwrap()
+            .contains("credential reload rejected; ingress access disabled")
+    );
+}
+
+fn replace_listener_identity(original: &Fixture, next: &Fixture, server: &Running) {
+    use rustix::process::{Pid, Signal, kill_process};
+    let root = original.dir.path();
+    let reload = |message: &str| {
+        kill_process(
+            Pid::from_raw(server.child.id() as i32).unwrap(),
+            Signal::HUP,
+        )
+        .unwrap();
+        let deadline = std::time::Instant::now() + Duration::from_secs(3);
+        while !fs::read_to_string(root.join("listener.log"))
+            .unwrap()
+            .contains(message)
+        {
+            assert!(
+                std::time::Instant::now() < deadline,
+                "missing TLS reload result"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+    };
+    let handshake = |fixture: &Fixture| {
+        let mut connection = fixture.connection(server, false);
+        connection.conn.complete_io(&mut connection.sock)
+    };
+    fs::copy(next.dir.path().join("cert.pem"), root.join("cert.pem")).unwrap();
+    reload("listener TLS reload failed");
+    handshake(original).unwrap();
+    fs::copy(next.dir.path().join("key.pem"), root.join("key.pem")).unwrap();
+    reload("listener TLS configuration reloaded");
+    handshake(next).unwrap();
+    assert_eq!(
+        handshake(original).unwrap_err().kind(),
+        std::io::ErrorKind::InvalidData
+    );
+    assert_handshake_refused(next.connection(server, true));
 }
 
 #[test]
@@ -4687,7 +4750,15 @@ fn tls_leaf_rotation_preserves_hybrid_policy_and_rejects_retired_trust() {
             "{err:?}"
         );
     };
-    let old = original.start();
+    use database_engine::remote::{Client, ClientOptions, Operation};
+    let old = Fixture::wait_ready(
+        Command::new(env!("CARGO_BIN_EXE_emda-server"))
+            .arg(&config)
+            .stdout(Stdio::piped())
+            .stderr(fs::File::create(original.dir.path().join("listener.log")).unwrap())
+            .spawn()
+            .unwrap(),
+    );
     assert_eq!(
         original.send(
             &old,
@@ -4699,6 +4770,31 @@ fn tls_leaf_rotation_preserves_hybrid_policy_and_rejects_retired_trust() {
         true
     );
     reject(&next, &old);
+    let client = |fixture: &Fixture| {
+        Client::with_ca_pem(
+            ClientOptions {
+                address: old.addr,
+                server_name: "localhost".into(),
+                project: "alpha".into(),
+                credential: "admin".into(),
+                token: ADMIN.into(),
+                timeout: Duration::from_secs(3),
+            },
+            fixture.dir.path().join("cert.pem"),
+        )
+        .unwrap()
+    };
+    let get = Operation::KvGet { key: "rotate" };
+    let initial = client(&original);
+    let mut session = initial.open_session().unwrap();
+    assert_eq!(session.request(&get).unwrap(), "cafe");
+    replace_listener_identity(&original, &next, &old);
+    assert_eq!(session.request(&get).unwrap(), "cafe");
+    assert_eq!(
+        client(&next).open_session().unwrap().request(&get).unwrap(),
+        "cafe"
+    );
+    drop(session);
     let retired = original.tls.clone();
     original
         .tls

@@ -513,10 +513,32 @@ Use the issued PEM chain as `tls_cert` and the matching key as `tls_key`.
 Named-curve encoding lets the server match the certificate and private key
 at startup. Some certificate tools emit explicit curve parameters by default.
 
+### Live listener certificate rotation
+
+The data server and Harbor ingress read the PEM chain and private key from
+regular files. SIGHUP reloads the pair from the original paths even without
+a credentials file. Policy reload runs first and has an independent result.
+Automatic credential polling only updates policy. Keep the listener paths
+protected against writes by the service account and untrusted users.
+
+Stage and validate the new pair before replacing both files. Serialize
+publication with all SIGHUP senders, including policy deployment. Signal
+the listener once both files are visible. Look for
+`listener TLS configuration reloaded` or `listener TLS reload failed`.
+A read, parse or key mismatch failure keeps the previous identity. Repair
+the files before restarting. After success, verify the expected certificate
+fingerprint, issuer, name and validity from a fresh client connection.
+Existing sessions retain the identity used at handshake. Drain and restart
+to retire those sessions or change paths, key exchange policy or worker CA
+settings. Credential checks still apply to each request.
+
+The supplied systemd worker units use `LoadCredential=` for TLS. They see
+startup copies, so restart those units after changing the source PEM files.
+A successful reload of unchanged copies does not prove certificate rotation.
+
 For planned rotation to a new trust anchor, distribute the combined trust
 bundle to clients first. Check that they can still read through the old
-endpoint. Stage the matching new chain and private key, drain requests,
-then restart the listener with both paths updated. Reconnect and verify
+endpoint. Rotate the pair as above. Reconnect and verify
 the expected name, hybrid group and cipher with the new trust bundle.
 Remove the old anchor after all endpoints have moved and verify a client
 trusting only the old anchor can no longer connect. Renewing a leaf under

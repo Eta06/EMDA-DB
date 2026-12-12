@@ -123,8 +123,10 @@ against stored data after a restart. The [management pilot](../benchmarks/result
 checks both mTLS signatures and live rotation and revocation of account
 tokens and data keys. The [client CRL pilot](../benchmarks/results/2026-12-13-tls-identity/README.md#management-client-certificate-revocation)
 covers same-issuer client revocation. The [management reload trial](../benchmarks/results/2026-12-13-tls-identity/README.md#management-trust-reload)
-also covers server and client trust replacement on SIGHUP. Data-plane
-certificate reload and server certificate revocation remain open.
+also covers server and client trust replacement on SIGHUP. The service tests
+cover [data and ingress certificate reload](SELF_HOSTED_SERVER.md#live-listener-certificate-rotation),
+including mismatched keys and independent policy failures. Server certificate
+revocation remains open.
 Repeat on the release build
 and qualify the remaining paths above.
 

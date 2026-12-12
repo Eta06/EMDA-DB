@@ -763,6 +763,11 @@ The ingress policy uses the same `{"projects":[...]}` credential file
 format as the worker. Publish each policy as an atomic file replacement.
 The ingress reloads it on SIGHUP or a detected change. A missing or invalid
 snapshot disables ingress authentication until a valid snapshot loads.
+SIGHUP also [reloads the client-facing certificate and key](../../docs/SELF_HOSTED_SERVER.md#live-listener-certificate-rotation)
+independently of policy. Check both log results. Polling leaves TLS alone.
+Restart ingress to change its trusted worker CA. Restart systemd workers
+to refresh their TLS credential copies.
+
 Connection slots, deadlines and frames are bounded. Client handshake and
 credential submission have at most five seconds. Before the ingress sends
 an application request, an unavailable route or failed worker TLS check
