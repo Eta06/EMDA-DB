@@ -16,23 +16,34 @@ def measure(sample):
     def field(file, key):
         return int(dict(line.split() for line in sample[file].splitlines())[key])
 
-    traffic = []
+    traffic = {}
     for line in sample["io.stat"].splitlines():
-        fields = dict(pair.split("=", 1) for pair in line.split()[1:])
-        traffic.append((int(fields["rbytes"]), int(fields["wbytes"])))
-    return (field("cpu.stat", "usage_usec"), sum(r for r, _ in traffic),
-            sum(w for _, w in traffic))
+        device, *pairs = line.split()
+        fields = dict(pair.split("=", 1) for pair in pairs)
+        if device in traffic:
+            raise ValueError(f"duplicate I/O device {device}")
+        traffic[device] = (int(fields["rbytes"]), int(fields["wbytes"]))
+    return field("cpu.stat", "usage_usec"), traffic, int(sample["memory.peak"])
 
 
 def resources(record, name, prefix):
-    start = measure(record[prefix + "before"])
+    start_cpu, start_io, start_peak = measure(record[prefix + "before"])
     end = record[prefix + "after"]
-    cpu, read, written = [a - b for a, b in zip(measure(end), start)]
+    end_cpu, end_io, peak = measure(end)
     events = dict(line.split() for line in end["memory.events"].splitlines())
-    peak = int(end["memory.peak"])
-    if min(cpu, read, written) < 0 or peak <= 0 or int(events["oom"]) or int(events["oom_kill"]):
+    if (not 0 <= start_cpu <= end_cpu or not 0 < start_peak <= peak
+            or int(events["oom"]) or int(events["oom_kill"])):
         raise ValueError(f"{name} has invalid {prefix}resource measurements")
-    return cpu, read, written, peak
+    # A busy device can hide a reset or missing counter on another device.
+    read = written = 0
+    for device in start_io.keys() | end_io.keys():
+        r0, w0 = start_io.get(device, (0, 0))
+        r1, w1 = end_io.get(device, (0, 0))
+        if not 0 <= r0 <= r1 or not 0 <= w0 <= w1:
+            raise ValueError(f"{name} has invalid {prefix}I/O counters for {device}")
+        read += r1 - r0
+        written += w1 - w0
+    return end_cpu - start_cpu, read, written, peak
 
 
 def validate_timings(run, name):
@@ -43,7 +54,9 @@ def validate_timings(run, name):
             or counts["overall"] != sum(plan["timed_op_counts"].values())
             or counts["get_hit"] + counts["get_miss"] != counts["get"]):
         raise ValueError(f"{name} has inconsistent operation counts")
-    for result in run["rounds"]:
+    for index, result in enumerate(run["rounds"]):
+        if result["round_index"] != index:
+            raise ValueError(f"{name} has missing or repeated rounds")
         rate = result["throughput"]
         if rate != compute_wall_throughput(counts["overall"], rate["wall_ns"]):
             raise ValueError(f"{name} has inconsistent wall timing")
@@ -54,8 +67,17 @@ def validate_timings(run, name):
             if not sample or sample["count"] != n:
                 raise ValueError(f"{name} has missing {category} samples")
             values = [sample[key] for key in ("min_us", "p50_us", "p95_us", "p99_us", "max_us")]
-            if not all(math.isfinite(v) and v >= 0 for v in values) or sorted(values) != values:
+            if (not all(math.isfinite(v) and v >= 0 for v in values) or sorted(values) != values
+                    or not values[0] <= sample["mean_us"] <= values[-1]):
                 raise ValueError(f"{name} has invalid {category} latency")
+            if round(sample["max_us"] * 1000) > rate["wall_ns"]:
+                raise ValueError(f"{name} has a {category} request longer than the round")
+        # Each client issues one synchronous request at a time. Their summed
+        # durations must fit inside clients × wall time, even with overlap.
+        # The recorded mean is rounded to the nearest nanosecond.
+        mean_ns = round(result["latency_us"]["overall"]["mean_us"] * 1000)
+        if (2 * mean_ns - 1) * counts["overall"] > 2 * plan["clients"] * rate["wall_ns"]:
+            raise ValueError(f"{name} has insufficient wall time for recorded latencies")
     # Per-operation timestamps are not archived, so pooled quantiles cannot
     # be reconstructed. Verify all round aggregates used in the table.
     expected = aggregate_rounds(run["rounds"], {})

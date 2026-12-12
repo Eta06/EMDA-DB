@@ -172,7 +172,13 @@ shows the larger of the two observed peaks through their sum. These are
 bounds on the simultaneous peak over the measured lifetimes. Peaks need
 not coincide. The SQLite row stays unchanged. Counters include file cache
 and Python's workload model, so they cannot establish database-only RSS.
-The report refuses OOM events and negative counter deltas on either side.
+The report rejects OOM events, decreasing memory peaks and negative CPU
+or per-device I/O deltas on either side. It checks each round's elapsed
+time against its longest request and its mean latency. Each client runs
+one request at a time, so summed request durations cannot exceed the
+client count times the round duration, allowing for mean rounding.
+These checks detect inconsistent measurements. They cannot reconstruct
+raw timestamps from the archived summaries.
 
 ### EMDA server runtime for Linux release binaries
 

@@ -4,7 +4,8 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from scripts.benchmarks.kv_competitors.report import ENGINES, summarize
+from scripts.benchmarks.kv_competitors.report import ENGINES, resources, summarize, validate_timings
+from scripts.benchmarks.kv_competitors.stats import aggregate_rounds, compute_wall_throughput
 
 
 class ComparisonTest(unittest.TestCase):
@@ -24,7 +25,9 @@ class ComparisonTest(unittest.TestCase):
                 lambda r: r["benchmark"]["engine_profile"]["durability"].update(mode="wal_normal"),
                 lambda r: r["benchmark"]["workload"].update(seed=0),
                 lambda r: r["benchmark"]["summary"].update(median_wall_ops_per_sec=9999999),
+                lambda r: r["benchmark"]["rounds"][0].update(round_index=1),
                 lambda r: r["benchmark"]["rounds"][0]["throughput"].update(wall_ns=1),
+                lambda r: r["benchmark"]["rounds"][0]["latency_us"]["overall"].update(mean_us=-1),
                 lambda r: r["benchmark"]["rounds"][0]["latency_us"]["get"].update(count=0),
                 lambda r: r["benchmark"]["rounds"][0]["latency_us"]["overall"].update(p99_us=0),
                 lambda r: r["benchmark"]["rounds"][0]["correctness"].update(mismatches=1),
@@ -38,6 +41,33 @@ class ComparisonTest(unittest.TestCase):
                 sql.write_text(json.dumps(data))
                 with self.assertRaises(ValueError):
                     summarize(target)
+
+    def test_wide_wall_time_must_fit_recorded_requests_even_with_recomputed_rates(self):
+        source = Path(__file__).resolve().parents[3] / "benchmarks/results/2026-12-12-kv-wide"
+        for name, message in (("ordinary", "insufficient wall time"), ("sqlite", "longer than the round")):
+            run = json.loads((source / f"{name}.json").read_text())["benchmark"]
+            validate_timings(run, name)
+            count = run["workload"]["timed_total_ops"]
+            run["rounds"][0]["throughput"] = compute_wall_throughput(count, 1_000_000_000)
+            run["summary"].update(aggregate_rounds(run["rounds"], {}))
+            with self.assertRaisesRegex(ValueError, message):
+                validate_timings(run, name)
+
+    def test_reject_resource_resets_before_combining_devices(self):
+        def sample(peak, traffic):
+            return {"memory.peak": str(peak), "memory.events": "oom 0\noom_kill 0",
+                    "cpu.stat": "usage_usec 10", "io.stat": traffic}
+
+        record = {"before": sample(12, "8:0 rbytes=4 wbytes=5"),
+                  "after": sample(20, "8:0 rbytes=5 wbytes=7\n8:1 rbytes=9 wbytes=10")}
+        self.assertEqual(resources(record, "ordinary", ""), (0, 10, 12, 20))
+        record["after"]["memory.peak"] = "11"
+        with self.assertRaisesRegex(ValueError, "resource"):
+            resources(record, "ordinary", "")
+        for device in ("", "8:0 rbytes=3 wbytes=7\n", "8:0 rbytes=5 wbytes=1\n"):
+            record["after"] = sample(20, device + "8:1 rbytes=9 wbytes=10")
+            with self.assertRaisesRegex(ValueError, "8:0"):
+                resources(record, "ordinary", "")
 
     def test_server_runtimes_must_match_or_both_be_legacy(self):
         source = Path(__file__).resolve().parents[3] / "benchmarks/results/2026-12-12-kv-hot"
@@ -77,6 +107,7 @@ class ComparisonTest(unittest.TestCase):
             for prefix, size in (("", 7), ("client_", 10)):
                 record[prefix + "before"]["cpu.stat"] = "usage_usec 1"
                 record[prefix + "after"]["cpu.stat"] = f"usage_usec {size * 1000000 + 1}"
+                record[prefix + "before"]["memory.peak"] = str(2**20)
                 record[prefix + "after"]["memory.peak"] = str(size * 2**20)
             path.write_text(json.dumps(record))
             table = summarize(target, include_driver=True)
