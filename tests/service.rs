@@ -2164,6 +2164,24 @@ fn ingress_adopts_a_complete_kv_layout_and_keeps_it_across_restart() {
             Err(Error::Server(code)) if code == "forbidden"
         ));
     }
+    // The worker still accepts this credential. Revocation at ingress alone
+    // must take effect even on an already negotiated client connection.
+    save(
+        &policy,
+        &json!({"projects":[{"id":"events","credentials":[
+            credential("admin",ADMIN,"admin",u64::MAX)
+        ]}]}),
+    );
+    let until = Instant::now() + Duration::from_secs(5);
+    loop {
+        match session.request(&Operation::KvGet { key: &keys[0] }) {
+            Err(Error::Server(code)) if code == "unauthorized" => break,
+            Ok(value) => assert_eq!(value, "6f6c64"),
+            other => panic!("unexpected session result after revocation: {other:?}"),
+        }
+        assert!(Instant::now() < until, "session ignored policy reload");
+        thread::sleep(Duration::from_millis(25));
+    }
     drop(session);
     let mut wrong = next.clone();
     wrong["activation"]["id"] = json!("00".repeat(32));
