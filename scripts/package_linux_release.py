@@ -1,0 +1,237 @@
+#!/usr/bin/env python3
+"""Package and verify the Linux x86_64 release archive without publishing it.
+
+``build`` takes an already built and tested emda-server binary. ``verify``
+checks a downloaded artifact against the checked-out tag. Neither executes the
+binary, and both work offline.
+"""
+
+import argparse
+import gzip
+import hashlib
+import io
+import json
+from pathlib import Path
+import re
+import struct
+import sys
+import tarfile
+import tomllib
+
+from release_notes import validate_tag
+
+ROOT = Path(__file__).resolve().parent.parent
+TARGET = "x86_64-unknown-linux-gnu"
+PACKAGE = "database-engine"
+# Must match the cargo --features list in .github/workflows/release.yml.
+FEATURES = ["packed-sql", "server"]
+BINARY_MEMBER = "bin/emda-server"
+REPOSITORY_FILES = {"LICENSE": "LICENSE", "NOTICE": "NOTICE", "README.md": "docs/LINUX_RELEASE.md"}
+THIRD_PARTY_MEMBER = "THIRD_PARTY_LICENSES.txt"
+INFO_MEMBER = "BUILD-INFO.json"
+CHECKSUMS = "SHA256SUMS"
+LICENSE_NAME = re.compile(r"(?i)^(licen[sc]e|copying|copyright|notice|unlicense)")
+
+
+def digest(data: bytes) -> str:
+    return hashlib.sha256(data).hexdigest()
+
+
+def read_input(path: Path, label: str) -> bytes:
+    if path.is_symlink() or not path.is_file():
+        raise ValueError(f"{label} is missing or is not a regular file: {path}")
+    data = path.read_bytes()
+    if not data:
+        raise ValueError(f"{label} is empty: {path}")
+    return data
+
+
+def require_x86_64_elf(data: bytes) -> None:
+    # 64-bit little-endian ELF; type EXEC or DYN (PIE); machine EM_X86_64.
+    if len(data) < 64 or data[:6] != b"\x7fELF\x02\x01":
+        raise ValueError("binary is not a 64-bit little-endian ELF file")
+    kind, machine = struct.unpack_from("<HH", data, 16)
+    if kind not in (2, 3):
+        raise ValueError("binary is not an ELF executable")
+    if machine != 62:
+        raise ValueError(f"binary targets ELF machine {machine}, not x86_64")
+
+
+def release_version(tag: str, root: Path) -> str:
+    version = validate_tag(tag)
+    with (root / "Cargo.toml").open("rb") as manifest:
+        package_version = tomllib.load(manifest)["package"]["version"]
+    if package_version != version:
+        raise ValueError(f"tag version {version} does not match package version {package_version}")
+    return version
+
+
+def check_source(commit: str, epoch: int) -> None:
+    if not re.fullmatch(r"[0-9a-f]{40}", commit):
+        raise ValueError("commit must be a full lowercase 40-character SHA-1")
+    if not 0 <= epoch < 8**11:
+        raise ValueError("source date epoch is out of range")
+
+
+def third_party_licenses(metadata_path: Path, version: str) -> bytes:
+    """Collect license texts of every crate reachable through normal dependencies."""
+    metadata = json.loads(read_input(metadata_path, "cargo metadata"))
+    packages = {package["id"]: package for package in metadata["packages"]}
+    nodes = {node["id"]: node for node in metadata["resolve"]["nodes"]}
+    root = metadata["resolve"]["root"]
+    if (packages[root]["name"], packages[root]["version"]) != (PACKAGE, version):
+        raise ValueError(f"cargo metadata does not describe {PACKAGE} {version}")
+    reached, pending = {root}, [root]
+    while pending:
+        for dependency in nodes[pending.pop()]["deps"]:
+            normal = any(kind["kind"] is None for kind in dependency["dep_kinds"])
+            if normal and dependency["pkg"] not in reached:
+                reached.add(dependency["pkg"])
+                pending.append(dependency["pkg"])
+    reached.remove(root)
+    if not reached:
+        raise ValueError("cargo metadata lists no dependencies")
+
+    output = [b"Third-party crates built into or used to build emda-server.\n"]
+    for package in sorted((packages[key] for key in reached), key=lambda p: (p["name"], p["version"])):
+        label = f"{package['name']} {package['version']}"
+        directory = Path(package["manifest_path"]).parent
+        files = {path for path in directory.iterdir() if LICENSE_NAME.match(path.name) and path.is_file()}
+        if package.get("license_file"):
+            files.add(directory / package["license_file"])
+        if not files:
+            raise ValueError(f"no license file found for {label}")
+        output.append(f"\n{'=' * 72}\n{label} ({package.get('license') or 'see license file'})\n".encode())
+        for path in sorted(files, key=lambda p: p.name):
+            output.append(f"--- {path.name} ---\n".encode())
+            output.append(read_input(path, f"license file of {label}").rstrip(b"\n") + b"\n")
+    return b"".join(output)
+
+
+def checksum_lines(files: dict[str, bytes]) -> bytes:
+    return "".join(f"{digest(files[name])}  {name}\n" for name in sorted(files)).encode()
+
+
+def build_info(version: str, commit: str, epoch: int, binary: bytes) -> bytes:
+    info = {
+        "binary_sha256": digest(binary),
+        "commit": commit,
+        "features": FEATURES,
+        "source_date_epoch": epoch,
+        "target": TARGET,
+        "version": version,
+    }
+    return (json.dumps(info, indent=2, sort_keys=True) + "\n").encode()
+
+
+def canonical_tar(files: dict[str, bytes], prefix: str, epoch: int) -> bytes:
+    """Fixed order, ownership, modes and times, independent of the filesystem."""
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w", format=tarfile.USTAR_FORMAT) as archive:
+        for name in sorted(files):
+            member = tarfile.TarInfo(f"{prefix}/{name}")
+            member.size = len(files[name])
+            member.mode = 0o755 if name == BINARY_MEMBER else 0o644
+            member.mtime = epoch
+            archive.addfile(member, io.BytesIO(files[name]))
+    return buffer.getvalue()
+
+
+def package_name(version: str) -> str:
+    return f"emda-db-{version}-{TARGET}"
+
+
+def build(args: argparse.Namespace) -> Path:
+    version = release_version(args.tag, args.root)
+    check_source(args.commit, args.source_date_epoch)
+    binary = read_input(args.binary, "binary")
+    require_x86_64_elf(binary)
+    files = {name: read_input(args.root / source, source) for name, source in REPOSITORY_FILES.items()}
+    files[BINARY_MEMBER] = binary
+    files[THIRD_PARTY_MEMBER] = third_party_licenses(args.cargo_metadata, version)
+    files[INFO_MEMBER] = build_info(version, args.commit, args.source_date_epoch, binary)
+    files[CHECKSUMS] = checksum_lines(files)
+
+    prefix = package_name(version)
+    compressed = io.BytesIO()
+    with gzip.GzipFile(filename="", mode="wb", fileobj=compressed, mtime=0, compresslevel=9) as stream:
+        stream.write(canonical_tar(files, prefix, args.source_date_epoch))
+
+    if args.output.exists() and any(args.output.iterdir()):
+        raise ValueError(f"output directory is not empty: {args.output}")
+    args.output.mkdir(parents=True, exist_ok=True)
+    name = f"{prefix}.tar.gz"
+    (args.output / name).write_bytes(compressed.getvalue())
+    (args.output / CHECKSUMS).write_bytes(checksum_lines({name: compressed.getvalue()}))
+    return args.output / name
+
+
+def verify(args: argparse.Namespace) -> Path:
+    version = release_version(args.tag, args.root)
+    check_source(args.commit, args.source_date_epoch)
+    prefix = package_name(version)
+    name = f"{prefix}.tar.gz"
+    if not args.directory.is_dir():
+        raise ValueError(f"artifact directory is missing: {args.directory}")
+    found = sorted(path.name for path in args.directory.iterdir())
+    if found != sorted([name, CHECKSUMS]):
+        raise ValueError(f"artifact directory must contain exactly {name} and {CHECKSUMS}, found {found}")
+    compressed = read_input(args.directory / name, "archive")
+    if read_input(args.directory / CHECKSUMS, CHECKSUMS) != checksum_lines({name: compressed}):
+        raise ValueError("archive does not match SHA256SUMS")
+
+    tar_bytes = gzip.decompress(compressed)
+    expected = {*REPOSITORY_FILES, BINARY_MEMBER, THIRD_PARTY_MEMBER, INFO_MEMBER, CHECKSUMS}
+    files = {}
+    with tarfile.open(fileobj=io.BytesIO(tar_bytes), mode="r:") as archive:
+        members = archive.getmembers()
+        if sorted(m.name for m in members) != sorted(f"{prefix}/{item}" for item in expected):
+            raise ValueError("archive members do not match the release layout")
+        for member in members:
+            if not member.isreg():
+                raise ValueError(f"archive member is not a regular file: {member.name}")
+            files[member.name.removeprefix(f"{prefix}/")] = archive.extractfile(member).read()
+
+    if files[CHECKSUMS] != checksum_lines({k: v for k, v in files.items() if k != CHECKSUMS}):
+        raise ValueError("archive contents do not match the internal SHA256SUMS")
+    require_x86_64_elf(files[BINARY_MEMBER])
+    if files[INFO_MEMBER] != build_info(version, args.commit, args.source_date_epoch, files[BINARY_MEMBER]):
+        raise ValueError("BUILD-INFO.json does not match this tag, commit and binary")
+    for member, source in REPOSITORY_FILES.items():
+        if files[member] != read_input(args.root / source, source):
+            raise ValueError(f"packaged {member} differs from {source}")
+    if not files[THIRD_PARTY_MEMBER]:
+        raise ValueError("third-party license text is empty")
+    if tar_bytes != canonical_tar(files, prefix, args.source_date_epoch):
+        raise ValueError("archive metadata or layout is not canonical")
+    return args.directory / name
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    for command, handler in (("build", build), ("verify", verify)):
+        sub = commands.add_parser(command)
+        sub.set_defaults(handler=handler)
+        sub.add_argument("--tag", required=True)
+        sub.add_argument("--commit", required=True)
+        sub.add_argument("--source-date-epoch", type=int, required=True)
+        sub.add_argument("--root", type=Path, default=ROOT, help="repository checkout")
+        if command == "build":
+            sub.add_argument("--binary", type=Path, required=True)
+            sub.add_argument("--cargo-metadata", type=Path, required=True)
+            sub.add_argument("--output", type=Path, required=True)
+        else:
+            sub.add_argument("--directory", type=Path, required=True)
+    args = parser.parse_args()
+    try:
+        path = args.handler(args)
+    except (OSError, ValueError, KeyError, EOFError, tarfile.TarError, tomllib.TOMLDecodeError) as error:
+        print(f"linux release packaging failed: {error}", file=sys.stderr)
+        return 1
+    print(path)
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
