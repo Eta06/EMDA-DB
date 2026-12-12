@@ -115,7 +115,7 @@ does not establish a break of full AES-256-GCM.
 | Distribution | [Linux provenance verification](LINUX_RELEASE.md) binds artifacts to the workflow and revision. | Inventory signer, timestamp and root algorithms. Require independent verification of any additional post-quantum signature before claiming quantum-resistant distribution. |
 
 The [direct TLS identity pilot](../benchmarks/results/2026-12-13-tls-identity/README.md)
-covers Python and Node sessions against a local development server with
+covers Python, Node and Rust sessions against a local development server with
 ML-DSA-65 and ECDSA identities. It includes rejection checks for expired
 leaves, incorrect names and unrelated roots. Repeat on the release build
 and qualify the remaining paths above.

@@ -21,6 +21,10 @@ required-features = ["server"]
 name = "sql_packed_mixed_bench"
 required-features = ["packed-sql"]
 
+[[example]]
+name = "tls_identity_client"
+required-features = ["remote-client"]
+
 [dependencies]
 aws-lc-rs = { version = "1.19", default-features = false, optional = true }
 base64 = { version = "0.22", optional = true }

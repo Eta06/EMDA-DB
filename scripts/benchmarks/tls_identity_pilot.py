@@ -188,7 +188,7 @@ def check_refusals(label, ca, wrong_ca, connect):
             raise RuntimeError(f"{label} accepted {case}")
 
 
-def probe_server(binary, sdk, label, directory, identity, wrong_ca, sigalg, experimental, node):
+def probe_server(binary, sdk, label, directory, identity, wrong_ca, sigalg, experimental, clients):
     ca, cert, key = identity
     token = os.urandom(32).hex()
     project = "tls-identity-pilot"
@@ -236,8 +236,8 @@ def probe_server(binary, sdk, label, directory, identity, wrong_ca, sigalg, expe
                     raise
 
             check_refusals(f"{label} Python SDK", ca, wrong_ca, connect)
-            if node:
-                check_node(node, port, project, token, ca, label, wrong_ca)
+            for name, command in clients:
+                check_client(name, command, port, project, token, ca, label, wrong_ca)
             return True
     except RuntimeError as error:
         # The drill's cleanup reports a nonzero exit over the readiness error.
@@ -252,7 +252,7 @@ def probe_server(binary, sdk, label, directory, identity, wrong_ca, sigalg, expe
         print(f"UNAVAILABLE {label} Python SDK handshake: server did not reach READY")
 
 
-def check_expiry(binary, sdk, label, directory, identity, node):
+def check_expiry(binary, sdk, label, directory, identity, clients):
     ca, _, key = identity
     token = os.urandom(32).hex()
     project = "expired-leaf"
@@ -272,20 +272,20 @@ def check_expiry(binary, sdk, label, directory, identity, node):
             if not isinstance(cause, ssl.SSLCertVerificationError) or cause.verify_code != 10:
                 raise
             print(f"REJECTED {label} Python SDK expired leaf (expected): 10")
-        if node:
-            check_node(node, port, project, token, ca, label, expired=True)
+        for name, command in clients:
+            check_client(name, command, port, project, token, ca, label, expired=True)
 
 
-def check_node(node, port, project, token, ca, label, wrong_ca=None, expired=False):
+def check_client(name, command, port, project, token, ca, label, wrong_ca=None, expired=False):
     sys.stdout.flush()
     result = subprocess.run(
-        [node, Path(__file__).with_name("tls_identity_node.mjs")],
+        command,
         input=json.dumps(dict(port=port, project=project, token=token, expired=expired,
                               ca=str(ca), wrongCa=str(wrong_ca), label=label)),
         text=True, timeout=25,
     )
     if result.returncode:
-        raise RuntimeError(f"{label} Node SDK probe failed")
+        raise RuntimeError(f"{label} {name} probe failed")
 
 
 def main():
@@ -297,7 +297,13 @@ def main():
     parser.add_argument("--require-ml-dsa", action="store_true",
                         help="fail on unavailable or rejected ML-DSA-65")
     parser.add_argument("--node", help="also require this Node executable to pass SDK checks")
+    parser.add_argument("--rust-client", type=Path, help="path to the tls_identity_client example")
     args = parser.parse_args()
+    clients = []
+    if args.node:
+        clients.append(("Node SDK", [args.node, Path(__file__).with_name("tls_identity_node.mjs")]))
+    if args.rust_client:
+        clients.append(("Rust client", [args.rust_client.resolve(strict=True)]))
     openssl = args.openssl.resolve(strict=True)
     version = run(openssl, "version")
     if not version.startswith("OpenSSL "):
@@ -332,9 +338,9 @@ def main():
             identity = issue_identity(openssl, config, case_dir, key_args)
             print(f"PASSED {label} certificate chain: OpenSSL strict server verification for localhost")
             memory_ok = probe_memory(label, identity, wrong_ca, sigalg, experimental)
-            server_ok = probe_server(binary, sdk, label, case_dir, identity, wrong_ca, sigalg, experimental, args.node)
+            server_ok = probe_server(binary, sdk, label, case_dir, identity, wrong_ca, sigalg, experimental, clients)
             if server_ok:
-                check_expiry(binary, sdk, label, case_dir, identity, args.node)
+                check_expiry(binary, sdk, label, case_dir, identity, clients)
             if experimental:
                 ml_dsa_passed = memory_ok and server_ok
     if args.require_ml_dsa and not ml_dsa_passed:
