@@ -28,11 +28,12 @@ Completed checks establish behavior only under their named models and the
 contract's filesystem, synchronization and cooperative-lock assumptions. The
 prioritized local work remains broader fault and concurrent-history coverage,
 representative memory/I/O and repeated-restart measurements, and a later
-comparable cross-engine rerun. The physical power-loss drill remains deferred
-until it is performed on disposable hardware. An independent off-host restore
-of an ordinary `Store` backup has been
-[performed](../benchmarks/results/2026-11-26-offhost-store-backup-restore/README.md);
-other backup modes have not.
+comparable cross-engine rerun. A [single physical cut](../benchmarks/results/2026-11-26-physical-power-cut)
+on a Pi 5 with ext4 recovered 497 acknowledged batches at `45e457c6`.
+It covered the ordinary store only. The current [hardware qualification
+gate](RELEASE_RISKS.md) remains open. Off-host exercises cover an
+[ordinary Store backup](../benchmarks/results/2026-11-26-offhost-store-backup-restore/)
+and [encrypted archives for both profiles](../benchmarks/results/2026-12-12-08-shipped/).
 
 ## Running filesystem EIO injection
 

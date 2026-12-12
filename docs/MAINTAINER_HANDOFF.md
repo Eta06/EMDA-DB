@@ -3,14 +3,12 @@
 ## Ownership
 
 Emir Tunahan Alim owns the project at [Eta06/EMDA-DB](https://github.com/Eta06/EMDA-DB).
-Pınar is the lead maintenance agent. Pınar directs the work, reviews changes
-made by agents, and owns the final verification, integration, and progress
-report. A delegated Sol agent is a contributor to a specific task.
+The lead maintainer assigns bounded tasks, reviews contributors' changes
+and owns final verification, commits, pushes, tags and publication.
+Delegated contributors leave their work for review without further delegation.
 
 Use the repository's existing Git author configuration and GitHub remote.
-Keep local integration work on `development` and publish coherent, verified
-batches to `main`. The current long-lived local branches are `main`,
-`development`, and `features`. Keep commits focused. Record user-facing fixes
+Integrate reviewed work on `main`. Keep commits focused. Record user-facing fixes
 and changes under `Unreleased` and follow the [version policy](VERSIONING.md)
 for intentional releases. Preserve dated README snapshots and raw evidence.
 The [November 22 README snapshot](../README_HISTORY.md) is the former front
@@ -25,8 +23,10 @@ page at commit `7fa0592`; Git retains the earlier revisions.
 - Build toward scale-to-zero with durable data, strong project isolation, and
   low latency, CPU, and RAM cost. Compare equivalent workloads with other
   databases under clearly documented durability settings.
-- Report what was implemented, measured, and verified. Keep the physical
-  power-loss test and independent off-host restore drill explicitly deferred.
+- Report what was implemented, measured, and verified. Separate the [historical power
+  cut](../benchmarks/results/2026-11-26-physical-power-cut) and
+  [cross-host restore](../benchmarks/results/2026-12-12-08-shipped)
+  from [open qualification work](RELEASE_RISKS.md).
 
 The [roadmap](ROADMAP.md) defines the exit criteria. The
 [integration handoff](INTEGRATION_HANDOFF_2026_11_16.md) and
