@@ -290,6 +290,30 @@ class Client(_OperationMethods):
             if not isinstance(kv_layout, str) or not _KV_LAYOUT.fullmatch(kv_layout):
                 raise ValueError("Invalid KV shard layout")
             envelope["kv_layout"] = kv_layout
+        elif (type(operation) is dict and len(operation) == 3
+              and type(value := operation.get("value_hex")) is str and len(value) >= 1024):
+            # A large unsharded PUT ends in value_hex. Serialize the key and
+            # credentials normally, then append the payload outside the JSON
+            # encoder. Raw request() calls can supply arbitrary strings, so
+            # only splice immutable ASCII alphanumerics (no JSON escapes).
+            fields = operation.copy()
+            last, payload = fields.popitem()
+            if (type(last) is str and last == "value_hex" and payload is value
+                    and type(fields.get("op")) is str and fields["op"] == "kv_put"
+                    and value.isascii() and (raw := value.encode("ascii")).isalnum()):
+                envelope["operation"] = fields
+                # Drop the closing braces of operation and its envelope.
+                try:
+                    prefix = _REQUEST_ENCODER.encode(envelope)[:-2].encode("utf-8") + b',"value_hex":"'
+                except UnicodeEncodeError:
+                    # Preserve the full source document on the encoding error.
+                    envelope["operation"] = operation
+                else:
+                    suffix = b'"}}'
+                    size = len(prefix) + len(raw) + len(suffix)
+                    if size > MAX_FRAME_BYTES:
+                        raise ValueError("EMDA-DB request exceeds the frame limit")
+                    return b"".join((struct.pack("!I", size), prefix, raw, suffix))
         body = _REQUEST_ENCODER.encode(envelope).encode("utf-8")
         if len(body) > MAX_FRAME_BYTES:
             raise ValueError("EMDA-DB request exceeds the frame limit")

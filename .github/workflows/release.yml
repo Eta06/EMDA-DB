@@ -144,7 +144,8 @@ jobs:
           cd sdk/python
           uv run --managed-python --no-project --python 3.15 python -m unittest -v \
             test_emda_db.ClientTest.test_ordinary_and_economy_documents_idle_wake_reclaim_and_restart \
-            test_emda_db.ClientTest.test_all_models_and_peer_checks test_kv_keys test_sql_oracle test_conditional_kv
+            test_emda_db.ClientTest.test_all_models_and_peer_checks test_kv_keys test_sql_oracle test_conditional_kv \
+            test_kv_frames test_kv_put_frames
           docker run --rm --network=none --cpus=2 --memory=512m --memory-swap=512m \
             -e MALLOC_ARENA_MAX=2 -v "$EMDA_SERVER:/server:ro" \
             -v "$GITHUB_WORKSPACE/scripts:/repo/scripts:ro" \
