@@ -362,20 +362,119 @@ gh() {
         packaging = self.verify_job.split("Package Linux x86_64 release", 1)[1]
         steps = ("tar -xzf", 'export EMDA_SERVER="$unpack/$package/bin/emda-server"',
                  'cmp target/release/emda-server "$EMDA_SERVER"',
-                 '625c1c184c4b18e1a4b49784ede1964fdbbb4ef43c4e007c322a53c2bfdcd094  $unpack/previous.tar.gz" | sha256sum -c -',
-                 'tar -xzf "$unpack/previous.tar.gz"', 'export EMDA_RELEASED_SERVER=',
-                 "scripts/check_packaged_recovery.py", "for phase in create verify",
-                 "scripts/cross_host_restore.py", '"$phase" "$EMDA_SERVER" "$restore/archives" "$restore/key"',
-                 "git fetch --no-tags --depth=1", "scripts/sdk_upgrade_matrix.py",
-                 '"$EMDA_RELEASED_SERVER" "$EMDA_SERVER" --released-version 0.8.0',
-                 'create "$EMDA_RELEASED_SERVER" "$restore/old" "$restore/old-key"',
-                 'verify "$EMDA_SERVER" "$restore/old" "$restore/old-key"',
+                 "for phase in create verify",
+                 '"$phase" "$EMDA_SERVER" "$restore/archives" "$restore/key"',
+                 "for baseline in",
+                 "0.8.0=625c1c184c4b18e1a4b49784ede1964fdbbb4ef43c4e007c322a53c2bfdcd094",
+                 "0.9.0=c21be91bf1ee379a6e5c6b906cccbeeb3dbd4ee42ee14010ca44e32370f09a53",
+                 '| sha256sum -c -',
+                 'tar -xzf "$archive"', 'export EMDA_RELEASED_SERVER=',
+                 "git fetch --no-tags --depth=1", 'git rev-parse --verify "$ref^{commit}"',
+                 "scripts/check_packaged_recovery.py", "scripts/sdk_upgrade_matrix.py",
+                 '"$EMDA_RELEASED_SERVER" "$EMDA_SERVER" --released-version "$version"',
+                 'create "$EMDA_RELEASED_SERVER" "$restore/$version" "$restore/$version-key"',
+                 'verify "$EMDA_SERVER" "$restore/$version" "$restore/$version-key"',
                  "test_emda_db.ClientTest.test_ordinary_and_economy_documents_idle_wake_reclaim_and_restart",
                  "docker run --rm --network=none", '-v "$EMDA_SERVER:/server:ro"',
                  "scripts/harbor_transfer_drill.py /server --tenants 8",
                  "actions/upload-artifact@")
         positions = [packaging.index(step) for step in steps]
         self.assertEqual(positions, sorted(positions))
+
+    @unittest.skipUnless(shutil.which("sha256sum"), "requires the Linux checksum tool")
+    def test_released_archive_upgrade_gate(self):
+        step = self.verify_job.split("Exercise the packaged server over TLS", 1)[1]
+        gate = step[step.index('          candidate_version='):step.index('          cd sdk/python')]
+        mocks = r"""
+curl() {
+  printf 'download %s\n' "$version"
+  [[ "$4" == "https://github.com/Eta06/EMDA-DB/releases/download/v$version/${archive##*/}" ]] || return 1
+  cp "$FIXTURES/${archive##*/}" "$6"
+}
+git() {
+  case "$1" in
+    fetch)
+      printf 'fetch %s\n' "$version"
+      [[ "$*" == "fetch --no-tags --depth=1 --filter=blob:limit=65536 origin $ref:$ref" ]]
+      ;;
+    rev-parse)
+      [[ "$*" == "rev-parse --verify $ref^{commit}" ]] || return 1
+      if [[ "$version" != "$MOVED_TAG" ]]; then
+        printf '%s\n' "$ARCHIVE_COMMIT"
+      else
+        printf '%040d\n' 0
+      fi
+      ;;
+    *) return 1 ;;
+  esac
+}
+uv() {
+  [[ -x "$EMDA_RELEASED_SERVER" ]] || return 1
+  shift 7
+  printf 'drill %s %s\n' "$version" "$*"
+}
+"""
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            unpack = root / "unpack"
+            unpack.mkdir()
+            restore = root / "restore"
+            candidate = root / "candidate"
+
+            def trace(version):
+                old = unpack / f"emda-db-{version}-x86_64-unknown-linux-gnu/bin/emda-server"
+                backup = f"{restore / version} {restore / (version + '-key')}"
+                return [
+                    f"download {version}", f"fetch {version}",
+                    f"drill {version} scripts/check_packaged_recovery.py",
+                    f"drill {version} scripts/sdk_upgrade_matrix.py {old} {candidate} --released-version {version}",
+                    f"drill {version} scripts/cross_host_restore.py create {old} {backup}",
+                    f"drill {version} scripts/cross_host_restore.py verify {candidate} {backup}",
+                ]
+
+            digests = {}
+            for version in ("0.8.0", "0.9.0"):
+                package = f"emda-db-{version}-x86_64-unknown-linux-gnu"
+                archive = root / f"{package}.tar.gz"
+                with tarfile.open(archive, "w:gz") as fixture:
+                    for name, data, mode in [
+                        ("bin/emda-server", version.encode(), 0o755),
+                        ("BUILD-INFO.json", json.dumps({"commit": COMMIT}).encode(), 0o644),
+                    ]:
+                        member = tarfile.TarInfo(f"{package}/{name}")
+                        member.size = len(data)
+                        member.mode = mode
+                        fixture.addfile(member, io.BytesIO(data))
+                digests[version] = hashlib.sha256(archive.read_bytes()).hexdigest()
+                gate, count = re.subn(rf'(?<="{re.escape(version)}=)[^"]+', digests[version], gate)
+                self.assertEqual(count, 1)
+            env = dict(PATH=f"{Path(shutil.which('sha256sum')).parent}:{Path(sys.executable).parent}:/usr/bin:/bin",
+                       FIXTURES=str(root), EMDA_SERVER=str(candidate), MOVED_TAG="", ARCHIVE_COMMIT=COMMIT)
+            variables = 'unpack="$FIXTURES/unpack"\nrestore="$FIXTURES/restore"\n'
+            v08, v09 = trace("0.8.0"), trace("0.9.0")
+            pin09 = digests["0.9.0"]
+            for tag, pin, moved, passes, expected, error in [
+                ("v0.8.0", pin09, "", True, [], ""),
+                ("v0.9.0-rc.1", "UNPINNED", "", True, v08, ""),
+                ("v0.9.0", "UNPINNED", "", True, v08, ""),
+                ("v0.9.1-rc.1", pin09, "", True, v08 + v09, ""),
+                ("v0.10.0-rc.1", pin09, "", True, v08 + v09, ""),
+                ("v0.10.0-rc.1", "UNPINNED", "", False, v08, "Expected a pinned SHA-256"),
+                ("v0.10.0-rc.1", "0" * 64, "", False, v08 + v09[:1], ""),
+                ("v0.10.0-rc.1", pin09, "0.9.0", False, v08 + v09[:2], "does not match the verified archive"),
+            ]:
+                with self.subTest(tag=tag, pin=pin, moved=moved):
+                    result = subprocess.run(
+                        ["bash", "-euo", "pipefail", "-c", mocks + variables + gate.replace(pin09, pin)],
+                        env=env | {"GITHUB_REF_NAME": tag, "MOVED_TAG": moved},
+                        capture_output=True, text=True, check=False,
+                    )
+                    self.assertEqual(result.returncode == 0, passes, result.stdout + result.stderr)
+                    if error:
+                        self.assertIn(error, result.stderr)
+                    calls = [line for line in result.stdout.splitlines()
+                             if line.startswith(("download ", "fetch ", "drill "))]
+                    self.assertEqual(calls, expected)
 
     def test_built_features_match_the_recorded_metadata(self):
         source = SCRIPT.read_text()

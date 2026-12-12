@@ -1,0 +1,17 @@
+0.8.0.tar.gz: OK
+emda-db-0.9.0-x86_64-unknown-linux-gnu.tar.gz: OK
+ext4
+Python 3.15.3
+OpenSSL 3.5.10 1 Dec 2026 (Library: OpenSSL 3.5.10 1 Dec 2026)
+emda-server 0.9.0
+test_real_upgrade (test_crash_upgrade_drill.CrashUpgradeTest.test_real_upgrade) ... ok
+test_tls_restart (test_durability_observer.ObserverTest.test_tls_restart) ... ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 1.784s
+
+OK
+{"arch": "x86_64", "archives": {"economy.emda": {"sha256": "e4ed748f935b02275f91857d94f4431c31ea36083bcb0c2edaae62bf1e8268de", "size": 11736}, "ordinary/data.emda": {"sha256": "bb5d6dfb66ecd918c31bbb4b995f3e9f1548d03a010a54ee905e7a6fbb7abddc", "size": 3492}, "ordinary/manifest": {"sha256": "5c23ac7492f7b7ad687cef18647fd9c4ed1ee7b8afe38bdaba54d18ece2dc8a4", "size": 120}, "ordinary/sql.emda": {"sha256": "54ca60ca2e09bef088a77a28d2f3a02e9791ba85c30ad0a046351dc8ce43295a", "size": 8496}}, "new_witness": null, "phase": "create", "refused": 0, "server": "2744a18d65e1249b1cacb2fb77763ab270044b88da759f35ba9144579e87472d", "status": "pass", "system": "Linux"}
+{"arch": "x86_64", "archives": {"economy.emda": {"sha256": "e4ed748f935b02275f91857d94f4431c31ea36083bcb0c2edaae62bf1e8268de", "size": 11736}, "ordinary/data.emda": {"sha256": "bb5d6dfb66ecd918c31bbb4b995f3e9f1548d03a010a54ee905e7a6fbb7abddc", "size": 3492}, "ordinary/manifest": {"sha256": "5c23ac7492f7b7ad687cef18647fd9c4ed1ee7b8afe38bdaba54d18ece2dc8a4", "size": 120}, "ordinary/sql.emda": {"sha256": "54ca60ca2e09bef088a77a28d2f3a02e9791ba85c30ad0a046351dc8ce43295a", "size": 8496}}, "new_witness": null, "phase": "verify", "refused": 6, "server": "60f1d0c1f1ffc544a6a0d77db87e9e983a7423e8ad91bfd705fba4fcf4f8e9b6", "status": "pass", "system": "Linux"}
+{"arch": "x86_64", "archives": {"economy.emda": {"sha256": "04af8fa45246ef40df3407a319ed1ed51a70fc93ae215f6016c231df7a6d3021", "size": 11736}, "ordinary/data.emda": {"sha256": "8eed5b9d5c110f2629603cf884adf3b73e7357b590913dfa60303dd82825e764", "size": 3492}, "ordinary/manifest": {"sha256": "b2f80789aabb9e70a991a8ce5dc111c5380e45bf4664c946c3f00fff06cb2ae7", "size": 120}, "ordinary/sql.emda": {"sha256": "19a2241da2acc7ace2291787b8e870266148cc5754d058ac50b624023fcacc17", "size": 8496}}, "new_witness": null, "phase": "create", "refused": 0, "server": "60f1d0c1f1ffc544a6a0d77db87e9e983a7423e8ad91bfd705fba4fcf4f8e9b6", "status": "pass", "system": "Linux"}
+{"arch": "x86_64", "archives": {"economy.emda": {"sha256": "04af8fa45246ef40df3407a319ed1ed51a70fc93ae215f6016c231df7a6d3021", "size": 11736}, "ordinary/data.emda": {"sha256": "8eed5b9d5c110f2629603cf884adf3b73e7357b590913dfa60303dd82825e764", "size": 3492}, "ordinary/manifest": {"sha256": "b2f80789aabb9e70a991a8ce5dc111c5380e45bf4664c946c3f00fff06cb2ae7", "size": 120}, "ordinary/sql.emda": {"sha256": "19a2241da2acc7ace2291787b8e870266148cc5754d058ac50b624023fcacc17", "size": 8496}}, "new_witness": null, "phase": "verify", "refused": 6, "server": "60f1d0c1f1ffc544a6a0d77db87e9e983a7423e8ad91bfd705fba4fcf4f8e9b6", "status": "pass", "system": "Linux"}

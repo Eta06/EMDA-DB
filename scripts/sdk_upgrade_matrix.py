@@ -21,6 +21,7 @@ ROOT = Path(__file__).resolve().parents[1]
 BASES = {
     "0.7.0": "aad4bbdd7c3c544437975aa98c326b8f0464f9bc",
     "0.8.0": "09d5af8ed21d9321fe5eb7a0a1f674ba11cda18b",
+    "0.9.0": "refs/tags/v0.9.0^{commit}",
 }
 
 NODE = """

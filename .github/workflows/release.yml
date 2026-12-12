@@ -133,33 +133,64 @@ jobs:
       - name: Exercise the packaged server over TLS
         if: matrix.toolchain == 'stable'
         run: |
+          set -euo pipefail
           package="emda-db-${GITHUB_REF_NAME#v}-x86_64-unknown-linux-gnu"
           unpack="$(mktemp -d)"
+          trap 'rm -rf "$unpack"' EXIT
           (cd "$RUNNER_TEMP/linux-release" && sha256sum -c SHA256SUMS)
           tar -xzf "$RUNNER_TEMP/linux-release/$package.tar.gz" -C "$unpack"
           (cd "$unpack/$package" && sha256sum -c SHA256SUMS)
           export EMDA_SERVER="$unpack/$package/bin/emda-server"
           cmp target/release/emda-server "$EMDA_SERVER"
-          old="emda-db-0.8.0-x86_64-unknown-linux-gnu"
-          curl -fsSL --retry 3 "https://github.com/Eta06/EMDA-DB/releases/download/v0.8.0/$old.tar.gz" -o "$unpack/previous.tar.gz"
-          echo "625c1c184c4b18e1a4b49784ede1964fdbbb4ef43c4e007c322a53c2bfdcd094  $unpack/previous.tar.gz" | sha256sum -c -
-          tar -xzf "$unpack/previous.tar.gz" -C "$unpack"
-          export EMDA_RELEASED_SERVER="$unpack/$old/bin/emda-server"
-          uv run --managed-python --no-project --python 3.15 python -B scripts/check_packaged_recovery.py
-          restore="$(mktemp -d)"
-          trap 'rm -rf "$restore"' EXIT
+          restore="$unpack/restore"
+          mkdir "$restore"
           for phase in create verify; do
             uv run --managed-python --no-project --python 3.15 python -B scripts/cross_host_restore.py \
               "$phase" "$EMDA_SERVER" "$restore/archives" "$restore/key"
           done
-          # Fetch the two small SDK sources without large benchmark artifacts.
-          git fetch --no-tags --depth=1 --filter=blob:limit=65536 origin 09d5af8ed21d9321fe5eb7a0a1f674ba11cda18b
-          uv run --managed-python --no-project --python 3.15 python -B scripts/sdk_upgrade_matrix.py \
-            "$EMDA_RELEASED_SERVER" "$EMDA_SERVER" --released-version 0.8.0
-          uv run --managed-python --no-project --python 3.15 python -B scripts/cross_host_restore.py \
-            create "$EMDA_RELEASED_SERVER" "$restore/old" "$restore/old-key"
-          uv run --managed-python --no-project --python 3.15 python -B scripts/cross_host_restore.py \
-            verify "$EMDA_SERVER" "$restore/old" "$restore/old-key"
+
+          candidate_version="${GITHUB_REF_NAME#v}"
+          candidate_core="${candidate_version%%-*}"
+          for baseline in \
+            "0.8.0=625c1c184c4b18e1a4b49784ede1964fdbbb4ef43c4e007c322a53c2bfdcd094" \
+            "0.9.0=c21be91bf1ee379a6e5c6b906cccbeeb3dbd4ee42ee14010ca44e32370f09a53"; do
+            version="${baseline%%=*}"
+            # A prerelease precedes the stable release with the same version core.
+            older=$(printf '%s\n' "$candidate_core" "$version" | sort -V | sed -n '1p')
+            if [[ "$candidate_core" == "$version" || "$older" != "$version" ]]; then
+              continue
+            fi
+            sha256="${baseline#*=}"
+            if [[ ! "$sha256" =~ ^[0-9a-f]{64}$ ]]; then
+              echo "Expected a pinned SHA-256 for the v$version Linux archive" >&2
+              exit 1
+            fi
+
+            old="emda-db-$version-x86_64-unknown-linux-gnu"
+            archive="$unpack/$old.tar.gz"
+            curl -fsSL --retry 3 "https://github.com/Eta06/EMDA-DB/releases/download/v$version/$old.tar.gz" -o "$archive"
+            printf '%s  %s\n' "$sha256" "$archive" | sha256sum -c -
+            tar -xzf "$archive" -C "$unpack"
+            export EMDA_RELEASED_SERVER="$unpack/$old/bin/emda-server"
+
+            # Fetch only the released SDK sources and bind the tag to the verified archive.
+            ref="refs/tags/v$version"
+            git fetch --no-tags --depth=1 --filter=blob:limit=65536 origin "$ref:$ref"
+            release_commit=$(python3 -c 'import json, sys; print(json.load(sys.stdin)["commit"])' < "$unpack/$old/BUILD-INFO.json")
+            tag_commit=$(git rev-parse --verify "$ref^{commit}")
+            if [[ "$tag_commit" != "$release_commit" ]]; then
+              echo "Release tag v$version does not match the verified archive commit" >&2
+              exit 1
+            fi
+
+            uv run --managed-python --no-project --python 3.15 python -B scripts/check_packaged_recovery.py
+            uv run --managed-python --no-project --python 3.15 python -B scripts/sdk_upgrade_matrix.py \
+              "$EMDA_RELEASED_SERVER" "$EMDA_SERVER" --released-version "$version"
+            uv run --managed-python --no-project --python 3.15 python -B scripts/cross_host_restore.py \
+              create "$EMDA_RELEASED_SERVER" "$restore/$version" "$restore/$version-key"
+            uv run --managed-python --no-project --python 3.15 python -B scripts/cross_host_restore.py \
+              verify "$EMDA_SERVER" "$restore/$version" "$restore/$version-key"
+          done
           cd sdk/python
           uv run --managed-python --no-project --python 3.15 python -m unittest -v \
             test_emda_db.ClientTest.test_ordinary_and_economy_documents_idle_wake_reclaim_and_restart \
