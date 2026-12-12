@@ -110,10 +110,17 @@ export async function readSnapshots(files) {
   };
 }
 
-/** Adds snapshots to a list, replacing any earlier snapshot of the same project. */
+/** Import order defines the pair. Never infer project identity from a filename. */
 export function mergeSnapshots(current, incoming) {
   const byProject = new Map(current.map((record) => [record.project, record]));
-  for (const record of incoming) byProject.set(record.project, record);
+  for (const record of incoming) {
+    const prior = byProject.get(record.project);
+    const comparable = prior?.format === "bundle" && record.format === "bundle"
+      && prior.analysis.hasEconomy === record.analysis.hasEconomy;
+    // Keep exactly one baseline. Copying prior.previous would retain the entire history.
+    const previous = comparable ? { ...prior, previous: null } : null;
+    byProject.set(record.project, { ...record, previous });
+  }
   return [...byProject.values()];
 }
 

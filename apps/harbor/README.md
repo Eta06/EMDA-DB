@@ -34,6 +34,24 @@ python3.15 -I scripts/export_project_usage.py --host 127.0.0.1 --port 7443 \
   --credential operator demo.json
 ```
 
+### Compare two snapshots
+
+Add `--bundle` to the export command above to include the project ID and UTC
+capture time. Save two files using different names. Import the earlier file
+first, then the later one. Select the row marked with a two-bar symbol to see the changes
+in **Overview**. Each metric has its own scale.
+
+Harbor keeps only the current and previous imports for each project ID.
+It follows import order, even if the timestamps are reversed. Only compare
+files from the same server environment. Identical project IDs across hosts
+cannot be distinguished. Raw files use filename labels and cannot supply
+a comparison baseline. Switching between normal and economy storage also
+resets the baseline. Clear or reload to remove all snapshots.
+
+Normal storage totals the logical data and SQL log sizes. Economy storage
+uses the reported directory usage. Peak memory is the worker process high
+water mark and can reset on restart. Missing values stay unreported.
+
 ### Appearance and navigation
 
 Select System, Light or Dark. Only the theme choice is stored locally when

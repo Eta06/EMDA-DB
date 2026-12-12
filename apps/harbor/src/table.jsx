@@ -28,7 +28,17 @@ function CellContent({ column, layout, record }) {
         <div className="project-identity">
           <ProjectArt analysis={analysis} />
           <div className="cell-project">
-            <span className="project-name" title={project}>{project}</span>
+            <span className="name-line">
+              <span className="project-name" title={project}>{project}</span>
+              {record.previous && (
+                <span className="has-comparison" title="Compare with previous import" aria-label="Comparison available" role="img">
+                  <svg width="16" height="16" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                    <rect x="2" y="6" width="5" height="8" rx="1" opacity=".5" />
+                    <rect x="9" y="2" width="5" height="12" rx="1" />
+                  </svg>
+                </span>
+              )}
+            </span>
             {layout === "medium" && <span className="cell-note">{analysis.profile}</span>}
             {layout === "narrow" && (
               <span className="cell-note">

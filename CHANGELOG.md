@@ -10,7 +10,9 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
   over TLS, and system, light and dark appearances.
 - Harbor Web for offline project usage snapshots with local JSON import,
   a sortable HeroUI project table, responsive detail panel, light and dark
-  themes, quota breakdowns, worker metrics and a Python export command.
+  themes, illustrated project types, quota breakdowns, worker metrics and
+  a Python export command. Import two bundles for the same project to
+  compare storage and peak worker memory.
 
 ### Changed
 

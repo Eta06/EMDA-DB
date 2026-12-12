@@ -1,3 +1,4 @@
+import { Comparison } from "./comparison.jsx";
 import { ProjectArt } from "./art.jsx";
 import { Button, CloseButton, Drawer, Tabs } from "@heroui/react";
 import { useRef } from "react";
@@ -67,6 +68,7 @@ function Overview({ record }) {
           <span>{headroom(peakMeter)}</span>
         </p>
       </section>
+      {record.previous && <Comparison record={record} />}
       {others.length > 0 && (
         <Section title="Other limits">
           <ul className="limits">
@@ -254,6 +256,15 @@ export function ProjectDetail({ records, project, page, onClose, onPage, onSelec
   }
   const { record, direction } = last.current;
   const position = last.current.index;
+  function step(next) {
+    if (!records[next]) return;
+    // At an endpoint the pressed button becomes disabled. Keep keyboard
+    // focus in the sheet so Escape and Tab still work.
+    if (next === 0 || next === records.length - 1) {
+      document.getElementById("detail-pane")?.focus({ preventScroll: true });
+    }
+    onSelect(records[next].project);
+  }
 
   return (
     <Drawer.Backdrop
@@ -276,12 +287,12 @@ export function ProjectDetail({ records, project, page, onClose, onPage, onSelec
                   <div className="detail-step">
                     <Button id="detail-previous" isIconOnly size="sm" variant="ghost"
                       aria-label="Previous project" isDisabled={position === 0}
-                      onPress={() => onSelect(records[position - 1].project)}>
+                      onPress={() => step(position - 1)}>
                       <Icon name="up" />
                     </Button>
                     <Button id="detail-next" isIconOnly size="sm" variant="ghost"
                       aria-label="Next project" isDisabled={position >= records.length - 1}
-                      onPress={() => onSelect(records[position + 1].project)}>
+                      onPress={() => step(position + 1)}>
                       <Icon name="down" />
                     </Button>
                     <span>{position + 1} of {records.length}</span>

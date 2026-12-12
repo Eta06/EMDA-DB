@@ -111,6 +111,29 @@ def exercise(browser, width, scheme, screenshots):
     page.wait_for_function("""() => ['alpha','beta'].every(id => document.body.innerText.includes(id))
         && !document.body.innerText.includes('free-catalog-kv')""")
     check_viewport(page, width)
+    updated = json.loads((APP / "examples/multi-project-snapshot.json").read_text())
+    alpha = updated["projects"][0]
+    alpha["captured_at"] = "2026-12-13T00:00:00Z"
+    alpha["usage"]["data"]["records_file_bytes"] += 16 << 20
+    alpha["usage"]["data"]["records_allocated_bytes"] += 16 << 20
+    alpha["usage"]["worker"]["peak_resident_bytes"] -= 12 << 20
+    picker.set_input_files({
+        "name": "today.json",
+        "mimeType": "application/json",
+        "buffer": json.dumps(updated).encode(),
+    })
+    page.locator('[data-project-id="alpha"] .has-comparison').wait_for()
+    page.locator('[data-project-id="alpha"]').click()
+    comparison = sheet.locator(".comparison")
+    assert "+16.0 MiB" in comparison.inner_text() and "−12.0 MiB" in comparison.inner_text()
+    check_viewport(page, width)
+    if screenshots:
+        page.wait_for_timeout(600)
+        page.screenshot(path=screenshots / f"compare-{scheme}-{width}.png")
+    page.locator("#detail-next").click()
+    assert "Not comparable" in comparison.inner_text()
+    page.keyboard.press("Escape")
+    sheet.wait_for(state="hidden")
     picker.set_input_files({
         "name": "invalid.json",
         "mimeType": "application/json",
@@ -132,6 +155,7 @@ def exercise(browser, width, scheme, screenshots):
         page.screenshot(path=screenshots / f"empty-{scheme}-{width}.png", full_page=True)
     picker.set_input_files(APP / "examples/multi-project-snapshot.json")
     page.locator('[data-project-id="alpha"]').wait_for()
+    assert page.locator(".has-comparison").count() == 0
     page.reload()
     page.wait_for_function("document.body.innerText.includes('free-catalog-kv')")
     assert "alpha" not in page.locator("body").inner_text()
