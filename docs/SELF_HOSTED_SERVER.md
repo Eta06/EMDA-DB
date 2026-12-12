@@ -994,9 +994,17 @@ On restart ingress opens the last durable active manifest.
   Admission counts writes already queued for that store in log order,
   including any earlier deletions. Independent requests can share a sync
   while both live-key caps apply.
-  Transactions also reserve snapshots against the store's aggregate limits.
-  A project can return `limit` when those reservations fill even if the live-key
-  caps have room. The [capped server benchmark](../benchmarks/results/2026-11-29-capped-server-scaling/README.md)
+  Ordinary transactions (including conditional KV edits, document writes
+  and SQL mutations) reserve the store's entire index. One transaction
+  can use up to the smaller of the project caps and 65,536 keys or 16 MiB
+  of key bytes per store. Concurrent transactions share those totals.
+  Exceeding the per-transaction cap returns `limit`. Contention for the
+  aggregate budget can return `busy` or a SQL `limit`. Raising the project's
+  key cap further does not increase the snapshot budget. For workloads
+  needing transactions above these thresholds, partition before reaching
+  the limit or evaluate the checkpoint-backed economy profile.
+  Ordinary exact document reads fetch schema and data consistently
+  without reserving the entire index. The [capped server benchmark](../benchmarks/results/2026-11-29-capped-server-scaling/README.md)
   measures the effect through 16 clients.
 - Projects in one server process share a UID, address space and global
   connection pool. Provision independent processes and service accounts for

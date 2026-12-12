@@ -39,6 +39,16 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 ### Fixed
 
+- Ordinary document reads avoid full index snapshots. Larger ordinary
+  projects can use the shared snapshot budget up to 65,536 keys and 16 MiB
+  of encoded keys. Requests over those limits can still fail.
+- Simple SQL sorts avoid repeated copies of identical ordering targets.
+  Workers and ingress reject oversized SQL parameter arrays before decoding
+  an entire operation. More than 256 parameters return `limit`. Nested
+  parameters return `invalid_request`. These checks can precede authentication.
+- Python and Node check acknowledgements for ordinary KV and document
+  mutations and retire malformed sessions without retrying writes.
+
 - Harbor blocks maintenance on stale snapshots and checks wake and reclaim
   replies before recording completion. Lens keeps actions tied to the
   original lookup, flags SQL results from previous inputs and distinguishes
