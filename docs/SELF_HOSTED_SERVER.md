@@ -1540,8 +1540,13 @@ using the same limits configured for warm operation. At most
 `max_concurrent_wakes` cold opens run across the server (between 1 and 128,
 default 2). `max_queued_wakes` (0 to 128, default 0) allows one request per
 sleeping project to wait in arrival order when all wake slots are occupied.
-A full queue or a second request for a project in transition returns `busy`
-without executing. A queued request that reaches its connection deadline
+A full queue returns `busy`. While a project is waiting for a global
+wake slot, closing or undergoing reclaim, another request for its stores
+receives `busy` without executing. Once a wake slot is held and the stores
+are opening, other admitted requests can share the result. Each waits
+up to 100 ms or its own deadline. A wait that reaches the request deadline
+returns `timeout`. A longer open returns `busy` to followers. Followers
+do not start another open on failure. A queued request that reaches its connection deadline
 returns `timeout` and releases its queue slot without opening storage.
 Each queued request still holds one connection and one project admission
 slot. Size the queue with those limits in mind. Warm operations bypass the

@@ -965,6 +965,7 @@ impl Drop for QueuePermit<'_> {
 enum Lifecycle {
     Closed { retry_at: Option<Instant> },
     Transitioning,
+    Opening(Arc<Condvar>),
     Open(Arc<ProjectStores>),
 }
 
@@ -997,6 +998,9 @@ impl Transition<'_> {
     fn finish(mut self, lifecycle: Lifecycle) {
         let mut state = self.storage.state.lock();
         let opened = matches!(lifecycle, Lifecycle::Open(_));
+        if let Lifecycle::Opening(ready) = &state.lifecycle {
+            ready.notify_all();
+        }
         state.lifecycle = lifecycle;
         state.last_use = Instant::now();
         self.finished = true;
@@ -1017,7 +1021,13 @@ impl Drop for Transition<'_> {
             return;
         }
         let mut state = self.storage.state.lock();
-        if matches!(state.lifecycle, Lifecycle::Transitioning) {
+        if let Lifecycle::Opening(ready) = &state.lifecycle {
+            ready.notify_all();
+        }
+        if matches!(
+            state.lifecycle,
+            Lifecycle::Transitioning | Lifecycle::Opening(_)
+        ) {
             state.lifecycle = Lifecycle::Closed { retry_at: None };
         }
     }
@@ -1114,6 +1124,34 @@ impl ProjectStorage {
                     idle_state,
                 });
             }
+            Lifecycle::Opening(ready) => {
+                // Join only this already-admitted open. Never join a later wake
+                // or initiate a second attempt on behalf of a waiting request.
+                let ready = Arc::clone(ready);
+                let until = deadline.min(Instant::now() + Duration::from_millis(100));
+                while matches!(&state.lifecycle, Lifecycle::Opening(current) if Arc::ptr_eq(current, &ready))
+                {
+                    if Instant::now() >= until {
+                        return Err(if Instant::now() >= deadline {
+                            Failure::Timeout
+                        } else {
+                            Failure::Busy
+                        });
+                    }
+                    ready.wait_until(&mut state, until);
+                }
+                if Instant::now() >= deadline {
+                    return Err(Failure::Timeout);
+                }
+                return match &state.lifecycle {
+                    Lifecycle::Open(stores) => Ok(StoreLease {
+                        stores: Arc::clone(stores),
+                        idle_state,
+                    }),
+                    Lifecycle::Closed { retry_at: Some(_) } => Err(Failure::Unavailable),
+                    _ => Err(Failure::Busy),
+                };
+            }
             Lifecycle::Transitioning => return Err(Failure::Busy),
             Lifecycle::Closed {
                 retry_at: Some(time),
@@ -1126,6 +1164,7 @@ impl ProjectStorage {
         drop(state);
         let transition = Transition::new(self);
         let _wake = self.waking.enter(self.wake_weight, deadline)?;
+        self.state.lock().lifecycle = Lifecycle::Opening(Arc::new(Condvar::new()));
         match self.open_stores(Some(deadline)) {
             Ok(stores) => {
                 transition.finish(Lifecycle::Open(Arc::clone(&stores)));
@@ -1210,7 +1249,7 @@ impl ProjectStorage {
         let stores = match std::mem::replace(&mut state.lifecycle, Lifecycle::Transitioning) {
             Lifecycle::Open(stores) => stores,
             other => {
-                let busy = matches!(other, Lifecycle::Transitioning);
+                let busy = matches!(other, Lifecycle::Transitioning | Lifecycle::Opening(_));
                 state.lifecycle = other;
                 return Err(NotStarted(if busy {
                     io::Error::new(io::ErrorKind::WouldBlock, "project is busy")
@@ -2233,7 +2272,7 @@ impl Project {
     fn status(&self) -> Value {
         let storage = match self.storage.state.lock().lifecycle {
             Lifecycle::Closed { .. } => "closed",
-            Lifecycle::Transitioning => "transitioning",
+            Lifecycle::Transitioning | Lifecycle::Opening(_) => "transitioning",
             Lifecycle::Open(_) => "open",
         };
         let request_rate = self.rate.as_ref().map(|rate| {
@@ -3664,6 +3703,26 @@ mod tests {
         let transitioning = Transition::new(&storage);
         assert!(matches!(storage.lease(deadline), Err(Failure::Busy)));
         drop(transitioning);
+        let ready = Arc::new(Condvar::new());
+        storage.state.lock().lifecycle = Lifecycle::Opening(Arc::clone(&ready));
+        let opening = Transition::new(&storage);
+        assert!(matches!(
+            storage.lease(Instant::now() + Duration::from_millis(3)),
+            Err(Failure::Timeout)
+        ));
+        let stores = storage.open_stores(Some(deadline)).unwrap();
+        std::thread::scope(|scope| {
+            let shared = &storage;
+            let follower = scope.spawn(move || shared.lease(deadline));
+            while Arc::strong_count(&ready) != 3 {
+                assert!(Instant::now() < deadline);
+                std::thread::yield_now();
+            }
+            opening.finish(Lifecycle::Open(Arc::clone(&stores)));
+            let followed = follower.join().unwrap().unwrap();
+            assert!(Arc::ptr_eq(&followed.stores, &stores));
+        });
+        drop(stores);
         let lease = storage.lease(deadline).unwrap();
         let sql = "SELECT id FROM items";
         let statement =
