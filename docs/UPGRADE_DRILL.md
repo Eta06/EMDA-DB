@@ -244,3 +244,33 @@ profiles and both SDK revisions. Storage phases included previous readers
 before and after reclaim and recovery from the preserved copy. Both binaries
 for the SDK exercise were local debug builds with `server,packed-sql`.
 This is source compatibility evidence. The release artifact drill is separate.
+
+## Process loss during the 0.7.0 upgrade
+
+Use two trusted server binaries and a Python installation with the hybrid
+TLS support described in the [SDK guide](../sdk/python/README.md). Point
+TMPDIR at a private disk-backed directory on the filesystem under test.
+
+```sh
+python3.15 -B scripts/crash_upgrade_drill.py /path/to/released/emda-server /path/to/candidate/emda-server
+```
+
+The [Linux run](../benchmarks/results/2026-12-12-upgrade-07/crash-linux.json)
+used the [published 0.7.0 archive](https://github.com/Eta06/EMDA-DB/releases/tag/v0.7.0)
+(SHA-256 `e0273f551f80a5cdf8f640d70c266ee23dbb10c50468b39d8b0f27a34a153c4f`)
+and a `742e2516` optimized candidate with server and packed SQL enabled.
+Both reported 0.7.0 before the version bump. Binary digests identify the
+two builds. Atlas ran the drill on ext4 with Python 3.15.3 and OpenSSL
+3.5.10 in one network-isolated container with 256 MiB and two CPUs.
+
+Each original process acknowledged KV, document and SQL edits. The driver
+sent a final 64 KiB value over an existing TLS session and killed that
+process without reading a reply. It preserved the stopped directory and
+copied it back to the original absolute path before opening it with the
+candidate. Content hashes and Linux extended attributes matched, including
+two metadata witnesses for ordinary and one for economy. Both profiles
+retained all acknowledged state. The final key retained its previous
+value through restart and, in economy, through reclaim and another restart.
+The driver also accepts the complete new value if it remains stable.
+It cannot establish that the worker reached an append or demonstrate
+power-loss durability. Use disposable data only.
