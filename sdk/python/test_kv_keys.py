@@ -160,6 +160,47 @@ class KvKeysOfflineTest(unittest.TestCase):
                         session.kv_get("k")
                 self.assertEqual(len(client.connect_calls), 1)
 
+    def test_write_results_are_strict_and_retire_sessions_without_retry(self):
+        for method, args, malformed in (
+            ("kv_put", ("k", b"v"), False),
+            ("kv_delete", ("k",), True),
+            ("kv_compare_put", ("k", None, b"v"), 0),
+            ("kv_compare_delete", ("k", b"v"), {}),
+            ("document_create", ("c", {}), []),
+            ("document_insert", ("c", "id", {}), ""),
+            ("document_replace", ("c", "id", {}), True),
+            ("document_delete", ("c", "id"), None),
+            ("document_delete", ("c", "id"), 1),
+        ):
+            with self.subTest(method=method, malformed=malformed):
+                sends = []
+
+                def handler(envelope, session):
+                    sends.append((envelope["operation"]["op"], session))
+                    return _frame_json({"ok": True, "result": malformed})
+
+                client = _StubClient(handler)
+                with self.assertRaises(ResponseUnknownError):
+                    getattr(client, method)(*args)
+                with client.open_session() as session:
+                    with self.assertRaises(ResponseUnknownError):
+                        getattr(session, method)(*args)
+                    self.assertTrue(client.streams[-1].closed)
+                    with self.assertRaises(ConnectError):
+                        session.kv_put("next", b"v")
+                self.assertEqual(sends, [(method, False), (method, True)])
+
+    def test_write_refusal_and_document_delete_booleans_keep_session_open(self):
+        replies = iter([{"ok": False, "error": "limit"},
+                        {"ok": True, "result": True}, {"ok": True, "result": False}])
+        client = _StubClient(lambda *_: _frame_json(next(replies)))
+        with client.open_session() as session:
+            with self.assertRaises(ServerError) as ctx:
+                session.kv_put("k", b"v")
+            self.assertEqual(ctx.exception.code, "limit")
+            self.assertIs(session.document_delete("c", "id"), True)
+            self.assertIs(session.document_delete("c", "id"), False)
+
     def test_protocol_refusal_closes_session_before_next_send(self):
         for code in ("invalid_request", "unsupported_version"):
             frame = _frame_json({"ok": False, "error": code})

@@ -454,3 +454,48 @@ test('protocol refusals preserve the error code and close before another send', 
     assert.equal(socket.writes.length, 1);
   }
 });
+
+test('write results are strict and retire malformed sessions without retry', async () => {
+  const bytes = Buffer.from('v');
+  for (const [method, args, result] of [
+    ['kvPut', ['k', bytes], false],
+    ['kvDelete', ['k'], true],
+    ['kvComparePut', ['k', null, bytes], 0],
+    ['kvCompareDelete', ['k', bytes], {}],
+    ['documentCreate', ['c', {}], []],
+    ['documentInsert', ['c', 'id', {}], ''],
+    ['documentReplace', ['c', 'id', {}], true],
+    ['documentDelete', ['c', 'id'], null],
+    ['documentDelete', ['c', 'id'], 1],
+  ]) {
+    const client = new StubClient(() => frameJson({ ok: true, result }));
+    await assert.rejects(client[method](...args), ResponseUnknownError);
+    assert.equal(client.requestCalls.length, 1);
+    const { session, socket } = client.openStubSession();
+    await assert.rejects(session[method](...args), ResponseUnknownError);
+    assert.equal(socket.destroyed, true);
+    await assert.rejects(session.kvPut('next', bytes), ConnectError);
+    assert.equal(socket.writes.length, 1);
+  }
+});
+
+test('write refusal and document delete booleans keep the session open', async () => {
+  const replies = [{ ok: false, error: 'limit' }, { ok: true, result: true }, { ok: true, result: false }];
+  const client = new StubClient(() => frameJson(replies.shift()));
+  const { session, socket } = client.openStubSession();
+  await assert.rejects(session.kvPut('k', Buffer.from('v')), e => e instanceof ServerError && e.code === 'limit');
+  assert.equal(await session.documentDelete('c', 'id'), true);
+  assert.equal(await session.documentDelete('c', 'id'), false);
+  assert.equal(socket.writes.length, 3);
+  session.close();
+});
+
+test('a malformed write closes the session before the next microtask can send', async () => {
+  const client = new StubClient(() => frameJson({ ok: true, result: false }));
+  const { session, socket } = client.openStubSession();
+  const first = session.kvDelete('k');
+  const next = Promise.resolve().then(() => session.kvDelete('another'));
+  await assert.rejects(first, ResponseUnknownError);
+  await assert.rejects(next, ConnectError);
+  assert.equal(socket.writes.length, 1);
+});

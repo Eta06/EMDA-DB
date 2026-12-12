@@ -93,3 +93,12 @@ sends a SHA-256 digest of existing bytes. The server checks and writes
 atomically. Identical bytes still match after a change and reversal.
 On `conflict`, read again and reconcile. Never fall back to an unconditional
 write or automatically retry an ambiguous result.
+
+### Write acknowledgements
+
+KV puts and deletes (including conditional edits) and document creates,
+inserts and replacements require a JSON null result. Document deletion
+returns a boolean. A malformed success raises `ResponseUnknownError`
+and closes the session. The write may have committed. Read the current
+state before deciding what to do next. These checks apply to the typed
+methods. Callers of raw `request` validate the operation result themselves.

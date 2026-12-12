@@ -112,7 +112,17 @@ def _exchange(stream, frame, deadline):
         raise ResponseUnknownError("EMDA-DB response unknown") from error
 
 
+def _write_result(operation, result):
+    valid = isinstance(result, bool) if operation["op"] == "document_delete" else result is None
+    if not valid:
+        raise ResponseUnknownError("Invalid EMDA-DB write response")
+    return result
+
+
 class _OperationMethods:
+    def _write(self, operation, *, kv_layout=None):
+        return _write_result(operation, self.request(operation, kv_layout=kv_layout))
+
     def project_status(self):
         return self.request({"op": "project_status"})
 
@@ -164,7 +174,7 @@ class _OperationMethods:
             raise TypeError("KV value must be bytes")
         if len(value) > MAX_FRAME_BYTES // 2:
             raise ValueError("KV value exceeds the frame limit")
-        return self.request({"op": "kv_put", "key": key, "value_hex": value.hex()}, kv_layout=kv_layout)
+        return self._write({"op": "kv_put", "key": key, "value_hex": value.hex()}, kv_layout=kv_layout)
 
     def kv_compare_put(self, key, expected, value):
         """Store only if bytes match, or only if absent when expected is None."""
@@ -188,30 +198,27 @@ class _OperationMethods:
         operation = {"key": key, "expected_sha256": digest, "op": "kv_compare_delete"}
         if value is not None:
             operation.update(op="kv_compare_put", value_hex=value.hex())
-        if self.request(operation) is not None:
-            if isinstance(self, Session):
-                self.close()
-            raise ResponseUnknownError("Invalid conditional KV response")
+        self._write(operation)
 
     def kv_delete(self, key, *, kv_layout=None):
-        return self.request({"op": "kv_delete", "key": key}, kv_layout=kv_layout)
+        return self._write({"op": "kv_delete", "key": key}, kv_layout=kv_layout)
 
     def document_create(self, collection, schema):
-        return self.request({"op": "document_create", "collection": collection, "schema": schema})
+        return self._write({"op": "document_create", "collection": collection, "schema": schema})
 
     def document_get(self, collection, id):
         return self.request({"op": "document_get", "collection": collection, "id": id})
 
     def document_insert(self, collection, id, document):
-        return self.request({"op": "document_insert", "collection": collection, "id": id,
-                             "document": document})
+        return self._write({"op": "document_insert", "collection": collection, "id": id,
+                            "document": document})
 
     def document_replace(self, collection, id, document):
-        return self.request({"op": "document_replace", "collection": collection, "id": id,
-                             "document": document})
+        return self._write({"op": "document_replace", "collection": collection, "id": id,
+                            "document": document})
 
     def document_delete(self, collection, id):
-        return self.request({"op": "document_delete", "collection": collection, "id": id})
+        return self._write({"op": "document_delete", "collection": collection, "id": id})
 
     def sql(self, statement, params=()):
         return self.request(_sql_operation("sql", statement, params))
@@ -331,6 +338,12 @@ class Session(_OperationMethods):
 
     def request(self, operation, *, kv_layout=None):
         """Execute a request on this session. Never reconnects or retries."""
+        return self._request(operation, kv_layout, validate_write=False)
+
+    def _write(self, operation, *, kv_layout=None):
+        return self._request(operation, kv_layout, validate_write=True)
+
+    def _request(self, operation, kv_layout, *, validate_write):
         with self._lock:
             if self._stream is None:
                 raise ConnectError("EMDA-DB session closed")
@@ -339,7 +352,9 @@ class Session(_OperationMethods):
             _prepare_exchange(self._stream, deadline)
             self._remaining_requests -= 1
             try:
-                return _exchange(self._stream, frame, deadline)
+                result = _exchange(self._stream, frame, deadline)
+                # Retire a malformed session before another caller can acquire the lock.
+                return _write_result(operation, result) if validate_write else result
             except ServerError as error:
                 # The peer may have rejected the frame before dispatch and closed TLS.
                 if error.code in ("invalid_request", "unsupported_version"):
