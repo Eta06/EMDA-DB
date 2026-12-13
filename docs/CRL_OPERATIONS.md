@@ -109,8 +109,13 @@ python3.15 -B scripts/publish_crl.py \
   --purpose sslclient
 ```
 
-For a three-level hierarchy (`root -> intermediate -> leaf`) where an
-intermediate CA signs the leaf certificates and the CRL, also pass
+Use a dedicated CA that signs the management client leaves and CRL directly.
+The gateway checks every non-anchor certificate and accepts one DER CRL.
+A leaf issuer's list alone leaves its own status unknown. With
+`--format der --purpose sslclient` the publisher rejects an explicit issuer
+outside the configured trust bundle. Always set the purpose for management.
+
+For server leaf checks with a three-level hierarchy, pass
 `--issuer /etc/emda/trust/intermediate-ca.pem` while keeping `--ca` pointed at
 the root trust bundle.
 
@@ -311,7 +316,7 @@ The drill checks:
   still-valid list holds only while every write to the configured CRL file is
   gated through `publish_crl.py` and host permissions block direct overwrites
   or stale backup restores.
-- **End-entity (leaf) revocation only:** EMDA-DB's `rustls` verifiers
+- **Server leaf revocation.** The Rust client and Harbor worker verifiers
   (`only_check_end_entity_revocation()`) and Python SDK
   (`VERIFY_CRL_CHECK_LEAF`) do not check intermediate CA revocation. Revoking a
   compromised intermediate CA requires rotating trust anchors and restarting or

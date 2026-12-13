@@ -722,6 +722,23 @@ class PublishCrlTest(unittest.TestCase):
             )
         self.assertFalse(target.exists())
 
+    def test_revocation_requires_leaf_diagnostic(self):
+        cert = self.root / "example.pem"
+        cert.write_bytes(b"fixture")
+        for diagnostic in (
+            b"CN = certificate revoked\nerror 3 at 0 depth lookup: unable to get certificate CRL",
+            b"error 23 at 1 depth lookup: certificate revoked",
+        ):
+            replies = [subprocess.CompletedProcess([], 0, b"", b""),
+                       subprocess.CompletedProcess([], 2, b"", diagnostic)]
+            with patch.object(tool, "run_openssl", side_effect=replies), self.assertRaisesRegex(
+                tool.PublishError, "other than revocation"
+            ):
+                tool.verify_leaf_expectations(
+                    self.openssl, cert, None, cert, datetime.now(timezone.utc),
+                    expect_valid=[], expect_revoked=[cert], purpose="sslclient", hostname=None,
+                )
+
     def test_three_level_chain_with_explicit_issuer(self):
         key_args = pilot.ML_DSA if self.mldsa_available else pilot.P256
         root_ca = DisposableCA(self.openssl, self.root / "root", "root-ca", key_args)
@@ -730,11 +747,22 @@ class PublishCrlTest(unittest.TestCase):
             ca_ext="intermediate", issuer=root_ca,
         )
         other_root = DisposableCA(self.openssl, self.root / "other-root", "other-root", key_args)
+        client, _ = inter_ca.issue_leaf("healthy", ext="client_leaf")
         good_leaf, good_key = inter_ca.issue_leaf("good")
         revoked_leaf, _ = inter_ca.issue_leaf("revoked")
         inter_ca.revoke(revoked_leaf)
         now = datetime.now(timezone.utc).replace(microsecond=0)
         _, crl_der = inter_ca.gencrl("c1", last_update=now - timedelta(minutes=5), next_update=now + timedelta(hours=24))
+
+        target = self.root / "management.der"
+        for check_only in (True, False):
+            with self.assertRaisesRegex(tool.PublishError, "direct issuer"):
+                tool.publish_crl(
+                    crl_path=crl_der, ca_path=root_ca.cert, issuer_path=inter_ca.cert,
+                    target_path=target, fmt="der", initial=True, now=now, check_only=check_only,
+                    expect_valid=[client], purpose="sslclient", openssl=self.openssl,
+                )
+            self.assertFalse(target.exists())
 
         # Untrusted root fails --issuer chain verification
         with self.assertRaisesRegex(tool.PublishError, "does not chain to --ca"):
@@ -908,6 +936,26 @@ class PublishCrlTest(unittest.TestCase):
                 lambda: call_gateway(port, (cli_b_cert, cli_b_key), expect_alert=True),
                 "TLS_ALERT_CERTIFICATE_REVOKED",
             )
+
+            # A single intermediate CRL covers the leaf but leaves the
+            # intermediate's status unknown to the management verifier.
+            issuer = DisposableCA(self.openssl, home / "sub", "sub", pilot.P256,
+                                  ca_ext="intermediate", issuer=client_ca)
+            leaf, key = issuer.issue_leaf("healthy", ext="client_leaf")
+            chain = home / "healthy-chain.pem"
+            chain.write_bytes(leaf.read_bytes() + issuer.cert.read_bytes())
+            _, sub_crl = issuer.gencrl("sub", last_update=now - timedelta(minutes=5),
+                                       next_update=now + timedelta(hours=24))
+            # Bypass the publisher in this disposable gateway to test its verifier.
+            live_crl.write_bytes(sub_crl.read_bytes())
+            pilot.reload_gateway(proc, success=True)
+            pilot.reject_client(
+                lambda: call_gateway(port, (chain, key), expect_alert=True),
+                "TLSV1_ALERT_UNKNOWN_CA",
+            )
+            live_crl.write_bytes(crl2.read_bytes())
+            pilot.reload_gateway(proc, success=True)
+            self.assertEqual(call_gateway(port, (cli_a_cert, cli_a_key)), {"ok": True, "result": []})
 
 
 if __name__ == "__main__":

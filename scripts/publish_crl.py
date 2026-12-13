@@ -680,7 +680,7 @@ def verify_leaf_expectations(
             raise PublishError(
                 f"expected-revoked certificate was still accepted by candidate CRL ({cert_path})"
             )
-        if "certificate revoked" not in detail.lower() and "error 23 " not in detail.lower():
+        if not re.search(r"^error 23 at 0 depth lookup: certificate revoked[ \t]*$", detail, re.I | re.M):
             raise PublishError(
                 f"expected-revoked certificate failed for a reason other than revocation "
                 f"({cert_path}): {detail}"
@@ -808,6 +808,12 @@ def publish_crl(
     ca_certs = load_ca_certs(openssl_bin, ca_path)
     ca_pem_bytes = b"".join(cert.pem for cert in ca_certs)
     explicit_issuer = load_single_cert(openssl_bin, issuer_path, "issuer") if issuer_path else None
+
+    # The management verifier needs revocation status at every non-anchor
+    # depth. One DER CRL cannot cover a separate intermediate and its leaf.
+    if (fmt == "der" and purpose == "sslclient" and explicit_issuer is not None
+            and explicit_issuer.pem not in {cert.pem for cert in ca_certs}):
+        raise PublishError("management client CRLs require a direct issuer in --ca")
 
     candidate_raw = read_regular_file(crl_path, MAX_PEM_INPUT_BYTES)
     candidate = parse_crl_bytes(openssl_bin, candidate_raw, expected_encoding=None, label=f"candidate CRL {crl_path}")
@@ -995,7 +1001,7 @@ def build_parser() -> argparse.ArgumentParser:
         type=Path,
         help="certificate PEM that must be valid without CRL and revoked under the candidate CRL (repeatable)",
     )
-    parser.add_argument("--purpose", choices=PURPOSES, help="OpenSSL verification purpose for leaf preflight")
+    parser.add_argument("--purpose", choices=PURPOSES, help="OpenSSL leaf purpose (sslclient with DER requires a direct management CA)")
     parser.add_argument("--hostname", help="expected server DNS name for leaf or listener TLS preflight")
     parser.add_argument(
         "--chain",
