@@ -43,6 +43,17 @@ class FrameTest(unittest.TestCase):
                               project=f"project-{index}", credential=f"operator-{index}",
                               token=f"{index:064x}", ca_file="unused")
 
+    def test_crl_policy_requires_explicit_boolean(self):
+        options = dict(host="127.0.0.1", port=7443, server_name="localhost",
+                       project="app", credential="reader", token="a" * 64, ca_file="unused")
+        with patch.object(sdk, "_tls_context") as context:
+            for invalid in (None, 0, 1, "", "false", "true"):
+                with self.subTest(invalid=invalid), self.assertRaises(TypeError):
+                    sdk.Client(**options, check_server_crl=invalid)
+            context.assert_not_called()
+            sdk.Client(**options)
+            self.assertIs(context.call_args.kwargs["check_server_crl"], False)
+
     def test_concurrent_clients_match_independent_json_frames(self):
         clients = [self.client(i) for i in range(4)]
 

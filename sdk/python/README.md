@@ -3,6 +3,25 @@
 Python client for the EMDA-DB version 1 service protocol over TLS 1.3
 (`X25519MLKEM768` + `TLS_AES_256_GCM_SHA384`). See also [../README.md](../README.md).
 
+## Checking the server certificate against a revocation list
+
+Pass `check_server_crl=True` to `Client` and point `ca_file` at a PEM
+bundle containing the trusted CA certificates and the issuing CA's
+current signed certificate revocation list (CRL). The default is
+`False` for deployments without a CRL. The option applies to the
+server leaf on both single requests and new sessions through Python's
+[`VERIFY_CRL_CHECK_LEAF`](https://docs.python.org/3/library/ssl.html#ssl.VERIFY_CRL_CHECK_LEAF).
+Provision a complete CRL for the leaf issuer. Missing or expired lists
+fail the handshake. The SDK does not fetch updates or check revocation
+of intermediate CAs.
+
+Replace the bundle atomically after each update and before the list
+expires. Recreate every client and close existing sessions. Single
+requests reuse the trust context loaded at client creation, while
+`open_session()` reads the file again. An earlier, still-valid list can
+continue to accept a newly revoked certificate. Keep the bundle under
+operator control and prevent rollback to earlier copies.
+
 ## Listing KV keys (`kv_keys`)
 
 `Client.kv_keys(prefix="", after=None, limit=64)` and

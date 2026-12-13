@@ -529,7 +529,7 @@ def check_data_keys(sdk, port, ca, manager, request):
 
 
 def revocation_fixture(openssl, root, config, ca, key_args):
-    """Issue a second operator credential and a full CRL for the same issuer."""
+    """Issue a second leaf and a full CRL for the same issuer."""
     cert, key, csr = (root / name for name in ("second.pem", "second.key", "second.csr"))
     run(openssl, "genpkey", *key_args, "-out", key)
     run(openssl, "req", "-new", "-key", key, "-out", csr, "-config", config,
@@ -563,6 +563,57 @@ default_crl_days = 1
         run(*command, "-gencrl", *opts, "-out", pem)
         run(openssl, "crl", "-in", pem, "-outform", "DER", "-out", root / f"{name}.der")
     return cert, key
+
+
+def probe_server_crl(binary, sdk, openssl, directory, identity, key_args, label, sigalg):
+    """Exercise the SDK's leaf policy with fresh connections and a shared issuer."""
+    ca, cert, key = identity
+    root = drill.make_private_dir(directory / "server-crl")
+    revoked = revocation_fixture(openssl, root, directory.parent / "cert.cnf", ca, key_args)
+    token = os.urandom(32).hex()
+    project = "server-crl"
+    # Corrupt only the signature, preserving the issuer, dates and serial list.
+    damaged = bytearray((root / "current.der").read_bytes())
+    damaged[-1] ^= 1
+    (root / "damaged.der").write_bytes(damaged)
+    run(openssl, "crl", "-inform", "DER", "-in", root / "damaged.der", "-out", root / "damaged.crl")
+    bundles = {"missing": ca}
+    for name in ("before", "current", "stale", "damaged"):
+        bundles[name] = root / f"{name}.pem"
+        bundles[name].write_bytes(ca.read_bytes() + (root / f"{name}.crl").read_bytes())
+
+    for name, pair in (("sibling", (cert, key)), ("revoked", revoked)):
+        config = drill.write_server_config(
+            root / f"{name}.json", data_root=drill.make_private_dir(root / name),
+            tls_cert=pair[0], tls_key=pair[1], projects=[drill.build_project_spec(project, token)],
+        )
+        with ExitStack() as stack:
+            _, port = drill.start_server(stack, binary, config, name, [])
+            # OpenSSL verification errors for missing CRL, expiry, bad signature and revoked leaf.
+            for bundle, expected in (("missing", 3), ("stale", 12), ("damaged", 8),
+                                     ("before", None),
+                                     ("current", 23 if name == "revoked" else None)):
+                client = sdk.Client(host="127.0.0.1", port=port, server_name="localhost",
+                                    project=project, credential="operator", token=token,
+                                    ca_file=bundles[bundle], check_server_crl=True)
+                for session in (False, True):
+                    try:
+                        if session:
+                            with client.open_session() as peer:
+                                tls_details(peer._stream, sigalg)
+                                status = peer.project_status()
+                        else:
+                            status = client.project_status()
+                    except sdk.ConnectError as error:
+                        cause = error.__cause__
+                        if (expected is None or not isinstance(cause, ssl.SSLCertVerificationError)
+                                or cause.verify_code != expected):
+                            raise
+                    else:
+                        if expected is not None or status["storage"] != "open":
+                            raise RuntimeError(f"Unexpected {label} {name} result with {bundle} CRL")
+                print(f"PASSED {label} server {name}, {bundle} CRL, request and session: "
+                      f"{expected or 'open'}")
 
 
 def reload_gateway(proc, *, success):
@@ -858,6 +909,7 @@ def main():
             server_ok = probe_server(binary, sdk, label, case_dir, identity, wrong_ca, sigalg, experimental, clients)
             if server_ok:
                 check_expiry(binary, sdk, label, case_dir, identity, clients)
+                probe_server_crl(binary, sdk, openssl, case_dir, identity, key_args, label, sigalg)
                 if args.management:
                     probe_management(binary, sdk, openssl, case_dir, identity, key_args, label, sigalg)
                 if args.harbor:

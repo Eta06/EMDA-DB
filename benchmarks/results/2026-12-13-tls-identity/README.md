@@ -138,3 +138,34 @@ This covers the management listener on local debug builds. The earlier
 restart-only measurements above remain historical. Live reload does not
 guarantee that a syntactically valid CRL will pass issuer and expiry checks
 at handshake time.
+
+## Python server certificate revocation
+
+The Python SDK ran 40 direct connection checks against a macOS arm64
+debug build of 9afa370f with server and packed-sql enabled. Server SHA-256
+was `3e7f3cc7d5dc83815d172986175e88d999b25658c956c4c46d9f04d81d880467`.
+Python 3.15.2 used OpenSSL 4.1.0. Each row below ran for both ECDSA P-256
+and ML-DSA-65 with a single request and a fresh session. Both leaves
+shared an issuer and hostname. Success required authenticated
+`project_status` returning open storage. Rejections required the exact
+OpenSSL verification code in the connection error.
+
+| Issuer CRL | Sibling leaf | Leaf listed in current CRL |
+|---|---|---|
+| Missing | 3 | 3 |
+| Expired | 12 | 12 |
+| Damaged signature | 8 | 8 |
+| Valid before revocation | open | open |
+| Current | open | 23 |
+
+The pre-revocation control shows why operators must distribute the latest
+bundle and retire clients holding old trust data. This run covers fresh
+connections to the direct server only. It does not exercise automatic
+distribution, rollback prevention or termination of active connections.
+
+Run from the repository root with the Python SDK from this revision.
+
+```sh
+EMDA_SERVER="${CARGO_TARGET_DIR:-target}/debug/emda-server" python3.15 -B \
+  scripts/benchmarks/tls_identity_pilot.py --management --harbor --require-ml-dsa
+```

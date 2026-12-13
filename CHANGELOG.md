@@ -6,6 +6,9 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 ### Added
 
+- Python `Client` accepts `check_server_crl=True` for server leaf
+  revocation checks using an [operator-maintained PEM bundle](sdk/python/README.md#checking-the-server-certificate-against-a-revocation-list).
+
 - Node `PartitionedProject.sqlReadAll` accepts an optional `concurrency` of
   1–4. The default stays sequential. See the [loopback results](benchmarks/results/2026-12-13-node-fanout).
 
