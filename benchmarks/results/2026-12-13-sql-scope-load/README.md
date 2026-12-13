@@ -83,3 +83,43 @@ of this scale cautiously. The ordinary three-query regression in the
 first experiment remains a risk. Store this second pair of reports
 under `deferred/` and set DEFERRED to the third binary digest when
 reproducing both comparisons.
+
+## Reuse after successful execution
+
+Compared the deferred allocation server (5af18c05, unchanged in 4bf5022c)
+with the server change in this commit. The same four-process macOS
+workload ran in both binary orders. The old server marked syntax hits
+before authorization. A denied request could keep an entry in the cache.
+The new server marks a hit after successful execution and SQL result
+conversion on both the general path and the economy reader. This says
+nothing about subsequent frame size checks or delivery to the client.
+
+The reference bit belongs to the entry shared by in-flight readers.
+An evicted entry can outlive its slot until the last reader drops it,
+including its statement text. The open cache still retains at most two
+entries with 512 bytes of text in total. Relaxed atomic updates are
+eviction hints and convey no access rights. A concurrent reset or
+eviction can win a race against a successful read. Each request must
+pass authorization even on a hit.
+
+| Profile | Schedule | Reads/s change | CPU change | Worst p99 change | CPU wins |
+|---|---|---:|---:|---:|---:|
+| Ordinary | Two | −0.79% | +0.24% | +1.39% | 4/24 |
+| Ordinary | Three | −0.07% | +0.27% | +0.41% | 10/24 |
+| Ordinary | Mixed | −0.27% | +0.18% | +0.74% | 8/24 |
+| Economy | Two | +0.29% | −0.60% | −0.61% | 19/24 |
+| Economy | Three | −0.32% | −0.01% | −0.02% | 13/24 |
+| Economy | Mixed | −0.39% | −0.01% | +0.21% | 14/24 |
+
+All 3,538,944 timed outcomes matched. The purpose of the change is
+to keep denied and failed executions out of replacement decisions.
+No general performance gain was observed. The regression test
+`alternating_sql_reads_recheck_scope_and_bound_retained_text`
+reproduced a denied query retaining the second entry before this change.
+Both profiles now evict that entry even after a denial and two failed
+executions, retaining the successful reader's statement. This test
+also checks reuse of successful empty results under row filtering.
+
+Reproduce with the commands above using the deferred allocation build
+as OLD and the new build as NEW. Place these reports in `success/`
+and set SUCCESS in compare.py to the new executable digest.

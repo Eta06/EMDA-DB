@@ -25,6 +25,7 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
   See [alternating queries](benchmarks/results/2026-12-13-sql-alternating)
   and [rotating queries](benchmarks/results/2026-12-13-sql-admission).
   Allocate the shared statement only after cache admission.
+  Denied requests and SQL execution errors no longer count as cache reuse.
   See [concurrent reads](benchmarks/results/2026-12-13-sql-scope-load).
 
 - Reduced checkpoint directory memory for [fixed-width blocks](benchmarks/results/2026-12-13-fixed-stride).

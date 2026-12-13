@@ -35,7 +35,7 @@ use std::io;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use subtle::ConstantTimeEq;
 
@@ -755,7 +755,7 @@ fn verify_volume_capacity(_directory: &Path, _max_bytes: u64) -> io::Result<()> 
 
 struct ProjectStores {
     kind: StoreKind,
-    recent_statements: Mutex<Vec<CachedStatement>>,
+    recent_statements: Mutex<Vec<Arc<CachedStatement>>>,
 }
 
 // Held once per open project behind an `Arc`; the variant sizes do not matter.
@@ -888,13 +888,15 @@ fn economy_sql_limits() -> SqlLimits {
 const MAX_CACHED_STATEMENT_BYTES: usize = 512;
 
 struct CachedStatement {
-    referenced: bool,
+    // Only a replacement hint. A late completion can update its own
+    // evicted entry, never a new statement occupying the same slot.
+    referenced: AtomicBool,
     text: String,
-    parsed: Arc<SqlStatement>,
+    parsed: SqlStatement,
 }
 
 impl ProjectStores {
-    fn remember_statement(&self, text: String, parsed: impl Into<Arc<SqlStatement>>) {
+    fn remember_statement(&self, text: String, parsed: SqlStatement) {
         if text.len() > MAX_CACHED_STATEMENT_BYTES {
             return;
         }
@@ -908,9 +910,12 @@ impl ProjectStores {
         // queries evicts the next query on every request. The next miss
         // can displace either entry that has not been looked up again.
         if recent.len() == 2 {
-            let Some(victim) = recent.iter().position(|entry| !entry.referenced) else {
-                for entry in recent.iter_mut() {
-                    entry.referenced = false;
+            let Some(victim) = recent
+                .iter()
+                .position(|entry| !entry.referenced.load(Ordering::Relaxed))
+            else {
+                for entry in recent.iter() {
+                    entry.referenced.store(false, Ordering::Relaxed);
                 }
                 return;
             };
@@ -922,11 +927,11 @@ impl ProjectStores {
         {
             recent.clear();
         }
-        recent.push(CachedStatement {
-            referenced: true,
+        recent.push(Arc::new(CachedStatement {
+            referenced: AtomicBool::new(true),
             text,
-            parsed: parsed.into(),
-        });
+            parsed,
+        }));
     }
 }
 
@@ -1196,7 +1201,7 @@ impl Drop for Transition<'_> {
 }
 
 impl ProjectStorage {
-    fn cached_statement(&self, text: &str) -> Option<Arc<SqlStatement>> {
+    fn cached_statement(&self, text: &str) -> Option<Arc<CachedStatement>> {
         if text.len() > MAX_CACHED_STATEMENT_BYTES {
             return None;
         }
@@ -1207,13 +1212,10 @@ impl ProjectStorage {
         stores
             .recent_statements
             .lock()
-            .iter_mut()
+            .iter()
             .rev()
             .find(|entry| entry.text == text)
-            .map(|entry| {
-                entry.referenced = true;
-                Arc::clone(&entry.parsed)
-            })
+            .cloned()
     }
 
     fn open_stores(&self, deadline: Option<Instant>) -> io::Result<Arc<ProjectStores>> {
@@ -2644,7 +2646,8 @@ impl Project {
             .transpose()
             .map_err(sql_failure)?;
         let statement = cached
-            .as_deref()
+            .as_ref()
+            .map(|entry| &entry.parsed)
             .or(parsed.as_ref())
             .expect("a SQL statement was cached or parsed");
         let required = match statement.kind() {
@@ -2692,6 +2695,13 @@ impl Project {
                     }
                 }
             })?;
+        // Syntax lookup happens before authorization. Only successful reads
+        // earn a second chance, without taking the cache lock again.
+        let mark_reuse = || {
+            if let Some(entry) = &cached {
+                entry.referenced.store(true, Ordering::Relaxed);
+            }
+        };
         let share_plans = cached.is_some()
             && statement.isolated_table().is_some()
             && credential
@@ -2712,7 +2722,8 @@ impl Project {
                     return reader
                         .read_until(statement, &params, deadline)
                         .map_err(sql_failure)
-                        .and_then(protocol::sql_result);
+                        .and_then(protocol::sql_result)
+                        .inspect(|_| mark_reuse());
                 }
                 SqlDatabase::with_isolated_checkpoint_store(&data.store, limits)
                     .map_err(sql_failure)?
@@ -2738,12 +2749,14 @@ impl Project {
             }
         }
         .map_err(sql_failure)?;
+        let response = protocol::sql_result(result)?;
+        mark_reuse();
         if let Some(parsed) =
             parsed.filter(|_| read_only && text.len() <= MAX_CACHED_STATEMENT_BYTES)
         {
             lease.stores.remember_statement(text, parsed);
         }
-        protocol::sql_result(result)
+        Ok(response)
     }
 }
 
@@ -4293,19 +4306,15 @@ mod tests {
         drop(stores);
         let lease = storage.lease(deadline).unwrap();
         let sql = "SELECT id FROM items";
-        let statement =
-            Arc::new(SqlStatement::parse_with_limits(sql, &SqlLimits::default()).unwrap());
-        lease
-            .stores
-            .remember_statement(sql.to_owned(), Arc::clone(&statement));
+        let parsed = SqlStatement::parse_with_limits(sql, &SqlLimits::default()).unwrap();
+        lease.stores.remember_statement(sql.to_owned(), parsed);
+        let statement = storage.cached_statement(sql).unwrap();
         let second = "SELECT * FROM items";
         for text in [second, sql] {
             // Simulate completion of an already parsed duplicate after
             // another query filled the second slot.
             let fresh = SqlStatement::parse_with_limits(text, &SqlLimits::default()).unwrap();
-            lease
-                .stores
-                .remember_statement(text.to_owned(), Arc::new(fresh));
+            lease.stores.remember_statement(text.to_owned(), fresh);
         }
         assert!(storage.cached_statement(second).is_some());
         assert!(Arc::ptr_eq(

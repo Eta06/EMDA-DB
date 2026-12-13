@@ -1011,9 +1011,28 @@ fn alternating_sql_reads_recheck_scope_and_bound_retained_text() {
         assert!(Arc::ptr_eq(&first, &storage.cached_statement(a).unwrap()));
         assert!(Arc::ptr_eq(&second, &storage.cached_statement(b).unwrap()));
 
-        // Change the hot pair to A/C. The newer but unused B must yield.
+        // Only the owner reuses A here. This also tests the early
+        // return from the economy reader. The unused B must yield.
         server.owner(query(c)).unwrap();
-        check(a, json!([[1], [2]]), json!([[1]]));
+        assert_eq!(server.owner(query(a)).unwrap()["rows"], json!([[1], [2]]));
+        // Neither an unauthorized reader nor a failed execution should
+        // keep B hot and force C out. The owner uses the economy fast path.
+        assert_eq!(
+            server.run("notes-reader", query(b)),
+            Err(Failure::Forbidden)
+        );
+        for credential in ["owner", "tenant"] {
+            assert_eq!(
+                server.run(
+                    credential,
+                    Operation::SqlRead {
+                        statement: b.into(),
+                        params: vec![json!(1)],
+                    },
+                ),
+                Err(Failure::InvalidOperation)
+            );
+        }
         server.owner(query(c)).unwrap();
         assert!(Arc::ptr_eq(&first, &storage.cached_statement(a).unwrap()));
         assert!(storage.cached_statement(b).is_none());
@@ -1026,6 +1045,8 @@ fn alternating_sql_reads_recheck_scope_and_bound_retained_text() {
         assert!(storage.cached_statement(a).is_none());
         assert!(storage.cached_statement(c).is_some());
         assert!(storage.cached_statement(&padded).is_some());
+        // Successful scoped reads count even if no row matches.
+        assert_eq!(server.run("tenant", query(c)).unwrap()["rows"], json!([]));
         let over = format!("{padded} ");
         server.owner(query(&over)).unwrap();
         assert!(storage.cached_statement(&over).is_none());

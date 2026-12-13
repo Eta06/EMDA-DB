@@ -384,10 +384,12 @@ documents and SQL. The [Node.js and Python SDK guide](../sdk/README.md) shows
 how to use them and run the integration tests.
 
 An open project can keep two parsed `sql_read` statements sharing a
-512-byte SQL text budget. If both entries have been inserted or looked
-up since the last reset, a new cacheable query runs without replacing
-either and clears both reference flags. A later successful miss can evict
-an entry that has not been looked up again. The byte limit can require
+512-byte SQL text budget. Only successful executions count toward reuse.
+Denied requests and execution errors do not protect a cached statement
+from eviction. If both entries were inserted or successfully reused since
+the last reset, the next successful cacheable miss clears both reference
+flags and keeps both entries. A later successful miss can evict an entry
+that has not been reused since the reset. The byte limit can require
 dropping the other entry too.
 Parameter values and query results are never part of this cache.
 Repeated `sql_read` requests for a single table can reuse a bound plan
