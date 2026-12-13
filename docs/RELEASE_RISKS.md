@@ -112,6 +112,9 @@ before making another change.
   0.4–4.5%. Investigate outliers and retest under sustained load. The
   original and changed builds each exceeded the configured 64 MiB peak
   once by 8 KiB and 4 KiB respectively. Neither qualifies a hard bound.
+  A [separate index guard](../benchmarks/results/2026-12-13-base-read-guard)
+  increased Linux PUT and GET p99 by 15% and 9% at 64 MiB despite
+  improving warm macOS tails. It was excluded from the engine.
   [Worker policy trials](../benchmarks/results/2026-12-13-tls-memory-high)
   found no peak violations with the 60 MiB threshold enabled. Two trials
   without it exceeded 64 MiB. At one CPU, a shorter quota period reduced
