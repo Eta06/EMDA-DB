@@ -1,0 +1,14 @@
+--- a/src/checkpoint_store.rs
++++ b/src/checkpoint_store.rs
+@@ -1023,6 +1023,11 @@
+         if let Some(view_log) = Arc::get_mut(&mut view.base.log) {
+             view_log.try_share_checkpoint_view_file(&log);
+         }
++        if std::env::var_os("PROBE_RANDOM").is_some() {
++            let file = view.base.log.scan_file().expect("shared V3 file");
++            rustix::fs::fadvise(file.as_ref(), 0, None, rustix::fs::Advice::Random)?;
++            eprintln!("advised records");
++        }
+         let overlay_key_bytes = view.overlay.keys().map(|key| key.len()).sum();
+         let log_generation = log.id().map(GenerationId);
+         let automatic_checkpoint = match &selection {

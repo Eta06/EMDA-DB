@@ -3,7 +3,7 @@
 //! automatic rollover, and exact verification after reopen.
 //!
 //! usage: economy_index_bench <store|checkpoint|economy|sqlite> <dir> <keys>
-//!          <prepare|read|cache-read|write-same|write-distinct|verify>
+//!          <prepare|read|read-base|read-stream|cache-read|write-same|write-distinct|verify>
 //!
 //! Keys are 16 bytes, values 64 bytes. Writes are single durable operations
 //! from one client. `write-same` updates a hot set of 1,000 keys and
@@ -756,7 +756,7 @@ fn grow_worker(dir: &Path, keys: usize) -> R<()> {
 
 /// Prefault the same timing buffer in every engine before the first sample.
 /// Anonymous memory deltas include the allocator and any worker threads.
-fn read_base(kind: &str, dir: &Path, keys: usize) -> R<()> {
+fn read_base(kind: &str, dir: &Path, keys: usize, stream: bool) -> R<()> {
     fn memory() -> R<serde_json::Value> {
         let file = "/proc/self/smaps_rollup";
         let rss = proc_field(file, "Rss:");
@@ -766,7 +766,10 @@ fn read_base(kind: &str, dir: &Path, keys: usize) -> R<()> {
         }
         Ok(serde_json::json!({"rss_kib":rss, "anonymous_kib":anon}))
     }
-    let mut latency = vec![1.0_f64; READS];
+    // The stream keeps drawing with replacement instead of replaying
+    // the same key sequence. Report device counters separately from bytes.
+    let reads = if stream { 60_000 } else { READS };
+    let mut latency = vec![1.0_f64; reads];
     std::hint::black_box(&mut latency);
     let before = memory()?;
     let (r0, w0) = io();
@@ -776,8 +779,18 @@ fn read_base(kind: &str, dir: &Path, keys: usize) -> R<()> {
     let (r1, w1) = io();
     let opened = memory()?;
     let mut passes = Vec::new();
-    for pass in ["first", "repeat"] {
-        let mut rng = Rng(0x5eed_0003);
+    let mut rng = Rng(0x5eed_0003);
+    let phases = if stream {
+        ["warmup", "continued"]
+    } else {
+        ["first", "repeat"]
+    };
+    for pass in phases {
+        if !stream {
+            rng = Rng(0x5eed_0003);
+        }
+        let device = || std::fs::read_to_string("/sys/fs/cgroup/io.stat");
+        let device_before = if stream { Some(device()?) } else { None };
         let cpu = proc_cpu_ticks();
         let (r, w) = io();
         let start = Instant::now();
@@ -794,16 +807,22 @@ fn read_base(kind: &str, dir: &Path, keys: usize) -> R<()> {
         let elapsed = start.elapsed().as_secs_f64();
         let (end_r, end_w) = io();
         let cpu_ticks = proc_cpu_ticks() - cpu;
+        let device_after = if stream { Some(device()?) } else { None };
         let mem = memory()?;
         latency.sort_unstable_by(f64::total_cmp);
-        passes.push(serde_json::json!({
-            "pass":pass, "memory":mem, "verified":READS,
-            "elapsed_s":elapsed, "ops_s":READS as f64 / elapsed,
-            "p50_us":latency[READS/2-1], "p99_us":latency[READS*99/100-1],
-            "max_us": latency[READS-1], "cpu_ticks":cpu_ticks,
+        let mut result = serde_json::json!({
+            "pass":pass, "memory":mem, "verified":reads,
+            "elapsed_s":elapsed, "ops_s":reads as f64 / elapsed,
+            "p50_us":latency[reads/2-1], "p99_us":latency[reads*99/100-1],
+            "max_us": latency[reads-1], "cpu_ticks":cpu_ticks,
             "read_bytes":end_r-r, "write_bytes":end_w-w,
             "cache":engine.cache(),
-        }));
+        });
+        if let (Some(before), Some(after)) = (device_before, device_after) {
+            result["io_before"] = before.into();
+            result["io_after"] = after.into();
+        }
+        passes.push(result);
     }
     println!(
         "{}",
@@ -1088,7 +1107,8 @@ fn main() -> R<()> {
         "verify-churn" => verify_churn(dir, keys),
         "read" => read(kind, dir, keys),
         "cache-read" if kind == "economy" => cache_read(dir, keys),
-        "read-base" => read_base(kind, dir, keys),
+        "read-base" => read_base(kind, dir, keys, false),
+        "read-stream" => read_base(kind, dir, keys, true),
         name @ ("write-same" | "write-distinct" | "maint") => write(kind, dir, keys, name),
         "verify-maint" => verify_with(kind, dir, keys, &["maint"]),
         "verify" => verify(kind, dir, keys, true),

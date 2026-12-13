@@ -33,6 +33,9 @@ before making another change.
   recorded 12,399 busy replies with 120 reclaims. Both trials used small live sets.
 - **Read speed and cost.** The [million-key embedded comparison](../benchmarks/results/2026-12-12-embedded-reads)
   found slower repeated reads for default economy than SQLite at 64 MiB.
+  A [continuing random stream](../benchmarks/results/2026-12-13-residency)
+  also trailed SQLite. Kernel random advice reduced bytes but showed
+  inconsistent throughput across three paired cycles.
   The [wide mixed workload](../benchmarks/results/2026-12-12-kv-wide)
   measured a single timed round. Repeat with pinned builds, equal
   durability, matched data and client resource accounting before making
