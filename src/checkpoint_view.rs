@@ -26,6 +26,10 @@ const MAX_FIRST_KEY_PREFIX_BYTES: usize = 256;
 // A sparse directory of entry offsets reduces per-lookup decoding work while
 // retaining the full block read and SHA-256 verification on every access.
 const LANDMARK_INTERVAL: usize = 16;
+// Offsets point strictly inside a verified block, leaving the high bit
+// available for a single fixed-width stride. Never persisted.
+const STRIDE_TAG: u16 = 1 << 15;
+const _: () = assert!(MAX_CHECKPOINT_VIEW_BLOCK_BYTES <= STRIDE_TAG as usize);
 const MIN_ENTRY_BYTES: usize = checkpoint::ENTRY_FIXED_BYTES as usize + 1;
 const MAX_ENTRY_BYTES: usize =
     checkpoint::ENTRY_FIXED_BYTES as usize + record::MAX_KEY + checkpoint::MAX_INLINE_VALUE_BYTES;
@@ -330,10 +334,18 @@ struct BlockBuilder {
     length: usize,
     digest: Sha256,
     entries: usize,
+    stride: usize,
 }
 
 impl BlockBuilder {
-    fn finish(self, landmarks: usize) -> io::Result<Block> {
+    fn finish(self, landmarks: &mut Vec<u16>) -> io::Result<Block> {
+        // Keep ordinary offsets until the last entry proves the entire
+        // block has equal encoded widths. A short block saves no space.
+        let count = (self.entries - 1) / LANDMARK_INTERVAL;
+        if count >= 2 && self.stride != 0 {
+            landmarks.truncate(landmarks.len() - count);
+            landmarks.push(STRIDE_TAG | self.stride as u16);
+        }
         Ok(Block {
             first_key_start: self.first_key_start,
             first_key_len: self.first_key_len,
@@ -342,7 +354,7 @@ impl BlockBuilder {
             length: u16::try_from(self.length)
                 .map_err(|_| record::invalid_data("checkpoint block length overflow"))?,
             digest: self.digest.finalize().into(),
-            landmark_end: u32::try_from(landmarks)
+            landmark_end: u32::try_from(landmarks.len())
                 .map_err(|_| record::invalid_data("checkpoint landmark directory overflow"))?,
         })
     }
@@ -882,7 +894,7 @@ impl CheckpointView {
                         current
                             .take()
                             .expect("current block")
-                            .finish(landmarks.len())?,
+                            .finish(&mut landmarks)?,
                     );
                 }
                 if current.is_none() {
@@ -927,6 +939,7 @@ impl CheckpointView {
                         length: 0,
                         digest: Sha256::new(),
                         entries: 0,
+                        stride: size,
                     });
                 }
                 let block = current.as_mut().expect("current block");
@@ -942,6 +955,9 @@ impl CheckpointView {
                         record::invalid_data("checkpoint landmark offset overflow")
                     })?);
                 }
+                if size != block.stride {
+                    block.stride = 0;
+                }
                 block.digest.update(key_len);
                 block.digest.update(key);
                 block.digest.update(tail);
@@ -953,7 +969,7 @@ impl CheckpointView {
             },
         )?;
         if let Some(block) = current {
-            blocks.push(block.finish(landmarks.len())?);
+            blocks.push(block.finish(&mut landmarks)?);
         }
         let length = Self::check_log_limit(&log, max_log_bytes)?;
         if let Some(limit) = max_tail_bytes {
@@ -1646,6 +1662,25 @@ impl<'a> BlockCursor<'a> {
     // landmarks only on blocks authenticated against that verified directory.
     fn at_key(bytes: &'a [u8], prefix: u64, landmarks: &[u16], key: &[u8]) -> io::Result<Self> {
         let mut low = 0;
+        if let &[tag] = landmarks {
+            if tag & STRIDE_TAG != 0 {
+                let stride = usize::from(tag ^ STRIDE_TAG);
+                if stride < MIN_ENTRY_BYTES || bytes.len() % stride != 0 {
+                    return Err(record::invalid_data("invalid checkpoint block stride"));
+                }
+                let mut high = bytes.len() / stride;
+                while low < high {
+                    let middle = low + (high - low) / 2;
+                    let start = middle * stride;
+                    match Self::key_at(bytes, start)?.0.cmp(key) {
+                        std::cmp::Ordering::Less => low = middle + 1,
+                        std::cmp::Ordering::Greater => high = middle,
+                        std::cmp::Ordering::Equal => return Ok(Self::at(bytes, prefix, start)),
+                    }
+                }
+                return Ok(Self::at(bytes, prefix, low * stride));
+            }
+        }
         let mut high = landmarks.len();
         let mut lower_key_end = None;
         while low < high {
@@ -2068,11 +2103,12 @@ mod tests {
             length,
             digest: Sha256::new(),
             entries: 1,
+            stride: 0,
         };
         let last_start =
             checkpoint::HEADER_BYTES + (1_u64 << 32) - MAX_CHECKPOINT_VIEW_BLOCK_BYTES as u64;
         let full = make(last_start, MAX_CHECKPOINT_VIEW_BLOCK_BYTES)
-            .finish(0)
+            .finish(&mut Vec::new())
             .unwrap();
         assert_eq!(usize::from(full.length), MAX_CHECKPOINT_VIEW_BLOCK_BYTES);
         assert_eq!(u64::from(full.offset), last_start);
@@ -2080,12 +2116,12 @@ mod tests {
         assert_eq!(end, checkpoint::HEADER_BYTES + (1_u64 << 32));
         for offset in [u64::from(u32::MAX) + 1, 1 << 33, u64::MAX] {
             assert!(matches!(
-                make(offset, MIN_ENTRY_BYTES).finish(0),
+                make(offset, MIN_ENTRY_BYTES).finish(&mut Vec::new()),
                 Err(e) if e.kind() == io::ErrorKind::InvalidData
             ));
         }
         assert!(matches!(
-            make(checkpoint::HEADER_BYTES, usize::from(u16::MAX) + 1).finish(0),
+            make(checkpoint::HEADER_BYTES, usize::from(u16::MAX) + 1).finish(&mut Vec::new()),
             Err(e) if e.kind() == io::ErrorKind::InvalidData
         ));
     }
@@ -2160,6 +2196,99 @@ mod tests {
             scan.into_iter().map(|(key, _)| key).collect::<Vec<_>>(),
             keys[31..66]
         );
+    }
+
+    #[test]
+    fn fixed_stride_blocks_bracket_a_late_width_change() {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("store");
+        let file = root.path().join("checkpoint");
+        let entries = requested_block_bytes() / 64;
+        // Only the last entry of block two changes width. Its earlier
+        // landmarks must survive compression of both adjacent blocks.
+        let keys: Vec<_> = (0..3 * entries)
+            .map(|i| {
+                let mut key = vec![0; if i == 2 * entries - 1 { 45 } else { 46 }];
+                key[..4].copy_from_slice(&(i as u32 * 2).to_be_bytes());
+                key
+            })
+            .collect();
+        let store = crate::Store::open(&path).unwrap();
+        for chunk in keys.chunks(256) {
+            let ops: Vec<_> = chunk
+                .iter()
+                .map(|key| crate::BatchOperation::Put { key, value: key })
+                .collect();
+            store.write_batch(&ops).unwrap();
+        }
+        let digest = store.checkpoint_to(&file).unwrap();
+        store.close_private_store().unwrap();
+        let view = CheckpointView::open(&path, &file, &digest).unwrap();
+        assert_eq!(view.block_count(), 3);
+        assert_eq!(view.index.landmarks(0), &[STRIDE_TAG | 64]);
+        assert_eq!(view.index.landmarks(2), &[STRIDE_TAG | 64]);
+        let offsets: Vec<_> = (LANDMARK_INTERVAL..entries)
+            .step_by(LANDMARK_INTERVAL)
+            .map(|i| (64 * i) as u16)
+            .collect();
+        assert_eq!(view.index.landmarks(1), offsets);
+        for (i, key) in keys.iter().enumerate() {
+            assert_eq!(view.get(key).unwrap().as_ref(), Some(key));
+            let mut gap = key.clone();
+            gap.push(0);
+            assert_eq!(view.get(&gap).unwrap(), None);
+            for lower in [key, &gap] {
+                let end = (i + 4).min(keys.len());
+                let found = view
+                    .scan(Some(lower), keys.get(end).map(Vec::as_slice), 4)
+                    .unwrap();
+                assert_eq!(found.len(), end - i - 1);
+                for ((k, v), expected) in found.iter().zip(&keys[i + 1..end]) {
+                    assert_eq!(k, expected);
+                    assert_eq!(v, expected);
+                }
+            }
+        }
+
+        // Corrupt a different key in the last entry of the first block.
+        // Even a hit at the first key must verify the complete block.
+        view.set_block_cache_limit(0).unwrap();
+        let first = &view.index.blocks[0];
+        let last_key = u64::from(first.offset) + u64::from(first.length) - 64 + 2;
+        let disk = std::fs::OpenOptions::new().write(true).open(&file).unwrap();
+        disk.write_all_at(&[keys[entries - 1][0] ^ 1], last_key)
+            .unwrap();
+        assert_eq!(
+            view.get(&keys[0]).unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+    }
+
+    #[test]
+    fn stride_search_checks_returned_inline_bytes() {
+        let mut bytes = Vec::new();
+        let offset = crate::witness::LOG_HEADER_SIZE as u64;
+        for i in 0_u8..64 {
+            bytes.extend_from_slice(&1_u16.to_le_bytes());
+            bytes.push(i);
+            bytes.extend_from_slice(&offset.to_le_bytes());
+            bytes.extend_from_slice(&((1_u32 << 31) | 1).to_le_bytes());
+            bytes.extend_from_slice(&record::crc32_ieee(&[i]).to_le_bytes());
+            bytes.push(i);
+        }
+        let probe = |data: &[u8], width| {
+            let key = [63];
+            let cursor = BlockCursor::at_key(data, offset + 1, &[STRIDE_TAG | width], &key)?;
+            cursor.find(&key).map(|entry| entry.unwrap().2.unwrap()[0])
+        };
+        assert_eq!(probe(&bytes, 20).unwrap(), 63);
+        *bytes.last_mut().unwrap() ^= 1;
+        for width in [0, 20, 21] {
+            assert_eq!(
+                probe(&bytes, width).unwrap_err().kind(),
+                io::ErrorKind::InvalidData
+            );
+        }
     }
 
     #[test]

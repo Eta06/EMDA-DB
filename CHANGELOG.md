@@ -4,6 +4,8 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 ## [Unreleased]
 
+- Reduced checkpoint directory memory for [fixed-width blocks](benchmarks/results/2026-12-13-fixed-stride).
+  Readers derive the stride at open without rewriting existing files.
 - Added [economy queue diagnostics](deploy/harbor/README.md#economy-admission)
   to admin status and an optional `economy_admission_wait_ms` for SQL-enabled
   projects. The default stays at 50 ms. Remove the option before a downgrade.
