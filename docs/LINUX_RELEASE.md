@@ -72,6 +72,31 @@ Checksums detect damaged or mismatched downloads. GitHub's signed build
 provenance binds the file digests to the source commit and release workflow.
 Earlier releases only provide checksums.
 
+## Release identity rehearsal
+
+From a trusted source checkout, set `assets` to the directory containing
+both downloads and use the independently trusted version and commit above.
+Run with Python 3.11+, authenticated gh and OpenSSL 3 or later. Set
+`OPENSSL` to the executable path if the default is LibreSSL.
+
+```sh
+python3 scripts/release_signers.py "$assets" "$version" "$commit" \
+  --check-identity > identity-controls.json
+```
+
+The tool fetches the trusted roots and verifies each asset online. It
+replays each verified bundle locally against the same roots and bytes,
+changing one requirement at a time. A different source ref, source commit,
+signer commit and workflow must each fail. The original policy must pass
+before and after the four checks. Keep the JSON only on exit zero.
+
+The tool supports the public transparency log and certificate chain used
+by [0.9.0](../benchmarks/results/2026-12-13-09-shipped/identity-controls.json).
+It pins the gh 2.103.3 diagnostics. For the wrong workflow, gh gives a
+generic issuer error. Only the paired control distinguishes the policy
+change in that case. Review any change in chain layout, timestamp source
+or CLI diagnostics before counting the exercise as passed.
+
 ## Run and operate
 
 `emda-server <config.json>` starts the service and requires TLS. Operator work

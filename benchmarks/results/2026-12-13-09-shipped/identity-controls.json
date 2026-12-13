@@ -1,0 +1,122 @@
+{
+  "assets": {
+    "SHA256SUMS": {
+      "identity_controls": [
+        {
+          "positive_replays": 2,
+          "refused": {
+            "--signer-digest": {
+              "diagnostic": "Error: expected BuildSignerDigest to be 0000000000000000000000000000000000000000, got dc6ed8e403da002dd173d1ae54f40aa174f5e7d4",
+              "value": "0000000000000000000000000000000000000000"
+            },
+            "--signer-workflow": {
+              "diagnostic": "Error: verifying with issuer \"sigstore.dev\"",
+              "value": "Eta06/EMDA-DB/.github/workflows/ci.yml"
+            },
+            "--source-digest": {
+              "diagnostic": "Error: expected SourceRepositoryDigest to be 0000000000000000000000000000000000000000, got dc6ed8e403da002dd173d1ae54f40aa174f5e7d4",
+              "value": "0000000000000000000000000000000000000000"
+            },
+            "--source-ref": {
+              "diagnostic": "Error: expected SourceRepositoryRef to be refs/heads/emda-release-control, got refs/tags/v0.9.0",
+              "value": "refs/heads/emda-release-control"
+            }
+          }
+        }
+      ],
+      "sha256": "c7b8a75c7afbb87543abc23f0deff4427c67043da5de371575b0e0b79ab55634",
+      "signers": [
+        {
+          "ca": "https://fulcio.sigstore.dev",
+          "issuer": {
+            "curve": "secp384r1",
+            "key": "id-ecPublicKey",
+            "sha256": "15d795348226b4649f750f5802592c393bee7cc53c3b86982175b7ad087efe47",
+            "signature": "ecdsa-with-SHA384"
+          },
+          "leaf": {
+            "curve": "prime256v1",
+            "key": "id-ecPublicKey",
+            "sha256": "270f5afa147c17d3c7dfc13038c2306b149f7baf0123a8060058dd2fbf2d034b",
+            "signature": "ecdsa-with-SHA384"
+          },
+          "log": {
+            "hash": "SHA2_256",
+            "index": "4372214706",
+            "integrated_time": "1797118448",
+            "key": "PKIX_ECDSA_P256_SHA_256",
+            "key_id": "wNI9atQGlz+VWfO6LRygH4QUfY/8W4RFwiT5i5WRgB0=",
+            "uri": "https://rekor.sigstore.dev"
+          },
+          "root": {
+            "curve": "secp384r1",
+            "key": "id-ecPublicKey",
+            "sha256": "3ba7b6cc4e95469d4d334b49cb257ad8537076fa84b0ca87ff4ecfe6a54680c1",
+            "signature": "ecdsa-with-SHA384"
+          }
+        }
+      ]
+    },
+    "emda-db-0.9.0-x86_64-unknown-linux-gnu.tar.gz": {
+      "identity_controls": [
+        {
+          "positive_replays": 2,
+          "refused": {
+            "--signer-digest": {
+              "diagnostic": "Error: expected BuildSignerDigest to be 0000000000000000000000000000000000000000, got dc6ed8e403da002dd173d1ae54f40aa174f5e7d4",
+              "value": "0000000000000000000000000000000000000000"
+            },
+            "--signer-workflow": {
+              "diagnostic": "Error: verifying with issuer \"sigstore.dev\"",
+              "value": "Eta06/EMDA-DB/.github/workflows/ci.yml"
+            },
+            "--source-digest": {
+              "diagnostic": "Error: expected SourceRepositoryDigest to be 0000000000000000000000000000000000000000, got dc6ed8e403da002dd173d1ae54f40aa174f5e7d4",
+              "value": "0000000000000000000000000000000000000000"
+            },
+            "--source-ref": {
+              "diagnostic": "Error: expected SourceRepositoryRef to be refs/heads/emda-release-control, got refs/tags/v0.9.0",
+              "value": "refs/heads/emda-release-control"
+            }
+          }
+        }
+      ],
+      "sha256": "c21be91bf1ee379a6e5c6b906cccbeeb3dbd4ee42ee14010ca44e32370f09a53",
+      "signers": [
+        {
+          "ca": "https://fulcio.sigstore.dev",
+          "issuer": {
+            "curve": "secp384r1",
+            "key": "id-ecPublicKey",
+            "sha256": "15d795348226b4649f750f5802592c393bee7cc53c3b86982175b7ad087efe47",
+            "signature": "ecdsa-with-SHA384"
+          },
+          "leaf": {
+            "curve": "prime256v1",
+            "key": "id-ecPublicKey",
+            "sha256": "270f5afa147c17d3c7dfc13038c2306b149f7baf0123a8060058dd2fbf2d034b",
+            "signature": "ecdsa-with-SHA384"
+          },
+          "log": {
+            "hash": "SHA2_256",
+            "index": "4372214706",
+            "integrated_time": "1797118448",
+            "key": "PKIX_ECDSA_P256_SHA_256",
+            "key_id": "wNI9atQGlz+VWfO6LRygH4QUfY/8W4RFwiT5i5WRgB0=",
+            "uri": "https://rekor.sigstore.dev"
+          },
+          "root": {
+            "curve": "secp384r1",
+            "key": "id-ecPublicKey",
+            "sha256": "3ba7b6cc4e95469d4d334b49cb257ad8537076fa84b0ca87ff4ecfe6a54680c1",
+            "signature": "ecdsa-with-SHA384"
+          }
+        }
+      ]
+    }
+  },
+  "commit": "dc6ed8e403da002dd173d1ae54f40aa174f5e7d4",
+  "gh": "gh version 2.103.3 (2026-10-26)",
+  "openssl": "OpenSSL 4.1.0 23 Oct 2026 (Library: OpenSSL 4.1.0 23 Oct 2026)",
+  "tag": "refs/tags/v0.9.0"
+}

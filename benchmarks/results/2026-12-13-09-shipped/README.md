@@ -13,6 +13,13 @@ ref to refs/tags/v0.8.0 or just the signer workflow to ci.yml failed for each.
 The summary records diagnostics and digests. Verify signatures independently
 against GitHub.
 
+A [second verification](identity-controls.json) with gh 2.103.3 and
+OpenSSL 4.1.0 also tested the source and signer digests independently.
+Both downloads matched the existing signer inventory. For each, the
+[same bundle](../../../docs/LINUX_RELEASE.md#release-identity-rehearsal)
+passed before and after four single-field refusals. The workflow case
+returned only a generic issuer error. Two runs gave identical JSON.
+
 On Atlas x86_64, verified the archive hashes before extraction and both inner
 checksum lists. Used an isolated container with no external network, ext4
 scratch, 2 CPUs, 256 MiB, no swap and Python image
