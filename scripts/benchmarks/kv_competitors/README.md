@@ -188,6 +188,44 @@ client count times the round duration, allowing for mean rounding.
 These checks detect inconsistent measurements. They cannot reconstruct
 raw timestamps from the archived summaries.
 
+### Optional startup and idle resource samples
+
+Append `--resource-samples 5 --idle-seconds 10` to every `docker_lab.py`
+invocation for ordinary, economy, PostgreSQL, Redis, MongoDB and SQLite. For
+example:
+
+```sh
+python3 scripts/benchmarks/kv_competitors/docker_lab.py ordinary \
+  --binary "$EMDA_SERVER" --drivers "$drivers" \
+  --resource-samples 5 --idle-seconds 10 >ordinary.json
+```
+
+Sampling is disabled by default and runs after the normal benchmark container
+has been removed. The workload and existing `before`/`after` measurements are
+unchanged; `report.py` accepts the additive top-level `startup_idle` record.
+Each service repeat uses a fresh server container and the same boundaries:
+`process_ready_ns` and `first_query_ns` start immediately before `docker start`.
+They end when the TCP probe container exits and when the query container exits after a real driver query
+(EMDA `project_status`, Redis `PING`, PostgreSQL `SELECT 1`, MongoDB `ping`),
+respectively. The latter includes connection setup and authentication where
+configured.
+
+EMDA reopens the workload directory with storage already open by default.
+The other servers start with fresh container storage. These times include
+Docker overhead. The TCP probe polls at 100 ms intervals. Server OOM
+events at either idle sample invalidate the trial.
+See the [startup and closed-store controls](../../../benchmarks/results/2026-12-13-service-startup/).
+
+Each `idle` record contains the actual `duration_ns`, server cgroup
+`cpu.stat` `usage_usec` delta, and `memory.current` at both ends. SQLite instead
+has `status: "not_applicable"` and an explicit reason because the embedded
+engine has no standalone server process or idle service.
+
+These short loopback samples include client-container and driver startup in
+`first_query_ns`; this lab configures PostgreSQL trust authentication and no
+Redis or MongoDB authentication. `memory.current` includes file cache and is an
+instantaneous cgroup total, not process RSS or peak memory.
+
 ### EMDA server runtime for Linux release binaries
 
 By default, `docker_lab.py` and `soak.py` use the pinned Debian server

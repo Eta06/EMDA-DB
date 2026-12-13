@@ -7,7 +7,7 @@ from pathlib import Path
 import subprocess
 import tempfile
 import unittest
-from unittest.mock import patch
+from unittest.mock import call, patch
 
 from scripts.benchmarks.kv_competitors import docker_lab as lab
 
@@ -25,6 +25,7 @@ class DockerLabTest(unittest.TestCase):
             with patch.object(lab, "docker", return_value=json.dumps({"client_after": CLEAN})) as docker:
                 record = lab.run(options("sqlite", *flags), "sqlite", Path("."))
             self.assertEqual(record["budget"], "equal-total" if flags else "per-container")
+            self.assertNotIn("startup_idle", record)
             self.assertEqual(record["container_limits"], [
                 f"--cpus={2 * scale}", f"--memory={512 * scale}m", f"--memory-swap={512 * scale}m"])
             docker.assert_called_once()
@@ -71,6 +72,95 @@ class DockerLabTest(unittest.TestCase):
                     for flag, value in (("--clients", "8"), ("--preload-keys-per-client", "25000"),
                                         ("--ops-per-client", "16000"), ("--value-bytes", "1024")):
                         self.assertEqual(client[client.index(flag) + 1], value)
+
+    def test_idle_oom_invalidates_trial_and_removes_container(self):
+        clean = {**CLEAN, "cpu.stat": "usage_usec 100", "memory.current": "200"}
+        for events in ("oom 1\noom_kill 0", "oom 0\noom_kill 1"):
+            with self.subTest(events=events), patch.object(lab, "docker", return_value="cid") as docker, \
+                    patch.object(lab, "read_group", side_effect=[clean, {**clean, "memory.events": events}]), \
+                    patch.object(lab.time, "sleep"), self.assertRaisesRegex(RuntimeError, "OOM"):
+                lab.startup_idle(options("redis", "--resource-samples", "1"), "redis",
+                                 [], ["image"], ["--rm"], [], {}, 6379)
+            self.assertEqual(docker.call_args_list[-1], call("rm", "-fv", "cid"))
+
+    def test_repeatable_startup_and_idle_sampling(self):
+        args = options("redis", "--resource-samples", "2", "--idle-seconds", "2.5")
+        result = json.dumps({"client_after": CLEAN})
+        responses = ["main", "", "image", "", result, "",
+                     "first", "", "", "", "", "second", "", "", "", ""]
+        resources = [
+            {"cpu.stat": "usage_usec 1000", "memory.current": "100"},
+            {"cpu.stat": "usage_usec 1500", "memory.current": "120"},
+            {"cpu.stat": "usage_usec 2000", "memory.current": "200"},
+            {"cpu.stat": "usage_usec 2300", "memory.current": "190"},
+        ]
+        times = [0, 10_000, 30_000, 40_000, 50_000,
+                 100_000, 130_000, 180_000, 200_000, 260_000]
+        with patch.object(lab, "docker", side_effect=responses) as docker, \
+                patch.object(lab, "sample", side_effect=[CLEAN, CLEAN]), \
+                patch.object(lab, "resource_sample", side_effect=resources), \
+                patch.object(lab.time, "monotonic_ns", side_effect=times), \
+                patch.object(lab.time, "sleep") as sleep:
+            record = lab.run(args, "redis", Path("."))
+        self.assertEqual(docker.call_args_list[5].args, ("rm", "-fv", "main"))
+        self.assertEqual(docker.call_args_list[6].args[:2], ("create", "--network=none"))
+        queries = [item for item in docker.call_args_list if lab.FIRST_QUERY in item.args]
+        self.assertEqual(len(queries), 2)
+        self.assertTrue(all(item.args[item.args.index("--engine") + 1] == "redis" for item in queries))
+        sleep.assert_has_calls([call(2.5), call(2.5)])
+        self.assertEqual(record["startup_idle"], {
+            "status": "ok", "requested_samples": 2, "requested_idle_seconds": 2.5,
+            "samples": [
+                {"process_ready_ns": 10_000, "first_query_ns": 30_000,
+                 "idle": {"duration_ns": 10_000, "cpu_usage_delta_usec": 500,
+                          "memory_current_before_bytes": 100, "memory_current_after_bytes": 120}},
+                {"process_ready_ns": 30_000, "first_query_ns": 80_000,
+                 "idle": {"duration_ns": 60_000, "cpu_usage_delta_usec": 300,
+                          "memory_current_before_bytes": 200, "memory_current_after_bytes": 190}},
+            ],
+        })
+        docker.assert_any_call("rm", "-fv", "first")
+        docker.assert_any_call("rm", "-fv", "second")
+
+    def test_first_query_uses_profile_adapter_with_shared_timing_boundaries(self):
+        before = {"cpu.stat": "usage_usec 10", "memory.current": "100"}
+        after = {"cpu.stat": "usage_usec 15", "memory.current": "105"}
+        for name, engine in (("ordinary", "emda"), ("economy", "emda"),
+                             ("postgres", "postgres"), ("mongodb", "mongodb")):
+            with self.subTest(name=name), \
+                    patch.object(lab, "docker", side_effect=["cid", "", "", "", ""]) as docker, \
+                    patch.object(lab, "resource_sample", side_effect=[before, after]), \
+                    patch.object(lab.time, "monotonic_ns", side_effect=[0, 20, 50, 60, 90]), \
+                    patch.object(lab.time, "sleep") as sleep:
+                result = lab.startup_idle(options(name, "--resource-samples", "1", "--idle-seconds", "0.25"),
+                                          name, ["--cpus=2"], ["image"], ["--rm"], ["--host", "127.0.0.1"], {}, 1234)
+            query = next(item for item in docker.call_args_list if lab.FIRST_QUERY in item.args)
+            self.assertEqual(query.args[query.args.index("--engine") + 1], engine)
+            self.assertEqual(result["samples"][0]["process_ready_ns"], 20)
+            self.assertEqual(result["samples"][0]["first_query_ns"], 50)
+            self.assertEqual(result["samples"][0]["idle"]["duration_ns"], 30)
+            sleep.assert_called_once_with(0.25)
+
+    def test_sqlite_has_no_standalone_idle_service(self):
+        with patch.object(lab, "docker", return_value=json.dumps({"client_after": CLEAN})) as docker, \
+                patch.object(lab, "resource_sample") as resource_sample, \
+                patch.object(lab.time, "monotonic_ns") as monotonic, \
+                patch.object(lab.time, "sleep") as sleep:
+            record = lab.run(options("sqlite", "--resource-samples", "3"), "sqlite", Path("."))
+        self.assertEqual(record["startup_idle"], {
+            "status": "not_applicable", "requested_samples": 3, "requested_idle_seconds": 10.0,
+            "reason": "embedded SQLite has no standalone server process or idle service", "samples": [],
+        })
+        docker.assert_called_once()
+        resource_sample.assert_not_called()
+        monotonic.assert_not_called()
+        sleep.assert_not_called()
+
+    def test_resource_sampling_options_are_validated(self):
+        for flags in (["--resource-samples", "-1"], ["--idle-seconds", "0"], ["--idle-seconds", "-1"],
+                      ["--idle-seconds", "nan"], ["--idle-seconds", "inf"]):
+            with self.subTest(flags=flags), redirect_stderr(StringIO()), self.assertRaises(SystemExit):
+                options("redis", *flags)
 
     def test_incompatible_runtime_fails_before_fixture_creation(self):
         with redirect_stderr(StringIO()), self.assertRaises(SystemExit):

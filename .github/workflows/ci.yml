@@ -61,6 +61,7 @@ jobs:
         if: matrix.toolchain == 'stable'
         run: |
           python3 -m unittest scripts.benchmarks.kv_competitors.test_kv_competitors \
+            scripts.benchmarks.kv_competitors.test_docker_lab \
             scripts.benchmarks.kv_competitors.test_report \
             scripts.benchmarks.kv_competitors.test_maintenance \
             scripts.benchmarks.kv_competitors.test_soak

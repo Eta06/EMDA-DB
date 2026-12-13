@@ -2,6 +2,7 @@
 import argparse
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 import re
@@ -18,6 +19,40 @@ PG = "postgres@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704ee
 MONGO = "mongo@sha256:a41c17abd625b1417858c7c316906cf295f219a8d2fa19340b96be04b3233908"
 ROOT = Path(__file__).resolve().parents[3]
 ENGINES = ("ordinary", "economy", "redis", "postgres", "mongodb", "sqlite")
+READY = """import socket,time,sys
+for _ in range(150):
+    try:
+        socket.create_connection(('127.0.0.1',int(sys.argv[1])),1).close()
+        break
+    except OSError:
+        time.sleep(.1)
+else: raise RuntimeError('server did not start')"""
+FIRST_QUERY = """import sys
+from scripts.benchmarks.kv_competitors.cli import _build_adapter, build_parser
+args = build_parser().parse_args(sys.argv[1:])
+adapter = _build_adapter(args)
+if args.engine == 'emda':
+    adapter._build_client().project_status()
+elif args.engine == 'redis':
+    client = adapter._connect()
+    try:
+        if not client.ping():
+            raise RuntimeError('Redis PING failed')
+    finally:
+        client.close()
+elif args.engine == 'postgres':
+    client = adapter._connect()
+    try:
+        client.execute('SELECT 1').fetchone()
+    finally:
+        client.close()
+else:
+    client = adapter._connect()
+    try:
+        client.admin.command('ping')
+    finally:
+        client.close()
+"""
 
 
 def disk_scratch():
@@ -33,18 +68,73 @@ def docker(*args, **kw):
     return subprocess.check_output(["docker", *args], text=True, **kw).strip()
 
 
-def sample(cid):
+def read_group(cid, names):
     pid = int(docker("inspect", "-f", "{{.State.Pid}}", cid))
     group = Path(f"/proc/{pid}/cgroup").read_text().strip().split("0::/")[1]
     path = Path("/sys/fs/cgroup") / group
-    return {name: (path / name).read_text().strip() for name in
-            ("cpu.stat", "memory.peak", "memory.stat", "memory.events", "io.stat")}
+    return {name: (path / name).read_text().strip() for name in names}
+
+
+def sample(cid):
+    return read_group(cid, ("cpu.stat", "memory.peak", "memory.stat", "memory.events", "io.stat"))
+
+
+def resource_sample(cid):
+    snapshot = read_group(cid, ("cpu.stat", "memory.current", "memory.events"))
+    check_oom("startup/idle worker", snapshot)
+    return snapshot
+
+
+def wait_ready(cid, port):
+    docker("run", "--rm", "--network", f"container:{cid}", PY, "python", "-c", READY, str(port))
 
 
 def check_oom(role, snapshot):
     events = dict(line.split() for line in snapshot["memory.events"].splitlines())
     if int(events["oom"]) or int(events["oom_kill"]):
         raise RuntimeError(f"{role} reported OOM events: {events}")
+
+
+def usage_usec(snapshot):
+    return int(dict(line.split() for line in snapshot["cpu.stat"].splitlines())["usage_usec"])
+
+
+def startup_idle(args, name, limits, server, client, flags, env, port):
+    result = dict(status="ok", requested_samples=args.resource_samples,
+                  requested_idle_seconds=args.idle_seconds, samples=[])
+    if name == "sqlite":
+        result.update(status="not_applicable",
+                      reason="embedded SQLite has no standalone server process or idle service")
+        return result
+    for _ in range(args.resource_samples):
+        cid = docker("create", "--network=none", *limits, *server)
+        try:
+            started = time.monotonic_ns()
+            docker("start", cid)
+            wait_ready(cid, port)
+            ready = time.monotonic_ns()
+            docker("run", *client, "--network", f"container:{cid}", PY, "python", "-c", FIRST_QUERY,
+                   "run", "--engine", "emda" if name in ("ordinary", "economy") else name,
+                   "--disposable-target", *flags, env=env)
+            queried = time.monotonic_ns()
+            idle_started = time.monotonic_ns()
+            before = resource_sample(cid)
+            time.sleep(args.idle_seconds)
+            after = resource_sample(cid)
+            idle_finished = time.monotonic_ns()
+            cpu_delta = usage_usec(after) - usage_usec(before)
+            if cpu_delta < 0:
+                raise RuntimeError(f"{name} cgroup CPU usage decreased during idle sampling")
+            result["samples"].append(dict(
+                process_ready_ns=ready - started,
+                first_query_ns=queried - started,
+                idle=dict(duration_ns=idle_finished - idle_started,
+                          cpu_usage_delta_usec=cpu_delta,
+                          memory_current_before_bytes=int(before["memory.current"]),
+                          memory_current_after_bytes=int(after["memory.current"]))))
+        finally:
+            docker("rm", "-fv", cid)
+    return result
 
 
 def project_caps(name, large_fixture):
@@ -102,7 +192,7 @@ def run(args, name, folder):
     limits = [f"--cpus={2 * scale}", f"--memory={512 * scale}m",
               f"--memory-swap={512 * scale}m"]
     prefix = ["--key-prefix", "kvbench_disposable_trial:"]
-    server, token, flags = [], None, []
+    server, token, flags, port = [], None, [], None
     engine = name
     if name in ("ordinary", "economy"):
         engine = "emda"
@@ -133,6 +223,7 @@ def run(args, name, folder):
     if token:
         client += ["-e", "BENCH_TOKEN", "-v", f"{folder}/cert:/ca:ro"]
         env["BENCH_TOKEN"] = token
+    resource_client = list(client)
     report = dict(name=name, clients=args.clients, client_image=PY, load=os.getloadavg(),
                   budget="equal-total" if args.equal_total else "per-container",
                   container_limits=limits)
@@ -145,15 +236,7 @@ def run(args, name, folder):
             report["server_image"] = docker("inspect", "-f", "{{.Image}}", cid)
             client += ["--network", f"container:{cid}"]
             flags += ["--host", "127.0.0.1", "--port", str(port)]
-            docker("run", "--rm", "--network", f"container:{cid}", PY, "python", "-c",
-                   """import socket,time,sys
-for _ in range(150):
-    try:
-        socket.create_connection(('127.0.0.1',int(sys.argv[1])),1).close()
-        break
-    except OSError:
-        time.sleep(.1)
-else: raise RuntimeError('server did not start')""", str(port))
+            wait_ready(cid, port)
             report["before"] = sample(cid)
             check_oom("worker", report["before"])
         else:
@@ -188,10 +271,12 @@ print(json.dumps(dict(benchmark=json.loads(buf.getvalue()), client_before=before
             report.update(runtime)
             report["project_caps"] = project_caps(name, args.large_fixture)
             report["sha256"] = hashlib.sha256(args.binary.read_bytes()).hexdigest()
-        return report
     finally:
         if cid:
             docker("rm", "-fv", cid)
+    if args.resource_samples:
+        report["startup_idle"] = startup_idle(args, name, limits, server, resource_client, flags, env, port)
+    return report
 
 
 def parse_args(argv=None):
@@ -211,9 +296,17 @@ def parse_args(argv=None):
     parser.add_argument("--hot-set", action="store_true")
     parser.add_argument("--large-fixture", action="store_true",
                         help="raise EMDA project storage and key caps for large fixtures")
+    parser.add_argument("--resource-samples", type=int, default=0,
+                        help="repeat post-benchmark startup and idle sampling (default 0: disabled)")
+    parser.add_argument("--idle-seconds", type=float, default=10.0,
+                        help="requested idle window per resource sample (default 10)")
     opts = parser.parse_args(argv)
     if not 1 <= opts.value_bytes <= 65536:
         parser.error("--value-bytes must be between 1 and 65536")
+    if opts.resource_samples < 0:
+        parser.error("--resource-samples must be at least 0")
+    if not math.isfinite(opts.idle_seconds) or opts.idle_seconds <= 0:
+        parser.error("--idle-seconds must be greater than 0")
     opts.binary = opts.binary.resolve(strict=True)
     opts.drivers = opts.drivers.resolve(strict=True)
     return opts
