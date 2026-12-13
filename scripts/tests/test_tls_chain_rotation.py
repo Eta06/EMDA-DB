@@ -209,6 +209,35 @@ class ChainTest(unittest.TestCase):
                 self.assertIn(expected, result.stderr)
                 self.assertEqual(result.stdout.count("sha256="), 0 if expected else 3)
 
+    def test_listener_rejects_unused_out_of_date_overlap_anchor(self):
+        check = Path(__file__).resolve().parents[1] / "check_listener_tls.py"
+        chain = self.root / "listener-chain.pem"
+        chain.write_bytes(rotation.bundle(self.old.leaf, self.old.intermediate))
+        trust = self.root / "listener-overlap.pem"
+        future = self.root / "future.pem"
+        issuer = self.new.root.parent
+        rotation.pilot.run(self.openssl, "x509", "-req", "-in", issuer / "root.csr",
+                           "-signkey", self.new.root.with_suffix(".key"), "-out", future,
+                           "-extfile", issuer / "chain.cnf", "-extensions", "ca",
+                           "-not_before", "20990101000000Z", "-not_after", "21000101000000Z")
+        for pair, reason in (
+            ((self.old.root, self.new.expired_root), "expired CA"),
+            ((self.new.expired_root, self.old.root), "expired CA"),
+            ((self.old.root, future), "not valid yet"),
+        ):
+            with self.subTest(pair=pair):
+                trust.write_bytes(rotation.bundle(*pair))
+                # A valid path to old.root masks the other root during verification.
+                self.connect((self.old.leaf, self.old.intermediate), trust)
+                result = subprocess.run(
+                    [sys.executable, "-B", check, "--chain", chain, "--key", self.old.key,
+                     "--hostname", "localhost", "--ca", self.old.root, "--ca", trust],
+                    capture_output=True, text=True, timeout=10)
+                self.assertEqual(result.returncode, 1, result.stderr)
+                self.assertIn(reason, result.stderr)
+                self.assertIn(str(trust), result.stderr)
+                self.assertEqual(result.stdout, "")
+
     def test_staged_files_require_every_client_trust_bundle(self):
         check = Path(__file__).resolve().parents[1] / "check_listener_tls.py"
         cert = self.root / "staged.pem"

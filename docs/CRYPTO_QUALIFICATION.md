@@ -16,7 +16,9 @@ expired ML-DSA-65 intermediates in both directions. Python and Node rejected
 expired server roots. The Rust client, Harbor ingress connecting to a worker
 and the management gateway authenticating a client accepted a configured
 expired root with the same key. The probes record this difference explicitly.
-Before sign-off, review the [operator date check](SELF_HOSTED_SERVER.md#live-listener-certificate-rotation),
+The [staged listener check](../benchmarks/results/2026-12-13-listener-trust/)
+now rejects unused expired and future CAs in the loaded client contexts.
+This covers preflight only. Before sign-off, review the [operator date check](SELF_HOSTED_SERVER.md#live-listener-certificate-rotation),
 decide whether runtime enforcement is required, and repeat on candidate files.
 A successful rotation probe does not certify automatic root retirement.
 

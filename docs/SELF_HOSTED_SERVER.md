@@ -583,7 +583,11 @@ python3.15 -B scripts/check_listener_tls.py --hostname db.example.org \
 
 Require exit zero before publishing the exact files checked. Keep the
 previous pair available for rollback. This checks the name, key and chain
-against the supplied roots with OpenSSL. It does not check revocation,
+against the supplied roots with OpenSSL. It also checks the dates of every
+CA loaded into each client context, including unused overlap roots.
+It prints success only after all bundles pass. Keep the separate PEM
+check above for file contents, CA constraints and the renewal margin.
+The listener preflight does not check revocation,
 Rust server support or deployed clients. The listener can load a matching
 leaf and key even when a missing or incorrect intermediate prevents all
 fresh clients from connecting. A reload log alone cannot confirm service.

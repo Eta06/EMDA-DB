@@ -442,6 +442,34 @@ gh() {
                     self.assertEqual(result.returncode, 0, result.stderr)
                     self.assertEqual(result.stdout.splitlines(), [ARCHIVE, "SHA256SUMS"])
 
+    def test_packaged_tls_requires_complete_modules_and_rejects_skips(self):
+        # Run the real gate in isolation with a tiny substitute for the live tests.
+        for kind in ("passed", "skipped", "missing"):
+            with self.subTest(kind=kind):
+                program = """
+import sys
+import unittest
+from types import ModuleType
+from scripts import check_packaged_tls as gate
+
+class Example(unittest.TestCase):
+    @unittest.skipIf(sys.argv[1] == "skipped", "fixture unavailable")
+    def test_listener(self):
+        pass
+
+sys.modules["empty_suite"] = ModuleType("empty_suite")
+gate.MODULES = ("__main__", "empty_suite") if sys.argv[1] == "missing" else ("__main__",)
+raise SystemExit(gate.main())
+"""
+                result = subprocess.run(
+                    [sys.executable, "-B", "-c", program, kind], cwd=REPOSITORY,
+                    env={"EMDA_SERVER": sys.executable}, capture_output=True, text=True, timeout=10)
+                self.assertEqual(result.returncode, int(kind != "passed"), result.stderr)
+                if kind == "skipped":
+                    self.assertIn("fixture unavailable", result.stderr)
+                if kind == "missing":
+                    self.assertIn("Missing mandatory TLS tests", result.stderr)
+
     def test_tls_runs_on_extracted_server_before_upload(self):
         packaging = self.verify_job.split("Package Linux x86_64 release", 1)[1]
         self.assertIn("cargo +stable build --release --locked --features server,packed-sql --example tls_identity_client --example kv_upgrade_client", self.verify_job)
@@ -468,7 +496,7 @@ gh() {
                  '-v "$(command -v node):/node:ro"', '-v "$GITHUB_WORKSPACE/sdk/node:/repo/sdk/node:ro"',
                  "sh -ec '", "EMDA_SERVER=/server python -B scripts/benchmarks/tls_identity_pilot.py",
                  "--openssl /usr/bin/openssl --management --harbor --require-ml-dsa --node /node --rust-client /rust-client --worker-crl",
-                 "EMDA_SERVER=/server python -B -W error -m unittest -v scripts.tests.test_crl_rollout scripts.tests.test_publish_crl",
+                 "EMDA_SERVER=/server python -B -W error -m scripts.check_packaged_tls",
                  "EMDA_SERVER=/server python -B scripts/benchmarks/tls_chain_rotation.py --openssl /usr/bin/openssl --node /node --rust-client /rust-client",
                  "EMDA_SERVER=/server python -B scripts/benchmarks/tls_management_rotation.py --openssl /usr/bin/openssl",
                  "scripts/harbor_transfer_drill.py /server --tenants 8",
