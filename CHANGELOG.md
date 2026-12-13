@@ -26,6 +26,11 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 ### Fixed
 
+- Harbor rejects late worker readiness and local service confirmations.
+  A route that finishes draining after its deadline no longer starts a
+  transfer. The relay rechecks the time remaining after socket selection
+  and reads before forwarding data.
+
 - A request waiting for a project to wake can only join that exact opening.
   A replacement or expired 100 ms wait returns `busy`. The request deadline
   includes acquiring the project state lock and takes precedence over the

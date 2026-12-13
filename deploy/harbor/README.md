@@ -797,6 +797,19 @@ A route configuration file has mode 0600 and contains these fields.
 }
 ```
 
+The router uses separate time budgets. `connection_seconds` limits the
+wait for a route (including a planned transfer), the drain before a
+planned move, and the lifetime of a relay once connected. Each stage
+starts its own timer. If the drain expires, the controller leaves the
+current route in place and does not start the move. Worker lifecycle
+operations have their own timeouts. `ready_timeout_seconds` covers the
+readiness probes for one worker, including pauses between attempts.
+A late success cannot populate the route cache.
+
+These checks cannot retract bytes already sent or cancel a provider
+operation already in progress. A caller that loses a write response
+must still treat the outcome as unknown.
+
 For worker leaf revocation checks on readiness, set
 `"check_server_crl": true` in `route.json` and use a Python SDK that supports
 the option. Include the trusted CA certificates and a complete, signed PEM

@@ -52,6 +52,8 @@ class SystemdProject:
                 [*command, "show", "--property=ActiveState", "--property=MainPID", self.unit],
                 timeout=left, check=True, capture_output=True, text=True,
             ).stdout.splitlines()
+            if time.monotonic() >= deadline:
+                raise LifecycleError("Local worker transition deadline expired")
             state = dict(line.split("=", 1) for line in status)
             pid = int(state["MainPID"])
             if state["ActiveState"] != expected or (pid > 0) != (verb == "start"):
@@ -88,6 +90,8 @@ class Route:
                 raise LifecycleError("Project worker readiness expired")
             if self.healthy(endpoint, min(left, 3)):
                 self.check_term(term)
+                if self.now() >= deadline:
+                    raise LifecycleError("Project worker readiness expired")
                 if isinstance(self.project, FleetProject):
                     owner = next(name for name, address in self.project.workers.items() if address == host)
                     self.project.record(worker["epoch"], owner, "route", "ready")
@@ -175,10 +179,12 @@ class Route:
         if not self.lock.acquire(timeout=self.settings["connection_seconds"]):
             raise LifecycleError("Timed out waiting for a project route")
         try:
-            while self.moving:
+            while True:
                 left = deadline - self.now()
                 if left <= 0:
-                    raise LifecycleError("Timed out waiting for a planned worker transfer")
+                    raise LifecycleError("Timed out waiting for a project route or planned transfer")
+                if not self.moving:
+                    break
                 self.drained.wait(left)
             self.check_term(term)
             endpoint = self.open_endpoint(term)
@@ -221,10 +227,12 @@ class Route:
                 raise LifecycleError("A planned worker transfer is already in progress")
             self.moving = True
             try:
-                while self.active:
+                while True:
                     left = deadline - self.now()
                     if left <= 0:
                         raise LifecycleError("Timed out draining active project connections")
+                    if not self.active:
+                        break
                     self.drained.wait(left)
                 state = self.project.operate("status")
                 self.check_term(term)
@@ -315,13 +323,19 @@ def relay(client, upstream, timeout, lease_deadline=None):
             for selected, _ in selector.select(min(left, 0.25) if lease_deadline else left):
                 source = selected.fileobj
                 target = peers[source]
-                if lease_deadline:
-                    source.settimeout(max(0.001, min(deadline, lease_deadline()) - time.monotonic()))
+                # Readiness can be stale after another socket's send or a
+                # scheduling delay. Never extend the remaining budget.
+                active_until = min(deadline, lease_deadline()) if lease_deadline else deadline
+                left = active_until - time.monotonic()
+                if left <= 0:
+                    return
+                source.settimeout(left)
                 payload = source.recv(32768)
                 if lease_deadline:
                     active_until = min(deadline, lease_deadline())
-                    if time.monotonic() >= active_until:
-                        return
+                left = active_until - time.monotonic()
+                if left <= 0:
+                    return
                 if not payload:
                     del peers[source]
                     selector.unregister(source)
@@ -333,7 +347,7 @@ def relay(client, upstream, timeout, lease_deadline=None):
                 elif lease_deadline:
                     send_under_lease(target, payload, deadline, lease_deadline)
                 else:
-                    target.settimeout(max(0.001, active_until - time.monotonic()))
+                    target.settimeout(left)
                     target.sendall(payload)
 
 

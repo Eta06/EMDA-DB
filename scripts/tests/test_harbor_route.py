@@ -15,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "deploy" / "harbor"
 from ebs_lifecycle import EbsProject, LifecycleError
 from fleet_lifecycle import request_route_status
 from route import (
-    load_systemd_config, readiness_probe,
+    load_systemd_config, readiness_probe, relay,
     Route, Server, SystemdProject, control_server, remove_stale_socket, settings_from,
     validate_socket_directory,
 )
@@ -85,6 +85,123 @@ class RoutingTest(unittest.TestCase):
         self.assertIsNone(route.endpoint)
         self.assertEqual(route.active, 0)
         self.assertEqual(self.provider.events, [("start-instances", "alpha")])
+
+    def test_successful_but_late_probe_is_not_cached(self):
+        def delayed(endpoint, timeout):
+            self.provider.pause(timeout)
+            return True
+
+        route = self.route(12345, delayed)
+        with self.assertRaisesRegex(LifecycleError, "readiness expired"):
+            route.open_endpoint()
+        self.assertIsNone(route.endpoint)
+        self.assertEqual(route.active, 0)
+        with self.assertRaisesRegex(LifecycleError, "retry delay"):
+            route.open_endpoint()
+
+    def test_transfer_ending_at_wait_deadline_cannot_admit_a_connection(self):
+        route = self.route(12345, lambda *_: True)
+        route.moving = True
+
+        def finish(delay):
+            self.provider.pause(delay)
+            route.moving = False
+
+        with patch.object(route.drained, "wait", side_effect=finish), \
+                patch("route.socket.create_connection") as connect:
+            with self.assertRaisesRegex(LifecycleError, "Timed out"):
+                with route.connect():
+                    self.fail("late request was admitted")
+            connect.assert_not_called()
+        self.assertEqual(route.active, 0)
+        self.assertEqual(self.provider.events, [])
+
+    def test_late_drain_does_not_move_the_worker(self):
+        route = self.route(12345, lambda *_: True)
+        route.project = Mock(workers={"beta": "127.0.0.2"})
+        route.project.operate.return_value = {"owner": "alpha", "target": None,
+                                              "host": "127.0.0.2", "epoch": 2}
+        route.active = 1
+        route.endpoint = ("127.0.0.1", 12345)
+
+        def finish(delay):
+            self.provider.pause(delay)
+            route.active = 0
+
+        with patch.object(route.drained, "wait", side_effect=finish):
+            with self.assertRaisesRegex(LifecycleError, "Timed out"):
+                route.move("beta")
+        route.project.operate.assert_not_called()
+        self.assertFalse(route.moving)
+        self.assertEqual(route.endpoint, ("127.0.0.1", 12345))
+
+    def test_relay_does_not_forward_bytes_after_deadline(self):
+        for leased in (False, True):
+            for stage in ("select", "recv"):
+                with self.subTest(leased=leased, stage=stage):
+                    source, target = Mock(), Mock()
+                    clock = SimpleNamespace(monotonic=lambda: self.provider.clock)
+
+                    def select(_timeout):
+                        if stage == "select":
+                            self.provider.pause(2)
+                        return [(SimpleNamespace(fileobj=source), 1)]
+
+                    def read(_size):
+                        self.provider.pause(2)
+                        return b"late"
+
+                    source.recv.side_effect = read
+                    lease = (lambda: float("inf")) if leased else None
+                    with patch("route.time", clock), patch("route.selectors.DefaultSelector") as factory:
+                        factory.return_value.__enter__.return_value.select.side_effect = select
+                        relay(source, target, 2, lease)
+                    if stage == "select":
+                        source.recv.assert_not_called()
+                    target.sendall.assert_not_called()
+                    target.send.assert_not_called()
+
+    def test_relay_preserves_a_submillisecond_remaining_budget(self):
+        # A real selector and sockets, with an injected clock advancing
+        # between recv and send. No dependency on scheduler precision.
+        client, source = socket.socketpair()
+        target, worker = socket.socketpair()
+        with client, source, target, worker:
+            client.sendall(b"data")
+            worker.settimeout(2)
+            clock = SimpleNamespace(monotonic=lambda: self.provider.clock)
+            reader = Mock(wraps=source)
+
+            def read(size):
+                data = source.recv(size)
+                self.provider.pause(1.9995)
+                return data
+
+            reader.recv.side_effect = read
+            writer = Mock(wraps=target)
+
+            def write(data):
+                target.sendall(data)
+                self.provider.pause(1)
+
+            writer.sendall.side_effect = write
+            with patch("route.time", clock):
+                relay(reader, writer, 2)
+            self.assertEqual(worker.recv(4), b"data")
+            self.assertAlmostEqual(target.gettimeout(), 0.0005, places=6)
+
+    def test_local_worker_rejects_late_process_confirmation(self):
+        project = SystemdProject({"project": "library", "timeout_seconds": 2})
+        clock = SimpleNamespace(monotonic=lambda: self.provider.clock)
+
+        def systemctl(args, **kwargs):
+            if args[2] == "show":
+                self.provider.pause(kwargs["timeout"])
+            return subprocess.CompletedProcess(args, 0, stdout="ActiveState=active\nMainPID=52\n")
+
+        with patch("route.time", clock), patch("route.subprocess.run", side_effect=systemctl):
+            with self.assertRaisesRegex(LifecycleError, "deadline expired"):
+                project.operate("ensure", "local")
 
     def test_always_on_leaves_the_worker_running(self):
         route = self.route(12345, lambda *_: True, idle_seconds=None)
