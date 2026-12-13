@@ -1,0 +1,78 @@
+phase=prepare engine=economy keys=250000 seconds=1.41 rss_mib=24.1 peak_mib=42.7
+phase=scan engine=economy keys=250000 scanned=250000 sha256=a54d5b5322ff1162b52298fe34dcf986d65aab4b9b369f8417eaa147ed4aa7d3 seconds=0.1313 keys_per_s=1903455 disk_read_mib=0.0 rss_mib=12.6 peak_mib=12.6 blocks=260 directory_kib=52 cache_hits=245 cache_misses=260 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768
+prefix=25000 arm=A
+phase=reclaim engine=economy seconds=2.90 old_bytes=25256671 new_bytes=33750275 live_keys=250000 disk_read_mib=152.1 disk_write_mib=32.6 rss_mib=6.1 peak_mib=12.1
+phase=scan engine=economy keys=250000 scanned=250000 sha256=a54d5b5322ff1162b52298fe34dcf986d65aab4b9b369f8417eaa147ed4aa7d3 seconds=0.1257 keys_per_s=1989539 disk_read_mib=25.0 rss_mib=12.7 peak_mib=12.7 blocks=260 directory_kib=52 cache_hits=245 cache_misses=260 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768
+prefix=25000 arm=B
+phase=reclaim engine=economy seconds=0.82 old_bytes=25256671 new_bytes=33750275 live_keys=250000 disk_read_mib=24.8 disk_write_mib=32.2 rss_mib=6.0 peak_mib=12.2
+phase=scan engine=economy keys=250000 scanned=250000 sha256=a54d5b5322ff1162b52298fe34dcf986d65aab4b9b369f8417eaa147ed4aa7d3 seconds=0.1133 keys_per_s=2207475 disk_read_mib=0.0 rss_mib=12.7 peak_mib=12.7 blocks=260 directory_kib=52 cache_hits=245 cache_misses=260 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768
+prefix=25000 arm=B
+phase=reclaim engine=economy seconds=0.84 old_bytes=25256671 new_bytes=33750275 live_keys=250000 disk_read_mib=21.7 disk_write_mib=32.2 rss_mib=6.0 peak_mib=11.9
+phase=scan engine=economy keys=250000 scanned=250000 sha256=a54d5b5322ff1162b52298fe34dcf986d65aab4b9b369f8417eaa147ed4aa7d3 seconds=0.1526 keys_per_s=1638483 disk_read_mib=0.0 rss_mib=12.8 peak_mib=12.8 blocks=260 directory_kib=52 cache_hits=245 cache_misses=260 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768
+prefix=25000 arm=A
+phase=reclaim engine=economy seconds=2.76 old_bytes=25256671 new_bytes=33750275 live_keys=250000 disk_read_mib=6.6 disk_write_mib=32.5 rss_mib=6.0 peak_mib=12.1
+phase=scan engine=economy keys=250000 scanned=250000 sha256=a54d5b5322ff1162b52298fe34dcf986d65aab4b9b369f8417eaa147ed4aa7d3 seconds=0.1056 keys_per_s=2368047 disk_read_mib=0.0 rss_mib=12.7 peak_mib=12.7 blocks=260 directory_kib=52 cache_hits=245 cache_misses=260 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768
+prefix=25000 arm=B
+phase=reclaim engine=economy seconds=0.66 old_bytes=25256671 new_bytes=33750275 live_keys=250000 disk_read_mib=5.5 disk_write_mib=32.2 rss_mib=6.0 peak_mib=12.0
+phase=scan engine=economy keys=250000 scanned=250000 sha256=a54d5b5322ff1162b52298fe34dcf986d65aab4b9b369f8417eaa147ed4aa7d3 seconds=0.1055 keys_per_s=2370085 disk_read_mib=0.0 rss_mib=12.7 peak_mib=12.7 blocks=260 directory_kib=52 cache_hits=245 cache_misses=260 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768
+prefix=25000 arm=A
+phase=reclaim engine=economy seconds=0.79 old_bytes=25256671 new_bytes=33750275 live_keys=250000 disk_read_mib=27.0 disk_write_mib=32.2 rss_mib=5.9 peak_mib=11.8
+phase=scan engine=economy keys=250000 scanned=250000 sha256=a54d5b5322ff1162b52298fe34dcf986d65aab4b9b369f8417eaa147ed4aa7d3 seconds=0.0974 keys_per_s=2566550 disk_read_mib=0.0 rss_mib=12.7 peak_mib=12.7 blocks=260 directory_kib=52 cache_hits=245 cache_misses=260 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768
+prefix=25000 arm=A
+phase=reclaim engine=economy seconds=0.83 old_bytes=25256671 new_bytes=33750275 live_keys=250000 disk_read_mib=6.0 disk_write_mib=32.2 rss_mib=5.9 peak_mib=11.9
+phase=scan engine=economy keys=250000 scanned=250000 sha256=a54d5b5322ff1162b52298fe34dcf986d65aab4b9b369f8417eaa147ed4aa7d3 seconds=0.1204 keys_per_s=2076065 disk_read_mib=0.0 rss_mib=12.8 peak_mib=12.8 blocks=260 directory_kib=52 cache_hits=245 cache_misses=260 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768
+prefix=25000 arm=B
+phase=reclaim engine=economy seconds=0.77 old_bytes=25256671 new_bytes=33750275 live_keys=250000 disk_read_mib=6.1 disk_write_mib=32.2 rss_mib=6.0 peak_mib=12.1
+phase=scan engine=economy keys=250000 scanned=250000 sha256=a54d5b5322ff1162b52298fe34dcf986d65aab4b9b369f8417eaa147ed4aa7d3 seconds=0.1126 keys_per_s=2219509 disk_read_mib=0.0 rss_mib=12.7 peak_mib=12.7 blocks=260 directory_kib=52 cache_hits=245 cache_misses=260 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768
+phase=prepare engine=economy keys=250000 seconds=1.60 rss_mib=33.6 peak_mib=35.7
+phase=scan engine=economy keys=250000 scanned=250000 sha256=a54d5b5322ff1162b52298fe34dcf986d65aab4b9b369f8417eaa147ed4aa7d3 seconds=0.3985 keys_per_s=627303 disk_read_mib=0.0 rss_mib=12.3 peak_mib=12.3 blocks=260 directory_kib=52 cache_hits=245 cache_misses=260 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768
+prefix=250000 arm=A
+phase=reclaim engine=economy seconds=1.50 old_bytes=25256672 new_bytes=33750276 live_keys=250000 disk_read_mib=48.8 disk_write_mib=32.2 rss_mib=6.0 peak_mib=12.1
+phase=scan engine=economy keys=250000 scanned=250000 sha256=a54d5b5322ff1162b52298fe34dcf986d65aab4b9b369f8417eaa147ed4aa7d3 seconds=0.1081 keys_per_s=2313091 disk_read_mib=0.0 rss_mib=12.7 peak_mib=12.7 blocks=260 directory_kib=52 cache_hits=245 cache_misses=260 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768
+prefix=250000 arm=B
+phase=reclaim engine=economy seconds=3.07 old_bytes=25256672 new_bytes=33750276 live_keys=250000 disk_read_mib=59.0 disk_write_mib=32.6 rss_mib=5.9 peak_mib=12.0
+phase=scan engine=economy keys=250000 scanned=250000 sha256=a54d5b5322ff1162b52298fe34dcf986d65aab4b9b369f8417eaa147ed4aa7d3 seconds=0.1059 keys_per_s=2361760 disk_read_mib=0.0 rss_mib=12.6 peak_mib=12.6 blocks=260 directory_kib=52 cache_hits=245 cache_misses=260 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768
+prefix=250000 arm=B
+phase=reclaim engine=economy seconds=1.05 old_bytes=25256672 new_bytes=33750276 live_keys=250000 disk_read_mib=33.7 disk_write_mib=32.2 rss_mib=6.0 peak_mib=12.1
+phase=scan engine=economy keys=250000 scanned=250000 sha256=a54d5b5322ff1162b52298fe34dcf986d65aab4b9b369f8417eaa147ed4aa7d3 seconds=0.1121 keys_per_s=2230928 disk_read_mib=0.0 rss_mib=12.7 peak_mib=12.7 blocks=260 directory_kib=52 cache_hits=245 cache_misses=260 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768
+prefix=250000 arm=A
+phase=reclaim engine=economy seconds=1.09 old_bytes=25256672 new_bytes=33750276 live_keys=250000 disk_read_mib=59.0 disk_write_mib=32.2 rss_mib=6.0 peak_mib=12.1
+phase=scan engine=economy keys=250000 scanned=250000 sha256=a54d5b5322ff1162b52298fe34dcf986d65aab4b9b369f8417eaa147ed4aa7d3 seconds=0.1088 keys_per_s=2298711 disk_read_mib=0.0 rss_mib=12.6 peak_mib=12.6 blocks=260 directory_kib=52 cache_hits=245 cache_misses=260 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768
+prefix=250000 arm=B
+phase=reclaim engine=economy seconds=3.09 old_bytes=25256672 new_bytes=33750276 live_keys=250000 disk_read_mib=136.5 disk_write_mib=32.6 rss_mib=6.0 peak_mib=12.1
+phase=scan engine=economy keys=250000 scanned=250000 sha256=a54d5b5322ff1162b52298fe34dcf986d65aab4b9b369f8417eaa147ed4aa7d3 seconds=0.1228 keys_per_s=2035071 disk_read_mib=0.0 rss_mib=12.8 peak_mib=12.8 blocks=260 directory_kib=52 cache_hits=245 cache_misses=260 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768
+prefix=250000 arm=A
+phase=reclaim engine=economy seconds=0.99 old_bytes=25256672 new_bytes=33750276 live_keys=250000 disk_read_mib=14.3 disk_write_mib=32.2 rss_mib=6.0 peak_mib=11.9
+phase=scan engine=economy keys=250000 scanned=250000 sha256=a54d5b5322ff1162b52298fe34dcf986d65aab4b9b369f8417eaa147ed4aa7d3 seconds=0.1253 keys_per_s=1994949 disk_read_mib=0.0 rss_mib=12.7 peak_mib=12.7 blocks=260 directory_kib=52 cache_hits=245 cache_misses=260 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768
+prefix=250000 arm=A
+phase=reclaim engine=economy seconds=1.02 old_bytes=25256672 new_bytes=33750276 live_keys=250000 disk_read_mib=59.7 disk_write_mib=32.2 rss_mib=6.1 peak_mib=12.1
+phase=scan engine=economy keys=250000 scanned=250000 sha256=a54d5b5322ff1162b52298fe34dcf986d65aab4b9b369f8417eaa147ed4aa7d3 seconds=0.1205 keys_per_s=2074089 disk_read_mib=0.0 rss_mib=12.7 peak_mib=12.7 blocks=260 directory_kib=52 cache_hits=245 cache_misses=260 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768
+prefix=250000 arm=B
+phase=reclaim engine=economy seconds=3.22 old_bytes=25256672 new_bytes=33750276 live_keys=250000 disk_read_mib=136.7 disk_write_mib=32.6 rss_mib=6.0 peak_mib=12.1
+phase=scan engine=economy keys=250000 scanned=250000 sha256=a54d5b5322ff1162b52298fe34dcf986d65aab4b9b369f8417eaa147ed4aa7d3 seconds=0.1105 keys_per_s=2262960 disk_read_mib=0.0 rss_mib=12.6 peak_mib=12.6 blocks=260 directory_kib=52 cache_hits=245 cache_misses=260 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768
+phase=prepare engine=economy keys=250000 seconds=1.45 rss_mib=21.6 peak_mib=43.6
+phase=scan engine=economy keys=250000 scanned=250000 sha256=a54d5b5322ff1162b52298fe34dcf986d65aab4b9b369f8417eaa147ed4aa7d3 seconds=0.0860 keys_per_s=2907735 disk_read_mib=0.0 rss_mib=12.8 peak_mib=12.8 blocks=260 directory_kib=52 cache_hits=245 cache_misses=260 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768
+prefix=0 arm=A
+phase=reclaim engine=economy seconds=0.69 old_bytes=25256667 new_bytes=33750271 live_keys=250000 disk_read_mib=21.3 disk_write_mib=32.2 rss_mib=7.8 peak_mib=12.1
+phase=scan engine=economy keys=250000 scanned=250000 sha256=a54d5b5322ff1162b52298fe34dcf986d65aab4b9b369f8417eaa147ed4aa7d3 seconds=0.1088 keys_per_s=2297351 disk_read_mib=0.0 rss_mib=12.7 peak_mib=12.7 blocks=260 directory_kib=52 cache_hits=245 cache_misses=260 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768
+prefix=0 arm=B
+phase=reclaim engine=economy seconds=2.77 old_bytes=25256667 new_bytes=33750271 live_keys=250000 disk_read_mib=26.5 disk_write_mib=32.6 rss_mib=7.8 peak_mib=12.0
+phase=scan engine=economy keys=250000 scanned=250000 sha256=a54d5b5322ff1162b52298fe34dcf986d65aab4b9b369f8417eaa147ed4aa7d3 seconds=0.1112 keys_per_s=2248031 disk_read_mib=0.0 rss_mib=12.7 peak_mib=12.7 blocks=260 directory_kib=52 cache_hits=245 cache_misses=260 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768
+prefix=0 arm=B
+phase=reclaim engine=economy seconds=0.68 old_bytes=25256667 new_bytes=33750271 live_keys=250000 disk_read_mib=5.6 disk_write_mib=32.2 rss_mib=7.8 peak_mib=12.0
+phase=scan engine=economy keys=250000 scanned=250000 sha256=a54d5b5322ff1162b52298fe34dcf986d65aab4b9b369f8417eaa147ed4aa7d3 seconds=0.1069 keys_per_s=2337701 disk_read_mib=0.0 rss_mib=12.7 peak_mib=12.7 blocks=260 directory_kib=52 cache_hits=245 cache_misses=260 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768
+prefix=0 arm=A
+phase=reclaim engine=economy seconds=2.71 old_bytes=25256667 new_bytes=33750271 live_keys=250000 disk_read_mib=6.0 disk_write_mib=32.6 rss_mib=7.7 peak_mib=11.8
+phase=scan engine=economy keys=250000 scanned=250000 sha256=a54d5b5322ff1162b52298fe34dcf986d65aab4b9b369f8417eaa147ed4aa7d3 seconds=0.1296 keys_per_s=1929412 disk_read_mib=0.0 rss_mib=12.6 peak_mib=12.6 blocks=260 directory_kib=52 cache_hits=245 cache_misses=260 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768
+prefix=0 arm=B
+phase=reclaim engine=economy seconds=0.68 old_bytes=25256667 new_bytes=33750271 live_keys=250000 disk_read_mib=4.8 disk_write_mib=32.2 rss_mib=7.8 peak_mib=11.9
+phase=scan engine=economy keys=250000 scanned=250000 sha256=a54d5b5322ff1162b52298fe34dcf986d65aab4b9b369f8417eaa147ed4aa7d3 seconds=0.1045 keys_per_s=2392058 disk_read_mib=0.0 rss_mib=12.7 peak_mib=12.7 blocks=260 directory_kib=52 cache_hits=245 cache_misses=260 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768
+prefix=0 arm=A
+phase=reclaim engine=economy seconds=2.72 old_bytes=25256667 new_bytes=33750271 live_keys=250000 disk_read_mib=0.0 disk_write_mib=32.6 rss_mib=7.9 peak_mib=12.1
+phase=scan engine=economy keys=250000 scanned=250000 sha256=a54d5b5322ff1162b52298fe34dcf986d65aab4b9b369f8417eaa147ed4aa7d3 seconds=0.1060 keys_per_s=2359366 disk_read_mib=0.0 rss_mib=12.7 peak_mib=12.7 blocks=260 directory_kib=52 cache_hits=245 cache_misses=260 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768
+prefix=0 arm=A
+phase=reclaim engine=economy seconds=0.65 old_bytes=25256667 new_bytes=33750271 live_keys=250000 disk_read_mib=0.0 disk_write_mib=32.2 rss_mib=7.8 peak_mib=11.9
+phase=scan engine=economy keys=250000 scanned=250000 sha256=a54d5b5322ff1162b52298fe34dcf986d65aab4b9b369f8417eaa147ed4aa7d3 seconds=0.0988 keys_per_s=2531554 disk_read_mib=0.0 rss_mib=12.7 peak_mib=12.7 blocks=260 directory_kib=52 cache_hits=245 cache_misses=260 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768
+prefix=0 arm=B
+phase=reclaim engine=economy seconds=0.69 old_bytes=25256667 new_bytes=33750271 live_keys=250000 disk_read_mib=12.2 disk_write_mib=32.2 rss_mib=7.8 peak_mib=12.0
+phase=scan engine=economy keys=250000 scanned=250000 sha256=a54d5b5322ff1162b52298fe34dcf986d65aab4b9b369f8417eaa147ed4aa7d3 seconds=0.0994 keys_per_s=2516258 disk_read_mib=0.0 rss_mib=12.7 peak_mib=12.7 blocks=260 directory_kib=52 cache_hits=245 cache_misses=260 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768

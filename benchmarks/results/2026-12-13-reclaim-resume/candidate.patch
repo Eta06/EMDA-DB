@@ -1,0 +1,66 @@
+--- a/src/store/compact_stream.rs
++++ b/src/store/compact_stream.rs
+@@ -180,7 +180,7 @@
+ struct ReclaimBatch<'a> {
+     ahead: LogReadAhead<'a>,
+     pending: Vec<(LiveKey, ValueLocation)>,
+-    singles: usize,
++    singles: u8,
+ }
+
+ impl<'a> ReclaimBatch<'a> {
+@@ -200,8 +200,11 @@
+         emit: &mut impl FnMut(&[u8], ValueLocation, Option<&[u8]>) -> io::Result<()>,
+     ) -> io::Result<()> {
+         // A scattered log pays for one direct read per value either way.
+-        // Stop copying keys after 16 consecutive unsuccessful groups.
++        // After 16 singletons, bypass the queue until this counter wraps.
++        // Probe again so scattered updates cannot disable grouped reads
++        // for an entire ordered suffix. No pending keys during this pause.
+         if self.singles >= 16 {
++            self.singles = self.singles.wrapping_add(1);
+             return emit(key, loc, None);
+         }
+         let Some(short) = LiveKey::inline(key).filter(|_| (1..=512).contains(&loc.length())) else {
+@@ -533,8 +536,40 @@
+     }
+
+     #[test]
+-    fn scattered_reclaim_stops_queueing_without_skipping_entries() {
++    fn reclaim_resumes_grouping_after_scattered_updates() {
+         let dir = tempfile::tempdir().unwrap();
++        let store = Store::open(dir.path()).unwrap();
++        // Reverse a prefix, then leave a contiguous tail longer than the pause.
++        for n in (0..32_u16).rev().chain(32..400) {
++            store.put(&n.to_be_bytes(), &n.to_le_bytes()).unwrap();
++        }
++        drop(store);
++        let (log, index) = Log::open(dir.path(), false).unwrap();
++        let mut batch = ReclaimBatch::new(&log);
++        let mut seen = 0_u16;
++        let mut grouped = 0;
++        let mut emit = |key: &[u8], loc: ValueLocation, value: Option<&[u8]>| {
++            assert_eq!(key, seen.to_be_bytes());
++            if let Some(bytes) = value {
++                assert_eq!(bytes, seen.to_le_bytes());
++                grouped += 1;
++            } else {
++                assert_eq!(log.read(loc)?, seen.to_le_bytes());
++            }
++            seen += 1;
++            Ok(())
++        };
++        for (key, &loc) in &index {
++            batch.push(key, loc, &mut emit).unwrap();
++        }
++        batch.flush(&mut emit).unwrap();
++        assert_eq!(seen, 400);
++        assert!(grouped >= 128);
++    }
++
++    #[test]
++    fn scattered_reclaim_pauses_queueing_without_skipping_entries() {
++        let dir = tempfile::tempdir().unwrap();
+         let (log, _) = Log::open(dir.path(), true).unwrap();
+         let mut batch = ReclaimBatch::new(&log);
+         let mut seen = 0;

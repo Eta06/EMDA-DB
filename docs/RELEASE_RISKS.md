@@ -35,6 +35,11 @@ before making another change.
   a 250 ms reclaim wait cut busy replies from 519 to 9, but the longest
   successful request rose from 35 to 79 ms. Qualify longer reclaims and
   connection saturation before considering a default change.
+  A [timed overlap probe](../benchmarks/results/2026-12-13-reclaim-resume)
+  found all 28 remaining busy replies on SQL with a 250 ms wait in the
+  quieter run. Investigate SQL admission separately. Periodically resuming
+  grouped reads after a scattered prefix improved mixed medians but showed
+  long Linux stalls. The experimental patch remains outside the engine.
 - **Read speed and cost.** The [million-key embedded comparison](../benchmarks/results/2026-12-12-embedded-reads)
   found slower repeated reads for default economy than SQLite at 64 MiB.
   A [continuing random stream](../benchmarks/results/2026-12-13-residency)

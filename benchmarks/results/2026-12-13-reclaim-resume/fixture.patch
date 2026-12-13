@@ -1,0 +1,21 @@
+diff --git a/examples/economy_index_bench.rs b/examples/economy_index_bench.rs
+index 687ab75c..027ec325 100644
+--- a/examples/economy_index_bench.rs
++++ b/examples/economy_index_bench.rs
+@@ -323,9 +323,13 @@ fn prepare(kind: &str, dir: &Path, keys: usize) -> R<()> {
+         c.execute_batch("PRAGMA wal_checkpoint(TRUNCATE)")?;
+     } else {
+         let store = Store::open(dir.join("store"))?;
+-        for s in (0..keys).step_by(1000) {
+-            let ks: Vec<_> = (s..(s + 1000).min(keys)).map(key).collect();
+-            let vs: Vec<_> = (s..(s + 1000).min(keys)).map(base_value).collect();
++        let mut order: Vec<_> = (0..keys).collect();
++        order.sort_unstable_by_key(|&i| key(i));
++        let prefix: usize = std::env::var("SCATTER").unwrap().parse()?;
++        order[..prefix].sort_unstable();
++        for group in order.chunks(1000) {
++            let ks: Vec<_> = group.iter().copied().map(key).collect();
++            let vs: Vec<_> = group.iter().copied().map(base_value).collect();
+             let ops: Vec<_> = ks
+                 .iter()
+                 .zip(&vs)
