@@ -77,13 +77,8 @@ pub(crate) struct BulkRead {
 
 impl BulkRead {
     pub(crate) fn finish(self) -> io::Result<Vec<Option<Vec<u8>>>> {
-        let mut values = self.log.read_many_locations::<true>(&self.locations)?;
-        for (value, inline) in values.iter_mut().zip(self.inline) {
-            if inline.is_some() {
-                *value = inline;
-            }
-        }
-        Ok(values)
+        self.log
+            .read_many_locations::<true>(&self.locations, self.inline)
     }
 }
 

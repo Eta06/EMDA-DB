@@ -1944,3 +1944,34 @@ fn bulk_read_hints_bound_the_window_and_skip_dense_or_short_batches() {
         assert_eq!(hints.next, next);
     }
 }
+
+#[test]
+fn bulk_duplicate_checks_every_checksum_and_preserves_inline_slots() {
+    let (reads, log) = replay_log(b"abcd".to_vec(), None);
+    let full = Some(ValueLocation::new(0, 4, crc32_ieee(b"abcd")));
+    let short = Some(ValueLocation::new(0, 2, crc32_ieee(b"ab")));
+    let slots = vec![None, Some(vec![7]), None, None, None];
+    let values = log
+        .read_many_locations::<true>(&[full, None, short, None, full], slots)
+        .unwrap();
+    assert_eq!(
+        values,
+        [
+            Some(b"abcd".to_vec()),
+            Some(vec![7]),
+            Some(b"ab".to_vec()),
+            None,
+            Some(b"abcd".to_vec())
+        ]
+    );
+    assert_eq!(reads.lock().unwrap().len(), 1);
+    let bad = Some(ValueLocation::new(0, 4, crc32_ieee(b"abcd") ^ 1));
+    for pair in [[full, bad], [bad, full]] {
+        assert_eq!(
+            log.read_many_locations::<false>(&pair, vec![None; 2])
+                .unwrap_err()
+                .kind(),
+            io::ErrorKind::InvalidData
+        );
+    }
+}

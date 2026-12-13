@@ -1191,9 +1191,13 @@ impl Log {
     pub(crate) fn read_many_locations<const PREFETCH: bool>(
         &self,
         locations: &[Option<ValueLocation>],
+        results: Vec<Option<Vec<u8>>>,
     ) -> io::Result<Vec<Option<Vec<u8>>>> {
+        // Missing locations leave the corresponding slot intact, including
+        // any verified inline value supplied by the checkpoint reader.
+        assert_eq!(locations.len(), results.len());
         self.read_locations_indexed::<PREFETCH>(
-            locations.len(),
+            results,
             locations
                 .iter()
                 .enumerate()
@@ -1209,7 +1213,7 @@ impl Log {
         entries: Vec<(Vec<u8>, ValueLocation)>,
     ) -> io::Result<Vec<crate::Entry>> {
         let values = self.read_locations_indexed::<false>(
-            entries.len(),
+            vec![None; entries.len()],
             entries
                 .iter()
                 .enumerate()
@@ -1224,10 +1228,9 @@ impl Log {
 
     fn read_locations_indexed<const PREFETCH: bool>(
         &self,
-        count: usize,
+        mut results: Vec<Option<Vec<u8>>>,
         entries: impl Iterator<Item = (usize, ValueLocation)>,
     ) -> io::Result<Vec<Option<Vec<u8>>>> {
-        let mut results: Vec<Option<Vec<u8>>> = vec![None; count];
         let mut small = Vec::new();
         let mut direct = Vec::new();
         for (idx, location) in entries {
@@ -1238,6 +1241,12 @@ impl Log {
                     .offset
                     .checked_add(location.length() as u64)
                     .ok_or_else(|| record::invalid_data("stored value offset overflow"))?;
+                // Grow once for dense server batches. Keep all-missing and
+                // inline-only reads allocation-free here, and limit spare
+                // capacity for sparse embedded batches of up to 1024 keys.
+                if small.is_empty() {
+                    small.reserve_exact(results.len().min(64));
+                }
                 small.push((location.offset, end, idx, location));
             }
         }
@@ -1276,11 +1285,19 @@ impl Log {
                     buf.resize(span_len, 0);
                 }
                 self.file.read_exact_at(&mut buf[..span_len], span_start)?;
+                // Equal ranges are adjacent after sorting. Reuse a CRC only
+                // within this immutable buffer and compare every expected CRC.
+                let mut previous = None;
                 for &(offset, end, orig_idx, location) in span {
                     let from = (offset - span_start) as usize;
                     let to = (end - span_start) as usize;
                     let slice = &buf[from..to];
-                    if crc32_ieee(slice) != location.checksum {
+                    let checksum = match previous {
+                        Some((start, stop, crc)) if start == offset && stop == end => crc,
+                        _ => crc32_ieee(slice),
+                    };
+                    previous = Some((offset, end, checksum));
+                    if checksum != location.checksum {
                         return Err(record::invalid_data("stored value checksum mismatch"));
                     }
                     results[orig_idx] = Some(slice.to_vec());
