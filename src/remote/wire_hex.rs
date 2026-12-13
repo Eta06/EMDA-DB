@@ -30,22 +30,27 @@ pub(crate) fn from_hex(input: &str) -> Option<Vec<u8>> {
 
 pub(super) fn decode_chunk(out: &mut [u8], text: &[u8]) -> Option<()> {
     debug_assert_eq!(text.len(), 2 * out.len());
-    fn digit(byte: u8) -> u8 {
-        match byte {
-            b'0'..=b'9' => byte - b'0',
-            b'a'..=b'f' => byte - b'a' + 10,
-            _ => u8::MAX,
-        }
+    // For a valid digit the other range wraps out of reach or starts
+    // above 9. The smaller distance gives the nibble after adding 10
+    // to the letter offset. Independently, at least one excess is zero
+    // exactly inside the two permitted ranges. Check both before shifting.
+    fn digit(byte: u8) -> (u8, u8) {
+        let number = byte.wrapping_sub(b'0');
+        let letter = byte.wrapping_sub(b'a');
+        let value = number.min(letter.saturating_add(10));
+        (
+            value,
+            number.saturating_sub(9).min(letter.saturating_sub(5)),
+        )
     }
-
     let mut invalid = 0;
     for (byte, pair) in out.iter_mut().zip(text.chunks_exact(2)) {
-        let high = digit(pair[0]);
-        let low = digit(pair[1]);
-        invalid |= high | low;
-        *byte = (high << 4) | low;
+        let (hi, high_excess) = digit(pair[0]);
+        let (lo, low_excess) = digit(pair[1]);
+        invalid |= high_excess | low_excess;
+        *byte = (hi << 4) | lo;
     }
-    if invalid == u8::MAX {
+    if invalid != 0 {
         return None;
     }
     Some(())
@@ -67,4 +72,21 @@ pub(super) fn decode_pair(pair: &[u8]) -> Option<u8> {
     let high = DIGITS[usize::from(pair[0])];
     let low = DIGITS[usize::from(pair[1])];
     ((high | low) != u8::MAX).then_some((high << 4) | low)
+}
+
+#[test]
+fn chunk_matches_canonical_pairs_for_every_byte_combination() {
+    // Exercise the vectorized body and the final scalar pair together.
+    let mut text = [b'0'; 34];
+    for pair in 0..=u16::MAX {
+        let digits = pair.to_be_bytes();
+        let expected = decode_pair(&digits);
+        for pos in [0, 16] {
+            text[2 * pos..2 * pos + 2].copy_from_slice(&digits);
+            let mut output = [0; 17];
+            let actual = decode_chunk(&mut output, &text).map(|()| output[pos]);
+            assert_eq!(actual, expected, "pair {digits:?} at {pos}");
+            text[2 * pos..2 * pos + 2].fill(b'0');
+        }
+    }
 }
