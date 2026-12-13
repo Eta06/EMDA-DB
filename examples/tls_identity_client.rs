@@ -102,6 +102,24 @@ fn main() {
         println!("REJECTED {label} Rust client {case} (expected)");
     };
     let peer = client("localhost", "ca");
+    if let Some(case) = input["rotation"].as_str() {
+        match case {
+            "read" => {
+                let mut session = peer.open_session().unwrap();
+                let value = session
+                    .request(&Operation::KvGet { key: "marker" })
+                    .unwrap();
+                assert_eq!(value.as_str().unwrap(), input["marker"].as_str().unwrap());
+                println!("PASSED {label} Rust client marker read");
+            }
+            "signature" => refuse(peer, case, |e| matches!(e, CertificateError::BadSignature)),
+            "missing" | "untrusted" => {
+                refuse(peer, case, |e| matches!(e, CertificateError::UnknownIssuer))
+            }
+            _ => panic!("unexpected rotation case"),
+        }
+        return;
+    }
     if input["expired"].as_bool().unwrap() {
         refuse(peer, "expired leaf", |e| {
             matches!(

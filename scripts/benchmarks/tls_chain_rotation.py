@@ -178,7 +178,23 @@ def broken_paths(chain, other):
     )
 
 
-def rotate(sdk, listener, token, old, new, trust):
+def check_clients(clients, listener, token, ca, marker, stage, expected="read"):
+    for name, command in clients:
+        payload = dict(port=listener.port, project=PROJECT, token=token, ca=str(ca),
+                       marker=marker.hex(), label=f"{listener.label} {stage}", rotation=expected)
+        sys.stdout.flush()
+        result = subprocess.run(command, input=json.dumps(payload), text=True, timeout=15,
+                                stdout=subprocess.PIPE, check=True)
+        # An outdated helper or a no-op executable must not qualify a client.
+        label = f"{payload['label']} {name}"
+        receipt = (f"PASSED {label} marker read" if expected == "read"
+                   else f"REJECTED {label} {expected} (expected)")
+        if not any(line.split(": ", 1)[0] == receipt for line in result.stdout.splitlines()):
+            raise RuntimeError(f"Missing client receipt for {label} ({expected})")
+        print(result.stdout, end="")
+
+
+def rotate(sdk, listener, token, old, new, trust, clients=()):
     """Every accept and refusal below opens a new TLS connection."""
     label = listener.label
     marker = os.urandom(16)
@@ -194,7 +210,13 @@ def rotate(sdk, listener, token, old, new, trust):
     def refuse(name, code=UNKNOWN_ISSUER):
         expect_refusal(sdk, client(name), code)
 
+    def peers(stage, name, expected="read"):
+        check_clients(clients, listener, token, trust[name], marker, stage, expected)
+
     client("old").kv_put("marker", marker)
+    peers("old", "old")
+    peers("old overlap", "overlap")
+    peers("premature new trust", "new", "untrusted")
     details = accept("old", old)
     accept("overlap", old)
     refuse("new")
@@ -206,6 +228,7 @@ def rotate(sdk, listener, token, old, new, trust):
     for case, presented, code in broken_paths(old, new):
         publish(listener.cert, bundle(*presented))
         listener.reload(success=True)
+        peers(case, "overlap", {UNKNOWN_ISSUER: "missing", BAD_SIGNATURE: "signature"}[code])
         for name in ("old", "overlap"):
             refuse(name, code)
         publish(listener.cert, bundle(old.leaf, old.intermediate))
@@ -219,6 +242,7 @@ def rotate(sdk, listener, token, old, new, trust):
     accept("overlap", old)
     refuse("new")
     pilot.reject_downgrade(f"{label} retained chain", listener.port, trust["old"])
+    peers("retained", "old")
     print(f"PASSED {label} mismatched key reload failed, old chain retained")
 
     with client("overlap").open_session() as existing:
@@ -229,6 +253,9 @@ def rotate(sdk, listener, token, old, new, trust):
         check_session(existing, old, marker)
     print(f"PASSED {label} rotated: {details}; overlap trust read, open session kept its old identity")
 
+    peers("new overlap", "overlap")
+    peers("new", "new")
+    peers("retired old trust", "old", "untrusted")
     accept("new", new)
     refuse("old")
     pilot.reject_downgrade(f"{label} new chain", listener.port, trust["new"])
@@ -446,7 +473,7 @@ def observe_worker_alerts(binary, sdk, root, spec, token, front, old, new, trust
     print("PASSED Harbor ingress to test worker: complete chains read under old, overlap and new trust")
 
 
-def probe(binary, sdk, openssl, root):
+def probe(binary, sdk, openssl, root, clients=()):
     old, new, worker = (issue_chain(openssl, root / name, name) for name in ("old", "new", "worker"))
     print("PASSED ML-DSA-65 root -> intermediate -> leaf: 3 hierarchies, OpenSSL strict verification")
     trust = {"old": old.root, "new": new.root, "overlap": root / "overlap.pem"}
@@ -465,7 +492,7 @@ def probe(binary, sdk, openssl, root):
     token = os.urandom(32).hex()
     with ExitStack() as stack:
         spec = drill.build_project_spec(PROJECT, token)
-        rotate(sdk, Listener("direct", *serve(stack, "direct", old, spec)), token, old, new, trust)
+        rotate(sdk, Listener("direct", *serve(stack, "direct", old, spec)), token, old, new, trust, clients)
 
     token = os.urandom(32).hex()
     with ExitStack() as stack:
@@ -476,7 +503,7 @@ def probe(binary, sdk, openssl, root):
         cert, key = install(home, old)
         routes = start_routes(stack, home, port, worker.root, [spec])
         proc, port = launch_ingress_process(stack, binary, home, cert, [spec], routes, tls_key=key)
-        rotate(sdk, Listener("Harbor ingress", proc, port, cert, key), token, old, new, trust)
+        rotate(sdk, Listener("Harbor ingress", proc, port, cert, key), token, old, new, trust, clients)
 
     token = os.urandom(32).hex()
     with ExitStack() as stack:
@@ -490,7 +517,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--openssl", type=Path, default=Path("/opt/homebrew/bin/openssl"),
                         help="path to an OpenSSL executable with ML-DSA-65")
+    parser.add_argument("--node", type=Path, help="also exercise the Node SDK on direct and ingress")
+    parser.add_argument("--rust-client", type=Path, help="also run the tls_identity_client example")
     args = parser.parse_args()
+    clients = []
+    if args.node:
+        clients.append(("Node SDK", [args.node.resolve(strict=True),
+                                     Path(__file__).with_name("tls_identity_node.mjs")]))
+    if args.rust_client:
+        clients.append(("Rust client", [args.rust_client.resolve(strict=True)]))
     openssl = args.openssl.resolve(strict=True)
     supported, note = drill.check_hybrid_tls_support()
     if not supported:
@@ -503,7 +538,7 @@ def main():
         print(f"server_sha256={hashlib.file_digest(source, 'sha256').hexdigest()}")
     # A short path keeps the Harbor route socket within macOS sockaddr_un.
     with tempfile.TemporaryDirectory(prefix="emda-chain-", dir="/tmp") as scratch:
-        probe(binary, drill.load_sdk(pilot.ROOT), openssl, Path(scratch).resolve())
+        probe(binary, drill.load_sdk(pilot.ROOT), openssl, Path(scratch).resolve(), clients)
     print("PASSED direct, Harbor ingress and Harbor worker chain rotation")
 
 
@@ -511,4 +546,4 @@ if __name__ == "__main__":
     try:
         main()
     except subprocess.CalledProcessError as error:
-        sys.exit(f"ERROR {error}: {error.stderr.strip()}")
+        sys.exit(f"ERROR {error}: {(error.stderr or '').strip()}")

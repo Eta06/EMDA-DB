@@ -1,0 +1,160 @@
+from contextlib import ExitStack
+import os
+from pathlib import Path
+import shutil
+import ssl
+import subprocess
+import sys
+import tempfile
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "benchmarks"))
+import tls_management_rotation as management  # noqa: E402
+
+rotation = management.rotation
+
+
+def raising(error):
+    def operation():
+        raise error
+    return operation
+
+
+def alert(reason):
+    error = ssl.SSLError("alert")
+    error.reason = reason
+    return error
+
+
+def untrusted(code):
+    error = ssl.SSLCertVerificationError("verification failed")
+    error.verify_code, error.reason = code, "CERTIFICATE_VERIFY_FAILED"
+    return error
+
+
+class RefusalTest(unittest.TestCase):
+    def test_alert_accepts_both_openssl_spellings(self):
+        for prefix in ("SSLV3", "TLS"):
+            management.expect_alert(raising(alert(f"{prefix}_ALERT_UNSUPPORTED_CERTIFICATE")),
+                                    "TLS_ALERT_UNSUPPORTED_CERTIFICATE")
+
+    def test_alert_requires_the_exact_reason(self):
+        for error in (alert("TLSV1_ALERT_DECRYPT_ERROR"), alert(None), untrusted(20),
+                      ConnectionResetError(), TimeoutError()):
+            with self.subTest(error=error), self.assertRaises(type(error)):
+                management.expect_alert(raising(error), "TLSV1_ALERT_UNKNOWN_CA")
+
+    def test_untrusted_requires_the_exact_code(self):
+        management.expect_untrusted(raising(untrusted(20)), 20)
+        for error in (untrusted(7), alert("TLSV1_ALERT_UNKNOWN_CA"), ConnectionRefusedError()):
+            with self.subTest(error=error), self.assertRaises(type(error)):
+                management.expect_untrusted(raising(error), 20)
+
+    def test_acceptance_fails(self):
+        for check, expected in ((management.expect_alert, "TLSV1_ALERT_UNKNOWN_CA"),
+                                (management.expect_untrusted, 20)):
+            with self.subTest(check=check), self.assertRaisesRegex(RuntimeError, "accepted"):
+                check(lambda: None, expected)
+
+
+class ListTest(unittest.TestCase):
+    def test_requires_success_and_exact_keys(self):
+        management.check_list({"ok": True, "result": [{"id": "reader"}]}, ["reader"])
+        for response in ({"ok": False, "error": "unauthorized"}, {"ok": True, "result": []},
+                         {"ok": True, "result": [{"id": "reader"}, {"id": "writer"}]}):
+            with self.subTest(response), self.assertRaisesRegex(RuntimeError, "key list"):
+                management.check_list(response, ["reader"])
+
+
+class ChainTest(unittest.TestCase):
+    """Issue real chains. The first tests use OpenSSL alone, without the gateway."""
+
+    @classmethod
+    def setUpClass(cls):
+        supported, note = rotation.drill.check_hybrid_tls_support()
+        if not supported:
+            raise unittest.SkipTest(note)
+        homebrew = Path("/opt/homebrew/bin/openssl")
+        openssl = str(homebrew) if homebrew.exists() else shutil.which("openssl")
+        algorithms = openssl and subprocess.run(
+            [openssl, "list", "-signature-algorithms"], capture_output=True, text=True).stdout
+        if "ML-DSA-65" not in (algorithms or "").upper():
+            raise unittest.SkipTest("OpenSSL lacks ML-DSA-65")
+        scratch = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(scratch.cleanup)
+        cls.root = Path(scratch.name).resolve()
+        cls.server = rotation.issue_chain(openssl, cls.root / "server", "server")
+        cls.client, cls.wrong_purpose = management.issue_client_chain(openssl, cls.root / "client", "client")
+        cls.other, _ = management.issue_client_chain(openssl, cls.root / "other", "other")
+
+    def verify_client(self, client, certs):
+        """Let an OpenSSL server judge the same chains the probe presents."""
+        path = self.root / "presented.pem"
+        path.write_bytes(rotation.bundle(*certs))
+        receiver = rotation.pilot.tls_context(ssl.PROTOCOL_TLS_SERVER)
+        receiver.load_cert_chain(self.server.leaf, self.server.key)
+        receiver.verify_mode = ssl.CERT_REQUIRED
+        receiver.load_verify_locations(cafile=self.client.root)
+        sender = rotation.pilot.tls_context(ssl.PROTOCOL_TLS_CLIENT)
+        sender.check_hostname, sender.verify_mode = False, ssl.CERT_NONE
+        sender.load_cert_chain(path, client.key)
+        to_server, to_client = ssl.MemoryBIO(), ssl.MemoryBIO()
+        near = sender.wrap_bio(to_client, to_server)
+        far = receiver.wrap_bio(to_server, to_client, server_side=True)
+        for peer in (near, far):
+            with self.assertRaises(ssl.SSLWantReadError):
+                peer.do_handshake()
+        near.do_handshake()
+        far.do_handshake()
+        return far
+
+    def test_complete_client_chain(self):
+        peer = self.verify_client(self.client, (self.client.leaf, self.client.intermediate))
+        self.assertEqual(peer.get_verified_chain(), self.client.ders())
+        self.assertEqual(peer.client_sigalg(), rotation.SIGALG)
+
+    def test_broken_client_paths_have_distinct_errors(self):
+        cases = [(name, self.client, certs, code)
+                 for name, certs, code in rotation.broken_paths(self.client, self.other)]
+        cases += [
+            ("other root", self.other, (self.other.leaf, self.other.intermediate), rotation.UNKNOWN_ISSUER),
+            # X509_V_ERR_INVALID_PURPOSE: this leaf only allows serverAuth.
+            ("wrong purpose", self.wrong_purpose,
+             (self.wrong_purpose.leaf, self.wrong_purpose.intermediate), 26),
+        ]
+        for name, client, certs, code in cases:
+            with self.subTest(name), self.assertRaises(ssl.SSLCertVerificationError) as caught:
+                self.verify_client(client, certs)
+            self.assertEqual(caught.exception.verify_code, code)
+
+    @unittest.skipUnless("EMDA_SERVER" in os.environ, "EMDA_SERVER is not set")
+    def test_unusable_files_stop_gateway_startup(self):
+        binary = Path(os.environ["EMDA_SERVER"]).resolve(strict=True)
+        root = self.client.root.read_bytes()
+        for name, client_ca, key in (
+            ("good", root, self.server.key),
+            ("mismatched key", root, self.client.key),
+            ("empty client CA", b"", self.server.key),
+            ("truncated client CA", root + self.other.root.read_bytes()[:-200], self.server.key),
+            ("missing client CA", None, self.server.key),
+        ):
+            with self.subTest(name):
+                gateway = management.Gateway(binary, self.root / name.replace(" ", "-"),
+                                             self.server, client_ca or b"")
+                rotation.publish(gateway.key, key.read_bytes())
+                if client_ca is None:
+                    gateway.client_ca.unlink()
+
+                def launch():
+                    with ExitStack() as stack:
+                        gateway.start(stack)
+
+                if name == "good":
+                    launch()
+                else:
+                    with self.assertRaisesRegex(RuntimeError, "exited with status 1"):
+                        launch()
+
+
+if __name__ == "__main__":
+    unittest.main()

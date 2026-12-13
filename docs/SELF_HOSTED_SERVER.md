@@ -323,7 +323,9 @@ these paths private and use regular files. The gateway keeps the paths
 from startup. Changing paths, enabling or disabling CRL checking, or
 changing listener settings in `gateway.json` requires a restart.
 
-1. Stage matching files and verify the new trust chain. Publish each file
+1. Stage matching files and [check the server chain](#live-listener-certificate-rotation)
+   with each required trust bundle. Validate the management client CA
+   separately. Publish each file
    by atomic rename and finish all replacements before signaling. Serialize
    deployments so files cannot change during reload.
 2. Send `kill -HUP "$gateway_pid"` to the management process. Check stderr
@@ -335,8 +337,11 @@ changing listener settings in `gateway.json` requires a restart.
    A successful reload confirms construction of the TLS configuration.
    Issuer, signature and expiry checks on the CRL happen during handshakes.
 
-Newly accepted connections use the replacement configuration. Already
-admitted requests can finish with the prior one. Revoke compromised
+[Gateway rotation tests](../benchmarks/results/2026-12-13-point-frame/identity/README.md)
+verified that new connections use the replacement configuration. A
+connection admitted before retirement could still submit its one request
+after reload. A missing server intermediate also allowed reload but
+prevented new clients from authenticating the gateway. Revoke compromised
 management tokens separately. Reload before CRL expiry and after each
 revocation. The gateway does not fetch updates or track the highest CRL
 number. Protect the files against rollback to an older still-valid list.

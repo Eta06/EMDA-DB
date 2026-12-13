@@ -22,6 +22,17 @@ def verification_error(code):
     return error
 
 
+class ClientReceiptTest(unittest.TestCase):
+    def test_successful_exit_requires_matching_stage_and_result(self):
+        listener = SimpleNamespace(port=1234, label="direct")
+        for line in ("", "PASSED direct old Rust client marker read",
+                     "REJECTED direct new Rust client missing (expected)"):
+            command = [sys.executable, "-c", f"print({line!r})"]
+            with self.subTest(line=line), self.assertRaisesRegex(RuntimeError, "Missing client receipt"):
+                rotation.check_clients([("Rust client", command)], listener, "unused",
+                                       "root.pem", b"marker", "new")
+
+
 class ReloadTest(unittest.TestCase):
     def setUp(self):
         read, self.write = os.pipe()
