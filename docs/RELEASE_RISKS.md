@@ -74,6 +74,9 @@ before making another change.
   [Syntax miss counts](../benchmarks/results/2026-12-13-sql-scope-load/success/probe)
   show more parsing under concurrent rotation than FIFO. Test alternative
   policies with unrelated KV traffic before changing eviction behavior.
+  [Borrowing catalog bytes](../benchmarks/results/2026-12-13-sql-catalog)
+  changed single-reader economy throughput by less than 0.3% across
+  three query schedules on macOS. The trial patch was set aside.
 - **Read speed and cost.** The [million-key embedded comparison](../benchmarks/results/2026-12-12-embedded-reads)
   found slower repeated reads for default economy than SQLite at 64 MiB.
   A [continuing random stream](../benchmarks/results/2026-12-13-residency)
