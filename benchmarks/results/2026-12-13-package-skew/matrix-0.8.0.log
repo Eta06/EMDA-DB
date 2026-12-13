@@ -1,0 +1,55 @@
+Python 3.15.3
+v24.19.0
+OpenSSL 3.5.10 1 Dec 2026 (Library: OpenSSL 3.5.10 1 Dec 2026)
+2744a18d65e1249b1cacb2fb77763ab270044b88da759f35ba9144579e87472d  /lab/0.8.0/bin/emda-server
+f336bf6593a4bda507bb3be878e157b8609203c5a16f49d50fb1a8d61b1b5c9a  /lab/candidate/bin/emda-server
+SHA-256 2744a18d65e1249b1cacb2fb77763ab270044b88da759f35ba9144579e87472d
+Worker released direct
+PASS ordinary released SDKs
+PASS ordinary batch rejected Python + Node + Rust
+PASS ordinary current SDKs
+PASS economy released SDKs
+PASS economy batch rejected Python + Node + Rust
+PASS economy current SDKs
+Worker released old-ingress
+PASS ordinary released SDKs
+PASS ordinary batch rejected Python + Node + Rust
+PASS ordinary current SDKs
+PASS economy released SDKs
+PASS economy batch rejected Python + Node + Rust
+PASS economy current SDKs
+Worker released new-ingress
+PASS ordinary released SDKs
+PASS ordinary batch rejected Python + Node + Rust
+PASS ordinary current SDKs
+PASS economy released SDKs
+PASS economy batch rejected Python + Node + Rust
+PASS economy current SDKs
+SHA-256 f336bf6593a4bda507bb3be878e157b8609203c5a16f49d50fb1a8d61b1b5c9a
+Worker candidate direct
+PASS ordinary released SDKs
+PASS ordinary batch supported Python + Node + Rust
+PASS ordinary current SDKs
+PASS economy released SDKs
+PASS economy batch supported Python + Node + Rust
+PASS economy current SDKs
+Worker candidate old-ingress
+PASS ordinary released SDKs
+PASS ordinary batch rejected Python + Node + Rust
+PASS ordinary current SDKs
+PASS economy released SDKs
+PASS economy batch rejected Python + Node + Rust
+PASS economy current SDKs
+Worker candidate new-ingress
+PASS ordinary released SDKs
+PASS ordinary batch supported Python + Node + Rust
+PASS ordinary current SDKs
+PASS economy released SDKs
+PASS economy batch supported Python + Node + Rust
+PASS economy current SDKs
+PASS storage seed
+PASS storage upgrade
+PASS storage old-reader-upgrade
+PASS storage reclaim
+PASS storage old-reader-reclaim
+PASS storage rollback

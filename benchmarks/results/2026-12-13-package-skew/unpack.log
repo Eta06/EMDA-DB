@@ -1,0 +1,29 @@
+0.8.0.tar.gz: OK
+0.9.0.tar.gz: OK
+candidate.tar.gz: OK
+node: OK
+BUILD-INFO.json: OK
+LICENSE: OK
+NOTICE: OK
+README.md: OK
+THIRD_PARTY_LICENSES.txt: OK
+bin/emda-server: OK
+BUILD-INFO.json: OK
+LICENSE: OK
+NOTICE: OK
+README.md: OK
+THIRD_PARTY_LICENSES.txt: OK
+bin/emda-server: OK
+BUILD-INFO.json: OK
+LICENSE: OK
+NOTICE: OK
+README.md: OK
+THIRD_PARTY_LICENSES.txt: OK
+bin/emda-server: OK
+pack	21b68fab602dea8456669975b78d2eaeaeef8469
+09d5af8ed21d9321fe5eb7a0a1f674ba11cda18b
+b62f3325b443d7f69dc31f98092c5ee5b863c76fc934fc89cccbf5cc12721df8  released-sdk
+013686ea6ba12638f9c0dc991a51e5b54f2fcdc7eb8e018daf579e9b20e65fd7  released-sdk
+dc6ed8e403da002dd173d1ae54f40aa174f5e7d4
+b62f3325b443d7f69dc31f98092c5ee5b863c76fc934fc89cccbf5cc12721df8  released-sdk
+885950a71e37e0e8aee3c46ef02f5fd14d49aff0b2156b9b25fb2df715c5e811  released-sdk

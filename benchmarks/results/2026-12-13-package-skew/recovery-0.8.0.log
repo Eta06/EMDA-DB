@@ -1,0 +1,73 @@
+Python 3.15.3
+v24.19.0
+OpenSSL 3.5.10 1 Dec 2026 (Library: OpenSSL 3.5.10 1 Dec 2026)
+2744a18d65e1249b1cacb2fb77763ab270044b88da759f35ba9144579e87472d  /lab/0.8.0/bin/emda-server
+f336bf6593a4bda507bb3be878e157b8609203c5a16f49d50fb1a8d61b1b5c9a  /lab/candidate/bin/emda-server
+test_real_upgrade (test_crash_upgrade_drill.CrashUpgradeTest.test_real_upgrade) ... ok
+test_tls_restart (test_durability_observer.ObserverTest.test_tls_restart) ... ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 1.689s
+
+OK
+{
+  "released_sha256": "2744a18d65e1249b1cacb2fb77763ab270044b88da759f35ba9144579e87472d",
+  "candidate_sha256": "f336bf6593a4bda507bb3be878e157b8609203c5a16f49d50fb1a8d61b1b5c9a",
+  "results": [
+    {
+      "project": "ordinary",
+      "signal": "SIGKILL",
+      "visible_signal": "SIGKILL",
+      "visible_frame_bytes_sent": 232,
+      "observed_revision": 3,
+      "recovered_revision": 3,
+      "last_frame_bytes_sent": 131265,
+      "candidate_signal": "SIGKILL",
+      "candidate_last_frame_bytes_sent": 232,
+      "candidate_sql_revision": {
+        "candidate_recovery": 1,
+        "candidate_restart": 1
+      },
+      "last_value": {
+        "recovery": "before",
+        "restart": "before",
+        "candidate_recovery": "before",
+        "candidate_restart": "before",
+        "visible_recovery": "before"
+      },
+      "preserved_files": 6,
+      "linux_xattrs_checked": 2,
+      "preserved_unchanged": true
+    },
+    {
+      "project": "economy",
+      "signal": "SIGKILL",
+      "visible_signal": "SIGKILL",
+      "visible_frame_bytes_sent": 231,
+      "observed_revision": 3,
+      "recovered_revision": 3,
+      "last_frame_bytes_sent": 131264,
+      "candidate_signal": "SIGKILL",
+      "candidate_last_frame_bytes_sent": 231,
+      "candidate_sql_revision": {
+        "candidate_recovery": 1,
+        "candidate_restart": 1
+      },
+      "last_value": {
+        "recovery": "before",
+        "restart": "before",
+        "after_reclaim": "before",
+        "restart_after_reclaim": "before",
+        "candidate_recovery": "before",
+        "candidate_restart": "before",
+        "visible_recovery": "before"
+      },
+      "preserved_files": 5,
+      "linux_xattrs_checked": 1,
+      "preserved_unchanged": true
+    }
+  ],
+  "scope": "Three SIGKILLs with unread replies. First two execution points unknown. Revision 3 observed through a separate session before the last kill."
+}
+{"arch": "x86_64", "archives": {"economy.emda": {"sha256": "079c28c05845aaada6aad3e04e98d46ea34c891a84cf94a8a4b937cf67f34cac", "size": 11736}, "ordinary/data.emda": {"sha256": "df99afc2ab1c6626bbc8106218bbdf7d8d56d08925fb2d2c301e67c59125dc55", "size": 3492}, "ordinary/manifest": {"sha256": "c9db9740170efcbad957932abfb457fb66b94f1e7328b18410a20b612dfd1d77", "size": 120}, "ordinary/sql.emda": {"sha256": "5f73570b0d0d96feb949d41403a3d7bea1a412b7be6fddf3c69599dd22fd2813", "size": 8496}}, "new_witness": null, "phase": "create", "refused": 0, "server": "2744a18d65e1249b1cacb2fb77763ab270044b88da759f35ba9144579e87472d", "status": "pass", "system": "Linux"}
+{"arch": "x86_64", "archives": {"economy.emda": {"sha256": "079c28c05845aaada6aad3e04e98d46ea34c891a84cf94a8a4b937cf67f34cac", "size": 11736}, "ordinary/data.emda": {"sha256": "df99afc2ab1c6626bbc8106218bbdf7d8d56d08925fb2d2c301e67c59125dc55", "size": 3492}, "ordinary/manifest": {"sha256": "c9db9740170efcbad957932abfb457fb66b94f1e7328b18410a20b612dfd1d77", "size": 120}, "ordinary/sql.emda": {"sha256": "5f73570b0d0d96feb949d41403a3d7bea1a412b7be6fddf3c69599dd22fd2813", "size": 8496}}, "new_witness": null, "phase": "verify", "refused": 6, "server": "f336bf6593a4bda507bb3be878e157b8609203c5a16f49d50fb1a8d61b1b5c9a", "status": "pass", "system": "Linux"}

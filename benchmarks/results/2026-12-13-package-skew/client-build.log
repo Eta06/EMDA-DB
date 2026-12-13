@@ -1,0 +1,3 @@
+    Finished `release` profile [optimized] target(s) in 5m 11s
+756e72bca2448b64c27ef35de4611c9208ea376f5110816dd1372ffd0c8947c0  target/release/examples/kv_upgrade_client
+1e4f4bb513a02746524ff681cb8eb6bd7d550e399655587eb1fb21f9e82527b4  target/release/examples/tls_identity_client

@@ -1,0 +1,1235 @@
+f336bf6593a4bda507bb3be878e157b8609203c5a16f49d50fb1a8d61b1b5c9a  /lab/candidate/bin/emda-server
+..
+----------------------------------------------------------------------
+Ran 2 tests in 2.868s
+
+OK
+test_binary_empty_missing_and_stale_expectations (test_conditional_kv.ConditionalKvIntegrationTest.test_binary_empty_missing_and_stale_expectations) ... ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":65751}
+ok
+test_overlapping_get_sees_one_committed_value_and_fresh_get_sees_ack (test_conditional_kv.ConditionalKvIntegrationTest.test_overlapping_get_sees_one_committed_value_and_fresh_get_sees_ack) ... ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":69861}
+ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":74128}
+ok
+test_reclaim_and_restart_preserve_conditional_kv (test_conditional_kv.ConditionalKvIntegrationTest.test_reclaim_and_restart_preserve_conditional_kv) ... ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":69619}
+ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":69690}
+ok
+test_roles_and_prefix_boundaries_leave_data_unchanged (test_conditional_kv.ConditionalKvIntegrationTest.test_roles_and_prefix_boundaries_leave_data_unchanged) ... ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":66018}
+ok
+test_write_only_grant_does_not_authorize_comparisons (test_conditional_kv.ConditionalKvIntegrationTest.test_write_only_grant_does_not_authorize_comparisons) ... ECONOMY_STATS {"group_commit":true,"group_syncs":2,"grouped_records":2,"largest_group":1,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":65664}
+ok
+test_all_models_and_peer_checks (test_emda_db.ClientTest.test_all_models_and_peer_checks) ... emda-server credential policy reloaded
+emda-server credential reload rejected; ingress access disabled
+emda-server credential policy reloaded
+ok
+test_ordinary_and_economy_documents_idle_wake_reclaim_and_restart (test_emda_db.ClientTest.test_ordinary_and_economy_documents_idle_wake_reclaim_and_restart)
+Verify ordinary and economy_documents stores across idle close, concurrent wake, grant-0 reclaim, and restart. ... ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":74679}
+ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":74679}
+ECONOMY_STATS {"group_commit":true,"group_syncs":1,"grouped_records":1,"largest_group":1,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":74872}
+ok
+test_sharded_kv_survives_a_shard_loss_and_rejects_a_changed_layout (test_emda_db.ClientTest.test_sharded_kv_survives_a_shard_loss_and_rejects_a_changed_layout) ... ok
+test_sql_fanout_bounds_pending_reads_and_keeps_partition_order (test_emda_db.ClientTest.test_sql_fanout_bounds_pending_reads_and_keeps_partition_order) ... ok
+test_harbor_denies_before_routing_and_relays_exact_batch_limit (test_harbor_grants.HarborGrantsTest.test_harbor_denies_before_routing_and_relays_exact_batch_limit) ... ECONOMY_STATS {"group_commit":true,"group_syncs":4,"grouped_records":4,"largest_group":1,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":98661}
+ok
+test_harbor_sql_and_admin_grants_before_worker_connect (test_harbor_grants.HarborGrantsTest.test_harbor_sql_and_admin_grants_before_worker_connect) ... ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":66523}
+ok
+test_adjacent_replies_preserve_boundaries_and_json_fallback (test_kv_frames.FrameTest.test_adjacent_replies_preserve_boundaries_and_json_fallback) ... ok
+test_canonical_get_and_raw_string_results (test_kv_frames.FrameTest.test_canonical_get_and_raw_string_results) ... ok
+test_concurrent_clients_match_independent_json_frames (test_kv_frames.FrameTest.test_concurrent_clients_match_independent_json_frames) ... ok
+test_crl_policy_requires_explicit_boolean (test_kv_frames.FrameTest.test_crl_policy_requires_explicit_boolean) ... ok
+test_get_still_rejects_noncanonical_hex_without_retry (test_kv_frames.FrameTest.test_get_still_rejects_noncanonical_hex_without_retry) ... ok
+test_invalid_ack_closes_session_without_retry (test_kv_frames.FrameTest.test_invalid_ack_closes_session_without_retry) ... ok
+test_invalid_operations_never_sent_and_next_frame_is_clean (test_kv_frames.FrameTest.test_invalid_operations_never_sent_and_next_frame_is_clean) ... ok
+test_partial_frame_uses_one_absolute_deadline (test_kv_frames.FrameTest.test_partial_frame_uses_one_absolute_deadline) ... ok
+test_string_envelopes_match_json_for_all_single_bytes_and_escapes (test_kv_frames.FrameTest.test_string_envelopes_match_json_for_all_single_bytes_and_escapes) ... ok
+test_entire_batch_requires_read_access_before_wake (test_kv_get_many_tls.KvGetManyTlsTest.test_entire_batch_requires_read_access_before_wake) ... ECONOMY_STATS {"group_commit":true,"group_syncs":2,"grouped_records":2,"largest_group":1,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":65805}
+ok
+test_order_duplicates_binary_empty_and_missing (test_kv_get_many_tls.KvGetManyTlsTest.test_order_duplicates_binary_empty_and_missing) ... ECONOMY_STATS {"group_commit":true,"group_syncs":3,"grouped_records":3,"largest_group":1,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":68007}
+ok
+test_oversized_result_counts_duplicates_and_keeps_session_usable (test_kv_get_many_tls.KvGetManyTlsTest.test_oversized_result_counts_duplicates_and_keeps_session_usable) ... ECONOMY_STATS {"group_commit":true,"group_syncs":2,"grouped_records":2,"largest_group":1,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":98275}
+ok
+test_raw_request_requires_bounded_array_of_valid_keys (test_kv_get_many_tls.KvGetManyTlsTest.test_raw_request_requires_bounded_array_of_valid_keys) ... ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":65664}
+ok
+test_absent_from_sharded_and_partitioned_clients (test_kv_keys.KvKeysOfflineTest.test_absent_from_sharded_and_partitioned_clients) ... ok
+test_get_many_order_and_input_limits (test_kv_keys.KvKeysOfflineTest.test_get_many_order_and_input_limits) ... ok
+test_get_many_retires_malformed_sessions (test_kv_keys.KvKeysOfflineTest.test_get_many_retires_malformed_sessions) ... ok
+test_get_only_accepts_canonical_hex_and_retires_malformed_sessions (test_kv_keys.KvKeysOfflineTest.test_get_only_accepts_canonical_hex_and_retires_malformed_sessions) ... ok
+test_input_validation_never_sends_requests_or_breaks_session (test_kv_keys.KvKeysOfflineTest.test_input_validation_never_sends_requests_or_breaks_session) ... ok
+test_no_retries_on_connect_server_and_transport_errors (test_kv_keys.KvKeysOfflineTest.test_no_retries_on_connect_server_and_transport_errors) ... ok
+test_protocol_refusal_closes_session_before_next_send (test_kv_keys.KvKeysOfflineTest.test_protocol_refusal_closes_session_before_next_send) ... ok
+test_short_page_with_next_after_and_boundary_lengths (test_kv_keys.KvKeysOfflineTest.test_short_page_with_next_after_and_boundary_lengths) ... ok
+test_strict_response_validation_rejects_malformed_pages (test_kv_keys.KvKeysOfflineTest.test_strict_response_validation_rejects_malformed_pages) ... ok
+test_unsigned_utf8_ordering_and_live_keyspace_changes_between_pages (test_kv_keys.KvKeysOfflineTest.test_unsigned_utf8_ordering_and_live_keyspace_changes_between_pages) ... ok
+test_wire_format_defaults_and_session (test_kv_keys.KvKeysOfflineTest.test_wire_format_defaults_and_session) ... ok
+test_write_refusal_and_document_delete_booleans_keep_session_open (test_kv_keys.KvKeysOfflineTest.test_write_refusal_and_document_delete_booleans_keep_session_open) ... ok
+test_write_results_are_strict_and_retire_sessions_without_retry (test_kv_keys.KvKeysOfflineTest.test_write_results_are_strict_and_retire_sessions_without_retry) ... ok
+test_frame_limit_and_invalid_inputs_do_not_consume_session (test_kv_put_frames.PutFrameTest.test_frame_limit_and_invalid_inputs_do_not_consume_session) ... ok
+test_malformed_ack_retires_without_retry (test_kv_put_frames.PutFrameTest.test_malformed_ack_retires_without_retry) ... ok
+test_unicode_binary_and_layout_frames (test_kv_put_frames.PutFrameTest.test_unicode_binary_and_layout_frames) ... ok
+test_untrusted_raw_operations_retain_order_and_escaping (test_kv_put_frames.PutFrameTest.test_untrusted_raw_operations_retain_order_and_escaping) ... ok
+test_constraints_and_referential_actions_match_sqlite (test_sql_oracle.SqlOracleTest.test_constraints_and_referential_actions_match_sqlite)
+Compare PK, UNIQUE, NOT NULL, CHECK, FK actions, atomicity, and server boundaries. ... ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":76409}
+ok
+test_deterministic_crud_updates_sort_grouping_and_alter_match_sqlite (test_sql_oracle.SqlOracleTest.test_deterministic_crud_updates_sort_grouping_and_alter_match_sqlite)
+Compare seeded CRUD, PK moves, sorting, grouping, subqueries, and ALTER TABLE. ... ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":92895}
+ok
+test_joins_ctes_and_recursive_queries_match_sqlite (test_sql_oracle.SqlOracleTest.test_joins_ctes_and_recursive_queries_match_sqlite)
+Compare INNER/LEFT/RIGHT/FULL joins, grouped joins, derived tables, and CTEs. ... ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":73202}
+ok
+test_point_reads_mixed_reclaim_wake_restart_and_restore (test_sql_oracle.SqlOracleTest.test_point_reads_mixed_reclaim_wake_restart_and_restore) ... ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":76616}
+ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":76616}
+ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":76054}
+ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":76054}
+ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":76054}
+ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":76054}
+ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":76054}
+{"verified_log_bytes":8035}
+ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":76655}
+ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":76655}
+ok
+test_same_name_isolation_reclaim_idle_wake_and_restart_exact_oracle (test_sql_oracle.SqlOracleTest.test_same_name_isolation_reclaim_idle_wake_and_restart_exact_oracle)
+Verify same-name SQL/Document/KV isolation and exact oracle parity across reclaim, idle wake, and restarts. ... ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":75866}
+ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":75866}
+ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":75416}
+ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":75416}
+ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":75416}
+ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":75416}
+{"verified_log_bytes":8035}
+ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":76009}
+ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":76009}
+ok
+test_text_pk_3vl_scoped_filters_and_interleaved_reclaim_fuzz (test_sql_oracle.SqlOracleTest.test_text_pk_3vl_scoped_filters_and_interleaved_reclaim_fuzz)
+Compare TEXT PKs, 64-bit integer precision, 3VL NOT IN, row filters, and interleaved reclaim/restart fuzz. ... ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":75808}
+ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":74276}
+ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":74276}
+ok
+
+----------------------------------------------------------------------
+Ran 47 tests in 23.039s
+
+OK
+✔ an explicit server CRL cannot silently disable revocation checks (3.484496ms)
+✔ Node client exercises all service models over hybrid TLS (310.431109ms)
+✔ kvKeys is absent from ShardedKv and PartitionedProject (4.125235ms)
+✔ kvKeys wire format, defaults, and Session reuse (5.040244ms)
+✔ kvKeys enforces unsigned UTF-8 byte ordering and reflects live keyspace changes between pages (2.079774ms)
+✔ kvKeys supports frame-truncated short pages and exact byte boundaries (3.099114ms)
+✔ kvKeys validates inputs before sending and keeps Session open on invalid arguments (3.42312ms)
+✔ kvKeys strictly validates responses and retires Session on malformed pages (32.335518ms)
+✔ kvKeys never retries on ConnectError, ServerError, or truncated frames (2.841313ms)
+✔ kvGet accepts large canonical values and retires malformed sessions without retry (20.93011ms)
+✔ protocol refusals preserve the error code and close before another send (1.919149ms)
+✔ write results are strict and retire malformed sessions without retry (8.321083ms)
+✔ write refusal and document delete booleans keep the session open (1.208548ms)
+✔ a malformed write closes the session before the next microtask can send (1.038114ms)
+✔ kvGetMany preserves order and validates inputs before sending (2.2192ms)
+✔ kvGetMany retires malformed sessions without retry (9.627778ms)
+✔ partition ordering and bounded sockets at width 1 (21.581328ms)
+✔ partition ordering and bounded sockets at width 4 (3.561401ms)
+✔ invalid concurrency opens no connections (2.083262ms)
+✔ failed batch drains in partition order and stops further dispatch (1.78299ms)
+✔ UTF-8 budget includes array delimiters and commas across batches (4.761304ms)
+✔ a later batch inherits the first deadline (2.536113ms)
+✔ late TLS completion cannot send a failed or expired write (1.245919ms)
+✔ synchronous write failure is indeterminate and never retried (0.74164ms)
+✔ budget or schema failure stops before the next batch (1.403499ms)
+ℹ tests 25
+ℹ suites 0
+ℹ pass 25
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 713.184426
+ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":66665}
+ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":66665}
+Harbor connection could not be routed or completed
+Harbor connection could not be routed or completed
+Harbor connection could not be routed or completed
+Harbor connection could not be routed or completed
+Harbor connection could not be routed or completed
+ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":66665}
+ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":66665}
+Harbor connection could not be routed or completed
+Harbor connection could not be routed or completed
+Harbor connection could not be routed or completed
+ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":66718}
+ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":66718}
+ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":66718}
+ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":66718}
+Harbor connection could not be routed or completed
+Harbor connection could not be routed or completed
+Harbor connection could not be routed or completed
+Harbor connection could not be routed or completed
+Harbor connection could not be routed or completed
+Harbor connection could not be routed or completed
+Harbor connection could not be routed or completed
+Harbor connection could not be routed or completed
+ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":66718}
+ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":66718}
+ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":66718}
+ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":66718}
+ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":66718}
+ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":66718}
+ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":66718}
+ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":66718}
+{
+  "binary": "f336bf6593a4bda507bb3be878e157b8609203c5a16f49d50fb1a8d61b1b5c9a",
+  "peak_bytes": 134021120,
+  "memory_events": {
+    "low": "0",
+    "high": "0",
+    "max": "0",
+    "oom": "0",
+    "oom_kill": "0",
+    "oom_group_kill": "0"
+  },
+  "results": [
+    {
+      "project": "t0",
+      "cold_seed_ms": 345.81,
+      "starts": [
+        [
+          "alpha",
+          1,
+          422
+        ],
+        [
+          "beta",
+          2,
+          489
+        ],
+        [
+          "alpha",
+          3,
+          581
+        ],
+        [
+          "alpha",
+          3,
+          693
+        ],
+        [
+          "alpha",
+          3,
+          802
+        ]
+      ],
+      "audit": [
+        [
+          "t0",
+          1,
+          "alpha",
+          "transfer_intent",
+          "recorded"
+        ],
+        [
+          "t0",
+          1,
+          "alpha",
+          "claim",
+          "confirmed"
+        ],
+        [
+          "t0",
+          1,
+          "alpha",
+          "route",
+          "ready"
+        ],
+        [
+          "t0",
+          2,
+          "beta",
+          "transfer_intent",
+          "recorded"
+        ],
+        [
+          "t0",
+          2,
+          "beta",
+          "claim",
+          "uncertain"
+        ],
+        [
+          "t0",
+          2,
+          "beta",
+          "claim",
+          "uncertain"
+        ],
+        [
+          "t0",
+          2,
+          "beta",
+          "claim",
+          "confirmed"
+        ],
+        [
+          "t0",
+          2,
+          "beta",
+          "route",
+          "ready"
+        ],
+        [
+          "t0",
+          2,
+          "beta",
+          "route",
+          "ready"
+        ],
+        [
+          "t0",
+          3,
+          "alpha",
+          "transfer_intent",
+          "recorded"
+        ],
+        [
+          "t0",
+          3,
+          "alpha",
+          "claim",
+          "confirmed"
+        ],
+        [
+          "t0",
+          3,
+          "alpha",
+          "route",
+          "ready"
+        ],
+        [
+          "t0",
+          3,
+          "alpha",
+          "route",
+          "ready"
+        ],
+        [
+          "t0",
+          3,
+          "alpha",
+          "route",
+          "ready"
+        ]
+      ]
+    },
+    {
+      "project": "t1",
+      "cold_seed_ms": 520.26,
+      "starts": [
+        [
+          "alpha",
+          1,
+          420
+        ],
+        [
+          "beta",
+          2,
+          513
+        ],
+        [
+          "alpha",
+          3,
+          626
+        ],
+        [
+          "alpha",
+          3,
+          752
+        ],
+        [
+          "alpha",
+          3,
+          801
+        ]
+      ],
+      "audit": [
+        [
+          "t1",
+          1,
+          "alpha",
+          "transfer_intent",
+          "recorded"
+        ],
+        [
+          "t1",
+          1,
+          "alpha",
+          "claim",
+          "confirmed"
+        ],
+        [
+          "t1",
+          1,
+          "alpha",
+          "route",
+          "ready"
+        ],
+        [
+          "t1",
+          2,
+          "beta",
+          "transfer_intent",
+          "recorded"
+        ],
+        [
+          "t1",
+          2,
+          "beta",
+          "claim",
+          "uncertain"
+        ],
+        [
+          "t1",
+          2,
+          "beta",
+          "claim",
+          "uncertain"
+        ],
+        [
+          "t1",
+          2,
+          "beta",
+          "claim",
+          "confirmed"
+        ],
+        [
+          "t1",
+          2,
+          "beta",
+          "route",
+          "ready"
+        ],
+        [
+          "t1",
+          2,
+          "beta",
+          "route",
+          "ready"
+        ],
+        [
+          "t1",
+          3,
+          "alpha",
+          "transfer_intent",
+          "recorded"
+        ],
+        [
+          "t1",
+          3,
+          "alpha",
+          "claim",
+          "confirmed"
+        ],
+        [
+          "t1",
+          3,
+          "alpha",
+          "route",
+          "ready"
+        ],
+        [
+          "t1",
+          3,
+          "alpha",
+          "route",
+          "ready"
+        ],
+        [
+          "t1",
+          3,
+          "alpha",
+          "route",
+          "ready"
+        ]
+      ]
+    },
+    {
+      "project": "t2",
+      "cold_seed_ms": 450.98,
+      "starts": [
+        [
+          "alpha",
+          1,
+          415
+        ],
+        [
+          "beta",
+          2,
+          504
+        ],
+        [
+          "alpha",
+          3,
+          615
+        ],
+        [
+          "alpha",
+          3,
+          731
+        ],
+        [
+          "alpha",
+          3,
+          799
+        ]
+      ],
+      "audit": [
+        [
+          "t2",
+          1,
+          "alpha",
+          "transfer_intent",
+          "recorded"
+        ],
+        [
+          "t2",
+          1,
+          "alpha",
+          "claim",
+          "confirmed"
+        ],
+        [
+          "t2",
+          1,
+          "alpha",
+          "route",
+          "ready"
+        ],
+        [
+          "t2",
+          2,
+          "beta",
+          "transfer_intent",
+          "recorded"
+        ],
+        [
+          "t2",
+          2,
+          "beta",
+          "claim",
+          "uncertain"
+        ],
+        [
+          "t2",
+          2,
+          "beta",
+          "claim",
+          "uncertain"
+        ],
+        [
+          "t2",
+          2,
+          "beta",
+          "claim",
+          "confirmed"
+        ],
+        [
+          "t2",
+          2,
+          "beta",
+          "route",
+          "ready"
+        ],
+        [
+          "t2",
+          2,
+          "beta",
+          "route",
+          "ready"
+        ],
+        [
+          "t2",
+          3,
+          "alpha",
+          "transfer_intent",
+          "recorded"
+        ],
+        [
+          "t2",
+          3,
+          "alpha",
+          "claim",
+          "confirmed"
+        ],
+        [
+          "t2",
+          3,
+          "alpha",
+          "route",
+          "ready"
+        ],
+        [
+          "t2",
+          3,
+          "alpha",
+          "route",
+          "ready"
+        ],
+        [
+          "t2",
+          3,
+          "alpha",
+          "route",
+          "ready"
+        ]
+      ]
+    },
+    {
+      "project": "t3",
+      "cold_seed_ms": 512.37,
+      "starts": [
+        [
+          "alpha",
+          1,
+          416
+        ],
+        [
+          "beta",
+          2,
+          511
+        ],
+        [
+          "alpha",
+          3,
+          619
+        ],
+        [
+          "alpha",
+          3,
+          724
+        ],
+        [
+          "alpha",
+          3,
+          798
+        ]
+      ],
+      "audit": [
+        [
+          "t3",
+          1,
+          "alpha",
+          "transfer_intent",
+          "recorded"
+        ],
+        [
+          "t3",
+          1,
+          "alpha",
+          "claim",
+          "confirmed"
+        ],
+        [
+          "t3",
+          1,
+          "alpha",
+          "route",
+          "ready"
+        ],
+        [
+          "t3",
+          2,
+          "beta",
+          "transfer_intent",
+          "recorded"
+        ],
+        [
+          "t3",
+          2,
+          "beta",
+          "claim",
+          "uncertain"
+        ],
+        [
+          "t3",
+          2,
+          "beta",
+          "claim",
+          "uncertain"
+        ],
+        [
+          "t3",
+          2,
+          "beta",
+          "claim",
+          "confirmed"
+        ],
+        [
+          "t3",
+          2,
+          "beta",
+          "route",
+          "ready"
+        ],
+        [
+          "t3",
+          2,
+          "beta",
+          "route",
+          "ready"
+        ],
+        [
+          "t3",
+          3,
+          "alpha",
+          "transfer_intent",
+          "recorded"
+        ],
+        [
+          "t3",
+          3,
+          "alpha",
+          "claim",
+          "confirmed"
+        ],
+        [
+          "t3",
+          3,
+          "alpha",
+          "route",
+          "ready"
+        ],
+        [
+          "t3",
+          3,
+          "alpha",
+          "route",
+          "ready"
+        ],
+        [
+          "t3",
+          3,
+          "alpha",
+          "route",
+          "ready"
+        ]
+      ]
+    },
+    {
+      "project": "t4",
+      "cold_seed_ms": 507.71,
+      "starts": [
+        [
+          "alpha",
+          1,
+          417
+        ],
+        [
+          "beta",
+          2,
+          512
+        ],
+        [
+          "alpha",
+          3,
+          621
+        ],
+        [
+          "alpha",
+          3,
+          746
+        ],
+        [
+          "alpha",
+          3,
+          803
+        ]
+      ],
+      "audit": [
+        [
+          "t4",
+          1,
+          "alpha",
+          "transfer_intent",
+          "recorded"
+        ],
+        [
+          "t4",
+          1,
+          "alpha",
+          "claim",
+          "confirmed"
+        ],
+        [
+          "t4",
+          1,
+          "alpha",
+          "route",
+          "ready"
+        ],
+        [
+          "t4",
+          2,
+          "beta",
+          "transfer_intent",
+          "recorded"
+        ],
+        [
+          "t4",
+          2,
+          "beta",
+          "claim",
+          "uncertain"
+        ],
+        [
+          "t4",
+          2,
+          "beta",
+          "claim",
+          "uncertain"
+        ],
+        [
+          "t4",
+          2,
+          "beta",
+          "claim",
+          "confirmed"
+        ],
+        [
+          "t4",
+          2,
+          "beta",
+          "route",
+          "ready"
+        ],
+        [
+          "t4",
+          2,
+          "beta",
+          "route",
+          "ready"
+        ],
+        [
+          "t4",
+          3,
+          "alpha",
+          "transfer_intent",
+          "recorded"
+        ],
+        [
+          "t4",
+          3,
+          "alpha",
+          "claim",
+          "confirmed"
+        ],
+        [
+          "t4",
+          3,
+          "alpha",
+          "route",
+          "ready"
+        ],
+        [
+          "t4",
+          3,
+          "alpha",
+          "route",
+          "ready"
+        ],
+        [
+          "t4",
+          3,
+          "alpha",
+          "route",
+          "ready"
+        ]
+      ]
+    },
+    {
+      "project": "t5",
+      "cold_seed_ms": 336.79,
+      "starts": [
+        [
+          "alpha",
+          1,
+          418
+        ],
+        [
+          "beta",
+          2,
+          483
+        ],
+        [
+          "alpha",
+          3,
+          583
+        ],
+        [
+          "alpha",
+          3,
+          694
+        ],
+        [
+          "alpha",
+          3,
+          804
+        ]
+      ],
+      "audit": [
+        [
+          "t5",
+          1,
+          "alpha",
+          "transfer_intent",
+          "recorded"
+        ],
+        [
+          "t5",
+          1,
+          "alpha",
+          "claim",
+          "confirmed"
+        ],
+        [
+          "t5",
+          1,
+          "alpha",
+          "route",
+          "ready"
+        ],
+        [
+          "t5",
+          2,
+          "beta",
+          "transfer_intent",
+          "recorded"
+        ],
+        [
+          "t5",
+          2,
+          "beta",
+          "claim",
+          "uncertain"
+        ],
+        [
+          "t5",
+          2,
+          "beta",
+          "claim",
+          "uncertain"
+        ],
+        [
+          "t5",
+          2,
+          "beta",
+          "claim",
+          "confirmed"
+        ],
+        [
+          "t5",
+          2,
+          "beta",
+          "route",
+          "ready"
+        ],
+        [
+          "t5",
+          2,
+          "beta",
+          "route",
+          "ready"
+        ],
+        [
+          "t5",
+          3,
+          "alpha",
+          "transfer_intent",
+          "recorded"
+        ],
+        [
+          "t5",
+          3,
+          "alpha",
+          "claim",
+          "confirmed"
+        ],
+        [
+          "t5",
+          3,
+          "alpha",
+          "route",
+          "ready"
+        ],
+        [
+          "t5",
+          3,
+          "alpha",
+          "route",
+          "ready"
+        ],
+        [
+          "t5",
+          3,
+          "alpha",
+          "route",
+          "ready"
+        ]
+      ]
+    },
+    {
+      "project": "t6",
+      "cold_seed_ms": 463.83,
+      "starts": [
+        [
+          "alpha",
+          1,
+          421
+        ],
+        [
+          "beta",
+          2,
+          506
+        ],
+        [
+          "alpha",
+          3,
+          620
+        ],
+        [
+          "alpha",
+          3,
+          741
+        ],
+        [
+          "alpha",
+          3,
+          800
+        ]
+      ],
+      "audit": [
+        [
+          "t6",
+          1,
+          "alpha",
+          "transfer_intent",
+          "recorded"
+        ],
+        [
+          "t6",
+          1,
+          "alpha",
+          "claim",
+          "confirmed"
+        ],
+        [
+          "t6",
+          1,
+          "alpha",
+          "route",
+          "ready"
+        ],
+        [
+          "t6",
+          2,
+          "beta",
+          "transfer_intent",
+          "recorded"
+        ],
+        [
+          "t6",
+          2,
+          "beta",
+          "claim",
+          "uncertain"
+        ],
+        [
+          "t6",
+          2,
+          "beta",
+          "claim",
+          "uncertain"
+        ],
+        [
+          "t6",
+          2,
+          "beta",
+          "claim",
+          "confirmed"
+        ],
+        [
+          "t6",
+          2,
+          "beta",
+          "route",
+          "ready"
+        ],
+        [
+          "t6",
+          2,
+          "beta",
+          "route",
+          "ready"
+        ],
+        [
+          "t6",
+          3,
+          "alpha",
+          "transfer_intent",
+          "recorded"
+        ],
+        [
+          "t6",
+          3,
+          "alpha",
+          "claim",
+          "confirmed"
+        ],
+        [
+          "t6",
+          3,
+          "alpha",
+          "route",
+          "ready"
+        ],
+        [
+          "t6",
+          3,
+          "alpha",
+          "route",
+          "ready"
+        ],
+        [
+          "t6",
+          3,
+          "alpha",
+          "route",
+          "ready"
+        ]
+      ]
+    },
+    {
+      "project": "t7",
+      "cold_seed_ms": 412.41,
+      "starts": [
+        [
+          "alpha",
+          1,
+          419
+        ],
+        [
+          "beta",
+          2,
+          492
+        ],
+        [
+          "alpha",
+          3,
+          605
+        ],
+        [
+          "alpha",
+          3,
+          713
+        ],
+        [
+          "alpha",
+          3,
+          805
+        ]
+      ],
+      "audit": [
+        [
+          "t7",
+          1,
+          "alpha",
+          "transfer_intent",
+          "recorded"
+        ],
+        [
+          "t7",
+          1,
+          "alpha",
+          "claim",
+          "confirmed"
+        ],
+        [
+          "t7",
+          1,
+          "alpha",
+          "route",
+          "ready"
+        ],
+        [
+          "t7",
+          2,
+          "beta",
+          "transfer_intent",
+          "recorded"
+        ],
+        [
+          "t7",
+          2,
+          "beta",
+          "claim",
+          "uncertain"
+        ],
+        [
+          "t7",
+          2,
+          "beta",
+          "claim",
+          "uncertain"
+        ],
+        [
+          "t7",
+          2,
+          "beta",
+          "claim",
+          "confirmed"
+        ],
+        [
+          "t7",
+          2,
+          "beta",
+          "route",
+          "ready"
+        ],
+        [
+          "t7",
+          2,
+          "beta",
+          "route",
+          "ready"
+        ],
+        [
+          "t7",
+          3,
+          "alpha",
+          "transfer_intent",
+          "recorded"
+        ],
+        [
+          "t7",
+          3,
+          "alpha",
+          "claim",
+          "confirmed"
+        ],
+        [
+          "t7",
+          3,
+          "alpha",
+          "route",
+          "ready"
+        ],
+        [
+          "t7",
+          3,
+          "alpha",
+          "route",
+          "ready"
+        ],
+        [
+          "t7",
+          3,
+          "alpha",
+          "route",
+          "ready"
+        ]
+      ]
+    }
+  ]
+}
