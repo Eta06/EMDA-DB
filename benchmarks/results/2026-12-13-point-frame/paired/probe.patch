@@ -1,0 +1,57 @@
+--- a/src/bin/emda_server/protocol.rs
++++ b/src/bin/emda_server/protocol.rs
+@@ -314,6 +314,19 @@
+     if bytes.len() > MAX_KV_REPLY_BYTES {
+         return Err(Failure::Limit);
+     }
++    // Lab only. Every TLS session runs on its own thread. ABBA or BAAB
++    // is selected once per process. No session or network change per arm.
++    thread_local! {
++        static TURN: std::cell::Cell<usize> = std::cell::Cell::new(
++            match std::env::var("PROBE_FIRST").unwrap().as_str() {
++                "old" => 0, "new" => 2, _ => panic!("unknown probe arm")
++            }
++        );
++    }
++    let turn = TURN.with(|counter| counter.replace((counter.get() + 1) % 4));
++    if turn == 0 || turn == 3 {
++        return Ok(ProjectReply::Json(Value::String(hex(bytes))));
++    }
+     let len = HEX_PREFIX.len() + 2 * bytes.len() + HEX_SUFFIX.len();
+     let mut frame = Vec::with_capacity(len + 4);
+     frame.extend_from_slice(&(len as u32).to_be_bytes());
+@@ -381,9 +394,32 @@
+         Ok(result) => Response::Success { ok: true, result },
+         Err(failure) => error_body(failure),
+     };
+-    let mut body = Frame(Vec::with_capacity(64));
++    let text = match &response {
++        Response::Success {
++            ok: true,
++            result: Value::String(text),
++        } => Some(text.as_bytes()),
++        _ => None,
++    };
++    let capacity = text.map_or(64, |s| s.len().saturating_add(32).min(MAX_FRAME + 4));
++    let mut body = Frame(Vec::with_capacity(capacity));
+     body.0.extend_from_slice(&[0; 4]);
+-    if serde_json::to_writer(&mut body, &response).is_err() {
++
++    // KV GET returns lowercase hex, which needs no escaping. Use the
++    // bounded serializer for other shapes, short replies and overflow.
++    if let Some(bytes) = text.filter(|s| {
++        s.len() >= 128
++            && s.len() <= MAX_FRAME - HEX_PREFIX.len() - HEX_SUFFIX.len()
++            && s.len() % 2 == 0
++            // A non-short-circuiting fold enables vectorized validation.
++            && s.iter().fold(true, |valid, &b| {
++                valid & (b.is_ascii_digit() | matches!(b, b'a'..=b'f'))
++            })
++    }) {
++        body.0.extend_from_slice(HEX_PREFIX);
++        body.0.extend_from_slice(bytes);
++        body.0.extend_from_slice(HEX_SUFFIX);
++    } else if serde_json::to_writer(&mut body, &response).is_err() {
+         body.0.truncate(4);
+         serde_json::to_writer(&mut body, &error_body(Failure::Limit))?;
+     }

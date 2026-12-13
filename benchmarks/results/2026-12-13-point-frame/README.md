@@ -74,3 +74,66 @@ populated Cargo home under `cargo/` and both pinned images available.
 Run `sh run-linux.sh` from that directory. The script builds offline
 and writes to `target/` and three JSON files in the working directory.
 Run `python3 summarize.py --linux` beside those reports.
+
+## Linux repeat after the endurance jobs ended
+
+The same two binaries ran 24 pairs on the shared machine after the
+hour-long workloads ended. Other services could still use the host.
+All 368,640 timed GETs matched. Run
+`python3 summarize.py --after-soak --order` for medians in µs and
+paired relative differences split by which binary started first.
+The script in `after-soak/` called its output directory `quiet/`.
+
+| Profile | Bytes | p50 | p99 | Lower candidate p99 |
+|---|---:|---:|---:|---:|
+| Ordinary | 64 | 100.30 → 106.31 | 223.22 → 237.77 | 7/24 |
+| Economy | 64 | 98.16 → 108.52 | 221.46 → 246.37 | 5/24 |
+| Ordinary | 4096 | 141.27 → 135.09 | 271.22 → 269.11 | 11/24 |
+| Economy | 4096 | 140.13 → 147.70 | 270.49 → 278.90 | 11/24 |
+| Ordinary | 65536 | 710.43 → 692.99 | 1098.55 → 1097.50 | 13/24 |
+| Economy | 65536 | 731.03 → 694.05 | 1115.79 → 1089.25 | 13/24 |
+
+64 KiB p50 fell in 16 of 24 pairs in each profile. Economy 4 KiB p99
+rose 3.1%, with opposite directions across starting orders. At 64 bytes
+economy p99 rose 11.2%, with a positive median paired change in both
+orders. This warrants a separate check on the release binaries.
+
+## Interleaved encoder diagnostic on Linux
+
+A disposable build of 2f63683d alternated encoders on each present GET
+within one TLS session. The old arm builds a JSON hex string and uses
+the previous general response fast path. The new arm builds the frame
+directly. Both share the current request handler, bounds check and a
+test-only thread-local counter. Arm labels follow the deterministic
+counter schedule, with one session per thread and no absent reads.
+
+Twelve fresh processes alternated ABBA and BAAB, reversing profile
+order every two processes. Each quartet read one key, cycling among
+eight keys. Each session had 128 warmups then 8,000 timed reads
+(1,024 for 64 KiB). All 408,576 timed values matched. The table gives
+medians of per-process client latencies in µs. Each 64 KiB arm has
+only 512 observations per process, so its p99 is sensitive to a few delays.
+
+| Profile | Bytes | p50 | p99 | Lower direct p99 |
+|---|---:|---:|---:|---:|
+| Ordinary | 64 | 101.70 → 100.83 | 236.02 → 231.07 | 8/12 |
+| Economy | 64 | 103.64 → 103.84 | 236.19 → 232.27 | 7/12 |
+| Ordinary | 4096 | 139.43 → 137.64 | 288.60 → 286.92 | 6/12 |
+| Economy | 4096 | 147.31 → 144.76 | 287.57 → 289.79 | 7/12 |
+| Ordinary | 65536 | 732.00 → 691.33 | 1124.76 → 1064.19 | 8/12 |
+| Economy | 65536 | 687.23 → 644.25 | 1134.28 → 1076.15 | 9/12 |
+
+At 64 KiB the direct path lowered p50 in all 12 processes per profile.
+The 64-byte economy p99 increase did not recur within the same process.
+This narrows the question to differences between whole builds, workloads
+or run conditions. It cannot rule out a regression in a shipped binary.
+Keep the direct encoder and repeat the separate-binary check on an
+isolated host before making a small-value latency claim.
+
+Run `python3 paired/analyze.py` to verify the archived counts and
+recompute the table. For a fresh run, copy the contents of `paired/`
+to a disposable Linux directory with a clean export of 2f63683d at
+`point/`, a populated offline Cargo home at `cargo/` and the pinned
+images available. Run `sh build.sh` once, then `sh run.sh` there.
+The build patches only that export. The analyzer pins the recorded
+server and SDK digests, so check any new build digest independently.

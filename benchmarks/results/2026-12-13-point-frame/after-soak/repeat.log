@@ -1,0 +1,10 @@
+package/emda-db-0.9.0-x86_64-unknown-linux-gnu/bin/emda-server: OK
+target/release/emda-server: OK
+Sun Dec 13 14:57:36 UTC 2026
+7fc04aa7dcfe8c328cd28d0af8776d4842a8610b7b7db527e680474dcb4c3bdb  quiet/linux-point-1.json
+bab3290c771af43aaf345177c4916ae2ffb6c82a6517b70515edbfa6b8bc1c78  quiet/linux-point-2.json
+9ec8966aadfccd7f9da4ddd540c420283b336a669d89f74790bffc8e0e2d2fe4  quiet/linux-point-3.json
+c584ede7bb3cf7edf5651aa59e2d6c4e7ad1ec4dbec2cad0393c65339456df2f  quiet/linux-point-4.json
+6cd97e457e5b19ae3fbcbb4ad5fe9d35124be1748a611d83f760c87078b70977  quiet/linux-point-5.json
+90a542e9cec67d0c8bd78912f75afaa23829e8a2bfd750e13a0b9bcf8eff2633  quiet/linux-point-6.json
+Sun Dec 13 14:59:27 UTC 2026

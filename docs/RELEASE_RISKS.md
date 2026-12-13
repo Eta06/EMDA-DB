@@ -79,6 +79,10 @@ before making another change.
   three query schedules on macOS. The trial patch was set aside.
 - **Read speed and cost.** The [million-key embedded comparison](../benchmarks/results/2026-12-12-embedded-reads)
   found slower repeated reads for default economy than SQLite at 64 MiB.
+  In a [separate TLS comparison](../benchmarks/results/2026-12-13-point-frame/),
+  economy 64-byte GET p99 rose 11.2% across builds after the soak.
+  Alternating encoders within a process did not reproduce the increase.
+  Recheck small-value tails on isolated hardware with the candidate.
   A [continuing random stream](../benchmarks/results/2026-12-13-residency)
   also trailed SQLite. Kernel random advice reduced bytes but showed
   inconsistent throughput across three paired cycles.

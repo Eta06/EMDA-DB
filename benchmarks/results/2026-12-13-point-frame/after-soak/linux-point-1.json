@@ -1,0 +1,407 @@
+{
+  "sha256": {
+    "before": "eab33cb23eccf270fc9197024a68bfd341330d2bcaab9103e6d2971cbf74ef99",
+    "after": "8f11224eed14d7e6099d596bc528563dd95f7c6666abbf335b2467e5fd4d88b2"
+  },
+  "sdk_sha256": {
+    "before": "51e063a40361f220bfc68e62bc69f43bc3bb6263d21261b0a445fc06f281b949",
+    "after": "51e063a40361f220bfc68e62bc69f43bc3bb6263d21261b0a445fc06f281b949"
+  },
+  "host": "Linux-6.12.118+deb13-amd64-x86_64-with-glibc2.41",
+  "tls": "OpenSSL 3.5.10 1 Dec 2026",
+  "python": "3.15.3",
+  "pairs": [
+    {
+      "before": {
+        "ordinary": [
+          {
+            "value_bytes": 64,
+            "checked": 2048,
+            "p50_us": 88.0275,
+            "p99_us": 201.312,
+            "max_us": 511.764
+          },
+          {
+            "value_bytes": 4096,
+            "checked": 1024,
+            "p50_us": 120.064,
+            "p99_us": 247.25,
+            "max_us": 621.511
+          },
+          {
+            "value_bytes": 65536,
+            "checked": 768,
+            "p50_us": 710.466,
+            "p99_us": 1107.125,
+            "max_us": 1990.215
+          }
+        ],
+        "economy": [
+          {
+            "value_bytes": 64,
+            "checked": 2048,
+            "p50_us": 94.68,
+            "p99_us": 214.207,
+            "max_us": 1454.547
+          },
+          {
+            "value_bytes": 4096,
+            "checked": 1024,
+            "p50_us": 140.4315,
+            "p99_us": 269.302,
+            "max_us": 632.622
+          },
+          {
+            "value_bytes": 65536,
+            "checked": 768,
+            "p50_us": 753.5235,
+            "p99_us": 1159.555,
+            "max_us": 1783.712
+          }
+        ]
+      },
+      "after": {
+        "ordinary": [
+          {
+            "value_bytes": 64,
+            "checked": 2048,
+            "p50_us": 100.9665,
+            "p99_us": 231.961,
+            "max_us": 1239.086
+          },
+          {
+            "value_bytes": 4096,
+            "checked": 1024,
+            "p50_us": 121.3155,
+            "p99_us": 261.437,
+            "max_us": 498.369
+          },
+          {
+            "value_bytes": 65536,
+            "checked": 768,
+            "p50_us": 656.1485,
+            "p99_us": 1120.24,
+            "max_us": 1771.941
+          }
+        ],
+        "economy": [
+          {
+            "value_bytes": 64,
+            "checked": 2048,
+            "p50_us": 106.843,
+            "p99_us": 223.896,
+            "max_us": 489.571
+          },
+          {
+            "value_bytes": 4096,
+            "checked": 1024,
+            "p50_us": 163.581,
+            "p99_us": 287.648,
+            "max_us": 447.812
+          },
+          {
+            "value_bytes": 65536,
+            "checked": 768,
+            "p50_us": 626.281,
+            "p99_us": 846.831,
+            "max_us": 1229.398
+          }
+        ]
+      }
+    },
+    {
+      "after": {
+        "ordinary": [
+          {
+            "value_bytes": 64,
+            "checked": 2048,
+            "p50_us": 93.863,
+            "p99_us": 208.185,
+            "max_us": 638.754
+          },
+          {
+            "value_bytes": 4096,
+            "checked": 1024,
+            "p50_us": 128.049,
+            "p99_us": 272.209,
+            "max_us": 399.74
+          },
+          {
+            "value_bytes": 65536,
+            "checked": 768,
+            "p50_us": 683.4495,
+            "p99_us": 1108.768,
+            "max_us": 4557.016
+          }
+        ],
+        "economy": [
+          {
+            "value_bytes": 64,
+            "checked": 2048,
+            "p50_us": 93.3675,
+            "p99_us": 204.949,
+            "max_us": 370.305
+          },
+          {
+            "value_bytes": 4096,
+            "checked": 1024,
+            "p50_us": 115.3495,
+            "p99_us": 240.518,
+            "max_us": 317.784
+          },
+          {
+            "value_bytes": 65536,
+            "checked": 768,
+            "p50_us": 748.358,
+            "p99_us": 1108.187,
+            "max_us": 2594.543
+          }
+        ]
+      },
+      "before": {
+        "ordinary": [
+          {
+            "value_bytes": 64,
+            "checked": 2048,
+            "p50_us": 102.455,
+            "p99_us": 214.348,
+            "max_us": 302.816
+          },
+          {
+            "value_bytes": 4096,
+            "checked": 1024,
+            "p50_us": 145.2765,
+            "p99_us": 259.283,
+            "max_us": 880.565
+          },
+          {
+            "value_bytes": 65536,
+            "checked": 768,
+            "p50_us": 816.5735,
+            "p99_us": 1160.316,
+            "max_us": 1314.209
+          }
+        ],
+        "economy": [
+          {
+            "value_bytes": 64,
+            "checked": 2048,
+            "p50_us": 97.316,
+            "p99_us": 175.955,
+            "max_us": 403.838
+          },
+          {
+            "value_bytes": 4096,
+            "checked": 1024,
+            "p50_us": 144.6605,
+            "p99_us": 274.682,
+            "max_us": 643.754
+          },
+          {
+            "value_bytes": 65536,
+            "checked": 768,
+            "p50_us": 746.0935,
+            "p99_us": 1167.541,
+            "max_us": 1911.785
+          }
+        ]
+      }
+    },
+    {
+      "before": {
+        "economy": [
+          {
+            "value_bytes": 64,
+            "checked": 2048,
+            "p50_us": 109.924,
+            "p99_us": 217.954,
+            "max_us": 617.595
+          },
+          {
+            "value_bytes": 4096,
+            "checked": 1024,
+            "p50_us": 134.9265,
+            "p99_us": 261.618,
+            "max_us": 332.192
+          },
+          {
+            "value_bytes": 65536,
+            "checked": 768,
+            "p50_us": 695.598,
+            "p99_us": 1205.502,
+            "max_us": 4881.874
+          }
+        ],
+        "ordinary": [
+          {
+            "value_bytes": 64,
+            "checked": 2048,
+            "p50_us": 115.4605,
+            "p99_us": 237.091,
+            "max_us": 465.675
+          },
+          {
+            "value_bytes": 4096,
+            "checked": 1024,
+            "p50_us": 129.461,
+            "p99_us": 322.473,
+            "max_us": 784.312
+          },
+          {
+            "value_bytes": 65536,
+            "checked": 768,
+            "p50_us": 682.453,
+            "p99_us": 1057.011,
+            "max_us": 2701.718
+          }
+        ]
+      },
+      "after": {
+        "economy": [
+          {
+            "value_bytes": 64,
+            "checked": 2048,
+            "p50_us": 98.107,
+            "p99_us": 223.546,
+            "max_us": 665.726
+          },
+          {
+            "value_bytes": 4096,
+            "checked": 1024,
+            "p50_us": 150.2155,
+            "p99_us": 341.569,
+            "max_us": 771.808
+          },
+          {
+            "value_bytes": 65536,
+            "checked": 768,
+            "p50_us": 678.33,
+            "p99_us": 1108.036,
+            "max_us": 1305.873
+          }
+        ],
+        "ordinary": [
+          {
+            "value_bytes": 64,
+            "checked": 2048,
+            "p50_us": 135.8435,
+            "p99_us": 254.212,
+            "max_us": 820.28
+          },
+          {
+            "value_bytes": 4096,
+            "checked": 1024,
+            "p50_us": 132.7525,
+            "p99_us": 290.884,
+            "max_us": 4346.757
+          },
+          {
+            "value_bytes": 65536,
+            "checked": 768,
+            "p50_us": 737.0365,
+            "p99_us": 1136.181,
+            "max_us": 1493.119
+          }
+        ]
+      }
+    },
+    {
+      "after": {
+        "economy": [
+          {
+            "value_bytes": 64,
+            "checked": 2048,
+            "p50_us": 119.527,
+            "p99_us": 291.845,
+            "max_us": 915.261
+          },
+          {
+            "value_bytes": 4096,
+            "checked": 1024,
+            "p50_us": 140.1815,
+            "p99_us": 275.033,
+            "max_us": 390.081
+          },
+          {
+            "value_bytes": 65536,
+            "checked": 768,
+            "p50_us": 687.722,
+            "p99_us": 943.204,
+            "max_us": 1101.104
+          }
+        ],
+        "ordinary": [
+          {
+            "value_bytes": 64,
+            "checked": 2048,
+            "p50_us": 106.492,
+            "p99_us": 220.67,
+            "max_us": 603.377
+          },
+          {
+            "value_bytes": 4096,
+            "checked": 1024,
+            "p50_us": 148.838,
+            "p99_us": 256.288,
+            "max_us": 346.439
+          },
+          {
+            "value_bytes": 65536,
+            "checked": 768,
+            "p50_us": 722.9455,
+            "p99_us": 1127.294,
+            "max_us": 2110.374
+          }
+        ]
+      },
+      "before": {
+        "economy": [
+          {
+            "value_bytes": 64,
+            "checked": 2048,
+            "p50_us": 96.5785,
+            "p99_us": 217.524,
+            "max_us": 459.283
+          },
+          {
+            "value_bytes": 4096,
+            "checked": 1024,
+            "p50_us": 162.2385,
+            "p99_us": 324.798,
+            "max_us": 803.658
+          },
+          {
+            "value_bytes": 65536,
+            "checked": 768,
+            "p50_us": 722.128,
+            "p99_us": 1221.733,
+            "max_us": 2155.069
+          }
+        ],
+        "ordinary": [
+          {
+            "value_bytes": 64,
+            "checked": 2048,
+            "p50_us": 92.661,
+            "p99_us": 213.916,
+            "max_us": 312.355
+          },
+          {
+            "value_bytes": 4096,
+            "checked": 1024,
+            "p50_us": 128.8405,
+            "p99_us": 256.717,
+            "max_us": 322.775
+          },
+          {
+            "value_bytes": 65536,
+            "checked": 768,
+            "p50_us": 653.237,
+            "p99_us": 941.732,
+            "max_us": 1181.828
+          }
+        ]
+      }
+    }
+  ]
+}
