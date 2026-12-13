@@ -23,6 +23,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import time
 
 sys.dont_write_bytecode = True
 ROOT = Path(__file__).resolve().parents[2]
@@ -376,7 +377,32 @@ def probe_harbor(binary, sdk, label, directory, identity, frontend, sigalg, clie
     project = "pilot"
     spec = drill.build_project_spec(project, token, economy_bytes=32 << 20)
     marker = os.urandom(16)
+    challenge = os.urandom(16)
     data = drill.make_private_dir(directory / "harbor-data")
+
+    # Observe the real ingress's outbound TLS session at a one-shot test
+    # peer. The real economy worker and its persisted marker are checked separately.
+    def observe_worker(listener):
+        context = tls_context(ssl.PROTOCOL_TLS_SERVER)
+        context.num_tickets = 0
+        context.load_cert_chain(cert, key)
+        connection, _ = listener.accept()
+        with connection:
+            connection.settimeout(5)
+            with context.wrap_socket(connection, server_side=True) as peer:
+                details = tls_details(peer, sigalg)
+                deadline = time.monotonic() + 5
+                length = int.from_bytes(sdk._read_exact(peer, 4, deadline), "big")
+                if not 0 < length <= sdk.MAX_FRAME_BYTES:
+                    raise RuntimeError("Invalid Harbor worker request size")
+                request = json.loads(sdk._read_exact(peer, length, deadline))
+                if request != dict(version=sdk.PROTOCOL_VERSION, project=project,
+                                   credential="operator", token=token,
+                                   operation=dict(op="kv_get", key="worker-proof")):
+                    raise RuntimeError("Unexpected Harbor worker request")
+                reply = json.dumps(dict(ok=True, result=challenge.hex())).encode()
+                peer.sendall(len(reply).to_bytes(4, "big") + reply)
+                return details
 
     def worker(stack, leaf):
         config = drill.write_server_config(
@@ -404,6 +430,10 @@ def probe_harbor(binary, sdk, label, directory, identity, frontend, sigalg, clie
             client = drill.make_client(sdk, port=ingress, project=project, token=token, ca_file=front_ca)
             with client.open_session() as session:
                 details = tls_details(session._stream, sigalg)
+                if case == "observe worker":
+                    if session.kv_get("worker-proof") != challenge:
+                        raise RuntimeError("Harbor worker probe response mismatch")
+                    return
                 if case == "recovered":
                     if session.kv_get("proof") != marker:
                         raise RuntimeError("Harbor recovery readback mismatch")
@@ -433,6 +463,11 @@ def probe_harbor(binary, sdk, label, directory, identity, frontend, sigalg, clie
         exercise(port, "expired ingress", ca, "localhost")
         exercise(port, "wrong root", front_ca, "localhost")
         exercise(port, "wrong name", ca, "wrong-name.invalid")
+    with socket.create_server(("127.0.0.1", 0)) as listener, ThreadPoolExecutor(1) as pool:
+        listener.settimeout(10)
+        result = pool.submit(observe_worker, listener)
+        exercise(listener.getsockname()[1], "observe worker", ca, "localhost")
+        print(f"PASSED {label} Harbor ingress to test worker: {result.result()}, framed KV read")
     restricted_worker(identity, exercise)
     with ExitStack() as stack:
         port = worker(stack, directory / "expired.pem")
@@ -449,7 +484,6 @@ def probe_harbor(binary, sdk, label, directory, identity, frontend, sigalg, clie
 
 def check_data_keys(sdk, port, ca, manager, request):
     """Only retry reads during policy propagation. Mutations run exactly once."""
-    import time
 
     def change(op, **fields):
         response, _ = request(manager, operation=dict(op=op, id="reader", **fields))

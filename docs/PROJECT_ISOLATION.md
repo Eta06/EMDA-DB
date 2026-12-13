@@ -129,7 +129,9 @@ including mismatched keys and independent policy failures. Server certificate
 revocation remains open.
 The [0.9.0 release exercises](../benchmarks/results/2026-12-13-09-shipped/tls)
 include both directions of Harbor downgrade refusal on the published Linux
-server. [Timing and memory](../benchmarks/results/2026-12-13-identity-cost)
+server. A [worker-side measurement](../benchmarks/results/2026-12-13-harbor-worker-tls)
+also checks the group, cipher and signature at a test peer receiving a
+framed read from that ingress. [Timing and memory](../benchmarks/results/2026-12-13-identity-cost)
 cover direct storage wake on macOS. Repeat for each candidate.
 
 Scope any public claim to the tested component and version. Hybrid session
