@@ -1,0 +1,10 @@
+phase=prepare engine=economy keys=1000000 seconds=6.72 rss_mib=121.5 peak_mib=121.5
+phase=reclaim engine=economy seconds=3.57 old_bytes=101026164 new_bytes=135000268 live_keys=1000000 disk_read_mib=0.0 disk_write_mib=128.8 rss_mib=7.8 peak_mib=12.1
+Sun Dec 13 08:46:46 UTC 2026
+ae54c622519e6b3449ca88bc7eeb1c8c473a016877c852d720c5a9cc17fa3b67  64-64.jsonl
+Sun Dec 13 08:47:13 UTC 2026
+d4e7215e2e92ca8b0b650f104d444e6a093b69cb0d71256094b3b58f4e47483b  256-64.jsonl
+Sun Dec 13 08:47:27 UTC 2026
+8a3e50494a0aeb4da3efc1ec4704fcfe1ee53067afbd56858c3526a29cf2c5ec  64-256.jsonl
+Sun Dec 13 08:48:23 UTC 2026
+24063d434f3a35e11e2af5f498c3383238098c3e93c6e9211e99507cfd6aa036  64-16.jsonl

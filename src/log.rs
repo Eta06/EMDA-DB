@@ -48,6 +48,56 @@ pub(crate) const SCAN_READ_AHEAD_MAX_GAP: u64 = 4 * 1024;
 const SCAN_READ_AHEAD_MAX_SKIPPED: usize = 8;
 pub(crate) const SCAN_READ_AHEAD_MAX_PEEK: usize = 512;
 
+#[cfg(target_os = "linux")]
+type SmallRead = (u64, u64, usize, ValueLocation);
+
+#[cfg(target_os = "linux")]
+struct BulkReadHints {
+    started: Option<std::time::Instant>,
+    next: usize,
+}
+
+#[cfg(target_os = "linux")]
+impl BulkReadHints {
+    fn new(enabled: bool, entries: &[SmallRead]) -> Self {
+        let scattered = enabled
+            && entries.len() >= 16
+            && entries[3].0 - entries[0].0 > SCAN_READ_AHEAD_BYTES as u64;
+        Self {
+            started: scattered.then(std::time::Instant::now),
+            next: 4,
+        }
+    }
+
+    fn issue(&mut self, log: &Log, entries: &[SmallRead], index: usize) {
+        if index < self.next {
+            return;
+        }
+        let Some(started) = self.started else { return };
+        if self.next == 4 && started.elapsed().as_micros() < 100 {
+            self.started = None;
+            return;
+        }
+        let Some(file) = log.scan_file() else {
+            self.started = None;
+            return;
+        };
+        // Entries are sorted, nonempty and already admitted. Never pass
+        // zero to fadvise (it would mean the entire remaining file).
+        self.next = (index + 24).min(entries.len());
+        for &(offset, end, _, _) in &entries[index..self.next] {
+            if (1..=4096).contains(&(end - offset)) {
+                let _ = rustix::fs::fadvise(
+                    file.as_ref(),
+                    offset,
+                    std::num::NonZeroU64::new(end - offset),
+                    rustix::fs::Advice::WillNeed,
+                );
+            }
+        }
+    }
+}
+
 pub(crate) type LocationPeek<'a> = &'a mut dyn FnMut(&mut dyn FnMut(ValueLocation) -> bool);
 
 /// Bounded, ephemeral read-ahead buffer for sequential and batched log reads.
@@ -1138,11 +1188,11 @@ impl Log {
     /// Reads multiple already-admitted optional value locations, coalescing
     /// nearby small values into bounded 64 KiB `pread` windows while preserving
     /// input order and per-value CRC-32 verification.
-    pub(crate) fn read_many_locations(
+    pub(crate) fn read_many_locations<const PREFETCH: bool>(
         &self,
         locations: &[Option<ValueLocation>],
     ) -> io::Result<Vec<Option<Vec<u8>>>> {
-        self.read_locations_indexed(
+        self.read_locations_indexed::<PREFETCH>(
             locations.len(),
             locations
                 .iter()
@@ -1158,7 +1208,7 @@ impl Log {
         &self,
         entries: Vec<(Vec<u8>, ValueLocation)>,
     ) -> io::Result<Vec<crate::Entry>> {
-        let values = self.read_locations_indexed(
+        let values = self.read_locations_indexed::<false>(
             entries.len(),
             entries
                 .iter()
@@ -1172,7 +1222,7 @@ impl Log {
             .collect())
     }
 
-    fn read_locations_indexed(
+    fn read_locations_indexed<const PREFETCH: bool>(
         &self,
         count: usize,
         entries: impl Iterator<Item = (usize, ValueLocation)>,
@@ -1194,7 +1244,16 @@ impl Log {
         small.sort_unstable_by_key(|&(offset, end, idx, _)| (offset, end, idx));
         let mut buf = Vec::new();
         let mut span_idx = 0;
+        // Only checkpoint bulk reads opt in. Wait for evidence of scattered,
+        // slow reads before issuing any hints. Span coalescing, reads and CRC
+        // checks below are identical even if the kernel ignores every hint.
+        #[cfg(target_os = "linux")]
+        let mut hints = BulkReadHints::new(PREFETCH, &small);
         while span_idx < small.len() {
+            #[cfg(target_os = "linux")]
+            if PREFETCH {
+                hints.issue(self, &small, span_idx);
+            }
             let span_start = small[span_idx].0;
             let mut span_end = small[span_idx].1;
             let mut end_idx = span_idx + 1;

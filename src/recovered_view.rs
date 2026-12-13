@@ -675,7 +675,7 @@ impl RecoveredCheckpointView {
             inline.push(value);
         }
         drop(lookup);
-        let mut values = self.base.log.read_many_locations(&locations)?;
+        let mut values = self.base.log.read_many_locations::<true>(&locations)?;
         for (value, inline) in values.iter_mut().zip(inline) {
             if inline.is_some() {
                 *value = inline;

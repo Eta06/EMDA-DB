@@ -98,6 +98,10 @@ before making another change.
   opt-in reader halved continuing read bytes relative to SQLite but
   read 27.5% more across open and both passes. Measure costs over the
   expected worker lifetime before changing defaults.
+  [Scattered checkpoint bulk reads](../benchmarks/results/2026-12-13-bulk-read)
+  improved in all 12 pairs at 64 MiB. Check concurrent writer latency and
+  storage contention before generalizing to other workloads. Single-key
+  reads and server requests remain outside this result.
   The [wide mixed workload](../benchmarks/results/2026-12-12-kv-wide)
   measured a single timed round. Repeat with pinned builds, equal
   durability, matched data and client resource accounting before making

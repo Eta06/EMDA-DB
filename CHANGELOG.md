@@ -31,6 +31,9 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 ### Changed
 
+- Linux `CheckpointStore::get_many` issues bounded read-ahead hints
+  for slow, scattered log reads. See the [bulk read trials](benchmarks/results/2026-12-13-bulk-read).
+
 - SQL replies reuse column names and text cells during JSON construction.
   See [range and point read measurements](benchmarks/results/2026-12-13-sql-response).
 

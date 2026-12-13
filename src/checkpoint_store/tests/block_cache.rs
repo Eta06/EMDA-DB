@@ -397,3 +397,59 @@ fn verified_block_hit_still_checks_non_inline_log_value() {
     assert!(after.hits > before.hits);
     assert_eq!(after.misses, before.misses);
 }
+
+#[test]
+fn scattered_bulk_reads_check_every_log_value_and_preserve_request_order() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("bulk");
+    let ordinary = Store::open(&path).unwrap();
+    let padding = vec![0; 32 * 1024];
+    let pairs: Vec<_> = (0..72)
+        .map(|i| (key(i), value(i), format!("pad-{i}")))
+        .collect();
+    let batch: Vec<_> = pairs
+        .iter()
+        .flat_map(|(key, value, pad)| {
+            [
+                crate::BatchOperation::Put { key, value },
+                crate::BatchOperation::Put {
+                    key: pad.as_bytes(),
+                    value: &padding,
+                },
+            ]
+        })
+        .collect();
+    ordinary.write_batch(&batch).unwrap();
+    let base = dir.path().join("base");
+    let digest = ordinary.checkpoint_to(&base).unwrap();
+    drop(ordinary);
+    let store = CheckpointStore::open(&path, &base, &digest).unwrap();
+    store.put(&key(5), b"replacement").unwrap();
+    store.delete(&key(6)).unwrap();
+    store.put(b"empty", b"").unwrap();
+    let mut keys: Vec<_> = (0..72).map(|i| key(i * 17 % 72)).collect();
+    keys.extend([key(58), key(5), b"missing".to_vec(), b"empty".to_vec()]);
+    let refs: Vec<_> = keys.iter().map(Vec::as_slice).collect();
+    let expected: Vec<_> = refs.iter().map(|k| store.get(k).unwrap()).collect();
+    assert_eq!(store.get_many(&refs).unwrap(), expected);
+    let location = store
+        .read()
+        .unwrap()
+        .view
+        .location(&key(58))
+        .unwrap()
+        .unwrap();
+    let log = std::fs::OpenOptions::new()
+        .write(true)
+        .open(path.join("records.log"))
+        .unwrap();
+    std::os::unix::fs::FileExt::write_all_at(&log, &[0xff], location.offset).unwrap();
+    assert_eq!(
+        store.get_many(&refs).unwrap_err().kind(),
+        io::ErrorKind::InvalidData
+    );
+    assert_eq!(
+        store.get_many(&[&key(5), &key(6)]).unwrap(),
+        [Some(b"replacement".to_vec()), None]
+    );
+}

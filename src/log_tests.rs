@@ -1910,3 +1910,37 @@ fn crc32_ieee_matches_crc32fast_across_lengths_and_alignments() {
         }
     }
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+fn bulk_read_hints_bound_the_window_and_skip_dense_or_short_batches() {
+    let file = tempfile::tempfile().unwrap();
+    (&file)
+        .write_all(include_bytes!("../tests/fixtures/v2-empty-records.log"))
+        .unwrap();
+    let log = Log::verify_io(Box::new(Arc::new(file))).unwrap();
+    let entries = |stride: u64| {
+        (0..38)
+            .map(|i| {
+                let offset = i * stride;
+                (
+                    offset,
+                    offset + 64,
+                    i as usize,
+                    ValueLocation::new(offset, 64, 0),
+                )
+            })
+            .collect::<Vec<_>>()
+    };
+    let far = entries(32768);
+    assert!(BulkReadHints::new(false, &far).started.is_none());
+    assert!(BulkReadHints::new(true, &far[..15]).started.is_none());
+    assert!(BulkReadHints::new(true, &entries(100)).started.is_none());
+    let mut hints = BulkReadHints::new(true, &far);
+    assert!(hints.started.is_some());
+    hints.started = Some(std::time::Instant::now() - std::time::Duration::from_millis(1));
+    for (index, next) in [(0, 4), (4, 28), (27, 28), (28, 38)] {
+        hints.issue(&log, &far, index);
+        assert_eq!(hints.next, next);
+    }
+}

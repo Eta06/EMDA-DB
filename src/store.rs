@@ -660,7 +660,7 @@ impl Store {
         }
         let log = Arc::clone(inner.log.as_ref().expect("published log missing"));
         drop(inner);
-        log.read_many_locations(&locations)
+        log.read_many_locations::<false>(&locations)
     }
 
     /// Returns at most `limit` entries in bytewise key order.
