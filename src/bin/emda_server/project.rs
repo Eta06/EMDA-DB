@@ -284,6 +284,14 @@ impl CredentialScope {
         Ok(())
     }
 
+    fn kv_access(&self, key: &str) -> Option<&DatasetAccess> {
+        self.kv_prefixes
+            .iter()
+            .filter(|(prefix, _)| key.starts_with(prefix.as_str()))
+            .max_by_key(|(prefix, _)| prefix.len())
+            .map(|(_, access)| access)
+    }
+
     fn allows(&self, operation: &Operation, required: Role) -> bool {
         let access = match operation {
             // A whole prefix must be readable. Even one write-only child
@@ -300,16 +308,16 @@ impl CredentialScope {
                     .max_by_key(|(scope, _)| scope.len())
                     .map(|(_, access)| access)
             }
+            Operation::KvGetMany { keys } => {
+                return keys
+                    .iter()
+                    .all(|key| Self::permits(self.kv_access(key), Role::Read));
+            }
             Operation::KvGet { key }
             | Operation::KvPut { key, .. }
             | Operation::KvComparePut { key, .. }
             | Operation::KvCompareDelete { key, .. }
-            | Operation::KvDelete { key } => self
-                .kv_prefixes
-                .iter()
-                .filter(|(prefix, _)| key.starts_with(prefix.as_str()))
-                .max_by_key(|(prefix, _)| prefix.len())
-                .map(|(_, access)| access),
+            | Operation::KvDelete { key } => self.kv_access(key),
             Operation::DocumentGet { collection, .. }
             | Operation::DocumentInsert { collection, .. }
             | Operation::DocumentReplace { collection, .. }
@@ -2332,6 +2340,7 @@ impl Project {
                 | Operation::ProjectPing
                 | Operation::ProjectWake
                 | Operation::KvKeys { .. }
+                | Operation::KvGetMany { .. }
                 | Operation::KvGet { .. }
                 | Operation::KvPut { .. }
                 | Operation::KvComparePut { .. }
@@ -2397,9 +2406,10 @@ impl Project {
         }
 
         let required = match &request.operation {
-            Operation::KvKeys { .. } | Operation::KvGet { .. } | Operation::DocumentGet { .. } => {
-                Role::Read
-            }
+            Operation::KvKeys { .. }
+            | Operation::KvGetMany { .. }
+            | Operation::KvGet { .. }
+            | Operation::DocumentGet { .. } => Role::Read,
             Operation::DocumentCreate { .. } => Role::Admin,
             Operation::KvPut { .. }
             | Operation::KvComparePut { .. }
@@ -2439,6 +2449,41 @@ impl Project {
             if request.kv_layout.as_deref() != Some(shard.layout.as_str()) || !shard.contains(key) {
                 return Err(Failure::WrongShard);
             }
+        }
+        if let Operation::KvGetMany { keys } = &request.operation {
+            if !(1..=64).contains(&keys.len()) {
+                return Err(Failure::InvalidRequest);
+            }
+            let encoded = keys
+                .iter()
+                .map(|key| kv_key(key))
+                .collect::<io::Result<Vec<_>>>()
+                .map_err(|_| Failure::InvalidRequest)?;
+            let refs = encoded.iter().map(Vec::as_slice).collect::<Vec<_>>();
+            // Two hex characters per byte plus at most 64 nulls, commas
+            // and quotes fit in the 256 KiB frame, including the envelope.
+            const BUDGET: usize = 127 * 1024;
+            let lease = self
+                .storage
+                .lease_with_wait(deadline, self.storage.economy_reclaim_wait)?;
+            let values = match &lease.stores.kind {
+                StoreKind::Plain { data, .. } => data.get_many_bounded(&refs, BUDGET),
+                StoreKind::Economy(data) => data.store.get_many_bounded(&refs, BUDGET),
+            }
+            .map_err(|e| io_failure(&e))?;
+            drop(lease);
+            let reply = Value::Array(
+                values
+                    .into_iter()
+                    .map(|value| {
+                        value.map_or(Value::Null, |bytes| Value::String(protocol::hex(&bytes)))
+                    })
+                    .collect(),
+            );
+            if Instant::now() >= deadline {
+                return Err(Failure::Timeout);
+            }
+            return Ok(reply);
         }
         if let Operation::KvKeys {
             prefix,
@@ -3081,6 +3126,7 @@ fn execute_document(tx: &mut DocumentTransaction<'_, '_>, op: Operation) -> io::
         }
         Operation::DocumentDelete { collection, id } => json!(tx.delete(&collection, &id)?),
         Operation::KvKeys { .. }
+        | Operation::KvGetMany { .. }
         | Operation::KvGet { .. }
         | Operation::KvPut { .. }
         | Operation::KvComparePut { .. }

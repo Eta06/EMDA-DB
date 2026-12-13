@@ -38,6 +38,9 @@ pub enum Operation {
         after: Option<String>,
         limit: usize,
     },
+    KvGetMany {
+        keys: Vec<String>,
+    },
     KvGet {
         key: String,
     },
@@ -143,6 +146,35 @@ impl Failure {
 struct ParameterCheck {
     #[serde(default, rename = "params", deserialize_with = "check_params")]
     over_limit: bool,
+    #[serde(default, rename = "keys", deserialize_with = "check_keys")]
+    _keys: (),
+}
+
+// Bound the array before serde buffers the internally tagged operation.
+// The second pass owns the keys only after this shape check succeeds.
+fn check_keys<'de, D: Deserializer<'de>>(decoder: D) -> Result<(), D::Error> {
+    struct Keys;
+    impl<'de> Visitor<'de> for Keys {
+        type Value = ();
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("one to 64 KV keys")
+        }
+
+        fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<(), A::Error> {
+            let mut count = 0;
+            while let Some(key) = seq.next_element::<String>()? {
+                count += 1;
+                if count > 64 || !(1..=1023).contains(&key.len()) {
+                    return Err(serde::de::Error::custom("invalid KV key list"));
+                }
+            }
+            if count == 0 {
+                return Err(serde::de::Error::custom("empty KV key list"));
+            }
+            Ok(())
+        }
+    }
+    decoder.deserialize_seq(Keys)
 }
 
 struct Scalar;

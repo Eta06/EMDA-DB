@@ -631,6 +631,18 @@ impl Store {
     /// callers can split a larger request. No partial results are returned on
     /// error. This is one read operation, not a multi-key transaction.
     pub fn get_many(&self, keys: &[&[u8]]) -> io::Result<Vec<Option<Vec<u8>>>> {
+        self.get_many_bounded(keys, usize::MAX)
+    }
+
+    /// Like [`Self::get_many`], with an additional limit on total value bytes.
+    /// Duplicates count each time. Missing keys and empty values cost zero.
+    /// Returns [`io::ErrorKind::QuotaExceeded`] before materializing results
+    /// if the values exceed `max_value_bytes`. The 32 MiB combined limit remains.
+    pub fn get_many_bounded(
+        &self,
+        keys: &[&[u8]],
+        max_value_bytes: usize,
+    ) -> io::Result<Vec<Option<Vec<u8>>>> {
         if keys.len() > MAX_SCAN_ENTRIES {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -646,16 +658,21 @@ impl Store {
             return Err(uncertain_error());
         }
         let mut size = 0_usize;
+        let mut remaining = max_value_bytes;
         let mut locations = Vec::with_capacity(keys.len());
         for key in keys {
             let location = inner.index.get(*key).copied();
-            size += key.len() + location.map_or(0, |entry| entry.length());
+            let length = location.map_or(0, |entry| entry.length());
+            size += key.len() + length;
             if size > MAX_SCAN_BYTES {
                 return Err(io::Error::new(
                     io::ErrorKind::InvalidInput,
                     "bulk read exceeds 32 MiB",
                 ));
             }
+            remaining = remaining
+                .checked_sub(length)
+                .ok_or(io::ErrorKind::QuotaExceeded)?;
             locations.push(location);
         }
         let log = Arc::clone(inner.log.as_ref().expect("published log missing"));

@@ -58,12 +58,19 @@ def cpu_sampler():
     return sample
 
 
-def measure(name, client, workload, server, cpu, worker, ingress):
+def measure(name, client, workload, server, cpu, worker, ingress, batch_size):
     def read(reader, key, expected):
-        if reader.kv_get(key) != expected:
+        value = reader.kv_get_many(key) if batch else reader.kv_get(key)
+        if value != expected:
             raise RuntimeError(f"incorrect value for {key}")
 
-    session = name.endswith("session")
+    batch = name.endswith("_batch")
+    width = batch_size if batch else 1
+    if batch:
+        workload = [([key for key, _ in chunk], [v for _, v in chunk])
+                    for i in range(0, len(workload), width)
+                    for chunk in [workload[i:i + width]]]
+    session = batch or name.endswith("session")
     samples = []
     with client.open_session() if session else nullcontext(client) as reader:
         for key, expected in workload[:16]:
@@ -82,17 +89,18 @@ def measure(name, client, workload, server, cpu, worker, ingress):
         raise RuntimeError("unexpected relay activity")
     samples.sort()
     n = len(samples)
+    keys = n * width
     return {
-        "arm": name, "verified": n, "relay_accepts": accepted,
-        "elapsed_ns": elapsed, "gets_s": n * 1e9 / elapsed,
-        "worker_cpu_us_get": (w1 - w0) / (1000 * n),
-        "ingress_cpu_us_get": (i1 - i0) / (1000 * n),
+        "arm": name, "verified": keys, "requests": n, "relay_accepts": accepted,
+        "elapsed_ns": elapsed, "gets_s": keys * 1e9 / elapsed,
+        "worker_cpu_us_get": (w1 - w0) / (1000 * keys),
+        "ingress_cpu_us_get": (i1 - i0) / (1000 * keys),
         "p50_us": samples[math.ceil(n * .50) - 1] / 1000,
         "p99_us": samples[math.ceil(n * .99) - 1] / 1000,
     }
 
 
-def run(binary, count):
+def run(binary, count, batch_size):
     cpu = cpu_sampler()
     sdk = drill.load_sdk(ROOT)
     log = []
@@ -143,7 +151,10 @@ def run(binary, count):
         harbor = client_at(drill.wait_ready_port(ingress))
         arms = [("direct_session", direct), ("direct_single", direct),
                 ("harbor_session", harbor), ("harbor_single", harbor)]
-        return [measure(*arms[i], workload, server, cpu, worker, ingress)
+        if batch_size:
+            arms[1] = ("direct_batch", direct)
+            arms[3] = ("harbor_batch", harbor)
+        return [measure(*arms[i], workload, server, cpu, worker, ingress, batch_size)
                 for order in ("0132", "1203", "2310", "3021") for i in map(int, order)]
 
 
@@ -151,7 +162,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary", type=Path)
     parser.add_argument("--count", type=int, default=512)
+    parser.add_argument("--batch-size", type=int, help="replace single connections with session batches")
     args = parser.parse_args()
+    if args.batch_size is not None and (not 1 <= args.batch_size <= 64 or args.count % args.batch_size):
+        parser.error("batch size must be 1..64 and divide count")
     if not 16 <= args.count <= 4096:
         parser.error("count must be 16..4096")
     binary = args.binary.resolve(strict=True)
@@ -159,5 +173,5 @@ if __name__ == "__main__":
         "binary_sha256": hashlib.sha256(binary.read_bytes()).hexdigest(),
         "os": platform.system(), "release": platform.release(), "arch": platform.machine(),
         "python": platform.python_version(), "ssl": ssl.OPENSSL_VERSION,
-        "trials": run(binary, args.count),
+        "batch_size": args.batch_size, "trials": run(binary, args.count, args.batch_size),
     }, indent=2))

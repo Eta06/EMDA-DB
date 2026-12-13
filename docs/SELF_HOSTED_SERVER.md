@@ -607,6 +607,7 @@ ambiguous write before retrying.
 | `project_usage` | none | project-wide `admin` |
 | `economy_reclaim` | `grant_bytes` (unsigned integer within the configured allowance) | project-wide `admin`, economy only |
 | `kv_get` | `key` | `read` |
+| `kv_get_many` | `keys` | `read` for every key |
 | `kv_keys` | `prefix`, optional `after`, `limit` | `read` for the entire prefix |
 | `kv_put` | `key`, lowercase `value_hex` | `write` |
 | `kv_compare_put` | `key`, `expected_sha256`, lowercase `value_hex` | `write` |
@@ -660,6 +661,23 @@ same project and server if no other write intervenes. This also applies
 when the reader reuses a TLS session opened before the write. Separate
 requests do not share a snapshot. The [concurrent SDK test](../sdk/python/test_conditional_kv.py)
 checks replacement, deletion and recreation with two readers.
+
+### Reading known KV keys together
+
+On an unsharded ordinary or economy project, send
+`{"op":"kv_get_many","keys":["a","missing","a"]}`. With one byte
+`ff` stored at `a`, the result is `["ff",null,"ff"]`. Empty values are
+`""`. The server captures one index state for the entire array. It
+checks the most specific prefix grant for every key before opening
+storage. An unreadable key rejects the entire request with `forbidden`.
+
+Supply 1–64 keys of 1–1,023 UTF-8 bytes each. The serialized request
+must fit the 256 KiB frame. Values together may occupy up to 127 KiB
+before hex encoding, counting duplicate results. Larger results return
+`limit` without a partial array. Splitting a request gives each part
+its own read state. Fixed shards and Harbor KV groups are unsupported.
+Upgrade the server and ingress before using this operation. Older
+versions may reject it with `invalid_request` and close the session.
 
 ### Browsing KV keys
 

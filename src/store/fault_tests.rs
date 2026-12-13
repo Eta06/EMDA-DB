@@ -692,6 +692,33 @@ fn short_read_is_reported_without_returning_partial_data() {
 }
 
 #[test]
+fn bounded_bulk_read_checks_all_values_before_log_io() {
+    let dir = tempfile::tempdir().unwrap();
+    let fault = Arc::new(Mutex::new(None));
+    let store = open_fault_store(&dir, Arc::clone(&fault)).unwrap();
+    store.put(b"a", b"first").unwrap();
+    store.put(b"empty", b"").unwrap();
+    assert_eq!(
+        store.get_many_bounded(&[b"missing", b"empty"], 0).unwrap(),
+        [None, Some(Vec::new())]
+    );
+    let keys = [b"a".as_slice(), b"missing", b"a"];
+    *fault.lock().unwrap() = Some(Fault::ShortRead(1));
+    assert_eq!(
+        store.get_many_bounded(&keys, 9).unwrap_err().kind(),
+        io::ErrorKind::QuotaExceeded
+    );
+    assert_eq!(
+        store.get_many_bounded(&keys, 10).unwrap_err().kind(),
+        io::ErrorKind::UnexpectedEof
+    );
+    assert_eq!(
+        store.get_many_bounded(&keys, 10).unwrap(),
+        store.get_many(&keys).unwrap()
+    );
+}
+
+#[test]
 fn bulk_read_returns_no_partial_results_after_a_later_short_read() {
     let dir = tempfile::tempdir().unwrap();
     let fault = Arc::new(Mutex::new(None));

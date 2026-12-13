@@ -22,6 +22,14 @@ requests reuse the trust context loaded at client creation, while
 continue to accept a newly revoked certificate. Keep the bundle under
 operator control and prevent rollback to earlier copies.
 
+## Reading multiple KV values
+
+On an unsharded `Client` or `Session`, `kv_get_many(keys)` reads a list or tuple
+of 1–64 nonempty keys in one request. Each key can contain up to 1,023 UTF-8
+bytes. The result preserves order and duplicates, with `bytes` for each hit
+and `None` for a missing key. Empty values stay empty. All returned values together
+must fit within 127 KiB (130,048 bytes), counting duplicates.
+
 ## Listing KV keys (`kv_keys`)
 
 `Client.kv_keys(prefix="", after=None, limit=64)` and

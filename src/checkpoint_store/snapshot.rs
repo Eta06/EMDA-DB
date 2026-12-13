@@ -287,7 +287,7 @@ impl CheckpointSnapshot<'_> {
         data.view
             .as_ref()
             .expect("active snapshot has a view")
-            .prepare_many(keys)?
+            .prepare_many(keys, usize::MAX)?
             .finish()
     }
 

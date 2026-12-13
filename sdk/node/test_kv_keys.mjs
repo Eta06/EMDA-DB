@@ -499,3 +499,41 @@ test('a malformed write closes the session before the next microtask can send', 
   await assert.rejects(next, ConnectError);
   assert.equal(socket.writes.length, 1);
 });
+
+test('kvGetMany preserves order and validates inputs before sending', async () => {
+  const seen = [];
+  const client = new StubClient(({ operation }) => {
+    seen.push(operation);
+    const values = new Map([['ç', '00ff'], ['empty', '']]);
+    return frameJson({ ok: true, result: operation.keys.map(key => values.get(key) ?? null) });
+  });
+  const keys = ['ç', 'missing', 'empty', 'ç'];
+  const value = Buffer.from([0, 255]);
+  assert.deepEqual(await client.kvGetMany(keys), [value, null, Buffer.alloc(0), value]);
+  const { session } = client.openStubSession();
+  try {
+    for (const invalid of ['k', [], Array(65).fill('k'), [''], [1], ['\uD800'], ['é'.repeat(512)], Array(2)]) {
+      await assert.rejects(session.kvGetMany(invalid), e => e instanceof TypeError || e instanceof RangeError);
+    }
+    assert.deepEqual(seen, [{ op: 'kv_get_many', keys }]);
+    assert.deepEqual(await session.kvGetMany(Array(64).fill('é'.repeat(511) + 'x')), Array(64).fill(null));
+    assert.equal(seen.length, 2);
+  } finally {
+    session.close();
+  }
+});
+
+test('kvGetMany retires malformed sessions without retry', async () => {
+  for (const result of [null, 'ff', [], [null], Array(3).fill(null), [null, 1], ['', 'FF'],
+    ['a', null], ['ff ', null], ['ff'.repeat(130048), '00']]) {
+    const client = new StubClient(() => frameJson({ ok: true, result }));
+    const { session, socket } = client.openStubSession();
+    const first = session.kvGetMany(['a', 'b']);
+    const next = Promise.resolve().then(() => session.kvGetMany(['a']));
+    await assert.rejects(first, ResponseUnknownError);
+    await assert.rejects(next, ConnectError);
+    assert.equal(socket.destroyed, true);
+    await assert.rejects(session.kvGetMany(['a']), ConnectError);
+    assert.equal(socket.writes.length, 1);
+  }
+});

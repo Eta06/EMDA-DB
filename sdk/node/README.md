@@ -23,6 +23,14 @@ a trusted channel, recreate clients and close existing sessions on
 each change. A still-valid list from before a revocation can continue
 to accept that certificate.
 
+## Reading multiple KV values
+
+On an unsharded `Client` or `Session`, `kvGetMany(keys)` reads an array
+of 1–64 nonempty keys in one request. Each key can contain up to 1,023 UTF-8
+bytes. The result preserves order and duplicates, with a `Buffer` for each hit
+and `null` for a missing key. Empty values stay empty. All returned values together
+must fit within 127 KiB (130,048 bytes), counting duplicates.
+
 ## Listing KV keys (`kvKeys`)
 
 `client.kvKeys(prefix = '', after = null, limit = 64)` and

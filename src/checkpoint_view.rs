@@ -1561,14 +1561,6 @@ impl CheckpointLookup<'_> {
         })
     }
 
-    pub(crate) fn entry(
-        &mut self,
-        key: &[u8],
-    ) -> io::Result<Option<(ValueLocation, Option<Vec<u8>>)>> {
-        let (location, inline) = self.point_entry(key)?;
-        Ok(location.map(|location| (location, inline.map(<[u8]>::to_vec))))
-    }
-
     pub(crate) fn location(&mut self, key: &[u8]) -> io::Result<Option<ValueLocation>> {
         Ok(self.point_entry(key)?.0)
     }

@@ -32,7 +32,7 @@ const minSqlInt = -(1n << 63n);
 const maxSqlInt = (1n << 63n) - 1n;
 const partitionIdentity = Symbol('partitionIdentity');
 const requestBefore = Symbol('requestBefore');
-const writeRequest = Symbol('writeRequest');
+const checkedRequest = Symbol('checkedRequest');
 const sessionProtocol = 'emda-session-v1';
 const maxSessionRequests = 8192;
 const maxKvKeyBytes = 1023;
@@ -109,6 +109,14 @@ function writeResult(op, result) {
   return result;
 }
 
+function decodeKvValue(result) {
+  if (result === null) return result;
+  if (typeof result !== 'string' || result.length % 2 || !/^[0-9a-f]*$/.test(result)) {
+    throw new ResponseUnknownError('Invalid EMDA-DB KV response');
+  }
+  return Buffer.from(result, 'hex');
+}
+
 class OperationMethods {
   projectStatus() {
     return this.request({ op: 'project_status' });
@@ -141,23 +149,38 @@ class OperationMethods {
   }
 
   async kvGet(key, kvLayout) {
-    const result = await this.request({ op: 'kv_get', key }, kvLayout);
-    if (result === null) return result;
-    if (typeof result !== 'string' || result.length % 2 || !/^[0-9a-f]*$/.test(result)) {
-      if (this instanceof Session) this.close();
-      throw new ResponseUnknownError('Invalid EMDA-DB KV response');
-    }
-    return Buffer.from(result, 'hex');
+    return this[checkedRequest]({ op: 'kv_get', key }, kvLayout, decodeKvValue);
   }
 
-  async [writeRequest](operation, kvLayout) {
-    return writeResult(operation.op, await this.request(operation, kvLayout));
+  async kvGetMany(keys) {
+    if (!Array.isArray(keys)) throw new TypeError('KV keys must be an array');
+    if (keys.length < 1 || keys.length > 64) throw new RangeError('Expected 1–64 KV keys');
+    const batch = [...keys];
+    for (const key of batch) encodeKvUtf8(key, { allowEmpty: false, label: 'KV key' });
+    return this[checkedRequest]({ op: 'kv_get_many', keys: batch }, undefined, result => {
+      if (!Array.isArray(result) || result.length !== batch.length) {
+        throw new ResponseUnknownError('Invalid EMDA-DB KV batch response');
+      }
+      const values = result.map(decodeKvValue);
+      if (values.reduce((n, v) => n + (v?.length ?? 0), 0) > 127 * 1024) {
+        throw new ResponseUnknownError('Oversized EMDA-DB KV batch response');
+      }
+      return values;
+    });
+  }
+
+  async [checkedRequest](operation, kvLayout, validate) {
+    return validate(await this.request(operation, kvLayout));
+  }
+
+  #writeRequest(operation, kvLayout) {
+    return this[checkedRequest](operation, kvLayout, result => writeResult(operation.op, result));
   }
 
   kvPut(key, value, kvLayout) {
     if (!(value instanceof Uint8Array)) throw new TypeError('KV value must be bytes');
     if (value.byteLength > MAX_FRAME_BYTES / 2) throw new RangeError('KV value exceeds the frame limit');
-    return this[writeRequest]({ op: 'kv_put', key, value_hex: Buffer.from(value).toString('hex') }, kvLayout);
+    return this.#writeRequest({ op: 'kv_put', key, value_hex: Buffer.from(value).toString('hex') }, kvLayout);
   }
 
   async kvComparePut(key, expected, value) {
@@ -178,15 +201,15 @@ class OperationMethods {
     const operation = value === null
       ? { op: 'kv_compare_delete', key, expected_sha256 }
       : { op: 'kv_compare_put', key, expected_sha256, value_hex: Buffer.from(value).toString('hex') };
-    await this[writeRequest](operation);
+    await this.#writeRequest(operation);
   }
 
   kvDelete(key, kvLayout) {
-    return this[writeRequest]({ op: 'kv_delete', key }, kvLayout);
+    return this.#writeRequest({ op: 'kv_delete', key }, kvLayout);
   }
 
   documentCreate(collection, schema) {
-    return this[writeRequest]({ op: 'document_create', collection, schema });
+    return this.#writeRequest({ op: 'document_create', collection, schema });
   }
 
   documentGet(collection, id) {
@@ -194,15 +217,15 @@ class OperationMethods {
   }
 
   documentInsert(collection, id, document) {
-    return this[writeRequest]({ op: 'document_insert', collection, id, document });
+    return this.#writeRequest({ op: 'document_insert', collection, id, document });
   }
 
   documentReplace(collection, id, document) {
-    return this[writeRequest]({ op: 'document_replace', collection, id, document });
+    return this.#writeRequest({ op: 'document_replace', collection, id, document });
   }
 
   documentDelete(collection, id) {
-    return this[writeRequest]({ op: 'document_delete', collection, id });
+    return this.#writeRequest({ op: 'document_delete', collection, id });
   }
 
   sql(statement, params = []) {
@@ -396,14 +419,10 @@ export class Session extends OperationMethods {
   }
 
   request(operation, kvLayout) {
-    return this.#request(operation, kvLayout);
+    return this[checkedRequest](operation, kvLayout);
   }
 
-  [writeRequest](operation, kvLayout) {
-    return this.#request(operation, kvLayout, operation.op);
-  }
-
-  async #request(operation, kvLayout, writeOp) {
+  async [checkedRequest](operation, kvLayout, validate) {
     if (this.#closed) throw new ConnectError('EMDA-DB session closed');
     if (this.#pending) throw new ConnectError('EMDA-DB session exchange already in progress');
     const deadline = performance.now() + this.#timeoutMs;
@@ -415,7 +434,7 @@ export class Session extends OperationMethods {
     if (remaining <= 0) throw new ConnectError('EMDA-DB request deadline expired');
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => this.#retire(new Error('Deadline expired')), remaining);
-      this.#pending = { resolve, reject, timer, writeOp, response: new ResponseFrame() };
+      this.#pending = { resolve, reject, timer, validate, response: new ResponseFrame() };
       this.#remaining -= 1;
       try {
         this.#socket.write(frame);
@@ -454,9 +473,9 @@ export class Session extends OperationMethods {
       const body = this.#pending.response.push(chunk);
       if (body) {
         const result = decodeResponse(body);
-        const { writeOp } = this.#pending;
+        const { validate } = this.#pending;
         // Validate before clearing the pending exchange so another send cannot slip through.
-        this.#finish(null, writeOp ? writeResult(writeOp, result) : result);
+        this.#finish(null, validate ? validate(result) : result);
       }
     } catch (cause) {
       if (cause instanceof ServerError) {

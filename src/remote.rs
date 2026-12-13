@@ -315,6 +315,14 @@ impl Client {
         self.request_with_layout(operation, None)
     }
 
+    /// Read 1–64 keys from one unsharded state, preserving order and duplicates.
+    /// The aggregate value limit is 127 KiB, counting duplicates.
+    pub fn kv_get_many(&self, keys: &[&str]) -> Result<Vec<Option<Vec<u8>>>, Error> {
+        let op = many_operation(keys)?;
+        let reply = self.request_until(&op, None, Instant::now() + self.options.timeout)?;
+        decode_many(reply, keys.len())
+    }
+
     /// Open a sequential session. Failure does not fall back to another
     /// protocol or send any application request.
     pub fn open_session(&self) -> Result<Session<'_>, Error> {
@@ -345,7 +353,7 @@ impl Client {
 
     fn request_until(
         &self,
-        operation: &Operation<'_>,
+        operation: &impl Serialize,
         kv_layout: Option<&str>,
         deadline: Instant,
     ) -> Result<Value, Error> {
@@ -356,18 +364,18 @@ impl Client {
 
     fn encode_request(
         &self,
-        operation: &Operation<'_>,
+        operation: &impl Serialize,
         kv_layout: Option<&str>,
     ) -> Result<Vec<u8>, Error> {
         #[derive(Serialize)]
-        struct Request<'a, 'b> {
+        struct Request<'a, 'b, O> {
             version: u16,
             project: &'a str,
             credential: &'a str,
             token: &'a str,
             #[serde(skip_serializing_if = "Option::is_none")]
             kv_layout: Option<&'a str>,
-            operation: &'b Operation<'b>,
+            operation: &'b O,
         }
         let mut body = Frame(vec![0; 4]);
         serde_json::to_writer(
@@ -424,6 +432,16 @@ impl Session<'_> {
     /// failures, `invalid_request` and `unsupported_version` retire the
     /// session without retrying. The caller still gets the original error.
     pub fn request(&mut self, operation: &Operation<'_>) -> Result<Value, Error> {
+        self.send(operation)
+    }
+
+    /// Like [Client::kv_get_many], using this session without a retry.
+    pub fn kv_get_many(&mut self, keys: &[&str]) -> Result<Vec<Option<Vec<u8>>>, Error> {
+        let reply = self.send(&many_operation(keys)?)?;
+        decode_many(reply, keys.len()).inspect_err(|_| self.stream = None)
+    }
+
+    fn send(&mut self, operation: &impl Serialize) -> Result<Value, Error> {
         let stream = self.stream.as_mut().ok_or_else(|| {
             Error::Connect(io::Error::new(
                 io::ErrorKind::NotConnected,
@@ -445,6 +463,50 @@ impl Session<'_> {
         }
         result
     }
+}
+
+// Keep Operation exhaustive for existing remote-client consumers.
+#[derive(Serialize)]
+struct ManyOperation<'a> {
+    op: &'static str,
+    keys: &'a [&'a str],
+}
+
+fn many_operation<'a>(keys: &'a [&'a str]) -> Result<ManyOperation<'a>, Error> {
+    if !(1..=64).contains(&keys.len()) || keys.iter().any(|k| !(1..=1023).contains(&k.len())) {
+        return Err(Error::InvalidInput("invalid KV key list"));
+    }
+    Ok(ManyOperation {
+        op: "kv_get_many",
+        keys,
+    })
+}
+
+fn decode_many(reply: Value, count: usize) -> Result<Vec<Option<Vec<u8>>>, Error> {
+    let invalid = || Error::ResponseUnknown(io::ErrorKind::InvalidData.into());
+    let values = reply
+        .as_array()
+        .filter(|v| v.len() == count)
+        .ok_or_else(invalid)?;
+    let mut budget = 127 * 1024_usize;
+    values
+        .iter()
+        .map(|v| {
+            if v.is_null() {
+                return Ok(None);
+            }
+            let hex = v.as_str().ok_or_else(invalid)?;
+            budget = budget.checked_sub(hex.len() / 2).ok_or_else(invalid)?;
+            if hex.len() % 2 != 0 || !hex.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
+                return Err(invalid());
+            }
+            (0..hex.len())
+                .step_by(2)
+                .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).map_err(|_| invalid()))
+                .collect::<Result<Vec<_>, _>>()
+                .map(Some)
+        })
+        .collect()
 }
 
 fn exchange(stream: &mut (impl Read + Write), body: &[u8]) -> Result<Value, Error> {

@@ -1216,6 +1216,18 @@ impl CheckpointStore {
     /// Reads up to 1,024 keys from one captured state, preserving input order
     /// and duplicates. The combined key and value bytes are limited to 32 MiB.
     pub fn get_many(&self, keys: &[&[u8]]) -> io::Result<Vec<Option<Vec<u8>>>> {
+        self.get_many_bounded(keys, usize::MAX)
+    }
+
+    /// Like [`Self::get_many`], with an additional limit on total value bytes.
+    /// Duplicates count each time. Missing keys and empty values cost zero.
+    /// Returns [`io::ErrorKind::QuotaExceeded`] before materializing results
+    /// if the values exceed `max_value_bytes`. The 32 MiB combined limit remains.
+    pub fn get_many_bounded(
+        &self,
+        keys: &[&[u8]],
+        max_value_bytes: usize,
+    ) -> io::Result<Vec<Option<Vec<u8>>>> {
         if keys.len() > MAX_SCAN_ENTRIES {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -1228,7 +1240,7 @@ impl CheckpointStore {
         let _admission = self.direct_reads.acquire()?;
         // Resolve the whole batch under one state guard, then let writers
         // append while the admitted reader checks the captured log bytes.
-        let batch = self.read()?.view.prepare_many(keys)?;
+        let batch = self.read()?.view.prepare_many(keys, max_value_bytes)?;
         batch.finish()
     }
 

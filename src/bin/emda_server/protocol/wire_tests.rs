@@ -136,6 +136,7 @@ fn wire_v07_and_v08_fixtures_parse_and_frame_with_historical_semantics() {
                     assert_eq!(*limit, 64);
                     "kv_keys"
                 }
+                Operation::KvGetMany { .. } => panic!("not in historical wire fixtures"),
                 Operation::KvGet { key } => {
                     assert_eq!(key, "old/🐈");
                     "kv_get"

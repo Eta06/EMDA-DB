@@ -671,7 +671,13 @@ impl RecoveredCheckpointView {
 
     // Public callers validate all key lengths and the key count before
     // capturing the view. Preserve input order for admission and errors.
-    pub(crate) fn prepare_many(&self, keys: &[&[u8]]) -> io::Result<BulkRead> {
+    pub(crate) fn prepare_many(
+        &self,
+        keys: &[&[u8]],
+        max_value_bytes: usize,
+    ) -> io::Result<BulkRead> {
+        let mut remaining = max_value_bytes;
+        let mut deferred = Vec::new();
         let mut size = 0_usize;
         let mut locations = Vec::with_capacity(keys.len());
         let mut inline = Vec::with_capacity(keys.len());
@@ -679,20 +685,37 @@ impl RecoveredCheckpointView {
         for key in keys {
             let (location, value) = match self.suffix_location(key)? {
                 Some(location) => (location, None),
-                None => match lookup.entry(key)? {
-                    Some((location, value)) => (Some(location), value),
-                    None => (None, None),
-                },
+                None => lookup.point_entry(key)?,
             };
+            let length = location.map_or(0, |entry| entry.length());
             size = size
-                .checked_add(key.len() + location.map_or(0, |entry| entry.length()))
+                .checked_add(key.len() + length)
                 .filter(|bytes| *bytes <= MAX_SCAN_BYTES)
                 .ok_or_else(|| {
                     io::Error::new(io::ErrorKind::InvalidInput, "bulk read exceeds 32 MiB")
                 })?;
-            // Inline values need no log read.
-            locations.push(if value.is_some() { None } else { location });
-            inline.push(value);
+            remaining = remaining
+                .checked_sub(length)
+                .ok_or(io::ErrorKind::QuotaExceeded)?;
+            // Inline slices borrow the lookup buffer only until the next key.
+            // If the extra limit can bind, defer copies until the whole batch
+            // fits. Ordinary reads retain their single pass.
+            if value.is_some() && max_value_bytes < MAX_SCAN_BYTES {
+                deferred.push(locations.len());
+                locations.push(location);
+                inline.push(None);
+            } else {
+                locations.push(if value.is_some() { None } else { location });
+                inline.push(value.map(<[u8]>::to_vec));
+            }
+        }
+        for i in deferred {
+            let (location, value) = lookup.point_entry(keys[i])?;
+            if location != locations[i] || value.is_none() {
+                return Err(record::invalid_data("inline checkpoint entry changed"));
+            }
+            inline[i] = value.map(<[u8]>::to_vec);
+            locations[i] = None;
         }
         Ok(BulkRead {
             log: Arc::clone(&self.base.log),

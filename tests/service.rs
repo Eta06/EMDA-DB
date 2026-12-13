@@ -2936,6 +2936,14 @@ fn rust_client_verifies_the_peer_and_round_trips_all_data_models() {
         .request(&Operation::kv_put("binλ", &[42]).unwrap())
         .unwrap();
     let mut session = client.open_session().unwrap();
+    let keys = ["binary", "missing", "binλ", "binary"];
+    let expected = [Some(vec![0, 255]), None, Some(vec![42]), Some(vec![0, 255])];
+    assert_eq!(client.kv_get_many(&keys).unwrap(), expected);
+    assert!(matches!(
+        session.kv_get_many(&[]),
+        Err(Error::InvalidInput(_))
+    ));
+    assert_eq!(session.kv_get_many(&keys).unwrap(), expected);
     let first = session
         .request(&Operation::KvKeys {
             prefix: "bin",

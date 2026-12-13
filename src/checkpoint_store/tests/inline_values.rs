@@ -652,7 +652,25 @@ fn admitted_bulk_read_keeps_inline_log_run_and_overlay_values_through_fold() {
     store.delete(&key(9)).unwrap();
     let keys = [key(0), key(3), key(4), key(7), key(8), key(9), key(3)];
     let refs = keys.each_ref().map(Vec::as_slice);
-    let batch = store.read().unwrap().view.prepare_many(&refs).unwrap();
+    let total = value(3).len() * 2 + value(4).len() + b"run".len() + b"overlay".len();
+    assert_eq!(
+        store.get_many_bounded(&refs, total - 1).unwrap_err().kind(),
+        io::ErrorKind::QuotaExceeded
+    );
+    assert_eq!(
+        store.get_many_bounded(&refs, total).unwrap(),
+        store.get_many(&refs).unwrap()
+    );
+    assert_eq!(
+        store.get_many_bounded(&[&key(0), &key(9)], 0).unwrap(),
+        [Some(Vec::new()), None]
+    );
+    let batch = store
+        .read()
+        .unwrap()
+        .view
+        .prepare_many(&refs, total)
+        .unwrap();
     for k in &keys {
         store.put(k, b"changed").unwrap();
     }

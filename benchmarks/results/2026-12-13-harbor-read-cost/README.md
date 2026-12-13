@@ -43,3 +43,27 @@ work at interval boundaries can affect the counts. The worker is already
 running, with a local lifecycle stub and the real Route, Server and TLS
 endpoints. No systemd, network distance, memory cap, CPU quota, cold
 wake, contention or disk-pressure claim follows from this run.
+
+## Bounded multi-key reads
+
+[Matched session trials](batch16.json) use the release build and SDK from
+the commit adding this section. Use the commands above with
+`--count 4096 --batch-size 16`. The two single-connection-per-request
+arms are replaced with batched reads over SDK sessions. Each arm reads
+the same sequence of keys, with 16 untimed warmup **requests** per trial.
+Throughput and CPU below are per key, p99 is per entire request.
+
+| Session | Keys/request | Keys/s | Request p99 µs | Worker CPU µs/key | Ingress CPU µs/key | Relay accepts/trial |
+|---|---:|---:|---:|---:|---:|---:|
+| Direct | 1 | 40,928 | 50.6 | 6.68 | 0 | 0 |
+| Direct | 16 | 273,255 | 73.2 | 0.86 | 0 | 0 |
+| Harbor | 1 | 1,543 | 812.2 | 319.10 | 103.43 | 4,096 |
+| Harbor | 16 | 29,126 | 715.5 | 20.16 | 6.36 | 256 |
+
+All 65,536 measured values matched. The median Harbor key rate was
+18.9 times higher with 16 known keys per request. This workload makes
+16 times fewer connections and gives each batch one captured state.
+Run-to-run variation is visible even for the direct control across
+experiments. Compare arms within this run only. The short batched
+trials have fewer tail samples. These numbers do not predict individual
+GET latency improvements or throughput on a constrained Linux worker.

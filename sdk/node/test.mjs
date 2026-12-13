@@ -115,6 +115,7 @@ extendedKeyUsage=serverAuth
   await client.kvPut('key', bytes);
   assert.ok((await client.projectUsage()).data.records_file_bytes > 0);
   assert.deepEqual(await client.kvGet('key'), bytes);
+  assert.deepEqual(await client.kvGetMany(['key', 'missing', 'key']), [bytes, null, bytes]);
   await client.kvDelete('key');
   assert.equal(await client.kvGet('key'), null);
   await client.documentCreate('people', { fields: [] });

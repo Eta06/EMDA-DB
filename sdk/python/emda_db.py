@@ -135,9 +135,36 @@ def _write_result(operation, result):
     return result
 
 
+def _decode_kv_value(result):
+    if result is None:
+        return result
+    # fromhex accepts whitespace and uppercase. Require a canonical
+    # round trip without retaining a regex match stack per byte.
+    if isinstance(result, str):
+        try:
+            value = bytes.fromhex(result)
+        except ValueError:
+            pass
+        else:
+            if value.hex() == result:
+                return value
+    raise ResponseUnknownError("Invalid EMDA-DB KV response")
+
+def _kv_batch_result(operation, result):
+    if not isinstance(result, list) or len(result) != len(operation["keys"]):
+        raise ResponseUnknownError("Invalid EMDA-DB KV batch response")
+    values = [_decode_kv_value(value) for value in result]
+    if sum(len(v) for v in values if v is not None) > 127 * 1024:
+        raise ResponseUnknownError("Oversized EMDA-DB KV batch response")
+    return values
+
+
 class _OperationMethods:
+    def _checked_request(self, operation, kv_layout, validate):
+        return validate(operation, self.request(operation, kv_layout=kv_layout))
+
     def _write(self, operation, *, kv_layout=None):
-        return _write_result(operation, self.request(operation, kv_layout=kv_layout))
+        return self._checked_request(operation, kv_layout, _write_result)
 
     def project_status(self):
         return self.request({"op": "project_status"})
@@ -168,22 +195,18 @@ class _OperationMethods:
             raise
 
     def kv_get(self, key, *, kv_layout=None):
-        result = self.request({"op": "kv_get", "key": key}, kv_layout=kv_layout)
-        if result is None:
-            return result
-        # fromhex accepts whitespace and uppercase. Require a canonical
-        # round trip without retaining a regex match stack per byte.
-        if isinstance(result, str):
-            try:
-                value = bytes.fromhex(result)
-            except ValueError:
-                pass
-            else:
-                if value.hex() == result:
-                    return value
-        if isinstance(self, Session):
-            self.close()
-        raise ResponseUnknownError("Invalid EMDA-DB KV response")
+        return self._checked_request({"op": "kv_get", "key": key}, kv_layout, lambda _, v: _decode_kv_value(v))
+
+    def kv_get_many(self, keys):
+        """Read 1–64 keys in order, returning bytes or None for each key."""
+        if not isinstance(keys, (list, tuple)):
+            raise TypeError("KV keys must be a list or tuple")
+        if not 1 <= len(keys) <= 64:
+            raise ValueError("Expected 1–64 KV keys")
+        keys = list(keys)
+        for key in keys:
+            _encode_kv_utf8(key, allow_empty=False, label="KV key")
+        return self._checked_request({"op": "kv_get_many", "keys": keys}, None, _kv_batch_result)
 
     def kv_put(self, key, value, *, kv_layout=None):
         if not isinstance(value, (bytes, bytearray)):
@@ -381,12 +404,9 @@ class Session(_OperationMethods):
 
     def request(self, operation, *, kv_layout=None):
         """Execute a request on this session. Never reconnects or retries."""
-        return self._request(operation, kv_layout, validate_write=False)
+        return self._checked_request(operation, kv_layout, None)
 
-    def _write(self, operation, *, kv_layout=None):
-        return self._request(operation, kv_layout, validate_write=True)
-
-    def _request(self, operation, kv_layout, *, validate_write):
+    def _checked_request(self, operation, kv_layout, validate):
         with self._lock:
             if self._stream is None:
                 raise ConnectError("EMDA-DB session closed")
@@ -397,7 +417,7 @@ class Session(_OperationMethods):
             try:
                 result = _exchange(self._stream, frame, deadline)
                 # Retire a malformed session before another caller can acquire the lock.
-                return _write_result(operation, result) if validate_write else result
+                return validate(operation, result) if validate else result
             except ServerError as error:
                 # The peer may have rejected the frame before dispatch and closed TLS.
                 if error.code in ("invalid_request", "unsupported_version"):

@@ -141,6 +141,37 @@ class _MemoryKvStore:
 
 
 class KvKeysOfflineTest(unittest.TestCase):
+    def test_get_many_order_and_input_limits(self):
+        seen = []
+
+        def handle(envelope, _):
+            op = envelope["operation"]
+            seen.append(op)
+            values = {"ç": "00ff", "empty": ""}
+            return _frame_json({"ok": True, "result": [values.get(k) for k in op["keys"]]})
+
+        client = _StubClient(handle)
+        keys = ["ç", "missing", "empty", "ç"]
+        self.assertEqual(client.kv_get_many(keys), [b"\x00\xff", None, b"", b"\x00\xff"])
+        with client.open_session() as session:
+            for invalid in ("k", [], ["k"] * 65, [""], [1], ["\ud800"], ["é" * 512]):
+                with self.assertRaises((ValueError, TypeError)):
+                    session.kv_get_many(invalid)
+            self.assertEqual(seen, [{"op": "kv_get_many", "keys": keys}])
+            self.assertEqual(session.kv_get_many(("é" * 511 + "x",) * 64), [None] * 64)
+            self.assertEqual(len(seen), 2)
+
+    def test_get_many_retires_malformed_sessions(self):
+        for bad in (None, "ff", [], [None], [None] * 3, [None, 1], ["", "FF"],
+                    ["a", None], ["ff ", None], ["ff" * 130048, "00"]):
+            client = _StubClient(lambda *_: _frame_json({"ok": True, "result": bad}))
+            with client.open_session() as session:
+                with self.assertRaises(ResponseUnknownError):
+                    session.kv_get_many(["a", "b"])
+                self.assertTrue(client.streams[0].closed)
+                with self.assertRaises(ConnectError):
+                    session.kv_get_many(["a"])
+
     def test_get_only_accepts_canonical_hex_and_retires_malformed_sessions(self):
         for value in (None, b"", b"\x00\xff", bytes(range(256)) * 511):
             frame = _frame_json({"ok": True, "result": value.hex() if value is not None else None})

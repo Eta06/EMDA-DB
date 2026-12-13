@@ -6,6 +6,10 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 ### Added
 
+- [Batched KV reads](docs/SELF_HOSTED_SERVER.md#reading-known-kv-keys-together)
+  for unsharded ordinary and economy projects in Rust, Python and Node.
+  Each call reads up to 64 keys from one state with a 127 KiB value budget.
+
 - Harbor [on-demand routing](deploy/harbor/README.md#on-demand-routing)
   accepts `check_server_crl` to check worker leaf revocation at readiness.
   Each attempt reloads the configured PEM bundle.
