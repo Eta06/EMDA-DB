@@ -1344,17 +1344,11 @@ impl CheckpointLookup<'_> {
         };
         let view = self.view;
         let landmarks = view.index.landmarks(position);
-        let mut cursor = BlockCursor::at_key(self.block(position)?, view.prefix, landmarks, key)?;
-        while let Some((candidate, location, inline)) = cursor.next_entry()? {
-            match candidate.cmp(key) {
-                std::cmp::Ordering::Equal => {
-                    return Ok((Some(location), inline));
-                }
-                std::cmp::Ordering::Greater => return Ok((None, None)),
-                std::cmp::Ordering::Less => {}
-            }
-        }
-        Ok((None, None))
+        let cursor = BlockCursor::at_key(self.block(position)?, view.prefix, landmarks, key)?;
+        Ok(match cursor.find(key)? {
+            Some((_, location, inline)) => (Some(location), inline),
+            None => (None, None),
+        })
     }
 
     pub(crate) fn entry(
@@ -1390,15 +1384,9 @@ impl CheckpointLookup<'_> {
         }
         let bytes = self.shared.as_deref().unwrap_or(&self.bytes);
         let landmarks = self.view.index.landmarks(position);
-        let mut cursor = BlockCursor::at_key(bytes, self.view.prefix, landmarks, key).ok()?;
-        while let Some((candidate, location, inline)) = cursor.next_entry().ok()? {
-            match candidate.cmp(key) {
-                std::cmp::Ordering::Equal => return inline.is_none().then_some(location),
-                std::cmp::Ordering::Greater => return None,
-                std::cmp::Ordering::Less => {}
-            }
-        }
-        None
+        let cursor = BlockCursor::at_key(bytes, self.view.prefix, landmarks, key).ok()?;
+        let (_, location, inline) = cursor.find(key).ok()??;
+        inline.is_none().then_some(location)
     }
 }
 
@@ -1487,6 +1475,26 @@ impl<'a> BlockCursor<'a> {
         let Some(key_end) = lower_key_end else {
             return Ok(Self::new(bytes, prefix));
         };
+        Ok(Self::at(bytes, prefix, Self::past_entry(bytes, key_end)?))
+    }
+
+    // Like landmark seeks, point probes only run on authenticated blocks.
+    // Walk past smaller keys without decoding their locations or rechecking
+    // unrelated inline payloads. Fully validate the entry on an exact match.
+    fn find(mut self, target: &[u8]) -> io::Result<Option<BlockEntry<'a>>> {
+        while self.offset < self.bytes.len() {
+            let (key, end) = Self::key_at(self.bytes, self.offset)?;
+            match key.cmp(target) {
+                std::cmp::Ordering::Less => self.offset = Self::past_entry(self.bytes, end)?,
+                std::cmp::Ordering::Equal => return self.decode_entry(key, end).map(Some),
+                std::cmp::Ordering::Greater => break,
+            }
+        }
+        Ok(None)
+    }
+
+    #[inline(always)]
+    fn past_entry(bytes: &[u8], key_end: usize) -> io::Result<usize> {
         let raw_length = u32::from_le_bytes(
             bytes[key_end + 8..key_end + 12]
                 .try_into()
@@ -1497,7 +1505,7 @@ impl<'a> BlockCursor<'a> {
         if offset > bytes.len() {
             return Err(record::invalid_data("truncated checkpoint block"));
         }
-        Ok(Self::at(bytes, prefix, offset))
+        Ok(offset)
     }
 
     #[inline(always)]
@@ -1532,6 +1540,11 @@ impl<'a> BlockCursor<'a> {
             return Ok(None);
         }
         let (key, key_end) = Self::key_at(self.bytes, self.offset)?;
+        self.decode_entry(key, key_end).map(Some)
+    }
+
+    #[inline(always)]
+    fn decode_entry(&mut self, key: &'a [u8], key_end: usize) -> io::Result<BlockEntry<'a>> {
         let end = key_end + 16;
         let tail = &self.bytes[key_end..end];
         let offset = u64::from_le_bytes(tail[..8].try_into().expect("eight bytes"));
@@ -1566,11 +1579,7 @@ impl<'a> BlockCursor<'a> {
             None
         };
         self.offset = end;
-        Ok(Some((
-            key,
-            ValueLocation::new(offset, length, checksum),
-            inline,
-        )))
+        Ok((key, ValueLocation::new(offset, length, checksum), inline))
     }
 }
 
@@ -1671,6 +1680,36 @@ mod tests {
     }
 
     #[test]
+    fn point_probe_rejects_truncated_intermediate_entries() {
+        let offset = crate::witness::LOG_HEADER_SIZE as u64;
+        let value = [0x5a; 64];
+        let mut block = Vec::new();
+        block.extend_from_slice(&1_u16.to_le_bytes());
+        block.push(b'a');
+        block.extend_from_slice(&offset.to_le_bytes());
+        block.extend_from_slice(&(64_u32 | (1 << 31)).to_le_bytes());
+        block.extend_from_slice(&record::crc32_ieee(&value).to_le_bytes());
+        block.extend_from_slice(&value);
+        let probe = |bytes: &[u8]| {
+            BlockCursor::new(bytes, offset + 64)
+                .find(b"b")
+                .map(|entry| entry.is_some())
+        };
+        assert!(!probe(&block).unwrap());
+        for cut in 1..block.len() {
+            assert_eq!(
+                probe(&block[..cut]).unwrap_err().kind(),
+                io::ErrorKind::InvalidData,
+            );
+        }
+        block[11..15].copy_from_slice(&(1025_u32 | (1 << 31)).to_le_bytes());
+        assert_eq!(
+            probe(&block).unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+    }
+
+    #[test]
     fn landmark_seek_matches_linear_decode_for_mixed_entries() {
         let mut bytes = Vec::new();
         let mut landmarks = Vec::new();
@@ -1709,6 +1748,10 @@ mod tests {
                 let key = target.to_be_bytes();
                 let mut cursor =
                     BlockCursor::at_key(&bytes, prefix, &landmarks[..count], &key).unwrap();
+                assert_eq!(
+                    cursor.clone().find(&key).unwrap(),
+                    entries.iter().copied().find(|entry| entry.0 == key),
+                );
                 let expected = entries.iter().copied().filter(|entry| entry.0 >= &key[..]);
                 let actual = std::iter::from_fn(|| cursor.next_entry().unwrap())
                     .skip_while(|entry| entry.0 < &key[..]);
@@ -1722,6 +1765,13 @@ mod tests {
         bytes[value_start] ^= 1;
         let key = (2 * (LANDMARK_INTERVAL as u16 + 1)).to_be_bytes();
         let mut cursor = BlockCursor::at_key(&bytes, prefix, &landmarks, &key).unwrap();
+        for hints in [&landmarks[..], &[]] {
+            let probe = BlockCursor::at_key(&bytes, prefix, hints, &key).unwrap();
+            assert_eq!(
+                probe.find(&key).unwrap_err().to_string(),
+                "checkpoint inline value checksum mismatch"
+            );
+        }
         let error = cursor.next_entry().unwrap_err();
         assert_eq!(
             error.to_string(),
