@@ -71,7 +71,7 @@ def setup_worker(sync):
     barrier = sync
 
 
-def worker(lane, case, requests, options, pid):
+def worker(lane, case, requests, options, pid, cpu_stat):
     sdk = drill.load_sdk(Path(__file__).resolve().parents[2])
     data = DATA[options["project"]]
     width, names = CASES[case]
@@ -82,6 +82,9 @@ def worker(lane, case, requests, options, pid):
         resources = ProcessResources()
 
     def cpu():
+        if lane == 0 and cpu_stat is not None:
+            fields = dict(line.split() for line in cpu_stat.read_text().splitlines())
+            return int(fields["usage_usec"]) * 1000
         if resources is None:
             return None
         sample = resources.snapshot(pid)
@@ -120,21 +123,22 @@ def worker(lane, case, requests, options, pid):
     times.sort()
     stats = dict(credential=name, **counts, p50_us=statistics.median(times)/1000,
                  p99_us=times[math.ceil(.99 * len(times))-1]/1000, max_us=times[-1]/1000)
-    return stats, start, end, None if resources is None else after_cpu - before_cpu
+    return stats, start, end, before_cpu, after_cpu
 
 
-def measure(pool, options, case, requests, pid):
+def measure(pool, options, case, requests, pid, cpu_stat):
     names = CASES[case][1]
-    futures = [pool.submit(worker, lane, case, requests, options(name), pid)
+    futures = [pool.submit(worker, lane, case, requests, options(name), pid, cpu_stat)
                for lane, name in enumerate(names)]
     results = [f.result() for f in futures]
     seconds = (max(r[2] for r in results) - min(r[1] for r in results)) / 1e9
     lanes = [r[0] for r in results]
-    cpu_ns = results[0][3]
+    before, after = results[0][3:]
+    cpu_ns = None if before is None else after - before
     # Expected denials participate in contention but are excluded from successful read rates.
     successes = sum(l["visible"] + l["hidden"] for l in lanes)
     return dict(lanes=lanes, seconds=seconds, reads_per_second=successes/seconds,
-                server_cpu_ns=cpu_ns)
+                server_cpu_ns=cpu_ns, cpu_interval_ns=[before, after])
 
 
 def trial(binary, sdk, requests):
@@ -147,20 +151,24 @@ def trial(binary, sdk, requests):
             root / "config.json", data_root=drill.make_private_dir(root / "data"),
             tls_cert=cert, tls_key=key, projects=[project(p, tokens[p]) for p in PROFILES])
         process, port = drill.start_server(stack, binary, config, "scope-load", recorder)
-        ctx = multiprocessing.get_context("spawn")
-        pool = stack.enter_context(ProcessPoolExecutor(
-            max_workers=4, mp_context=ctx, initializer=setup_worker,
-            initargs=(ctx.Barrier(4, timeout=15),)))
-        profiles = {}
-        for profile in PROFILES:
-            def options(name, p=profile):
-                return dict(host="127.0.0.1", port=port, server_name="localhost",
-                            project=p, credential=name, token=tokens[p][name],
-                            ca_file=str(cert), timeout=5)
-            seed(sdk.Client(**options("operator")), DATA[profile])
-            profiles[profile] = {case: measure(pool, options, case, requests, process.pid)
-                                 for case in CASES}
-        return profiles
+        return run_readers(stack, sdk, tokens, cert, port, requests, pid=process.pid)
+
+
+def run_readers(stack, sdk, tokens, cert, port, requests, *, pid=None, cpu_stat=None):
+    ctx = multiprocessing.get_context("spawn")
+    pool = stack.enter_context(ProcessPoolExecutor(
+        max_workers=4, mp_context=ctx, initializer=setup_worker,
+        initargs=(ctx.Barrier(4, timeout=15),)))
+    profiles = {}
+    for profile in PROFILES:
+        def options(name, p=profile):
+            return dict(host="127.0.0.1", port=port, server_name="localhost",
+                        project=p, credential=name, token=tokens[p][name],
+                        ca_file=str(cert), timeout=5)
+        seed(sdk.Client(**options("operator")), DATA[profile])
+        profiles[profile] = {case: measure(pool, options, case, requests, pid, cpu_stat)
+                             for case in CASES}
+    return profiles
 
 
 def main():

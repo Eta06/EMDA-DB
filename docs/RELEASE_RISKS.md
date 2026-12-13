@@ -61,8 +61,11 @@ before making another change.
   varied with run order and pinned p99 rose 1.85% overall.
   With [four macOS readers](../benchmarks/results/2026-12-13-sql-scope-load)
   rotating three queries, median server CPU per request rose 2.36% on
-  ordinary and 0.58% on economy. Repeat concurrent controls on Linux
-  under memory pressure before claiming broader savings.
+  ordinary and 0.58% on economy. [Linux with four readers](../benchmarks/results/2026-12-13-sql-scope-load/linux)
+  found 2.24% higher ordinary CPU for three projections on pinned CPUs.
+  Pinned mixed economy throughput fell 4.21% and p99 rose 9.80%,
+  while default placement reversed both trends. Investigate contention
+  and cache admission under mixed scopes before claiming broader savings.
 - **Read speed and cost.** The [million-key embedded comparison](../benchmarks/results/2026-12-12-embedded-reads)
   found slower repeated reads for default economy than SQLite at 64 MiB.
   A [continuing random stream](../benchmarks/results/2026-12-13-residency)

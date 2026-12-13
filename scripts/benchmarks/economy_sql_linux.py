@@ -89,13 +89,19 @@ def read_limits(group):
     return limits
 
 
-def check_trial(result, before, usage):
+def check_resources(before, usage):
     events = counters(usage["memory.events"])
     require(events["oom"] == events["oom_kill"] == events.get("oom_group_kill", 0) == 0,
             "server OOM event")
     peak = int(usage["memory.peak"])
     require(0 < peak <= 64 << 20, "invalid server memory peak")
     after = counters(usage["cpu.stat"])["usage_usec"]
+    return dict(peak_bytes=peak, events=events, cpu_before_us=before, cpu_after_us=after)
+
+
+def check_trial(result, before, usage):
+    metrics = check_resources(before, usage)
+    after = metrics["cpu_after_us"]
     samples = result["cpu_samples_us"]
     require(len(samples) == 2 * len(point.MODES) and before <= samples[0] and samples[-1] <= after
             and all(x <= y for x, y in zip(samples, samples[1:])), "invalid server CPU interval")
@@ -109,7 +115,7 @@ def check_trial(result, before, usage):
         require(elapsed_us > 0 and cpu["total_ms"] > 0 and
                 abs(cpu["total_ms"] * 1000 - elapsed_us) <= max(1000, elapsed_us * 0.05),
                 "server CPU counters disagree")
-    return dict(peak_bytes=peak, events=events, cpu_before_us=before, cpu_after_us=after)
+    return metrics
 
 
 def trial(binary, folder):
@@ -118,21 +124,25 @@ def trial(binary, folder):
     obj = json.loads(config.read_text())
     obj["projects"][0].update(economy_sql=True, economy_data_bytes=point.ECONOMY_BYTES)
     config.write_text(json.dumps(obj))
-    cid = lab.docker("run", "-d", "--pull=never", "--network=none", *LIMITS, *server)
+    return run_container(server, token, folder, MODULE, check_trial)
+
+
+def run_container(server, token, folder, module, validate, *, server_flags=(), client_flags=()):
+    cid = lab.docker("run", "-d", "--pull=never", "--network=none", *LIMITS, *server_flags, *server)
     try:
         group = cgroup(cid)
         limits = read_limits(group)
         before = counters((group / "cpu.stat").read_text())["usage_usec"]
         result = json.loads(lab.docker(
-            "run", "--rm", "--pull=never", "--network", f"container:{cid}",
+            "run", "--rm", "--pull=never", "--network", f"container:{cid}", *client_flags,
             "-e", "BENCH_TOKEN", "-v", f"{folder}/cert:/ca:ro",
             "-v", f"{lab.ROOT}/scripts:/repo/scripts:ro",
             "-v", f"{lab.ROOT}/sdk/python:/repo/sdk/python:ro",
             "--mount", f"type=bind,source={group}/cpu.stat,target=/run/server-cpu.stat,readonly",
-            "-w", "/repo", lab.PY, "python", "-B", "-m", MODULE, "--client",
+            "-w", "/repo", lab.PY, "python", "-B", "-m", module, "--client",
             env=dict(os.environ, BENCH_TOKEN=token)))
         require(group == cgroup(cid) and limits == read_limits(group), "server changed during trial")
-        metrics = check_trial(result, before, lab.sample(cid))
+        metrics = validate(result, before, lab.sample(cid))
         lab.docker("stop", "--time", "30", cid)
         require(lab.docker("inspect", "-f", "{{.State.ExitCode}} {{.State.OOMKilled}}", cid)
                 == "0 false", "unclean server exit")
