@@ -1,4 +1,4 @@
-"""Replay the ordinary, four-client Linux screen, including restart counts."""
+"""Replay the ordinary Linux mixed traffic screen, including restart counts."""
 import json
 import math
 from pathlib import Path
@@ -6,20 +6,20 @@ from statistics import median
 import gather_mixed as driver
 
 
-def verify(row, pattern, arm, ops):
+def verify(row, pattern, arm, ops, *, clients=4):
     settings = row['settings']
-    lanes = driver.lane_ops(ops, 4, pattern)
+    lanes = driver.lane_ops(ops, clients, pattern)
     parameters = dict(pattern=pattern, burst=20, gap_ms=20.0, pool=64, value_bytes=64,
                       seed=1, memory=512, log_mib=128, native=False)
-    if settings != parameters or row['lane_ops'] != lanes or row['clients'] != 4:
+    if settings != parameters or row['lane_ops'] != lanes or row['clients'] != clients:
         raise ValueError('wrong workload')
     if row['profile'] != 'ordinary' or row['arm'] != arm:
         raise ValueError('wrong profile or order')
     n = sum(lanes)
     if (row['ops'], row['reads_verified'], row['writes'], row['final_live'], row['final_absent']) != (
-            n, 2*n//5, 3*n//5, 256+n//5, n//5):
+            n, 2*n//5, 3*n//5, 64*clients+n//5, n//5):
         raise ValueError('incomplete load or restart')
-    if row['syncs'] != driver.check_stats('ordinary', arm, 4, row['writes'], row['stats']):
+    if row['syncs'] != driver.check_stats('ordinary', arm, clients, row['writes'], row['stats']):
         raise ValueError('sync count')
     for kind, count in [('get', 2), ('insert', 1), ('overwrite', 1), ('delete', 1), ('write', 3)]:
         sample = row['latency'][kind]
