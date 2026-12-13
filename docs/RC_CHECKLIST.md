@@ -48,6 +48,9 @@ box. Repeat affected checks after any candidate change.
 - [ ] **Production · isolation owner.** Verify tenant boundaries, scoped
   credentials, row filters, key handling and ownership fencing during
   transfer and recovery. Test both ordinary and economy deployments.
+  The [development transfer rehearsal](../benchmarks/results/2026-12-13-harbor-transfer-scope/)
+  checked both profiles across ownership changes, process loss and idle wake.
+  Repeat on the pinned build and qualify the actual fencing provider.
 - [ ] **Upgrade · release owner.** On clean supported hosts install the
   packaged binary, run 0.8 and 0.9 upgrade, SDK skew, old-reader, rollback
   and encrypted restore checks. Confirm provenance and wrong-identity refusal.

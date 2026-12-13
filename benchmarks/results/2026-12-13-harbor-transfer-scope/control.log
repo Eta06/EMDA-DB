@@ -1,0 +1,2 @@
+    forbidden(lambda: session.kv_get_many(handoff))
+RuntimeError: restricted operation unexpectedly succeeded
