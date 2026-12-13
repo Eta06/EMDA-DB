@@ -254,7 +254,17 @@ CHROME_BIN='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' \
 ```
 
 On other platforms set `CHROME_BIN` to the Chrome executable or omit it to
-use Playwright's installed Chromium.
+use Playwright's installed Chromium. To repeat the same offline and simulated
+live checks in the other two engines, run these commands from the repo root
+after installing the Harbor dependencies.
+
+```sh
+uv run --no-project --python 3.15 --with playwright==1.66.0 playwright install firefox webkit
+for engine in firefox webkit; do
+  HARBOR_A11Y=1 uv run --no-project --python 3.15 --with playwright==1.66.0 \
+    python apps/harbor/tests/browser.py --engine "$engine" || exit 1
+done
+```
 
 ### Accessibility checks
 
@@ -275,7 +285,10 @@ has already moved to another control.
 
 The keyboard scenarios also run with forced colors and require a visible change
 at each sampled tab stop. The alert scenarios check that repeated failures,
-progress and results reach a live region.
+progress and results reach a live region. Additional scenarios verify 200%–400%
+zoom/reflow (`640×400 @2x`, `320×256 @4x`), WCAG 1.4.12 text spacing, and
+`prefers-reduced-motion: reduce` across offline views, live views, and the
+reclaim confirmation dialog.
 
 Automation fails on reported violations in the WCAG 2.0 and 2.1 A/AA
 and 2.2 AA rule groups. If the scroll position obscures text, the test

@@ -145,6 +145,13 @@ def assert_visible_focus(page, state, stops):
         page.keyboard.press("Tab")
         if previous:
             element, name, focused = previous
+            # A grid can redirect Tab back to the current row. Only compare
+            # the focused and blurred screenshots after an actual focus move.
+            if element.evaluate("e => e === document.activeElement"):
+                assert (page.context.browser.browser_type.name == "firefox"
+                        and element.evaluate("e => e.matches('tr.table__row')")), (state, "Focus stuck", name)
+                page.keyboard.press("Tab")
+                assert element.evaluate("e => e !== document.activeElement"), (state, "Focus stuck", name)
             assert focused != screenshot_around(page, element), (
                 state, "No visible focus indicator", name)
             seen.add(name)
@@ -819,7 +826,10 @@ def exercise_live(browser, width, scheme, screenshots):
         window.__harborMock.resetCalls();
         window.__harborMock.enqueueReject("Connection lost before confirmation.", "outcome_unknown");
     }""")
-    page.locator("#live-wake-btn").click()
+    # Pointer activation need not focus a button on macOS. Exercise the
+    # keyboard path where the disabled Wake button must surrender focus.
+    page.locator("#live-wake-btn").focus()
+    page.keyboard.press("Enter")
     caution = page.locator("#live-outcome-unknown")
     caution.wait_for()
     assert caution.get_attribute("role") == "alert"
@@ -1134,12 +1144,384 @@ def exercise_alerts(browser):
     print("PASS alerts, announcements and unobscured focus")
 
 
+WCAG_TEXT_SPACING_CSS = """
+* {
+  line-height: 1.5 !important;
+  letter-spacing: 0.12em !important;
+  word-spacing: 0.16em !important;
+}
+p {
+  margin-bottom: 2em !important;
+}
+"""
+
+
+def assert_reflow_clean(page, width, label):
+    """Check no horizontal page scroll, clipped tabs/controls, or header/art collisions."""
+    check_viewport(page, width)
+    issues = page.evaluate("""(vw) => {
+        const problems = [];
+        for (const el of document.querySelectorAll(
+            "header, header *, main *, [role='dialog'] *, [role='alertdialog'] *"
+        )) {
+            if (el.classList.contains("sr-only") || el.closest("svg")) continue;
+            const s = getComputedStyle(el);
+            if (s.display === "none" || s.visibility === "hidden" || s.opacity === "0") continue;
+            const r = el.getBoundingClientRect();
+            if (r.width === 0 || r.height === 0) continue;
+            if (!el.closest(".command-code, pre.json, .table__scroll-container") && r.right > vw + 1) {
+                problems.push(["right-overflow", el.id || el.className || el.tagName, Math.round(r.right), vw]);
+            }
+            if (el.tagName !== "INPUT"
+                && (s.overflowX === "hidden" || s.overflowX === "clip") && s.textOverflow !== "ellipsis"
+                && el.scrollWidth > el.clientWidth + 2) {
+                problems.push(["clip-x", el.id || el.className || el.tagName, el.scrollWidth, el.clientWidth]);
+            }
+        }
+        const coast = document.querySelector(".coast");
+        const liveHeading = document.querySelector(".live-heading-row");
+        if (coast && liveHeading && getComputedStyle(coast).display !== "none") {
+            const cr = coast.getBoundingClientRect();
+            const lr = liveHeading.getBoundingClientRect();
+            const ox = Math.min(cr.right, lr.right) - Math.max(cr.left, lr.left);
+            const oy = Math.min(cr.bottom, lr.bottom) - Math.max(cr.top, lr.top);
+            if (ox > 2 && oy > 2) {
+                problems.push(["coast-overlap", Math.round(ox), Math.round(oy)]);
+            }
+        }
+        return problems.slice(0, 12);
+    }""", width)
+    assert not issues, (label, issues)
+
+
+def assert_dialog_usable(page, dialog_selector, body_selector, reachable_selectors, label):
+    """Ensure a dialog or sheet fits horizontally and scrolls to expose all key controls."""
+    info = page.evaluate("""({ dialogSelector, bodySelector, reachable }) => {
+        const vw = window.innerWidth, vh = window.innerHeight;
+        const dlg = document.querySelector(dialogSelector);
+        if (!dlg) return { missing: dialogSelector };
+        const dr = dlg.getBoundingClientRect();
+        const body = bodySelector ? dlg.querySelector(bodySelector) : null;
+        const scroller = getComputedStyle(dlg).overflowY === "auto" ? dlg : (body || dlg);
+        const results = {};
+        scroller.scrollTop = 0;
+        for (const sel of reachable) {
+            const el = dlg.querySelector(sel);
+            if (!el) {
+                results[sel] = { missing: true };
+                continue;
+            }
+            el.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+            const r = el.getBoundingClientRect();
+            let inViewY = r.top >= dr.top - 1 && r.bottom <= dr.bottom + 1;
+            if (!inViewY && r.height > dr.height + 1) {
+                el.scrollIntoView({ block: "start", inline: "nearest", behavior: "instant" });
+                const topR = el.getBoundingClientRect();
+                el.scrollIntoView({ block: "end", inline: "nearest", behavior: "instant" });
+                const botR = el.getBoundingClientRect();
+                inViewY = topR.top >= dr.top - 1 && topR.top < dr.bottom
+                    && botR.bottom <= dr.bottom + 1 && botR.bottom > dr.top;
+            }
+            results[sel] = {
+                inViewY,
+                inViewX: r.left >= dr.left - 1 && r.right <= dr.right + 1,
+                top: Math.round(r.top),
+                bottom: Math.round(r.bottom),
+            };
+        }
+        return {
+            vw, vh,
+            dlgScrollWidth: dlg.scrollWidth,
+            dlgClientWidth: dlg.clientWidth,
+            dlgLeft: Math.round(dr.left),
+            dlgRight: Math.round(dr.right),
+            scrollerClientHeight: scroller.clientHeight,
+            results,
+        };
+    }""", {
+        "dialogSelector": dialog_selector,
+        "bodySelector": body_selector,
+        "reachable": list(reachable_selectors),
+    })
+    assert "missing" not in info, (label, info)
+    assert info["dlgScrollWidth"] <= info["dlgClientWidth"] + 1, (label, info)
+    assert info["dlgLeft"] >= -1 and info["dlgRight"] <= info["vw"] + 1, (label, info)
+    assert info["scrollerClientHeight"] >= 180, (label, "Scrollable area crushed", info)
+    for sel, state in info["results"].items():
+        assert not state.get("missing"), (label, sel, info)
+        assert state["inViewY"] and state["inViewX"], (label, sel, state, info)
+
+
+def exercise_zoom_reflow_and_text_spacing(browser):
+    """WCAG 1.4.4 / 1.4.10 (200-400% zoom reflow) and 1.4.12 (text spacing) on offline, live and reclaim."""
+    cases = [
+        # (label, width, height, dpr, scheme, text_spacing)
+        ("zoom-200%", 640, 400, 2, "light", False),
+        ("zoom-400%-reflow", 320, 256, 4, "dark", False),
+        ("text-spacing-desktop", 1280, 844, 1, "light", True),
+        ("zoom-400%-text-spacing", 320, 256, 4, "light", True),
+    ]
+    for label, width, height, dpr, scheme, spacing in cases:
+        options = dict(
+            viewport={"width": width, "height": height},
+            device_scale_factor=dpr,
+            color_scheme=scheme,
+            reduced_motion="reduce",
+            offline=True,
+        )
+        failures = []
+
+        def guard_requests(request):
+            if urlsplit(request.url).scheme not in {"file", "data", "blob"}:
+                failures.append(f"Unexpected external request to {urlsplit(request.url).hostname}")
+
+        # Offline: onboarding, imported workspace with comparison, and project detail sheet.
+        context = browser.new_context(**options)
+        page = context.new_page()
+        page.set_default_timeout(4000)
+        page.on("pageerror", lambda e: failures.append(str(e)))
+        page.on("request", guard_requests)
+        page.goto((APP / "index.html").as_uri())
+        page.locator("#import-dropzone").wait_for()
+        page.evaluate("document.fonts.ready")
+        if spacing:
+            page.add_style_tag(content=WCAG_TEXT_SPACING_CSS)
+        assert_reflow_clean(page, width, f"{label}:onboarding")
+        check_accessibility(page, f"{label} onboarding")
+
+        page.locator("#usage-file-input").set_input_files(FIXTURES / "multi-project-snapshot.json")
+        page.locator('[data-project-id="alpha"]').wait_for()
+        updated = json.loads((FIXTURES / "multi-project-snapshot.json").read_text())
+        updated["projects"][0]["captured_at"] = "2026-12-13T00:00:00Z"
+        updated["projects"][0]["usage"]["data"]["records_file_bytes"] += 16 << 20
+        updated["projects"][0]["usage"]["worker"]["peak_resident_bytes"] -= 12 << 20
+        dispatch_file_drop(page, None, [("today.json", "application/json", json.dumps(updated))])
+        page.locator('[data-project-id="alpha"] .has-comparison').wait_for()
+        assert_reflow_clean(page, width, f"{label}:list")
+        check_accessibility(page, f"{label} list")
+
+        page.locator('[data-project-id="alpha"]').click()
+        sheet = page.locator("#detail-pane")
+        sheet.wait_for()
+        assert_dialog_usable(
+            page,
+            "#detail-pane",
+            ".detail-body",
+            [".detail-title h2", '[role="tab"]', ".lead-value", ".comparison"],
+            f"{label}:detail-overview",
+        )
+        for tab in ("Overview", "Storage", "Compute", "JSON"):
+            sheet.get_by_role("tab", name=tab).click()
+            assert_reflow_clean(page, width, f"{label}:detail-{tab}")
+            if tab != "Overview":
+                check_accessibility(page, f"{label} detail {tab}")
+        page.keyboard.press("Escape")
+        sheet.wait_for(state="hidden")
+        context.close()
+
+        # Live workspace, in-flight refresh, caution/stale banners, and reclaim dialog.
+        context = browser.new_context(**options)
+        page = context.new_page()
+        page.set_default_timeout(4000)
+        page.on("pageerror", lambda e: failures.append(str(e)))
+        page.on("request", guard_requests)
+        install_mock_harbor_live(page)
+        project_id = "prod-economy-billing-ledger-eu-west-01"
+        payload = make_live_refresh_payload(project=project_id, storage="closed", economy=True)
+        page.add_init_script(f"window.__harborMock.enqueueResolve({json.dumps(payload)});")
+        page.goto((APP / "index.html").as_uri())
+        page.locator("#live-workspace").wait_for()
+        page.evaluate("document.fonts.ready")
+        if spacing:
+            page.add_style_tag(content=WCAG_TEXT_SPACING_CSS)
+        assert_reflow_clean(page, width, f"{label}:live")
+        check_accessibility(page, f"{label} live")
+
+        # Header must not overflow while the Refresh button widens to "Refreshing…".
+        page.evaluate('() => window.__harborMock.enqueueDeferred("refresh-zoom")')
+        page.locator("#live-refresh-btn").click()
+        page.wait_for_function('() => window.__harborMock.hasDeferred("refresh-zoom")')
+        assert_reflow_clean(page, width, f"{label}:live-refreshing")
+        page.evaluate('p => window.__harborMock.resolveDeferred("refresh-zoom", p)', payload)
+        page.wait_for_function('() => document.getElementById("live-workspace")?.getAttribute("data-busy") === "false"')
+
+        # All usage tabs stay inside the live usage card without horizontal clipping.
+        usage_panel = page.locator("#live-usage-panel")
+        for tab in ("Storage", "Compute", "JSON", "Overview"):
+            usage_panel.get_by_role("tab", name=tab).click()
+            assert_reflow_clean(page, width, f"{label}:live-tab-{tab}")
+
+        # Reclaim confirmation dialog: readable, scrollable, and interactive even at 320x256 + text spacing.
+        page.locator("#live-reclaim-btn").click()
+        dialog = page.locator("#reclaim-dialog")
+        dialog.wait_for()
+        assert_reflow_clean(page, width, f"{label}:reclaim-open")
+        assert_dialog_usable(
+            page,
+            "#reclaim-dialog",
+            ".alert-dialog__body",
+            [".alert-dialog__heading", "#reclaim-warning", "#reclaim-confirm-input",
+             "#reclaim-cancel-btn", "#reclaim-confirm-btn"],
+            f"{label}:reclaim-dialog",
+        )
+        check_accessibility(page, f"{label} reclaim")
+        page.locator("#reclaim-confirm-input").fill(project_id)
+        assert page.locator("#reclaim-confirm-btn").is_enabled()
+        page.evaluate("""payload => {
+            window.__harborMock.enqueueDeferred("reclaim-zoom");
+            window.__harborMock.enqueueResolve(payload);
+        }""", payload)
+        page.locator("#reclaim-confirm-btn").click()
+        page.wait_for_function('() => window.__harborMock.hasDeferred("reclaim-zoom")')
+        assert_reflow_clean(page, width, f"{label}:reclaim-busy")
+        check_accessibility(page, f"{label} reclaim busy")
+        page.evaluate("""() => window.__harborMock.resolveDeferred("reclaim-zoom", {
+            old_bytes: 246513664, new_bytes: 134217728, new_bound_bytes: 134217728,
+            live_keys: 2048, folded_runs: 1
+        })""")
+        dialog.wait_for(state="hidden")
+        page.wait_for_function('() => document.getElementById("live-workspace")?.getAttribute("data-busy") === "false"')
+
+        # Uncertain write + stale banner also stay cleanly reflowed.
+        page.evaluate('() => window.__harborMock.enqueueReject("Connection lost.", "outcome_unknown")')
+        page.locator("#live-wake-btn").click()
+        page.locator("#live-outcome-unknown").wait_for()
+        page.evaluate('() => window.__harborMock.enqueueReject("Still unreachable.", "unreachable")')
+        page.locator("#live-caution-refresh-btn").click()
+        page.locator("#live-stale-banner").wait_for()
+        assert_reflow_clean(page, width, f"{label}:live-caution-stale")
+        check_accessibility(page, f"{label} live caution stale")
+        context.close()
+        assert not failures, failures
+        print(f"PASS {label} ({width}x{height} @{dpr}x spacing={spacing})")
+
+
+def assert_no_running_animations(page, label):
+    """Verify prefers-reduced-motion suppresses animations and transitions everywhere."""
+    found = page.evaluate("""() => {
+        const active = document.getAnimations().map(a => ({
+            name: a.animationName || a.transitionProperty || a.id || "animation",
+            target: a.effect?.target?.tagName || "",
+            state: a.playState,
+        }));
+        const badCss = [];
+        for (const el of document.querySelectorAll(
+            ".coast, .skiff, .beam, .import-art, .import-art-sheets, .feedback, " +
+            ".detail-page, .detail-page .meter__fill, .comparison-row rect, " +
+            ".live-workspace, .live-dialog, [data-slot='spinner']"
+        )) {
+            const s = getComputedStyle(el);
+            const animNone = s.animationName === "none" || s.animationDuration === "0s";
+            const transZero = s.transitionDuration.split(",").every(d => parseFloat(d) === 0);
+            if (!animNone || !transZero) {
+                badCss.push({
+                    cls: el.className?.baseVal || el.className || el.tagName,
+                    animation: `${s.animationName} ${s.animationDuration}`,
+                    transition: s.transitionDuration,
+                });
+            }
+        }
+        return { active, badCss };
+    }""")
+    assert not found["active"] and not found["badCss"], (label, found)
+
+
+def exercise_reduced_motion(browser):
+    """Verify prefers-reduced-motion: reduce across offline, live, theme switches and reclaim dialog."""
+    for width, height, dpr in [(1280, 844, 1), (320, 256, 4)]:
+        options = dict(
+            viewport={"width": width, "height": height},
+            device_scale_factor=dpr,
+            reduced_motion="reduce",
+            offline=True,
+        )
+        failures = []
+
+        # Offline onboarding, theme toggle without View Transition, list hover, comparison and detail sheet.
+        context = browser.new_context(**options)
+        page = context.new_page()
+        page.set_default_timeout(4000)
+        page.on("pageerror", lambda e: failures.append(str(e)))
+        page.goto((APP / "index.html").as_uri())
+        page.locator("#import-dropzone").wait_for()
+        assert_no_running_animations(page, f"offline-onboarding-{width}")
+
+        vt = page.evaluate("""() => {
+            let called = false;
+            const orig = document.startViewTransition;
+            document.startViewTransition = function (...args) {
+                called = true;
+                return orig?.apply(this, args);
+            };
+            window.HarborTheme.set("dark");
+            window.HarborTheme.set("light");
+            return { called, hasClass: document.documentElement.classList.contains("theme-changing") };
+        }""")
+        assert not vt["called"] and not vt["hasClass"], (width, vt)
+
+        page.locator("#usage-file-input").set_input_files(FIXTURES / "multi-project-snapshot.json")
+        page.locator('[data-project-id="alpha"]').wait_for()
+        updated = json.loads((FIXTURES / "multi-project-snapshot.json").read_text())
+        updated["projects"][0]["usage"]["data"]["records_file_bytes"] += 16 << 20
+        dispatch_file_drop(page, None, [("today.json", "application/json", json.dumps(updated))])
+        page.locator('[data-project-id="alpha"] .has-comparison').wait_for()
+        page.locator('[data-project-id="alpha"]').hover()
+        assert_no_running_animations(page, f"offline-list-hover-{width}")
+
+        page.locator('[data-project-id="alpha"]').click()
+        page.locator("#detail-pane").wait_for()
+        assert_no_running_animations(page, f"offline-detail-{width}")
+        page.keyboard.press("Escape")
+        page.locator("#detail-pane").wait_for(state="hidden")
+        assert_no_running_animations(page, f"offline-detail-closed-{width}")
+        context.close()
+
+        # Live workspace, in-flight wake/refresh, and reclaim dialog open/in-progress/close.
+        context = browser.new_context(**options)
+        page = context.new_page()
+        page.set_default_timeout(4000)
+        page.on("pageerror", lambda e: failures.append(str(e)))
+        install_mock_harbor_live(page)
+        payload = make_live_refresh_payload(project="live-eco-01", storage="closed", economy=True)
+        page.add_init_script(f"window.__harborMock.enqueueResolve({json.dumps(payload)});")
+        page.goto((APP / "index.html").as_uri())
+        page.locator("#live-workspace").wait_for()
+        assert_no_running_animations(page, f"live-workspace-{width}")
+
+        page.locator("#live-reclaim-btn").click()
+        dialog = page.locator("#reclaim-dialog")
+        dialog.wait_for()
+        assert_no_running_animations(page, f"reclaim-open-{width}")
+
+        page.locator("#reclaim-confirm-input").fill("live-eco-01")
+        page.evaluate("""payload => {
+            window.__harborMock.enqueueDeferred("reclaim-rm");
+            window.__harborMock.enqueueResolve(payload);
+        }""", payload)
+        page.locator("#reclaim-confirm-btn").click()
+        page.wait_for_function('() => window.__harborMock.hasDeferred("reclaim-rm")')
+        assert_no_running_animations(page, f"reclaim-in-progress-{width}")
+        page.evaluate("""() => window.__harborMock.resolveDeferred("reclaim-rm", {
+            old_bytes: 246513664, new_bytes: 134217728, new_bound_bytes: 134217728,
+            live_keys: 2048, folded_runs: 1
+        })""")
+        dialog.wait_for(state="hidden")
+        page.wait_for_function('() => document.getElementById("live-workspace")?.getAttribute("data-busy") === "false"')
+        assert_no_running_animations(page, f"reclaim-done-{width}")
+        context.close()
+        assert not failures, failures
+        print(f"PASS reduced-motion ({width}x{height} @{dpr}x)")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--screenshots", type=Path)
+    parser.add_argument("--engine", choices=("chromium", "firefox", "webkit"), default="chromium")
     args = parser.parse_args()
     with sync_playwright() as playwright:
-        browser = playwright.chromium.launch(executable_path=os.environ.get("CHROME_BIN"))
+        engine = getattr(playwright, args.engine)
+        executable = os.environ.get("CHROME_BIN") if args.engine == "chromium" else None
+        browser = engine.launch(executable_path=executable)
         for width, scheme in [(1360, "light"), (1280, "dark"), (768, "light"), (390, "dark"), (360, "light")]:
             exercise(browser, width, scheme, args.screenshots)
         for width, scheme in [(1360, "light"), (1280, "dark"), (768, "light"), (390, "dark"), (360, "light")]:
@@ -1150,6 +1532,8 @@ def main():
             for forced_colors in ("none", "active"):
                 exercise_keyboard(browser, scheme, forced_colors)
         exercise_alerts(browser)
+        exercise_zoom_reflow_and_text_spacing(browser)
+        exercise_reduced_motion(browser)
         browser.close()
 
 

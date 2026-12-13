@@ -138,18 +138,21 @@ body {
 
 .app-header-inner {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 8px;
   max-width: 1328px;
-  height: 60px;
+  min-height: 60px;
   margin: 0 auto;
-  padding: 0 var(--gutter);
+  padding: 10px var(--gutter);
 }
 
 .brand {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
+  min-width: 0;
   margin-right: auto;
   font-size: 16px;
   font-weight: 600;
@@ -211,8 +214,8 @@ main {
 .workspace-count {
   display: inline-flex;
   align-items: center;
-  height: 32px;
-  padding: 0 12px;
+  min-height: 32px;
+  padding: 4px 12px;
   border: 1px solid var(--border);
   border-radius: var(--control-radius);
   background: var(--card);
@@ -224,6 +227,7 @@ main {
 
 .filters {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
   margin-left: auto;
 }
@@ -325,8 +329,8 @@ main {
 }
 
 .projects .table__column {
-  height: 40px;
-  padding: 0 16px;
+  min-height: 40px;
+  padding: 10px 16px;
   background: none;
   border-radius: 0;
   border-bottom: 1px solid var(--border);
@@ -365,8 +369,8 @@ main {
 }
 
 .projects .table__row .table__cell {
-  height: 68px;
-  padding: 0 16px;
+  min-height: 68px;
+  padding: 12px 16px;
   border-bottom: 1px solid var(--separator);
   transition: background-color 120ms var(--ease);
 }
@@ -577,7 +581,7 @@ main {
 }
 
 .format-chip code {
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .privacy-strip {
@@ -704,8 +708,9 @@ main {
 
 .copy-button {
   flex: none;
-  height: 28px;
-  padding: 0 10px;
+  min-height: 28px;
+  height: auto;
+  padding: 4px 10px;
   font-size: 12.5px;
 }
 
@@ -820,10 +825,13 @@ main {
 
 .detail-bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  height: 60px;
+  gap: 4px 8px;
+  min-height: 60px;
   margin: 0 -8px;
+  padding: 10px 0;
 }
 
 .detail-step {
@@ -882,13 +890,16 @@ main {
 }
 
 .detail-tabs .tabs__list {
-  gap: 24px;
+  width: 100%;
+  flex-wrap: wrap;
+  gap: 4px 24px;
 }
 
 .detail-tabs .tabs__tab {
   width: auto;
-  height: 40px;
-  padding: 0;
+  min-height: 40px;
+  height: auto;
+  padding: 6px 0;
 }
 
 .detail-tabs .tabs__tab[data-focus-visible="true"] {
@@ -945,7 +956,9 @@ main {
 
 .lead-note {
   display: flex;
+  flex-wrap: wrap;
   justify-content: space-between;
+  gap: 4px 12px;
   margin: 10px 0 0;
   color: var(--muted);
   font-variant-numeric: tabular-nums;
@@ -1005,6 +1018,7 @@ main {
 .facts > div {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto 140px;
+  column-gap: 12px;
   align-items: baseline;
   padding: 9px 0;
   border-bottom: 1px solid var(--separator);
@@ -1137,13 +1151,14 @@ main {
   }
 
   .search {
-    flex: 1;
+    flex: 1 1 160px;
     min-width: 0;
   }
 
   .search .search-field__group {
     width: 100%;
-    height: 40px;
+    min-height: 40px;
+    height: auto;
   }
 
   .search kbd {
@@ -1163,6 +1178,7 @@ main {
 
   .facts > div {
     grid-template-columns: minmax(0, 1fr) auto 116px;
+    column-gap: 8px;
   }
 
   .facts .facts-exact {
@@ -1172,7 +1188,16 @@ main {
 
 @media (max-width: 359px) {
   .detail-tabs .tabs__list {
-    gap: 16px;
+    gap: 4px 16px;
+  }
+
+  .facts > div {
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: 2px;
+  }
+
+  .facts .facts-exact {
+    grid-column: 1 / -1;
   }
 }
 
@@ -1243,6 +1268,7 @@ main {
 }
 
 .name-line, .comparison-label { display: flex; align-items: center; gap: 8px; }
+.comparison-label { flex-wrap: wrap; }
 .has-comparison { color: var(--mark); flex: none; }
 .comparison-source { color: var(--muted); overflow-wrap: anywhere; font-size: 13px; margin: 6px 0 0; }
 .comparison-metric { margin-top: 18px; font-size: 13px; font-variant-numeric: tabular-nums; }
@@ -1250,7 +1276,7 @@ main {
 .comparison-label strong { font-weight: 600; color: var(--mark); }
 .comparison-row {
   display: grid;
-  grid-template-columns: 60px 1fr 88px;
+  grid-template-columns: minmax(60px, auto) minmax(32px, 1fr) minmax(88px, auto);
   align-items: center;
   gap: 10px;
   color: var(--muted);
@@ -1358,7 +1384,6 @@ html {
   color: var(--foreground);
   font-size: 12.5px;
   font-weight: 500;
-  white-space: nowrap;
 }
 
 .live-storage-dot {
@@ -1522,9 +1547,10 @@ html {
 
 .live-kv > div {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
+  gap: 4px 12px;
   padding: 9px 0;
   border-bottom: 1px solid var(--separator);
   font-size: 13.5px;
@@ -1651,6 +1677,7 @@ html {
 
 .live-dialog-form-wrap {
   display: flex;
+  flex: 1;
   flex-direction: column;
   min-height: 0;
 }
@@ -1719,7 +1746,7 @@ html {
 
 @media (max-width: 699px) {
   .live-heading-row {
-    max-width: calc(100% - 148px);
+    max-width: calc(100% - min(44%, 172px));
   }
 
   .live-workspace {
@@ -1753,5 +1780,48 @@ html {
 
   .live-action-row > .button {
     width: 100%;
+  }
+}
+
+/* Keep dialogs and sheets scrollable as a whole on short zoomed viewports. */
+@media (max-height: 520px) {
+  .detail {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+  }
+
+  .detail .detail-tabs {
+    flex: none;
+    min-height: auto;
+  }
+
+  .detail .detail-body {
+    flex: none;
+    overflow-y: visible;
+  }
+
+  .live-dialog {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    padding: 16px;
+  }
+
+  .live-dialog-form-wrap {
+    flex: none;
+  }
+
+  .live-dialog .alert-dialog__body {
+    flex: none;
+    overflow-y: visible;
+  }
+}
+
+@media (max-height: 360px) {
+  .app-header {
+    position: static;
+  }
+
+  .live-dialog-backdrop .alert-dialog__container {
+    padding: 8px;
   }
 }

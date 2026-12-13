@@ -11,7 +11,10 @@ export function useFocusRecovery(targetId, ready = true) {
   useEffect(() => {
     if (!pending.current || !ready) return;
     pending.current = false;
-    if (document.activeElement === document.body) {
+    // Firefox and WebKit can retain the disabled trigger as activeElement
+    // until after this effect. A usable control chosen by the user wins.
+    const active = document.activeElement;
+    if (active === document.body || active?.matches(":disabled")) {
       document.getElementById(targetId)?.focus();
     }
   });

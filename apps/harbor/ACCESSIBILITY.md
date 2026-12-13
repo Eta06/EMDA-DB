@@ -1,29 +1,36 @@
 # Harbor accessibility acceptance for 1.0
 
-Recorded on 2026-12-13. This covers automated checks in one browser engine. It
-is not a conformance claim: no screen reader, real high-contrast system,
-Firefox or Safari session has been run yet.
+Recorded on 2026-12-13. Three headless engines passed the automated suite.
+Screen readers, interactive Safari and real high-contrast systems still
+need manual checks before a conformance assessment.
 
 ## Automated results
 
-Environment: macOS, the installed Google Chrome driven headless by Playwright,
-Python 3.15, assets rebuilt with Deno.
+Environment on macOS included Google Chrome 158.0.8127.108,
+Playwright Firefox 162.0 and Playwright WebKit 27.2,
+Python 3.15.2, Playwright 1.66.0 and assets rebuilt with Deno 2.9.8.
+The live TLS check used the release build at `2f63683d`.
+
+Shipped asset digests (SHA-256):
+- `assets/harbor.css`: `9c738ec027c2f4df9697d4169c2908f793b3e7c55893d2b037c890915fd06bf3`
+- `assets/harbor.js`: `b8a7b8adcc492d53f4de26dac67d37f4f09c0af9cdb21f82598e29ad215ffb51`
+- `assets/LICENSES.txt`: `ed751400aeb6325db71bc2feef6d695d8eab0422cde8dd3bc1ebeb19cf1e8616` (unchanged)
 
 | Check | Result |
 | --- | --- |
-| `tests/schema.test.mjs` | 13 passed |
-| `tests/browser.py` with `HARBOR_A11Y=1` | all scenarios passed |
-| `scripts.tests.test_harbor_live` with `HARBOR_BROWSER=1` | 8 passed, including the real TLS browser drill |
+| `deno run --allow-read apps/harbor/tests/schema.test.mjs` | 13 passed |
+| `HARBOR_A11Y=1` `apps/harbor/tests/browser.py` | 23 scenarios passed in each engine, 69 total, including simulated zoom, text spacing and reduced motion |
+| `EMDA_SERVER=... HARBOR_BROWSER=1 python -m unittest scripts.tests.test_harbor_live` | 8 passed, including the real TLS browser drill |
 
 The live drill needs a server built from the current sources. An older
 `target/debug/emda-server` without `project_wake` fails it at the wake step.
-The rebuild did not use Node.js. Before these changes, `deno run -A build.mjs`
-reproduced the committed assets byte for byte.
+Build the CSS and JavaScript with `deno run -A build.mjs` in `apps/harbor`.
 
 ## Fixed
 
 | Problem | Change | Criterion |
 | --- | --- | --- |
+| After an uncertain keyboard Wake, Firefox and WebKit could leave focus on the page body. The disabled trigger briefly remained active while React ran the recovery effect. | Recover to the warning’s refresh button from a disabled control as well as the body. Preserve focus on any usable control selected meanwhile. | 2.4.3 |
 | A repeated identical error left the old alert in place, so nothing was announced | Each report mounts a new alert | 4.1.3 |
 | Success messages arrived together with their status region; refresh text never changed and survived later failures; wake and refresh progress was silent | One persistent live region carries progress and results | 4.1.3 |
 | Focus moved to "Refresh now" after an unknown write without the warning | The button is described by the warning | 4.1.3, 3.3.1 |
@@ -32,6 +39,11 @@ reproduced the committed assets byte for byte.
 | The sticky header covered most of a row after `Home` | Scroll padding | 2.4.11 |
 | `/` was a page-wide single-character shortcut | It now works only while focus is in the project list | 2.1.4 (A) |
 | "Not reported" was an `aria-label` on a plain span, which is not exposed | Hidden text | 1.3.1 |
+| Reclaim dialog body was crushed to 6px at 400% zoom (`320×256`) and cramped at 200% zoom (`640×400`) because header and footer stayed pinned inside `overflow: clip` | Below 520px viewport height the dialog scrolls as a whole, with tighter outer padding below 360px | 1.4.4, 1.4.10 |
+| Project detail sheet body shrank to 40px at 400% zoom (`320×256`) | Below 520px viewport height the sheet scrolls as a whole | 1.4.4, 1.4.10, 1.4.12 |
+| Live header overflowed horizontally at 320px during `"Refreshing…"` (`340px`) and under WCAG 1.4.12 text spacing (`342px`); sticky header took ~25% of `320×256` | Header uses `min-height: 60px` with flex wrap, and switches to `position: static` below 360px height | 1.4.10, 1.4.12, 2.4.11 |
+| Tab lists (`Overview`, `Storage`, `Compute`, `JSON`) overflowed and clipped inside the live usage card at 320px with WCAG 1.4.12 text spacing (`323px–344px`) | Tab lists use `width: 100%` and wrap cleanly with flexible tab height | 1.4.10, 1.4.12 |
+| Live heading overlapped the `.coast` graphic by 12px at 200% zoom (`640px`), and fixed heights/tracks risked crowding under narrow reflow and custom text spacing | Adjusted `.live-heading-row` clearance, converted rigid heights/rows to flexible wrapping layouts, stacked exact-byte facts below 360px, and widened comparison grid tracks to `minmax(..., auto)` | 1.4.10, 1.4.12 |
 
 The `/` change alters behavior: it no longer works from the header, the toolbar
 or an unfocused page. The key hint in the search field is unchanged.
@@ -48,13 +60,41 @@ or an unfocused page. The key hint in the search field is unchanged.
 - Alerts: repeated failures in live and offline modes, progress and result
   text, the unknown-outcome description, and the existing no-retry and
   disabled-action rules.
-- axe-core WCAG 2.0, 2.1 and 2.2 A/AA rules on the states listed in the README.
+- Zoom/reflow (200% at `640×400 @2x`, 400% / WCAG 1.4.10 at `320×256 @4x`) and
+  WCAG 1.4.12 text spacing (`line-height: 1.5`, `letter-spacing: 0.12em`,
+  `word-spacing: 0.16em`, paragraph bottom margin `2em`) at `1280×844` and
+  combined with 400% zoom (`320×256`) on offline onboarding, imported workspace
+  with comparison, detail sheet tabs, live workspace (including `"Refreshing…"`,
+  stale, and `outcome_unknown` banners), and reclaim dialog (open and in
+  progress). Checks zero horizontal page scroll, no clipped tabs/controls, no
+  `.coast` overlap, and usable scrollable dialog/sheet height (`>= 180px`) with
+  every key control reachable.
+- Reduced motion (`prefers-reduced-motion: reduce`) at `1280×844` and
+  `320×256`: checks zero active Web Animations and zero animation/transition
+  durations across offline onboarding, theme switching (no
+  `document.startViewTransition` or `.theme-changing`), list hover, comparison
+  bars, detail sheet open/close, live workspace, and reclaim dialog
+  open/in-progress (including spinner)/close.
+- axe-core WCAG 2.0, 2.1 and 2.2 A/AA rules on the states listed in the README
+  and the zoom/reflow and text-spacing states above.
 
 Live scenarios in `browser.py` use a mocked transport. Only the TLS drill uses a
 real server.
 
-## Manual gaps before 1.0
+## Limitations and manual gaps before 1.0
 
+- **Text-only default font-size scaling (without browser page zoom)**:
+  Harbor's custom CSS (`src/harbor.css`) uses `px` font sizes while HeroUI
+  controls use `rem`. Raising only the root/browser font size (`html { font-size: 200% }`)
+  doubles HeroUI buttons (`14px` → `28px`) without scaling Harbor's `px`
+  headings and prose. Uniform 200%–400% scaling currently relies on browser
+  page zoom.
+- The three engines used viewport and device scale emulation
+  (`640×400 @2x` and `320×256 @4x`). Browser zoom controls and Safari
+  itself remain untested. The live TLS browser drill used Chrome only.
+- Firefox sometimes left the same grid row focused after Tab. The test
+  allows a second Tab on that row before checking the blurred appearance.
+  Verify keyboard traversal with the user's actual platform preferences.
 - [ ] VoiceOver with Safari and Chrome on macOS: import success and failure,
       refresh, wake, reclaim, and the unknown-outcome warning. Confirm each is
       heard once, and that focus moving to "Refresh now" does not cut it off.
@@ -63,8 +103,8 @@ real server.
 - [ ] Windows High Contrast on real hardware. Offline mode can be opened there.
       Chrome emulation drops the meter fills and status dots; the text beside
       them still gives each value, but check that the result is readable.
-- [ ] Browser zoom at 200% and 400%, and custom text spacing (1.4.4, 1.4.12).
-      A 320px viewport showed no horizontal page scroll in a one-off check.
+- [ ] Interactive browser zoom at 200% and 400% (plus Firefox Zoom Text Only)
+      and custom text spacing in Firefox and Safari.
 - [ ] Focus ring contrast against each surface (1.4.11).
 - [ ] Dropping a file while a project sheet is open: the result appears behind
       the sheet and may not be announced.
