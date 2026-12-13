@@ -292,6 +292,9 @@ class KvPutManyOfflineTest(unittest.TestCase):
             def hex(self, *args, **kwargs):
                 return "UPPER"
 
+            def __buffer__(self, flags):
+                return memoryview(b"spoofed")
+
         seen = []
         client = _StubClient(lambda env, _: (seen.append(env), _frame_json({"ok": True, "result": None}))[1])
         with self.assertRaises(ValueError):
@@ -304,6 +307,11 @@ class KvPutManyOfflineTest(unittest.TestCase):
 
         self.assertIsNone(client.kv_put_many([(SpoofKey("ok"), SpoofBytes(b"\xab\xcd"))]))
         self.assertEqual(seen[0]["operation"], {"op": "kv_put_many", "entries": [{"key": "ok", "value_hex": "abcd"}]})
+
+        client.kv_put_many([("big", SpoofBytes(b"a" * 512)), ("empty", b"")])
+        self.assertEqual(seen[1]["operation"]["entries"], [
+            {"key": "big", "value_hex": "61" * 512}, {"key": "empty", "value_hex": ""}
+        ])
 
     def test_batch_frames_match_json_across_size_threshold_and_escaping(self):
         client = _StubClient(lambda *_: _frame_json({"ok": True, "result": None}),

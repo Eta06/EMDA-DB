@@ -67,6 +67,10 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 ### Changed
 
+- Python `kv_put_many` avoids intermediate hex strings for common large
+  batches. [Frame CPU measurements](benchmarks/results/2026-12-14-python-hex/)
+  cover Linux and macOS.
+
 - Ordinary and economy KV PUT and compare-and-put reuse the hexadecimal
   request buffer, saving [one temporary allocation](benchmarks/results/2026-12-13-put-buffer/)
   for nonempty values. The wire format and commit rules are unchanged.

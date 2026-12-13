@@ -536,17 +536,23 @@ class _LargePutMany(dict):
     def frame(self, prefix):
         # Only hex produced here bypasses JSON escaping. Keep large ASCII
         # values out of Unicode buffers even for non-BMP keys.
-        parts = [prefix]
+        parts = [b"", prefix]
+        start = b'{"key":'
         for key, value in self["entries"]:
-            if len(parts) > 1:
-                parts.append(b",")
-            parts.extend((b'{"key":', json.encoder.encode_basestring(key).encode("utf-8"),
-                          b',"value_hex":"', bytes.hex(value).encode("ascii"), b'"}'))
-        parts.append(b"]}}")
+            # Larger hex buffers showed unstable Linux allocation costs.
+            # For subclasses also avoid invoking a custom buffer exporter.
+            if type(value) is bytes and len(value) <= 64 * 1024:
+                payload = binascii.hexlify(value)
+            else:
+                payload = bytes.hex(value).encode("ascii")
+            parts.extend((start, json.encoder.encode_basestring(key).encode("utf-8"),
+                          b',"value_hex":"', payload))
+            start = b'"},{"key":'
+        parts.append(b'"}]}}')
         size = sum(map(len, parts))
         if size > MAX_FRAME_BYTES:
             raise ValueError("EMDA-DB request exceeds the frame limit")
-        parts.insert(0, struct.pack("!I", size))
+        parts[0] = struct.pack("!I", size)
         return b"".join(parts)
 
 
