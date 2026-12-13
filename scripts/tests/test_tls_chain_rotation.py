@@ -1,0 +1,188 @@
+import os
+from pathlib import Path
+import shutil
+import ssl
+import subprocess
+import sys
+import tempfile
+from types import SimpleNamespace
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "benchmarks"))
+import tls_chain_rotation as rotation  # noqa: E402
+
+POLICY = b"emda-server credential policy reloaded\n"
+GOOD = b"emda-server listener TLS configuration reloaded\n"
+BAD = b"emda-server listener TLS reload failed, keeping previous configuration\n"
+
+
+def verification_error(code):
+    error = ssl.SSLCertVerificationError("verification failed")
+    error.verify_code = code
+    return error
+
+
+class ReloadTest(unittest.TestCase):
+    def setUp(self):
+        read, self.write = os.pipe()
+        stderr = os.fdopen(read)
+        self.addCleanup(stderr.close)
+        self.addCleanup(lambda: self.write is None or os.close(self.write))
+        self.listener = rotation.Listener("test", SimpleNamespace(stderr=stderr), 0, None, None)
+
+    def wait(self, success):
+        self.listener.await_reload(success=success, timeout=0.05)
+
+    def test_skips_policy_lines_and_keeps_later_results(self):
+        os.write(self.write, POLICY + GOOD + POLICY + BAD)
+        self.wait(True)
+        self.wait(False)
+
+    def test_joins_partial_lines(self):
+        os.write(self.write, POLICY + GOOD[:20])
+        with self.assertRaisesRegex(RuntimeError, "did not acknowledge"):
+            self.wait(True)
+        os.write(self.write, GOOD[20:])
+        self.wait(True)
+
+    def test_rejects_the_opposite_outcome(self):
+        for line, success in ((GOOD, False), (BAD, True)):
+            os.write(self.write, line)
+            with self.assertRaisesRegex(RuntimeError, "unexpected reload outcome"):
+                self.wait(success)
+
+    def test_policy_reload_alone_is_not_an_acknowledgement(self):
+        os.write(self.write, POLICY)
+        with self.assertRaisesRegex(RuntimeError, "did not acknowledge"):
+            self.wait(True)
+
+    def test_reports_exit(self):
+        os.close(self.write)
+        self.write = None
+        with self.assertRaisesRegex(RuntimeError, "exited"):
+            self.wait(True)
+
+
+class RefusalTest(unittest.TestCase):
+    class ConnectError(Exception):
+        pass
+
+    def refuse(self, cause, code=20):
+        def open_session():
+            raise self.ConnectError() from cause
+
+        rotation.expect_refusal(SimpleNamespace(ConnectError=self.ConnectError),
+                                SimpleNamespace(open_session=open_session), code)
+
+    def test_requires_the_exact_verification_error(self):
+        self.refuse(verification_error(20))
+        for cause in (verification_error(7), ConnectionRefusedError(), ssl.SSLError("alert")):
+            with self.subTest(cause=cause), self.assertRaises(self.ConnectError):
+                self.refuse(cause)
+
+    def test_acceptance_fails(self):
+        client = SimpleNamespace(open_session=lambda: tempfile.SpooledTemporaryFile())
+        with self.assertRaisesRegex(RuntimeError, "accepted"):
+            rotation.expect_refusal(SimpleNamespace(ConnectError=self.ConnectError), client, 20)
+
+
+class PublishTest(unittest.TestCase):
+    def test_replaces_the_file_privately(self):
+        with tempfile.TemporaryDirectory() as scratch:
+            path = Path(scratch) / "live.pem"
+            path.write_bytes(b"old")
+            with path.open("rb") as previous:
+                rotation.publish(path, b"new")
+                self.assertEqual(previous.read(), b"old")
+            self.assertEqual(path.read_bytes(), b"new")
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
+            self.assertEqual([p.name for p in Path(scratch).iterdir()], ["live.pem"])
+
+
+class ChainTest(unittest.TestCase):
+    """Check the fixtures against OpenSSL alone, without the server under test."""
+
+    @classmethod
+    def setUpClass(cls):
+        supported, note = rotation.drill.check_hybrid_tls_support()
+        if not supported:
+            raise unittest.SkipTest(note)
+        homebrew = Path("/opt/homebrew/bin/openssl")
+        openssl = str(homebrew) if homebrew.exists() else shutil.which("openssl")
+        algorithms = openssl and subprocess.run(
+            [openssl, "list", "-signature-algorithms"], capture_output=True, text=True).stdout
+        if "ML-DSA-65" not in (algorithms or "").upper():
+            raise unittest.SkipTest("OpenSSL lacks ML-DSA-65")
+        scratch = tempfile.TemporaryDirectory()
+        cls.addClassCleanup(scratch.cleanup)
+        cls.root = Path(scratch.name).resolve()
+        cls.old, cls.new = (rotation.issue_chain(openssl, cls.root / name, name) for name in ("old", "new"))
+
+    def connect(self, presented, trust):
+        path = self.root / "presented.pem"
+        path.write_bytes(rotation.bundle(*presented))
+        context = rotation.pilot.tls_context(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(path, self.old.key)
+        return rotation.pilot.handshake(context, trust, "localhost")[0]
+
+    def test_staged_files_require_every_client_trust_bundle(self):
+        check = Path(__file__).resolve().parents[1] / "check_listener_tls.py"
+        cert = self.root / "staged.pem"
+        overlap = self.root / "overlap-client.pem"
+        overlap.write_bytes(rotation.bundle(self.old.root, self.new.root))
+        for name, parts, key, host, ca in (
+            ("good", (self.old.intermediate,), self.old.key, "localhost", self.old.root),
+            ("incomplete", (), self.old.key, "localhost", self.old.root),
+            ("wrong issuer", (self.old.lookalike,), self.old.key, "localhost", self.old.root),
+            ("wrong key", (self.old.intermediate,), self.new.key, "localhost", self.old.root),
+            ("wrong name", (self.old.intermediate,), self.old.key, "wrong.invalid", self.old.root),
+            ("other cohort", (self.old.intermediate,), self.old.key, "localhost", self.new.root),
+        ):
+            with self.subTest(name):
+                data = rotation.bundle(self.old.leaf, *parts)
+                cert.write_bytes(data)
+                result = subprocess.run(
+                    [sys.executable, "-B", check, "--chain", cert, "--key", key,
+                     "--hostname", host, "--ca", overlap, "--ca", ca],
+                    capture_output=True, text=True, timeout=10)
+                self.assertEqual(cert.read_bytes(), data)
+                self.assertEqual(result.returncode, 0 if name == "good" else 1, result.stderr)
+                if name == "good":
+                    self.assertEqual(result.stdout.count("leaf_sha256="), 2)
+                else:
+                    self.assertIn("TLS preflight failed", result.stderr)
+
+    def test_complete_chain(self):
+        client = self.connect((self.old.leaf, self.old.intermediate), self.old.root)
+        rotation.pilot.tls_details(client, rotation.SIGALG)
+        self.assertEqual(client.get_verified_chain(), self.old.ders())
+        self.assertEqual(client.get_unverified_chain(), self.old.ders()[:2])
+
+    def test_broken_paths_have_distinct_errors(self):
+        for name, presented, trust, code in (
+            ("missing", (self.old.leaf,), self.old.root, rotation.UNKNOWN_ISSUER),
+            ("unrelated", (self.old.leaf, self.new.intermediate), self.old.root, rotation.UNKNOWN_ISSUER),
+            ("lookalike", (self.old.leaf, self.old.lookalike), self.old.root, rotation.BAD_SIGNATURE),
+            ("retired", (self.old.leaf, self.old.intermediate), self.new.root, rotation.UNKNOWN_ISSUER),
+        ):
+            with self.subTest(name), self.assertRaises(ssl.SSLCertVerificationError) as caught:
+                self.connect(presented, trust)
+            self.assertEqual(caught.exception.verify_code, code)
+
+    @unittest.skipUnless("EMDA_SERVER" in os.environ, "EMDA_SERVER is not set")
+    def test_mismatched_key_is_refused_at_startup(self):
+        binary = Path(os.environ["EMDA_SERVER"]).resolve(strict=True)
+        home = rotation.drill.make_private_dir(self.root / "mismatch")
+        cert, key = rotation.install(home, self.old)
+        rotation.publish(key, self.new.key.read_bytes())
+        config = rotation.drill.write_server_config(
+            home / "server.json", data_root=rotation.drill.make_private_dir(home / "data"),
+            tls_cert=cert, tls_key=key,
+            projects=[rotation.drill.build_project_spec("chain", os.urandom(32).hex())])
+        result = subprocess.run([binary, config], capture_output=True, text=True, timeout=10)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn("READY", result.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()

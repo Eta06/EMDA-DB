@@ -544,8 +544,25 @@ a credentials file. Policy reload runs first and has an independent result.
 Automatic credential polling only updates policy. Keep the listener paths
 protected against writes by the service account and untrusted users.
 
-Stage and validate the new pair before replacing both files. Serialize
-publication with all SIGHUP senders, including policy deployment. Signal
+Stage and validate the new pair before replacing either file. From the
+source checkout, use Python 3.15 with hybrid TLS support to test the
+staged identity in memory. Repeat `--ca` for each independent trust bundle
+that must accept the new identity. Test each required hostname separately.
+
+```sh
+python3.15 -B scripts/check_listener_tls.py --hostname db.example.org \
+  --chain staged/chain.pem --key staged/key.pem \
+  --ca clients/overlap.pem --ca clients/new-root.pem
+```
+
+Require exit zero before publishing the exact files checked. Keep the
+previous pair available for rollback. This checks the name, key and chain
+against the supplied roots with OpenSSL. It does not check revocation,
+Rust server support or deployed clients. The listener can load a matching
+leaf and key even when a missing or incorrect intermediate prevents all
+fresh clients from connecting. A reload log alone cannot confirm service.
+
+Serialize publication with all SIGHUP senders, including policy deployment. Signal
 the listener once both files are visible. Look for
 `listener TLS configuration reloaded` or `listener TLS reload failed`.
 A read, parse or key mismatch failure keeps the previous identity. Repair

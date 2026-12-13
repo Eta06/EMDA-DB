@@ -1,0 +1,32 @@
+Python 3.15.2 / OpenSSL 4.1.0 23 Oct 2026
+/opt/homebrew/Cellar/openssl@4/4.1.0/bin/openssl: OpenSSL 4.1.0 23 Oct 2026 (Library: OpenSSL 4.1.0 23 Oct 2026)
+/private/tmp/emda-run82.kO0Jdeni/mac-server: emda-server 0.9.0
+server_sha256=39c690f3638867a4570140d1442baab67d8446dbe2e63f6d48fc6e0f923d7116
+PASSED ML-DSA-65 root -> intermediate -> leaf: 3 hierarchies, OpenSSL strict verification
+REJECTED direct old chain classical only (expected): TLS_ALERT_HANDSHAKE_FAILURE
+REJECTED direct old chain AES-128 only (expected): TLS_ALERT_HANDSHAKE_FAILURE
+PASSED direct old chain: TLSv1.3 X25519MLKEM768 TLS_AES_256_GCM_SHA384, server_sigalg=mldsa65; old and overlap trust read, new-only trust refused (20)
+REJECTED direct missing intermediate (expected): 20; server reload accepted it, repaired chain reads
+REJECTED direct unrelated intermediate (expected): 20; server reload accepted it, repaired chain reads
+REJECTED direct lookalike intermediate (expected): 7; server reload accepted it, repaired chain reads
+REJECTED direct retained chain classical only (expected): TLS_ALERT_HANDSHAKE_FAILURE
+REJECTED direct retained chain AES-128 only (expected): TLS_ALERT_HANDSHAKE_FAILURE
+PASSED direct mismatched key reload failed, old chain retained
+PASSED direct rotated: TLSv1.3 X25519MLKEM768 TLS_AES_256_GCM_SHA384, server_sigalg=mldsa65; overlap trust read, open session kept its old identity
+REJECTED direct new chain classical only (expected): TLS_ALERT_HANDSHAKE_FAILURE
+REJECTED direct new chain AES-128 only (expected): TLS_ALERT_HANDSHAKE_FAILURE
+PASSED direct retirement: new-only trust read, retired root refused (20)
+REJECTED Harbor ingress old chain classical only (expected): TLS_ALERT_HANDSHAKE_FAILURE
+REJECTED Harbor ingress old chain AES-128 only (expected): TLS_ALERT_HANDSHAKE_FAILURE
+PASSED Harbor ingress old chain: TLSv1.3 X25519MLKEM768 TLS_AES_256_GCM_SHA384, server_sigalg=mldsa65; old and overlap trust read, new-only trust refused (20)
+REJECTED Harbor ingress missing intermediate (expected): 20; server reload accepted it, repaired chain reads
+REJECTED Harbor ingress unrelated intermediate (expected): 20; server reload accepted it, repaired chain reads
+REJECTED Harbor ingress lookalike intermediate (expected): 7; server reload accepted it, repaired chain reads
+REJECTED Harbor ingress retained chain classical only (expected): TLS_ALERT_HANDSHAKE_FAILURE
+REJECTED Harbor ingress retained chain AES-128 only (expected): TLS_ALERT_HANDSHAKE_FAILURE
+PASSED Harbor ingress mismatched key reload failed, old chain retained
+PASSED Harbor ingress rotated: TLSv1.3 X25519MLKEM768 TLS_AES_256_GCM_SHA384, server_sigalg=mldsa65; overlap trust read, open session kept its old identity
+REJECTED Harbor ingress new chain classical only (expected): TLS_ALERT_HANDSHAKE_FAILURE
+REJECTED Harbor ingress new chain AES-128 only (expected): TLS_ALERT_HANDSHAKE_FAILURE
+PASSED Harbor ingress retirement: new-only trust read, retired root refused (20)
+PASSED direct and Harbor ingress chain rotation
