@@ -48,3 +48,11 @@ Recorded SHA-256 digests
     febe8ae9ddcffc9d872a8fe5b6391680debf4b8d0479b1c2f20b3a11726ff58f  a
     306edab7252550468012fb364d2d9ade9e9382ac2ea3760614d679a822ff9d65  b
     1e9c45680f129f360475293ff1b3db6807569587cc2ab8b309f1448c05ac2693  client
+
+## Linux x86-64 replication
+
+Atlas ran two [Linux series](linux/README.md) using the same binaries.
+Ordinary improved on 64 small values in both series. Economy was flat
+with default scheduling and improved when the two processes were pinned.
+The effect size on this shared VM varies with scheduling. Do not apply
+the Mac numbers to a Linux deployment.
