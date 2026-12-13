@@ -1,0 +1,23 @@
+Ran 2 tests in 2.887s
+OK
+test_client_session_and_raw_op_roundtrip_and_boundaries (test_atomic_kv.AtomicKvIntegrationTest.test_client_session_and_raw_op_roundtrip_and_boundaries)
+test_concurrent_kv_put_many_and_coherent_kv_get_many (test_atomic_kv.AtomicKvIntegrationTest.test_concurrent_kv_put_many_and_coherent_kv_get_many)
+test_malformed_hex_and_invalid_batches_reject_atomically (test_atomic_kv.AtomicKvIntegrationTest.test_malformed_hex_and_invalid_batches_reject_atomically)
+test_reclaim_and_restart_preserve_atomic_kv_batches (test_atomic_kv.AtomicKvIntegrationTest.test_reclaim_and_restart_preserve_atomic_kv_batches)
+test_roles_prefix_boundaries_write_only_and_mixed_forbidden_leave_no_writes (test_atomic_kv.AtomicKvIntegrationTest.test_roles_prefix_boundaries_write_only_and_mixed_forbidden_leave_no_writes)
+Ran 65 tests in 28.196s
+OK
+✔ kvPutMany is unsharded only (absent from ShardedKv and PartitionedProject) (3.517888ms)
+✔ kvPutMany wire format, order, lowercase hex, subarray views, and Session reuse (23.555822ms)
+✔ kvPutMany validates inputs before sending and keeps Session open (7.189949ms)
+✔ kvPutMany enforces exact full frame limit and early value cap without closing Session (18.944224ms)
+✔ kvPutMany retires Session on malformed ACK before next microtask without retry or fallback (13.718199ms)
+✔ kvPutMany server and transport errors never retry or fall back (10.106885ms)
+ℹ tests 31
+ℹ suites 0
+ℹ pass 31
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 991.07411

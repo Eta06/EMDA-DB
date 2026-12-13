@@ -183,11 +183,15 @@ remains usable after a successful conditional mutation.
 
 The [three-client checks](../benchmarks/results/2026-12-13-batch-upgrade/)
 cover both storage profiles on each path above. Upgrade the worker and
-Harbor ingress before enabling `kv_get_many`. A 0.7.0, 0.8.0 or 0.9.0
+Harbor ingress before enabling `kv_get_many` or `kv_put_many`. A 0.7.0, 0.8.0 or 0.9.0
 worker or ingress rejects the new operation with `invalid_request`.
 Clients retire the session and can read the original bytes on a new
 connection. No automatic split into separate reads is allowed because
-that would lose the single-state guarantee.
+that would lose the single-state guarantee. A rejected batch write must
+also leave both existing and missing keys unchanged. Never split the
+write into individual requests. The [atomic write rehearsal](../benchmarks/results/2026-12-14-atomic-upgrade/)
+checks both keys on fresh connections and opens upgraded stores with
+the released reader before and after economy reclaim.
 
 The [Linux package rehearsal](../benchmarks/results/2026-12-13-linux-package-rehearsal/) repeated the matrix on the unpacked
 server at `009477df` against both published 0.8.0 and 0.9.0 binaries.

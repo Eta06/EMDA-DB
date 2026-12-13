@@ -1,0 +1,62 @@
+SHA-256 3e78b38b75500c57ff052c2cca85a45b9261e98d45cdc949276d1fd4ba822f0e
+Worker released direct
+PASS ordinary released SDKs
+PASS ordinary atomic put unchanged Python + Node + Rust
+PASS ordinary batch rejected Python + Node + Rust
+PASS ordinary current SDKs
+PASS economy released SDKs
+PASS economy atomic put unchanged Python + Node + Rust
+PASS economy batch rejected Python + Node + Rust
+PASS economy current SDKs
+Worker released old-ingress
+PASS ordinary released SDKs
+PASS ordinary atomic put unchanged Python + Node + Rust
+PASS ordinary batch rejected Python + Node + Rust
+PASS ordinary current SDKs
+PASS economy released SDKs
+PASS economy atomic put unchanged Python + Node + Rust
+PASS economy batch rejected Python + Node + Rust
+PASS economy current SDKs
+Worker released new-ingress
+PASS ordinary released SDKs
+PASS ordinary atomic put unchanged Python + Node + Rust
+PASS ordinary batch rejected Python + Node + Rust
+PASS ordinary current SDKs
+PASS economy released SDKs
+PASS economy atomic put unchanged Python + Node + Rust
+PASS economy batch rejected Python + Node + Rust
+PASS economy current SDKs
+SHA-256 8c8fdd09f430ff9e3dbc4a4e1892e9fd7a54e7c6f9b5dd9c14d6d8975fce30be
+Worker candidate direct
+PASS ordinary released SDKs
+PASS ordinary atomic put applied Python + Node + Rust
+PASS ordinary batch supported Python + Node + Rust
+PASS ordinary current SDKs
+PASS economy released SDKs
+PASS economy atomic put applied Python + Node + Rust
+PASS economy batch supported Python + Node + Rust
+PASS economy current SDKs
+Worker candidate old-ingress
+PASS ordinary released SDKs
+PASS ordinary atomic put unchanged Python + Node + Rust
+PASS ordinary batch rejected Python + Node + Rust
+PASS ordinary current SDKs
+PASS economy released SDKs
+PASS economy atomic put unchanged Python + Node + Rust
+PASS economy batch rejected Python + Node + Rust
+PASS economy current SDKs
+Worker candidate new-ingress
+PASS ordinary released SDKs
+PASS ordinary atomic put applied Python + Node + Rust
+PASS ordinary batch supported Python + Node + Rust
+PASS ordinary current SDKs
+PASS economy released SDKs
+PASS economy atomic put applied Python + Node + Rust
+PASS economy batch supported Python + Node + Rust
+PASS economy current SDKs
+PASS storage seed
+PASS storage upgrade
+PASS storage old-reader-upgrade
+PASS storage reclaim
+PASS storage old-reader-reclaim
+PASS storage rollback

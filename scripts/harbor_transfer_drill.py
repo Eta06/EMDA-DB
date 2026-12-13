@@ -270,12 +270,12 @@ def exercise(tenant, port, gate):
         writer.kv_put_many(tenant.batch(0))
         forbidden(lambda: writer.kv_get("batch/a"))
         tenant.verify_batch(client, 0)
-        transfer(tenant, client, reader, writer)
+        transfer(tenant, client, reader, writer, port)
     return dict(project=tenant.name, cold_seed_ms=cold_ms, starts=tenant.starts, audit=tenant.audit,
                 scope_checks=tenant.scope_checks, atomic_transfer=True)
 
 
-def transfer(tenant, client, reader, writer):
+def transfer(tenant, client, reader, writer, port):
     tenant.fault = "lost-claim"
     refused_move(tenant, "beta")
     require(tenant.proc is None and tenant.router.endpoint is None, "stale endpoint")
@@ -316,11 +316,13 @@ def transfer(tenant, client, reader, writer):
     forbidden(lambda: writer.kv_put_many([
         ("batch/denied", b"x"), ("batch/a", b"denied"), ("handoff/b", b"denied")]))
     tenant.verify_batch(client, 0)
+    tenant.write(client, 1)
+    tenant.verify_scope(reader, client, 1, "beta")
+    # Exercise the writer just before the drain so unrelated document
+    # and SQL checks do not consume its idle budget across both moves.
     writer.kv_put_many([("batch/a", b"beta"), ("batch/empty", b"beta")])
     require(client.kv_get_many(["batch/a", "batch/empty"]) == [b"beta", b"beta"],
             "destination refused retained writer permission")
-    tenant.write(client, 1)
-    tenant.verify_scope(reader, client, 1, "beta")
     # The admitted connection must drain before a planned move can stop beta.
     with ThreadPoolExecutor(1) as pool:
         # Hold an authenticated request channel to the router across the
@@ -340,13 +342,18 @@ def transfer(tenant, client, reader, writer):
                     and tenant.owner == "beta", "did not drain")
             session.kv_compare_put("drain", None, tenant.name.encode())
         require(future.result(timeout=12) == dict(owner="alpha", epoch=3), "return move")
-    tenant.verify(client, 1)
-    tenant.verify_scope(reader, client, 1, "alpha")
-    require(client.kv_get("drain") == tenant.name.encode(), "drain lost a committed write")
+    # Check the restored grant on the original session immediately.
+    # Idle sessions expire after one second. Use a new session for the
+    # independent crash probe after the document and SQL checks.
     require(client.kv_get_many(["batch/a", "batch/empty"]) == [b"beta", b"beta"],
             "return move lost destination batch")
+    writer.kv_put_many(tenant.batch(1))
+    tenant.verify_scope(reader, client, 1, "alpha")
+    tenant.verify_batch(client, 1)
+    tenant.verify(client, 1)
+    require(client.kv_get("drain") == tenant.name.encode(), "drain lost a committed write")
     tenant.write(client, 2)
-    writer.kv_put_many(tenant.batch(2))
+    tenant.writer(port).kv_put_many(tenant.batch(2))
     tenant.crash()
     try:
         client.kv_get("items")

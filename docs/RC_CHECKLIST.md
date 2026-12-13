@@ -57,11 +57,15 @@ box. Repeat affected checks after any candidate change.
   transfer and recovery. Test both ordinary and economy deployments.
   The [development transfer rehearsal](../benchmarks/results/2026-12-13-harbor-transfer-scope/)
   checked both profiles across ownership changes, process loss and idle wake.
+  The [atomic transfer runs](../benchmarks/results/2026-12-14-atomic-upgrade/)
+  checked scoped writes across both moves and after a worker kill.
   Repeat on the pinned build and qualify the actual fencing provider.
 - [ ] **Upgrade · release owner.** On clean supported hosts install the
   packaged binary, run 0.8 and 0.9 upgrade, SDK skew, old-reader, rollback
   and encrypted restore checks. Confirm provenance and wrong-identity refusal.
   The [7d16ac5f unsigned package](../benchmarks/results/2026-12-13-pinned-linux/) passed both upgrade paths and cross-host restores.
+  The [4d329076 development package](../benchmarks/results/2026-12-14-atomic-upgrade/)
+  also passed atomic write skew and old-reader checks against both releases.
   See [Linux release](LINUX_RELEASE.md) and [upgrade drill](UPGRADE_DRILL.md).
 
 ## External evidence and decision
