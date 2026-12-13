@@ -1,0 +1,107 @@
+{
+  "release": "post-v0.9",
+  "commit": "e6d9ba1536d86165a46679082a76e72ac02a2543",
+  "exchanges": [
+    {
+      "request": {
+        "version": 1,
+        "project": "app",
+        "credential": "operator",
+        "token": "abababababababababababababababababababababababababababababababab",
+        "operation": {
+          "op": "kv_get_many",
+          "keys": [
+            "old/🐈",
+            "missing",
+            "empty",
+            "old/🐈"
+          ]
+        }
+      },
+      "reply": {
+        "ok": true,
+        "result": [
+          "00ff",
+          null,
+          "",
+          "00ff"
+        ]
+      }
+    },
+    {
+      "request": {
+        "version": 1,
+        "project": "app",
+        "credential": "operator",
+        "token": "abababababababababababababababababababababababababababababababab",
+        "operation": {
+          "op": "kv_get_many",
+          "keys": [
+            "missing"
+          ]
+        }
+      },
+      "reply": {
+        "ok": true,
+        "result": [
+          null
+        ]
+      }
+    },
+    {
+      "request": {
+        "version": 1,
+        "project": "app",
+        "credential": "operator",
+        "token": "abababababababababababababababababababababababababababababababab",
+        "operation": {
+          "op": "project_wake"
+        }
+      },
+      "reply": {
+        "ok": true,
+        "result": {
+          "storage": "open"
+        }
+      }
+    }
+  ],
+  "rejection": {
+    "error": "invalid_request",
+    "ok": false
+  },
+  "rejections": [
+    {
+      "error": "invalid_request",
+      "ok": false
+    },
+    {
+      "error": "unsupported_version",
+      "ok": false
+    },
+    {
+      "error": "forbidden",
+      "ok": false
+    },
+    {
+      "error": "limit",
+      "ok": false
+    },
+    {
+      "error": "invalid_operation",
+      "ok": false
+    },
+    {
+      "error": "busy",
+      "ok": false
+    },
+    {
+      "error": "timeout",
+      "ok": false
+    },
+    {
+      "error": "unavailable",
+      "ok": false
+    }
+  ]
+}

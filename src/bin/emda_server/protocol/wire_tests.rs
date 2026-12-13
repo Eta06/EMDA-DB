@@ -70,6 +70,11 @@ fn wire_v07_and_v08_fixtures_parse_and_frame_with_historical_semantics() {
             "09d5af8ed21d9321fe5eb7a0a1f674ba11cda18b",
             include_str!("../../../../scripts/tests/fixtures/sdk_wire_v08.json"),
         ),
+        (
+            "post-v0.9",
+            "e6d9ba1536d86165a46679082a76e72ac02a2543",
+            include_str!("../../../../scripts/tests/fixtures/sdk_wire_rc.json"),
+        ),
     ];
 
     let mut seen_ops = BTreeSet::new();
@@ -136,7 +141,28 @@ fn wire_v07_and_v08_fixtures_parse_and_frame_with_historical_semantics() {
                     assert_eq!(*limit, 64);
                     "kv_keys"
                 }
-                Operation::KvGetMany { .. } => panic!("not in historical wire fixtures"),
+                Operation::KvGetMany { keys } => {
+                    assert_eq!(expected_release, "post-v0.9");
+                    assert!((1..=64).contains(&keys.len()));
+                    let result_items = reply_value["result"]
+                        .as_array()
+                        .expect("kv_get_many reply must be array");
+                    assert_eq!(result_items.len(), keys.len());
+                    let decoded: Vec<Option<Vec<u8>>> = result_items
+                        .iter()
+                        .map(|item| match item {
+                            Value::Null => None,
+                            Value::String(hex) => {
+                                Some(from_hex(hex).expect("canonical lowercase hex"))
+                            }
+                            other => panic!("unexpected kv_get_many result item: {other}"),
+                        })
+                        .collect();
+                    let batch_frame = project_frame(batch_reply(&decoded)).unwrap();
+                    let json_frame = response_frame(Ok(reply_value["result"].clone())).unwrap();
+                    assert_eq!(batch_frame, json_frame);
+                    "kv_get_many"
+                }
                 Operation::KvGet { key } => {
                     assert_eq!(key, "old/🐈");
                     "kv_get"
@@ -274,6 +300,8 @@ fn wire_v07_and_v08_fixtures_parse_and_frame_with_historical_semantics() {
                 assert_eq!(body, br#"{"ok":true,"result":null}"#);
             } else if op_name == "kv_get" {
                 assert_eq!(body, br#"{"ok":true,"result":"00ff"}"#);
+            } else if op_name == "project_wake" {
+                assert_eq!(body, br#"{"ok":true,"result":{"storage":"open"}}"#);
             }
         }
 
@@ -288,8 +316,8 @@ fn wire_v07_and_v08_fixtures_parse_and_frame_with_historical_semantics() {
 
     assert_eq!(
         seen_ops.len(),
-        18,
-        "v07 + v08 fixtures cover every Operation"
+        19,
+        "v07 + v08 + rc fixtures cover every Operation"
     );
 }
 
@@ -301,12 +329,23 @@ fn wire_historical_rejections_and_frame_semantics() {
         Some(Failure::InvalidRequest)
     );
     // Unknown top-level or operation fields are denied.
-    let extra_top = br#"{"version":1,"project":"p","credential":"c","token":"t","extra":1,"operation":{"op":"project_status"}}"#;
-    assert_eq!(
-        parse_request(extra_top).err(),
-        Some(Failure::InvalidRequest)
-    );
+    for extra_top in [
+        br#"{"version":1,"project":"p","credential":"c","token":"t","extra":1,"operation":{"op":"project_status"}}"#.as_slice(),
+        br#"{"version":1,"project":"p","credential":"c","token":"t","extra":1,"operation":{"op":"project_wake"}}"#.as_slice(),
+        br#"{"version":1,"project":"p","credential":"c","token":"t","extra":1,"operation":{"op":"kv_get_many","keys":["k"]}}"#.as_slice(),
+    ] {
+        assert_eq!(
+            parse_request(extra_top).err(),
+            Some(Failure::InvalidRequest)
+        );
+    }
     for bad_op in [
+        r#"{"op":"kv_get_many"}"#,
+        r#"{"op":"kv_get_many","keys":[]}"#,
+        r#"{"op":"kv_get_many","keys":"k"}"#,
+        r#"{"op":"kv_get_many","keys":["k",null]}"#,
+        r#"{"op":"kv_get_many","keys":[""]}"#,
+        r#"{"op":"kv_get_many","keys":["k"],"extra":true}"#,
         r#"{"op":"kv_compare_put","key":"k","expected_sha256":"missing","value_hex":"00","extra":true}"#,
         r#"{"op":"kv_compare_put","key":"k","value_hex":"00"}"#,
         r#"{"op":"kv_compare_delete","key":"k"}"#,
@@ -323,6 +362,20 @@ fn wire_historical_rejections_and_frame_semantics() {
             "bad op: {bad_op}"
         );
     }
+
+    // kv_get_many key count (1..=64) and UTF-8 byte length (1..=1023) boundaries.
+    let max_key = format!("{}x", "é".repeat(511));
+    assert_eq!(max_key.len(), 1023);
+    assert!(request(&json!({"op": "kv_get_many", "keys": vec!["k"; 64]}).to_string()).is_ok());
+    assert!(request(&json!({"op": "kv_get_many", "keys": [&max_key]}).to_string()).is_ok());
+    assert_eq!(
+        request(&json!({"op": "kv_get_many", "keys": vec!["k"; 65]}).to_string()).err(),
+        Some(Failure::InvalidRequest)
+    );
+    assert_eq!(
+        request(&json!({"op": "kv_get_many", "keys": [format!("{max_key}y")]}).to_string()).err(),
+        Some(Failure::InvalidRequest)
+    );
 
     // Frame length boundaries fail closed with Limit.
     for bad_len in [0u32, (MAX_FRAME as u32) + 1] {

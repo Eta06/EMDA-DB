@@ -4,6 +4,7 @@ The v0.7 fixture contains request bodies captured from both v0.7.0 SDKs, in wire
 order. Replies follow that revision's src/bin/emda_server/protocol.rs, where
 parse_request maps an unknown operation to Failure::InvalidRequest.
 The additive v0.8 fixture checks parsed requests, replies and error codes.
+The post-v0.9 RC fixture covers kv_get_many and project_wake wire contracts.
 """
 import hashlib
 import io
@@ -14,7 +15,7 @@ import shutil
 import subprocess
 import sys
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import MagicMock, Mock, patch
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "sdk/python"))
@@ -22,14 +23,25 @@ import emda_db as sdk
 
 FIXTURE = Path(__file__).with_name("fixtures") / "sdk_wire_v07.json"
 FIXTURE_V08 = FIXTURE.with_name("sdk_wire_v08.json")
+FIXTURE_RC = FIXTURE.with_name("sdk_wire_rc.json")
 NODE = os.environ.get("NODE") or shutil.which("node")
 KEY = "old/🐈"
 VALUE = b"\x00\xff"
+BATCH_KEYS = [KEY, "missing", "empty", KEY]
+WAKE_RESULT = {"storage": "open"}
 
 
 def frame(payload):
     body = json.dumps(payload, ensure_ascii=False, separators=(",", ":")).encode()
     return len(body).to_bytes(4, "big") + body
+
+
+def replay_stream(replies):
+    stream = MagicMock()
+    stream.__enter__.return_value = stream
+    stream.__exit__.return_value = False
+    stream.recv_into.side_effect = io.BytesIO(b"".join(map(frame, replies))).readinto
+    return stream
 
 
 def replay(client, replies):
@@ -50,8 +62,8 @@ def legacy_calls(s):
     s.document_get("items", "1")
     s.document_delete("items", "1")
     s.sql_read("SELECT label FROM items WHERE id = ?", [1])
-    s.project_wake()
-    return value
+    wake = s.project_wake()
+    return value, wake
 
 
 # Replace the transport before importing the SDK. Calling openSession uses the
@@ -105,11 +117,11 @@ await s.documentReplace('items', '1', {label: 'after'});
 await s.documentGet('items', '1');
 await s.documentDelete('items', '1');
 await s.sqlRead('SELECT label FROM items WHERE id = ?', [1]);
-await s.projectWake();
+assert.deepEqual(await s.projectWake(), {storage: 'open'});
 s.close();
 assert.deepEqual(sent, exchanges.map(x => JSON.stringify(x.request)));
 for (const run of [s => s.kvComparePut(key, null, value), s => s.kvComparePut(key, value, value),
-                   s => s.kvCompareDelete(key, value)]) {
+                   s => s.kvCompareDelete(key, value), s => s.kvGetMany([key, 'missing'])]) {
   const session = await client.openSession();
   replies.push(rejection);
   await assert.rejects(run(session), e => e instanceof ServerError && e.code === 'invalid_request');
@@ -151,18 +163,73 @@ console.log(JSON.stringify(sent.map(x => JSON.parse(x))));
 """
 
 
+NODE_REPLAY_RC = NODE_TRANSPORT + r"""
+const batchKeys = [key, 'missing', 'empty', key];
+const expectedBatch = [value, null, Buffer.alloc(0), value];
+const wakeReply = exchanges[2].reply;
+const singleReply = exchanges[1].reply;
+
+const s = await client.openSession();
+const results = [
+  await s.kvGetMany(batchKeys),
+  await s.kvGetMany(['missing']),
+  await s.projectWake(),
+];
+s.close();
+assert.deepEqual(results, [expectedBatch, [null], {storage: 'open'}]);
+assert.deepEqual(sent, exchanges.map(x => JSON.stringify(x.request)));
+
+// Verify one-shot Client calls match the same frozen wire contract.
+replies.push(exchanges[0].reply, wakeReply);
+assert.deepEqual(await client.kvGetMany(batchKeys), expectedBatch);
+assert.deepEqual(await client.projectWake(), {storage: 'open'});
+
+for (const reply of rejections) {
+  const session = await client.openSession();
+  replies.push(reply);
+  const retiring = reply.error === 'invalid_request' || reply.error === 'unsupported_version';
+  if (!retiring) replies.push(wakeReply);
+  await assert.rejects(session.kvGetMany(batchKeys),
+                       e => e instanceof ServerError && e.code === reply.error);
+  if (retiring) {
+    await assert.rejects(session.kvGet(key), ConnectError);
+  } else {
+    assert.deepEqual(await session.projectWake(), {storage: 'open'});
+  }
+  session.close();
+}
+
+for (const reply of [rejection, {error: 'forbidden', ok: false}]) {
+  const session = await client.openSession();
+  replies.push(reply);
+  const retiring = reply.error === 'invalid_request' || reply.error === 'unsupported_version';
+  if (!retiring) replies.push(singleReply);
+  await assert.rejects(session.projectWake(),
+                       e => e instanceof ServerError && e.code === reply.error);
+  if (retiring) {
+    await assert.rejects(session.kvGet(key), ConnectError);
+  } else {
+    assert.deepEqual(await session.kvGetMany(['missing']), [null]);
+  }
+  session.close();
+}
+console.log(JSON.stringify(sent));
+"""
+
+
 class WireCompatibility(unittest.TestCase):
     def setUp(self):
         self.fixture = json.loads(FIXTURE.read_text(encoding="utf-8"))
         self.exchanges = self.fixture["exchanges"]
         base = self.exchanges[0]["request"]
         digest = hashlib.sha256(VALUE).hexdigest()
-        self.conditional = [
+        self.post_v07 = [
             {**base, "operation": dict(op="kv_compare_put", key=KEY, expected_sha256="missing",
                                        value_hex=VALUE.hex())},
             {**base, "operation": dict(op="kv_compare_put", key=KEY, expected_sha256=digest,
                                        value_hex=VALUE.hex())},
             {**base, "operation": dict(op="kv_compare_delete", key=KEY, expected_sha256=digest)},
+            {**base, "operation": dict(op="kv_get_many", keys=[KEY, "missing"])},
         ]
 
     def python_client(self):
@@ -174,12 +241,13 @@ class WireCompatibility(unittest.TestCase):
         client = self.python_client()
         session, stream = replay(client, [x["reply"] for x in self.exchanges])
         with session:
-            self.assertEqual(legacy_calls(session), VALUE)
+            self.assertEqual(legacy_calls(session), (VALUE, WAKE_RESULT))
         self.assertEqual([call.args[0] for call in stream.sendall.call_args_list],
                          [frame(x["request"]) for x in self.exchanges])
-        for expected, run in zip(self.conditional, (lambda s: s.kv_compare_put(KEY, None, VALUE),
-                                                    lambda s: s.kv_compare_put(KEY, VALUE, VALUE),
-                                                    lambda s: s.kv_compare_delete(KEY, VALUE)), strict=True):
+        for expected, run in zip(self.post_v07, (lambda s: s.kv_compare_put(KEY, None, VALUE),
+                                                 lambda s: s.kv_compare_put(KEY, VALUE, VALUE),
+                                                 lambda s: s.kv_compare_delete(KEY, VALUE),
+                                                 lambda s: s.kv_get_many([KEY, "missing"])), strict=True):
             session, stream = replay(client, [self.fixture["rejection"]])
             with self.assertRaises(sdk.ServerError) as error:
                 run(session)
@@ -196,7 +264,7 @@ class WireCompatibility(unittest.TestCase):
         output = subprocess.check_output(
             [NODE, "--input-type=module", "-e", NODE_REPLAY, (ROOT / "sdk/node/index.js").as_uri()],
             input=FIXTURE.read_bytes(), timeout=15)
-        self.assertEqual(json.loads(output), self.conditional)
+        self.assertEqual(json.loads(output), self.post_v07)
 
     def check_v08_requests(self, sent, fixture):
         expected = [x["request"] for x in fixture["exchanges"]]
@@ -252,3 +320,89 @@ class WireCompatibility(unittest.TestCase):
             [NODE, "--input-type=module", "-e", NODE_REPLAY_V08, (ROOT / "sdk/node/index.js").as_uri()],
             input=fixture, timeout=15)
         self.check_v08_requests(json.loads(output), json.loads(fixture))
+
+    def expected_rc_requests(self, fixture):
+        exchanges = fixture["exchanges"]
+        batch_req, single_req, wake_req = [x["request"] for x in exchanges]
+        expected = list(x["request"] for x in exchanges)
+        expected.extend([batch_req, wake_req])  # one-shot Client calls
+        for reply in fixture["rejections"]:
+            expected.append(batch_req)
+            if reply["error"] not in ("invalid_request", "unsupported_version"):
+                expected.append(wake_req)
+        expected.extend([wake_req, wake_req, single_req])
+        return expected
+
+    def test_python_rc(self):
+        fixture = json.loads(FIXTURE_RC.read_bytes())
+        client = self.python_client()
+        exchanges = fixture["exchanges"]
+        wake_reply = exchanges[2]["reply"]
+        single_reply = exchanges[1]["reply"]
+
+        session, stream = replay(client, [x["reply"] for x in exchanges])
+        with session as s:
+            results = [
+                s.kv_get_many(BATCH_KEYS),
+                s.kv_get_many(["missing"]),
+                s.project_wake(),
+            ]
+        self.assertEqual(results, [[VALUE, None, b"", VALUE], [None], WAKE_RESULT])
+        frames = [call.args[0] for call in stream.sendall.call_args_list]
+        self.assertEqual(frames, [frame(x["request"]) for x in exchanges])
+
+        # Verify one-shot Client calls match the same frozen wire contract.
+        batch_stream = replay_stream([exchanges[0]["reply"]])
+        wake_stream = replay_stream([wake_reply])
+        with patch.object(client, "_connect", side_effect=[batch_stream, wake_stream]):
+            self.assertEqual(client.kv_get_many(BATCH_KEYS), [VALUE, None, b"", VALUE])
+            self.assertEqual(client.project_wake(), WAKE_RESULT)
+        batch_stream.sendall.assert_called_once()
+        wake_stream.sendall.assert_called_once()
+        frames.append(batch_stream.sendall.call_args.args[0])
+        frames.append(wake_stream.sendall.call_args.args[0])
+
+        for reply in fixture["rejections"]:
+            retiring = reply["error"] in ("invalid_request", "unsupported_version")
+            session, stream = replay(client, [reply] if retiring else [reply, wake_reply])
+            with session, self.subTest(op="kv_get_many", code=reply["error"]):
+                with self.assertRaises(sdk.ServerError) as error:
+                    session.kv_get_many(BATCH_KEYS)
+                self.assertEqual(error.exception.code, reply["error"])
+                if retiring:
+                    with self.assertRaises(sdk.ConnectError):
+                        session.kv_get(KEY)
+                    stream.sendall.assert_called_once()
+                else:
+                    self.assertEqual(session.project_wake(), WAKE_RESULT)
+                frames.extend(call.args[0] for call in stream.sendall.call_args_list)
+
+        for reply in (fixture["rejection"], {"error": "forbidden", "ok": False}):
+            retiring = reply["error"] in ("invalid_request", "unsupported_version")
+            session, stream = replay(client, [reply] if retiring else [reply, single_reply])
+            with session, self.subTest(op="project_wake", code=reply["error"]):
+                with self.assertRaises(sdk.ServerError) as error:
+                    session.project_wake()
+                self.assertEqual(error.exception.code, reply["error"])
+                if retiring:
+                    with self.assertRaises(sdk.ConnectError):
+                        session.kv_get(KEY)
+                    stream.sendall.assert_called_once()
+                else:
+                    self.assertEqual(session.kv_get_many(["missing"]), [None])
+                frames.extend(call.args[0] for call in stream.sendall.call_args_list)
+
+        self.assertEqual(frames, [frame(req) for req in self.expected_rc_requests(fixture)])
+
+    @unittest.skipUnless(NODE, "set NODE or install Node.js to test the Node SDK")
+    def test_node_rc(self):
+        raw = FIXTURE_RC.read_bytes()
+        fixture = json.loads(raw)
+        output = subprocess.check_output(
+            [NODE, "--input-type=module", "-e", NODE_REPLAY_RC, (ROOT / "sdk/node/index.js").as_uri()],
+            input=raw, timeout=15)
+        expected = [
+            json.dumps(req, ensure_ascii=False, separators=(",", ":"))
+            for req in self.expected_rc_requests(fixture)
+        ]
+        self.assertEqual(json.loads(output), expected)

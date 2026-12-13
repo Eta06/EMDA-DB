@@ -76,8 +76,9 @@ at `e6d9ba15` cover bulk reads and the Python CRL option. The
 protocol 1 requests from the 0.7.0 clients. The
 [0.8 supplement](../scripts/tests/fixtures/sdk_wire_v08.json) contains
 constructed examples of conditional edits, SQL and administration.
-The Rust tests check request parsing and response encoding for these
-independent examples. Python and Node also replay both fixtures through
+The [candidate examples](../scripts/tests/fixtures/sdk_wire_rc.json) cover
+bulk reads and explicit wake. The Rust tests check request parsing and response encoding for these
+independent examples. Python and Node also replay all three fixtures through
 their request encoders and response decoders. SQL defaults to an empty
 parameter list when omitted. These checks do not execute operations
 against live data. With Node 24 on PATH, run the offline checks below.
