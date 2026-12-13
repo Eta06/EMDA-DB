@@ -36,6 +36,15 @@ fn ordinary_writes_and_checkpoint_updates_survive_reopen() -> Result<(), Box<dyn
         assert!(store.compare_exchange(key, Some(b"new"), Some(b"reserved"))?);
         assert!(!store.compare_exchange(key, None, Some(b"duplicate"))?);
         assert_eq!(store.get(key)?, Some(b"reserved".to_vec()));
+        let keys: &[&[u8]] = &[key, b"missing", key];
+        assert_eq!(
+            store.get_many_bounded(keys, 15).unwrap_err().kind(),
+            std::io::ErrorKind::QuotaExceeded
+        );
+        assert_eq!(
+            store.get_many_bounded(keys, 16)?,
+            vec![Some(b"reserved".to_vec()), None, Some(b"reserved".to_vec())]
+        );
 
         let docs = DocumentDatabase::new(&store);
         docs.create_collection("orders", CollectionSchema::default())?;
@@ -80,6 +89,15 @@ fn ordinary_writes_and_checkpoint_updates_survive_reopen() -> Result<(), Box<dyn
 
     let store = CheckpointStore::open(&path, &base, &digest)?;
     assert_eq!(store.get(key)?, Some(b"shipped".to_vec()));
+    let keys: &[&[u8]] = &[key, b"missing", key];
+    assert_eq!(
+        store.get_many_bounded(keys, 13).unwrap_err().kind(),
+        std::io::ErrorKind::QuotaExceeded
+    );
+    assert_eq!(
+        store.get_many_bounded(keys, 14)?,
+        vec![Some(b"shipped".to_vec()), None, Some(b"shipped".to_vec())]
+    );
     assert_eq!(store.get(b"tracking/42")?, Some(b"parcel-1".to_vec()));
     let docs = DocumentDatabase::with_checkpoint_store(&store);
     assert_eq!(docs.get("orders", "42")?, Some(shipped));
@@ -90,20 +108,27 @@ fn ordinary_writes_and_checkpoint_updates_survive_reopen() -> Result<(), Box<dyn
 #[cfg(feature = "remote-client")]
 #[test]
 fn remote_client_constructs_typed_operations() -> Result<(), Box<dyn std::error::Error>> {
-    use database_engine::remote::{Client, ClientOptions, Operation};
+    use database_engine::remote::{Client, ClientOptions, Error, Operation, Session};
     use std::time::Duration;
 
-    let _client = Client::new(
-        ClientOptions {
-            address: "127.0.0.1:443".parse()?,
-            server_name: "localhost".into(),
-            project: "app".into(),
-            credential: "reader".into(),
-            token: "00".repeat(32),
-            timeout: Duration::from_secs(1),
-        },
-        rustls::RootCertStore::empty(),
-    )?;
+    let options = ClientOptions {
+        address: "127.0.0.1:443".parse()?,
+        server_name: "localhost".into(),
+        project: "app".into(),
+        credential: "reader".into(),
+        token: "00".repeat(32),
+        timeout: Duration::from_secs(1),
+    };
+    let client = Client::new(options, rustls::RootCertStore::empty())?;
+    assert!(matches!(
+        client.kv_get_many(&[]),
+        Err(Error::InvalidInput(_))
+    ));
+    // Check downstream call signatures without making a network connection.
+    type Batch = Result<Vec<Option<Vec<u8>>>, Error>;
+    let _: fn(&mut Session<'_>, &[&str]) -> Batch = |session, keys| session.kv_get_many(keys);
+    let _: fn(ClientOptions, rustls::RootCertStore, Vec<u8>) -> Result<Client, Error> =
+        Client::with_server_crl;
     assert_eq!(
         serde_json::to_value(Operation::kv_put("order/42", &[0, 15, 255])?)?,
         json!({"op": "kv_put", "key": "order/42", "value_hex": "000fff"})

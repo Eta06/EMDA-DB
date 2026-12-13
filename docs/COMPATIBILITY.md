@@ -206,9 +206,18 @@ Require Node on PATH and check for zero skips. Also run
 `python3.15 -m unittest scripts.tests.test_node_consumer` for four additional
 offline checks, including the newer `serverCrl`, `kvGetMany` and
 `sqlReadAll` concurrency options.
-Before freezing, review the
-final API diff including trait implementations, list intentional breaks,
-and repeat old-reader and rollback checks with the exact candidate archives.
+
+The [Rustdoc surface comparison](../benchmarks/results/2026-12-13-rust-surface/)
+at `2d89c7ac` found the five additions above and no other changes in
+the rendered signatures and implementation headers on macOS arm64 and
+Linux x86-64.
+The downstream consumer now checks duplicate byte accounting and exact
+budget boundaries on both stores, rejects empty remote reads locally
+and compiles the session and CRL signatures. Repeat on the final
+candidate, including Linux-specific APIs.
+
+Before freezing, review the final API diff including trait implementations,
+list intentional breaks, and repeat old-reader and rollback checks with the exact candidate archives.
 The inventory alone does not certify the candidate.
 
 Track acceptance in the [release plan](RELEASE_PLAN.md).
