@@ -1,0 +1,3609 @@
+{
+  "server_sha256": "fa9b728bb9b28f228c15f32c3913d9132743b86c696f7c0e4b5b0118819f6498",
+  "sdk_sha256": "0e2be69872e4ef94d29843ebc785eac42ecdc519a68524f56476f0180d347a80",
+  "python": "3.15.3",
+  "openssl": "OpenSSL 3.5.10 1 Dec 2026",
+  "platform": "Linux-6.12.118+deb13-amd64-x86_64-with-glibc2.41",
+  "trials": [
+    {
+      "profile": "ordinary",
+      "harbor": false,
+      "signature": "ecdsa_secp256r1_sha256",
+      "direct_handshake": {
+        "sent": 1518,
+        "received": 2357
+      },
+      "restart_worker": true,
+      "samples": [
+        {
+          "start_us": 4898.764,
+          "before_connect_us": 5921.658,
+          "connect_us": 55048.779,
+          "wake_get_us": 342.361,
+          "total_us": 61312.798,
+          "warm_get_us": 199.429,
+          "worker_peak_rss": 8118272
+        },
+        {
+          "start_us": 4214.964,
+          "before_connect_us": 5132.737,
+          "connect_us": 53302.479,
+          "wake_get_us": 393.489,
+          "total_us": 58828.705,
+          "warm_get_us": 214.848,
+          "worker_peak_rss": 8118272
+        },
+        {
+          "start_us": 3799.392,
+          "before_connect_us": 4940.532,
+          "connect_us": 54212.28,
+          "wake_get_us": 337.031,
+          "total_us": 59489.843,
+          "warm_get_us": 156.998,
+          "worker_peak_rss": 8015872
+        },
+        {
+          "start_us": 2960.829,
+          "before_connect_us": 3792.621,
+          "connect_us": 57612.284,
+          "wake_get_us": 427.142,
+          "total_us": 61832.047,
+          "warm_get_us": 311.632,
+          "worker_peak_rss": 8249344
+        },
+        {
+          "start_us": 3690.455,
+          "before_connect_us": 4740.953,
+          "connect_us": 67558.693,
+          "wake_get_us": 324.226,
+          "total_us": 72623.872,
+          "warm_get_us": 120.97,
+          "worker_peak_rss": 8171520
+        },
+        {
+          "start_us": 3318.98,
+          "before_connect_us": 4348.056,
+          "connect_us": 54813.36,
+          "wake_get_us": 290.383,
+          "total_us": 59451.799,
+          "warm_get_us": 111.542,
+          "worker_peak_rss": 8220672
+        },
+        {
+          "start_us": 3092.851,
+          "before_connect_us": 3905.896,
+          "connect_us": 73553.861,
+          "wake_get_us": 322.364,
+          "total_us": 77782.121,
+          "warm_get_us": 161.186,
+          "worker_peak_rss": 8183808
+        },
+        {
+          "start_us": 3554.237,
+          "before_connect_us": 4595.407,
+          "connect_us": 65499.929,
+          "wake_get_us": 304.499,
+          "total_us": 70399.835,
+          "warm_get_us": 185.411,
+          "worker_peak_rss": 8089600
+        },
+        {
+          "start_us": 2553.194,
+          "before_connect_us": 3315.464,
+          "connect_us": 50562.619,
+          "wake_get_us": 261.347,
+          "total_us": 54139.43,
+          "warm_get_us": 101.983,
+          "worker_peak_rss": 8212480
+        },
+        {
+          "start_us": 3292.379,
+          "before_connect_us": 4122.478,
+          "connect_us": 67090.673,
+          "wake_get_us": 323.675,
+          "total_us": 71536.826,
+          "warm_get_us": 217.634,
+          "worker_peak_rss": 8159232
+        },
+        {
+          "start_us": 3295.134,
+          "before_connect_us": 4312.569,
+          "connect_us": 60061.559,
+          "wake_get_us": 403.166,
+          "total_us": 64777.294,
+          "warm_get_us": 177.218,
+          "worker_peak_rss": 7868416
+        },
+        {
+          "start_us": 3281.689,
+          "before_connect_us": 4303.031,
+          "connect_us": 65283.687,
+          "wake_get_us": 476.186,
+          "total_us": 70062.904,
+          "warm_get_us": 151.868,
+          "worker_peak_rss": 8052736
+        },
+        {
+          "start_us": 3454.949,
+          "before_connect_us": 4310.495,
+          "connect_us": 64547.288,
+          "wake_get_us": 303.036,
+          "total_us": 69160.819,
+          "warm_get_us": 182.938,
+          "worker_peak_rss": 8056832
+        },
+        {
+          "start_us": 2979.425,
+          "before_connect_us": 3976.591,
+          "connect_us": 54453.016,
+          "wake_get_us": 300.14,
+          "total_us": 58729.747,
+          "warm_get_us": 228.304,
+          "worker_peak_rss": 8118272
+        },
+        {
+          "start_us": 2503.298,
+          "before_connect_us": 3506.787,
+          "connect_us": 54372.934,
+          "wake_get_us": 326.31,
+          "total_us": 58206.031,
+          "warm_get_us": 143.323,
+          "worker_peak_rss": 8179712
+        },
+        {
+          "start_us": 3085.956,
+          "before_connect_us": 4035.701,
+          "connect_us": 59581.326,
+          "wake_get_us": 270.434,
+          "total_us": 63887.461,
+          "warm_get_us": 120.76,
+          "worker_peak_rss": 8187904
+        }
+      ],
+      "ingress_peak_rss": null,
+      "worker_exchanges": [],
+      "ingress_handshake": null
+    },
+    {
+      "profile": "ordinary",
+      "harbor": false,
+      "signature": "mldsa65",
+      "direct_handshake": {
+        "sent": 1518,
+        "received": 15847
+      },
+      "restart_worker": true,
+      "samples": [
+        {
+          "start_us": 5302.932,
+          "before_connect_us": 6123.011,
+          "connect_us": 51123.577,
+          "wake_get_us": 318.014,
+          "total_us": 57564.602,
+          "warm_get_us": 184.761,
+          "worker_peak_rss": 8060928
+        },
+        {
+          "start_us": 4353.506,
+          "before_connect_us": 5245.081,
+          "connect_us": 53396.939,
+          "wake_get_us": 348.472,
+          "total_us": 58990.492,
+          "warm_get_us": 141.87,
+          "worker_peak_rss": 8151040
+        },
+        {
+          "start_us": 3882.541,
+          "before_connect_us": 4956.985,
+          "connect_us": 60969.415,
+          "wake_get_us": 356.397,
+          "total_us": 66282.797,
+          "warm_get_us": 197.376,
+          "worker_peak_rss": 7806976
+        },
+        {
+          "start_us": 4566.111,
+          "before_connect_us": 5669.008,
+          "connect_us": 58640.438,
+          "wake_get_us": 307.224,
+          "total_us": 64616.67,
+          "warm_get_us": 167.608,
+          "worker_peak_rss": 7995392
+        },
+        {
+          "start_us": 4028.509,
+          "before_connect_us": 4861.512,
+          "connect_us": 68382.95,
+          "wake_get_us": 648.193,
+          "total_us": 73892.655,
+          "warm_get_us": 288.778,
+          "worker_peak_rss": 7782400
+        },
+        {
+          "start_us": 5120.975,
+          "before_connect_us": 6068.447,
+          "connect_us": 60820.643,
+          "wake_get_us": 652.039,
+          "total_us": 67541.129,
+          "warm_get_us": 280.494,
+          "worker_peak_rss": 8032256
+        },
+        {
+          "start_us": 5700.338,
+          "before_connect_us": 6847.68,
+          "connect_us": 70528.758,
+          "wake_get_us": 387.378,
+          "total_us": 77763.816,
+          "warm_get_us": 235.648,
+          "worker_peak_rss": 7983104
+        },
+        {
+          "start_us": 6287.894,
+          "before_connect_us": 7477.767,
+          "connect_us": 70941.283,
+          "wake_get_us": 1176.717,
+          "total_us": 79595.767,
+          "warm_get_us": 971.227,
+          "worker_peak_rss": 7843840
+        },
+        {
+          "start_us": 4956.513,
+          "before_connect_us": 6199.818,
+          "connect_us": 63125.804,
+          "wake_get_us": 396.233,
+          "total_us": 69721.855,
+          "warm_get_us": 227.363,
+          "worker_peak_rss": 8024064
+        },
+        {
+          "start_us": 3931.496,
+          "before_connect_us": 5032.729,
+          "connect_us": 57154.722,
+          "wake_get_us": 326.781,
+          "total_us": 62514.232,
+          "warm_get_us": 269.312,
+          "worker_peak_rss": 7905280
+        },
+        {
+          "start_us": 3570.848,
+          "before_connect_us": 4332.476,
+          "connect_us": 55724.555,
+          "wake_get_us": 325.919,
+          "total_us": 60382.95,
+          "warm_get_us": 206.844,
+          "worker_peak_rss": 8015872
+        },
+        {
+          "start_us": 3402.48,
+          "before_connect_us": 4224.391,
+          "connect_us": 55395.689,
+          "wake_get_us": 258.621,
+          "total_us": 59878.701,
+          "warm_get_us": 102.155,
+          "worker_peak_rss": 7991296
+        },
+        {
+          "start_us": 3478.012,
+          "before_connect_us": 4203.812,
+          "connect_us": 55403.783,
+          "wake_get_us": 365.175,
+          "total_us": 59972.77,
+          "warm_get_us": 130.958,
+          "worker_peak_rss": 8044544
+        },
+        {
+          "start_us": 3787.422,
+          "before_connect_us": 4541.114,
+          "connect_us": 56402.983,
+          "wake_get_us": 323.004,
+          "total_us": 61267.101,
+          "warm_get_us": 153.672,
+          "worker_peak_rss": 7909376
+        },
+        {
+          "start_us": 3621.866,
+          "before_connect_us": 4432.588,
+          "connect_us": 60678.292,
+          "wake_get_us": 299.84,
+          "total_us": 65410.72,
+          "warm_get_us": 219.126,
+          "worker_peak_rss": 7839744
+        },
+        {
+          "start_us": 3326.203,
+          "before_connect_us": 4346.573,
+          "connect_us": 57242.59,
+          "wake_get_us": 283.359,
+          "total_us": 61872.522,
+          "warm_get_us": 148.662,
+          "worker_peak_rss": 7995392
+        }
+      ],
+      "ingress_peak_rss": null,
+      "worker_exchanges": [],
+      "ingress_handshake": null
+    },
+    {
+      "profile": "ordinary",
+      "harbor": false,
+      "signature": "mldsa65",
+      "direct_handshake": {
+        "sent": 1518,
+        "received": 15847
+      },
+      "restart_worker": true,
+      "samples": [
+        {
+          "start_us": 6895.63,
+          "before_connect_us": 7980.342,
+          "connect_us": 59271.578,
+          "wake_get_us": 330.438,
+          "total_us": 67582.358,
+          "warm_get_us": 118.204,
+          "worker_peak_rss": 8065024
+        },
+        {
+          "start_us": 6345.073,
+          "before_connect_us": 7562.338,
+          "connect_us": 71192.672,
+          "wake_get_us": 346.458,
+          "total_us": 79101.468,
+          "warm_get_us": 149.575,
+          "worker_peak_rss": 8081408
+        },
+        {
+          "start_us": 4752.726,
+          "before_connect_us": 5897.543,
+          "connect_us": 56399.466,
+          "wake_get_us": 348.704,
+          "total_us": 62645.713,
+          "warm_get_us": 176.204,
+          "worker_peak_rss": 7880704
+        },
+        {
+          "start_us": 5036.927,
+          "before_connect_us": 5945.635,
+          "connect_us": 60270.737,
+          "wake_get_us": 339.965,
+          "total_us": 66556.337,
+          "warm_get_us": 213.567,
+          "worker_peak_rss": 8089600
+        },
+        {
+          "start_us": 3824.181,
+          "before_connect_us": 4643.609,
+          "connect_us": 54142.936,
+          "wake_get_us": 313.476,
+          "total_us": 59100.021,
+          "warm_get_us": 109.087,
+          "worker_peak_rss": 7835648
+        },
+        {
+          "start_us": 3641.794,
+          "before_connect_us": 4437.936,
+          "connect_us": 58498.017,
+          "wake_get_us": 453.312,
+          "total_us": 63389.265,
+          "warm_get_us": 607.244,
+          "worker_peak_rss": 7995392
+        },
+        {
+          "start_us": 5845.894,
+          "before_connect_us": 6833.632,
+          "connect_us": 56849.081,
+          "wake_get_us": 330.969,
+          "total_us": 64013.682,
+          "warm_get_us": 125.799,
+          "worker_peak_rss": 7933952
+        },
+        {
+          "start_us": 5100.086,
+          "before_connect_us": 6071.424,
+          "connect_us": 70603.922,
+          "wake_get_us": 373.51,
+          "total_us": 77048.856,
+          "warm_get_us": 190.632,
+          "worker_peak_rss": 8007680
+        },
+        {
+          "start_us": 5544.672,
+          "before_connect_us": 6946.847,
+          "connect_us": 74235.637,
+          "wake_get_us": 439.777,
+          "total_us": 81622.261,
+          "warm_get_us": 438.994,
+          "worker_peak_rss": 7839744
+        },
+        {
+          "start_us": 6432.249,
+          "before_connect_us": 7580.161,
+          "connect_us": 60507.237,
+          "wake_get_us": 423.095,
+          "total_us": 68510.493,
+          "warm_get_us": 153.401,
+          "worker_peak_rss": 8028160
+        },
+        {
+          "start_us": 4379.006,
+          "before_connect_us": 5356.223,
+          "connect_us": 68254.185,
+          "wake_get_us": 376.947,
+          "total_us": 73987.355,
+          "warm_get_us": 226.26,
+          "worker_peak_rss": 8069120
+        },
+        {
+          "start_us": 5234.421,
+          "before_connect_us": 6207.271,
+          "connect_us": 69715.774,
+          "wake_get_us": 371.977,
+          "total_us": 76295.022,
+          "warm_get_us": 254.013,
+          "worker_peak_rss": 7970816
+        },
+        {
+          "start_us": 5103.653,
+          "before_connect_us": 6011.789,
+          "connect_us": 63032.197,
+          "wake_get_us": 392.677,
+          "total_us": 69436.663,
+          "warm_get_us": 264.082,
+          "worker_peak_rss": 7856128
+        },
+        {
+          "start_us": 4409.895,
+          "before_connect_us": 5296.4,
+          "connect_us": 56224.785,
+          "wake_get_us": 529.186,
+          "total_us": 62050.371,
+          "warm_get_us": 187.476,
+          "worker_peak_rss": 7815168
+        },
+        {
+          "start_us": 4690.317,
+          "before_connect_us": 5624.783,
+          "connect_us": 56603.186,
+          "wake_get_us": 354.774,
+          "total_us": 62582.743,
+          "warm_get_us": 197.485,
+          "worker_peak_rss": 8073216
+        },
+        {
+          "start_us": 4169.938,
+          "before_connect_us": 5149.28,
+          "connect_us": 57232.921,
+          "wake_get_us": 327.192,
+          "total_us": 62709.393,
+          "warm_get_us": 114.849,
+          "worker_peak_rss": 7921664
+        }
+      ],
+      "ingress_peak_rss": null,
+      "worker_exchanges": [],
+      "ingress_handshake": null
+    },
+    {
+      "profile": "ordinary",
+      "harbor": false,
+      "signature": "ecdsa_secp256r1_sha256",
+      "direct_handshake": {
+        "sent": 1518,
+        "received": 2359
+      },
+      "restart_worker": true,
+      "samples": [
+        {
+          "start_us": 5563.577,
+          "before_connect_us": 6526.598,
+          "connect_us": 57153.561,
+          "wake_get_us": 303.928,
+          "total_us": 63984.087,
+          "warm_get_us": 171.566,
+          "worker_peak_rss": 8192000
+        },
+        {
+          "start_us": 4557.946,
+          "before_connect_us": 5396.921,
+          "connect_us": 56039.703,
+          "wake_get_us": 332.252,
+          "total_us": 61768.876,
+          "warm_get_us": 196.624,
+          "worker_peak_rss": 8015872
+        },
+        {
+          "start_us": 2604.321,
+          "before_connect_us": 3622.868,
+          "connect_us": 54722.589,
+          "wake_get_us": 345.657,
+          "total_us": 58691.114,
+          "warm_get_us": 204.659,
+          "worker_peak_rss": 7950336
+        },
+        {
+          "start_us": 2888.762,
+          "before_connect_us": 3789.083,
+          "connect_us": 56757.709,
+          "wake_get_us": 295.872,
+          "total_us": 60842.664,
+          "warm_get_us": 111.442,
+          "worker_peak_rss": 8024064
+        },
+        {
+          "start_us": 2931.402,
+          "before_connect_us": 3718.389,
+          "connect_us": 52727.245,
+          "wake_get_us": 309.178,
+          "total_us": 56754.812,
+          "warm_get_us": 166.227,
+          "worker_peak_rss": 8179712
+        },
+        {
+          "start_us": 3011.876,
+          "before_connect_us": 3756.552,
+          "connect_us": 54085.647,
+          "wake_get_us": 310.5,
+          "total_us": 58152.699,
+          "warm_get_us": 214.488,
+          "worker_peak_rss": 8044544
+        },
+        {
+          "start_us": 3225.903,
+          "before_connect_us": 3918.36,
+          "connect_us": 52144.497,
+          "wake_get_us": 256.198,
+          "total_us": 56319.055,
+          "warm_get_us": 105.32,
+          "worker_peak_rss": 8179712
+        },
+        {
+          "start_us": 2573.953,
+          "before_connect_us": 3531.824,
+          "connect_us": 52304.763,
+          "wake_get_us": 311.262,
+          "total_us": 56147.849,
+          "warm_get_us": 173.019,
+          "worker_peak_rss": 7991296
+        },
+        {
+          "start_us": 3224.971,
+          "before_connect_us": 4048.026,
+          "connect_us": 53950.871,
+          "wake_get_us": 243.904,
+          "total_us": 58242.801,
+          "warm_get_us": 113.025,
+          "worker_peak_rss": 8024064
+        },
+        {
+          "start_us": 3057.001,
+          "before_connect_us": 4139.781,
+          "connect_us": 58361.076,
+          "wake_get_us": 506.794,
+          "total_us": 63007.651,
+          "warm_get_us": 252.399,
+          "worker_peak_rss": 8028160
+        },
+        {
+          "start_us": 3981.109,
+          "before_connect_us": 4906.247,
+          "connect_us": 57934.074,
+          "wake_get_us": 360.075,
+          "total_us": 63200.396,
+          "warm_get_us": 242.341,
+          "worker_peak_rss": 8220672
+        },
+        {
+          "start_us": 3901.839,
+          "before_connect_us": 4884.005,
+          "connect_us": 55077.234,
+          "wake_get_us": 319.397,
+          "total_us": 60280.636,
+          "warm_get_us": 184.851,
+          "worker_peak_rss": 8048640
+        },
+        {
+          "start_us": 3308.66,
+          "before_connect_us": 4180.156,
+          "connect_us": 53065.73,
+          "wake_get_us": 314.978,
+          "total_us": 57560.864,
+          "warm_get_us": 187.918,
+          "worker_peak_rss": 8036352
+        },
+        {
+          "start_us": 2637.985,
+          "before_connect_us": 3647.245,
+          "connect_us": 69191.126,
+          "wake_get_us": 345.537,
+          "total_us": 73183.908,
+          "warm_get_us": 172.578,
+          "worker_peak_rss": 8048640
+        },
+        {
+          "start_us": 3451.381,
+          "before_connect_us": 4490.346,
+          "connect_us": 54237.908,
+          "wake_get_us": 330.859,
+          "total_us": 59059.113,
+          "warm_get_us": 174.532,
+          "worker_peak_rss": 8003584
+        },
+        {
+          "start_us": 3191.458,
+          "before_connect_us": 3959.127,
+          "connect_us": 53423.85,
+          "wake_get_us": 506.783,
+          "total_us": 57889.76,
+          "warm_get_us": 178.3,
+          "worker_peak_rss": 8015872
+        }
+      ],
+      "ingress_peak_rss": null,
+      "worker_exchanges": [],
+      "ingress_handshake": null
+    },
+    {
+      "profile": "ordinary",
+      "harbor": true,
+      "signature": "ecdsa_secp256r1_sha256",
+      "direct_handshake": {
+        "sent": 1518,
+        "received": 2360
+      },
+      "restart_worker": true,
+      "samples": [
+        {
+          "start_us": 5689.627,
+          "before_connect_us": 1.233,
+          "connect_us": 2674.986,
+          "wake_get_us": 68431.261,
+          "total_us": 71107.48,
+          "warm_get_us": 2537.154,
+          "worker_peak_rss": 8204288
+        },
+        {
+          "start_us": 4736.625,
+          "before_connect_us": 1.162,
+          "connect_us": 3073.162,
+          "wake_get_us": 55978.878,
+          "total_us": 59053.202,
+          "warm_get_us": 1700.654,
+          "worker_peak_rss": 8028160
+        },
+        {
+          "start_us": 2826.814,
+          "before_connect_us": 1.202,
+          "connect_us": 3091.969,
+          "wake_get_us": 63572.685,
+          "total_us": 66665.856,
+          "warm_get_us": 2299.802,
+          "worker_peak_rss": 8077312
+        },
+        {
+          "start_us": 3316.676,
+          "before_connect_us": 0.911,
+          "connect_us": 3180.046,
+          "wake_get_us": 66352.51,
+          "total_us": 69533.467,
+          "warm_get_us": 2447.453,
+          "worker_peak_rss": 8126464
+        },
+        {
+          "start_us": 2761.189,
+          "before_connect_us": 2.124,
+          "connect_us": 3517.377,
+          "wake_get_us": 54514.273,
+          "total_us": 58033.774,
+          "warm_get_us": 2265.407,
+          "worker_peak_rss": 7954432
+        },
+        {
+          "start_us": 3549.848,
+          "before_connect_us": 2.274,
+          "connect_us": 3586.009,
+          "wake_get_us": 57045.895,
+          "total_us": 60634.178,
+          "warm_get_us": 2268.524,
+          "worker_peak_rss": 8024064
+        },
+        {
+          "start_us": 3227.515,
+          "before_connect_us": 1.323,
+          "connect_us": 3035.731,
+          "wake_get_us": 59605.833,
+          "total_us": 62642.887,
+          "warm_get_us": 2167.821,
+          "worker_peak_rss": 8208384
+        },
+        {
+          "start_us": 3126.274,
+          "before_connect_us": 1.342,
+          "connect_us": 3351.712,
+          "wake_get_us": 57141.528,
+          "total_us": 60494.582,
+          "warm_get_us": 2378.181,
+          "worker_peak_rss": 8138752
+        },
+        {
+          "start_us": 3096.938,
+          "before_connect_us": 1.292,
+          "connect_us": 4084.135,
+          "wake_get_us": 77429.158,
+          "total_us": 81514.585,
+          "warm_get_us": 1841.602,
+          "worker_peak_rss": 8118272
+        },
+        {
+          "start_us": 2596.476,
+          "before_connect_us": 0.792,
+          "connect_us": 2513.098,
+          "wake_get_us": 52846.763,
+          "total_us": 55360.653,
+          "warm_get_us": 1766.478,
+          "worker_peak_rss": 7847936
+        },
+        {
+          "start_us": 2823.247,
+          "before_connect_us": 0.922,
+          "connect_us": 2897.648,
+          "wake_get_us": 54168.918,
+          "total_us": 57067.488,
+          "warm_get_us": 2298.269,
+          "worker_peak_rss": 8179712
+        },
+        {
+          "start_us": 2974.816,
+          "before_connect_us": 0.902,
+          "connect_us": 2681.228,
+          "wake_get_us": 55791.009,
+          "total_us": 58473.139,
+          "warm_get_us": 1934.398,
+          "worker_peak_rss": 8024064
+        },
+        {
+          "start_us": 2666.44,
+          "before_connect_us": 1.022,
+          "connect_us": 2938.166,
+          "wake_get_us": 70303.812,
+          "total_us": 73243.0,
+          "warm_get_us": 2043.736,
+          "worker_peak_rss": 8110080
+        },
+        {
+          "start_us": 3080.336,
+          "before_connect_us": 0.711,
+          "connect_us": 2611.986,
+          "wake_get_us": 60979.494,
+          "total_us": 63592.191,
+          "warm_get_us": 2700.244,
+          "worker_peak_rss": 8122368
+        },
+        {
+          "start_us": 4351.604,
+          "before_connect_us": 1.082,
+          "connect_us": 3206.876,
+          "wake_get_us": 62566.943,
+          "total_us": 65774.901,
+          "warm_get_us": 2211.124,
+          "worker_peak_rss": 8155136
+        },
+        {
+          "start_us": 2898.821,
+          "before_connect_us": 0.711,
+          "connect_us": 2494.373,
+          "wake_get_us": 52570.668,
+          "total_us": 55065.752,
+          "warm_get_us": 2546.892,
+          "worker_peak_rss": 8122368
+        }
+      ],
+      "ingress_peak_rss": 6856704,
+      "worker_exchanges": [
+        {
+          "sent": 1700,
+          "received": 2538
+        },
+        {
+          "sent": 1700,
+          "received": 2540
+        },
+        {
+          "sent": 1700,
+          "received": 2539
+        },
+        {
+          "sent": 1700,
+          "received": 2538
+        },
+        {
+          "sent": 1700,
+          "received": 2540
+        },
+        {
+          "sent": 1700,
+          "received": 2538
+        },
+        {
+          "sent": 1700,
+          "received": 2538
+        },
+        {
+          "sent": 1700,
+          "received": 2538
+        },
+        {
+          "sent": 1700,
+          "received": 2539
+        },
+        {
+          "sent": 1700,
+          "received": 2538
+        },
+        {
+          "sent": 1700,
+          "received": 2539
+        },
+        {
+          "sent": 1700,
+          "received": 2538
+        },
+        {
+          "sent": 1700,
+          "received": 2539
+        },
+        {
+          "sent": 1700,
+          "received": 2539
+        },
+        {
+          "sent": 1700,
+          "received": 2539
+        },
+        {
+          "sent": 1700,
+          "received": 2539
+        },
+        {
+          "sent": 1700,
+          "received": 2539
+        },
+        {
+          "sent": 1700,
+          "received": 2538
+        },
+        {
+          "sent": 1700,
+          "received": 2539
+        },
+        {
+          "sent": 1700,
+          "received": 2539
+        },
+        {
+          "sent": 1700,
+          "received": 2540
+        },
+        {
+          "sent": 1700,
+          "received": 2538
+        },
+        {
+          "sent": 1700,
+          "received": 2540
+        },
+        {
+          "sent": 1700,
+          "received": 2540
+        },
+        {
+          "sent": 1700,
+          "received": 2538
+        },
+        {
+          "sent": 1700,
+          "received": 2537
+        },
+        {
+          "sent": 1700,
+          "received": 2539
+        },
+        {
+          "sent": 1700,
+          "received": 2539
+        },
+        {
+          "sent": 1700,
+          "received": 2540
+        },
+        {
+          "sent": 1700,
+          "received": 2538
+        },
+        {
+          "sent": 1700,
+          "received": 2540
+        },
+        {
+          "sent": 1700,
+          "received": 2539
+        }
+      ],
+      "ingress_handshake": {
+        "sent": 1518,
+        "received": 2354
+      }
+    },
+    {
+      "profile": "ordinary",
+      "harbor": true,
+      "signature": "mldsa65",
+      "direct_handshake": {
+        "sent": 1518,
+        "received": 15847
+      },
+      "restart_worker": true,
+      "samples": [
+        {
+          "start_us": 6272.696,
+          "before_connect_us": 1.683,
+          "connect_us": 3543.918,
+          "wake_get_us": 58796.805,
+          "total_us": 62342.406,
+          "warm_get_us": 2181.427,
+          "worker_peak_rss": 7987200
+        },
+        {
+          "start_us": 4837.787,
+          "before_connect_us": 1.162,
+          "connect_us": 3704.433,
+          "wake_get_us": 58636.95,
+          "total_us": 62342.545,
+          "warm_get_us": 2831.965,
+          "worker_peak_rss": 7983104
+        },
+        {
+          "start_us": 5311.258,
+          "before_connect_us": 3.357,
+          "connect_us": 4613.001,
+          "wake_get_us": 58448.622,
+          "total_us": 63064.98,
+          "warm_get_us": 2975.036,
+          "worker_peak_rss": 7868416
+        },
+        {
+          "start_us": 4672.293,
+          "before_connect_us": 2.074,
+          "connect_us": 4098.873,
+          "wake_get_us": 65019.566,
+          "total_us": 69120.513,
+          "warm_get_us": 2825.892,
+          "worker_peak_rss": 8089600
+        },
+        {
+          "start_us": 4896.068,
+          "before_connect_us": 1.473,
+          "connect_us": 4500.706,
+          "wake_get_us": 55210.377,
+          "total_us": 59712.556,
+          "warm_get_us": 2313.369,
+          "worker_peak_rss": 7995392
+        },
+        {
+          "start_us": 4003.712,
+          "before_connect_us": 0.831,
+          "connect_us": 3520.444,
+          "wake_get_us": 55678.296,
+          "total_us": 59199.571,
+          "warm_get_us": 2575.446,
+          "worker_peak_rss": 8003584
+        },
+        {
+          "start_us": 4377.593,
+          "before_connect_us": 0.752,
+          "connect_us": 3531.454,
+          "wake_get_us": 58434.736,
+          "total_us": 61966.942,
+          "warm_get_us": 2182.089,
+          "worker_peak_rss": 8081408
+        },
+        {
+          "start_us": 4243.608,
+          "before_connect_us": 0.672,
+          "connect_us": 3680.918,
+          "wake_get_us": 55432.689,
+          "total_us": 59114.279,
+          "warm_get_us": 2200.143,
+          "worker_peak_rss": 8077312
+        },
+        {
+          "start_us": 4886.75,
+          "before_connect_us": 1.042,
+          "connect_us": 4117.378,
+          "wake_get_us": 59512.465,
+          "total_us": 63630.885,
+          "warm_get_us": 2548.876,
+          "worker_peak_rss": 7958528
+        },
+        {
+          "start_us": 5907.923,
+          "before_connect_us": 0.911,
+          "connect_us": 4361.753,
+          "wake_get_us": 58292.586,
+          "total_us": 62655.25,
+          "warm_get_us": 2650.029,
+          "worker_peak_rss": 7983104
+        },
+        {
+          "start_us": 4270.93,
+          "before_connect_us": 0.721,
+          "connect_us": 3397.881,
+          "wake_get_us": 59248.082,
+          "total_us": 62646.684,
+          "warm_get_us": 2658.846,
+          "worker_peak_rss": 7950336
+        },
+        {
+          "start_us": 7842.659,
+          "before_connect_us": 1.293,
+          "connect_us": 3647.014,
+          "wake_get_us": 68614.059,
+          "total_us": 72262.366,
+          "warm_get_us": 1972.199,
+          "worker_peak_rss": 7983104
+        },
+        {
+          "start_us": 3464.827,
+          "before_connect_us": 0.952,
+          "connect_us": 3704.734,
+          "wake_get_us": 53266.751,
+          "total_us": 56972.437,
+          "warm_get_us": 3293.151,
+          "worker_peak_rss": 7831552
+        },
+        {
+          "start_us": 3934.821,
+          "before_connect_us": 1.042,
+          "connect_us": 3690.707,
+          "wake_get_us": 56253.78,
+          "total_us": 59945.529,
+          "warm_get_us": 2539.868,
+          "worker_peak_rss": 7815168
+        },
+        {
+          "start_us": 4905.526,
+          "before_connect_us": 1.212,
+          "connect_us": 4648.418,
+          "wake_get_us": 59682.238,
+          "total_us": 64331.868,
+          "warm_get_us": 2442.413,
+          "worker_peak_rss": 8097792
+        },
+        {
+          "start_us": 4689.064,
+          "before_connect_us": 0.762,
+          "connect_us": 3365.067,
+          "wake_get_us": 56605.047,
+          "total_us": 59970.876,
+          "warm_get_us": 1730.41,
+          "worker_peak_rss": 7872512
+        }
+      ],
+      "ingress_peak_rss": 6787072,
+      "worker_exchanges": [
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        }
+      ],
+      "ingress_handshake": {
+        "sent": 1518,
+        "received": 15843
+      }
+    },
+    {
+      "profile": "ordinary",
+      "harbor": true,
+      "signature": "mldsa65",
+      "direct_handshake": {
+        "sent": 1518,
+        "received": 15847
+      },
+      "restart_worker": true,
+      "samples": [
+        {
+          "start_us": 6308.666,
+          "before_connect_us": 1.433,
+          "connect_us": 3103.33,
+          "wake_get_us": 56682.936,
+          "total_us": 59787.699,
+          "warm_get_us": 2157.922,
+          "worker_peak_rss": 7938048
+        },
+        {
+          "start_us": 5376.312,
+          "before_connect_us": 0.862,
+          "connect_us": 4193.362,
+          "wake_get_us": 59228.065,
+          "total_us": 63422.289,
+          "warm_get_us": 1828.186,
+          "worker_peak_rss": 8073216
+        },
+        {
+          "start_us": 5390.809,
+          "before_connect_us": 0.682,
+          "connect_us": 3295.385,
+          "wake_get_us": 55035.695,
+          "total_us": 58331.762,
+          "warm_get_us": 2985.465,
+          "worker_peak_rss": 8003584
+        },
+        {
+          "start_us": 4407.861,
+          "before_connect_us": 0.641,
+          "connect_us": 3676.931,
+          "wake_get_us": 53086.288,
+          "total_us": 56763.86,
+          "warm_get_us": 2182.359,
+          "worker_peak_rss": 8032256
+        },
+        {
+          "start_us": 3851.432,
+          "before_connect_us": 1.012,
+          "connect_us": 3896.989,
+          "wake_get_us": 65000.419,
+          "total_us": 68898.42,
+          "warm_get_us": 2529.86,
+          "worker_peak_rss": 8097792
+        },
+        {
+          "start_us": 3432.065,
+          "before_connect_us": 1.062,
+          "connect_us": 3476.79,
+          "wake_get_us": 53029.27,
+          "total_us": 56507.122,
+          "warm_get_us": 2251.441,
+          "worker_peak_rss": 7991296
+        },
+        {
+          "start_us": 4239.399,
+          "before_connect_us": 1.573,
+          "connect_us": 4504.525,
+          "wake_get_us": 57917.091,
+          "total_us": 62423.189,
+          "warm_get_us": 2252.433,
+          "worker_peak_rss": 7946240
+        },
+        {
+          "start_us": 3684.315,
+          "before_connect_us": 0.761,
+          "connect_us": 3599.925,
+          "wake_get_us": 53904.223,
+          "total_us": 57504.909,
+          "warm_get_us": 1934.979,
+          "worker_peak_rss": 7966720
+        },
+        {
+          "start_us": 4108.221,
+          "before_connect_us": 0.641,
+          "connect_us": 3533.498,
+          "wake_get_us": 54266.841,
+          "total_us": 57800.98,
+          "warm_get_us": 2617.187,
+          "worker_peak_rss": 7856128
+        },
+        {
+          "start_us": 4418.651,
+          "before_connect_us": 1.223,
+          "connect_us": 4895.968,
+          "wake_get_us": 65010.048,
+          "total_us": 69907.239,
+          "warm_get_us": 2543.556,
+          "worker_peak_rss": 8089600
+        },
+        {
+          "start_us": 4702.67,
+          "before_connect_us": 1.434,
+          "connect_us": 4235.452,
+          "wake_get_us": 57689.228,
+          "total_us": 61926.114,
+          "warm_get_us": 1897.097,
+          "worker_peak_rss": 7921664
+        },
+        {
+          "start_us": 3801.256,
+          "before_connect_us": 0.832,
+          "connect_us": 3425.973,
+          "wake_get_us": 60780.467,
+          "total_us": 64207.272,
+          "warm_get_us": 2675.827,
+          "worker_peak_rss": 7909376
+        },
+        {
+          "start_us": 4471.231,
+          "before_connect_us": 0.831,
+          "connect_us": 3975.099,
+          "wake_get_us": 57389.038,
+          "total_us": 61364.968,
+          "warm_get_us": 2179.744,
+          "worker_peak_rss": 8065024
+        },
+        {
+          "start_us": 4109.844,
+          "before_connect_us": 1.142,
+          "connect_us": 4480.518,
+          "wake_get_us": 56143.28,
+          "total_us": 60624.94,
+          "warm_get_us": 2795.625,
+          "worker_peak_rss": 7913472
+        },
+        {
+          "start_us": 3895.405,
+          "before_connect_us": 1.162,
+          "connect_us": 4112.379,
+          "wake_get_us": 55732.64,
+          "total_us": 59846.181,
+          "warm_get_us": 2212.716,
+          "worker_peak_rss": 8146944
+        },
+        {
+          "start_us": 3945.601,
+          "before_connect_us": 0.912,
+          "connect_us": 3542.154,
+          "wake_get_us": 55523.392,
+          "total_us": 59066.458,
+          "warm_get_us": 1962.19,
+          "worker_peak_rss": 7917568
+        }
+      ],
+      "ingress_peak_rss": 6860800,
+      "worker_exchanges": [
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        }
+      ],
+      "ingress_handshake": {
+        "sent": 1518,
+        "received": 15843
+      }
+    },
+    {
+      "profile": "ordinary",
+      "harbor": true,
+      "signature": "ecdsa_secp256r1_sha256",
+      "direct_handshake": {
+        "sent": 1518,
+        "received": 2359
+      },
+      "restart_worker": true,
+      "samples": [
+        {
+          "start_us": 4756.864,
+          "before_connect_us": 0.932,
+          "connect_us": 2154.817,
+          "wake_get_us": 61711.326,
+          "total_us": 63867.075,
+          "warm_get_us": 2156.98,
+          "worker_peak_rss": 7925760
+        },
+        {
+          "start_us": 3349.979,
+          "before_connect_us": 0.571,
+          "connect_us": 2841.102,
+          "wake_get_us": 59137.753,
+          "total_us": 61979.426,
+          "warm_get_us": 1812.135,
+          "worker_peak_rss": 8011776
+        },
+        {
+          "start_us": 2824.26,
+          "before_connect_us": 1.022,
+          "connect_us": 2849.868,
+          "wake_get_us": 57676.025,
+          "total_us": 60526.915,
+          "warm_get_us": 1795.563,
+          "worker_peak_rss": 8081408
+        },
+        {
+          "start_us": 2651.961,
+          "before_connect_us": 0.651,
+          "connect_us": 2489.723,
+          "wake_get_us": 55397.623,
+          "total_us": 57887.997,
+          "warm_get_us": 1878.511,
+          "worker_peak_rss": 8077312
+        },
+        {
+          "start_us": 3132.547,
+          "before_connect_us": 1.763,
+          "connect_us": 3029.58,
+          "wake_get_us": 56327.239,
+          "total_us": 59358.582,
+          "warm_get_us": 1895.754,
+          "worker_peak_rss": 7958528
+        },
+        {
+          "start_us": 2759.257,
+          "before_connect_us": 2.564,
+          "connect_us": 2715.534,
+          "wake_get_us": 52946.662,
+          "total_us": 55664.76,
+          "warm_get_us": 1746.902,
+          "worker_peak_rss": 8212480
+        },
+        {
+          "start_us": 2538.257,
+          "before_connect_us": 0.872,
+          "connect_us": 2433.005,
+          "wake_get_us": 54851.665,
+          "total_us": 57285.542,
+          "warm_get_us": 2991.416,
+          "worker_peak_rss": 8036352
+        },
+        {
+          "start_us": 3589.895,
+          "before_connect_us": 1.283,
+          "connect_us": 3178.542,
+          "wake_get_us": 56648.521,
+          "total_us": 59828.346,
+          "warm_get_us": 2497.228,
+          "worker_peak_rss": 8093696
+        },
+        {
+          "start_us": 3328.909,
+          "before_connect_us": 0.771,
+          "connect_us": 2754.557,
+          "wake_get_us": 55752.677,
+          "total_us": 58508.005,
+          "warm_get_us": 1948.735,
+          "worker_peak_rss": 8085504
+        },
+        {
+          "start_us": 2949.487,
+          "before_connect_us": 0.872,
+          "connect_us": 3220.883,
+          "wake_get_us": 56982.475,
+          "total_us": 60204.23,
+          "warm_get_us": 2095.574,
+          "worker_peak_rss": 8089600
+        },
+        {
+          "start_us": 2767.622,
+          "before_connect_us": 1.363,
+          "connect_us": 3047.283,
+          "wake_get_us": 53049.498,
+          "total_us": 56098.144,
+          "warm_get_us": 2033.656,
+          "worker_peak_rss": 7860224
+        },
+        {
+          "start_us": 3152.974,
+          "before_connect_us": 1.052,
+          "connect_us": 3224.341,
+          "wake_get_us": 53364.617,
+          "total_us": 56590.01,
+          "warm_get_us": 2116.012,
+          "worker_peak_rss": 8056832
+        },
+        {
+          "start_us": 3334.24,
+          "before_connect_us": 1.433,
+          "connect_us": 3182.781,
+          "wake_get_us": 58277.177,
+          "total_us": 61461.391,
+          "warm_get_us": 1783.701,
+          "worker_peak_rss": 8167424
+        },
+        {
+          "start_us": 3025.733,
+          "before_connect_us": 0.711,
+          "connect_us": 2662.121,
+          "wake_get_us": 59733.145,
+          "total_us": 62395.977,
+          "warm_get_us": 2050.288,
+          "worker_peak_rss": 8151040
+        },
+        {
+          "start_us": 2852.043,
+          "before_connect_us": 0.722,
+          "connect_us": 2675.867,
+          "wake_get_us": 54358.537,
+          "total_us": 57035.126,
+          "warm_get_us": 1954.406,
+          "worker_peak_rss": 8216576
+        },
+        {
+          "start_us": 2900.594,
+          "before_connect_us": 0.972,
+          "connect_us": 2534.499,
+          "wake_get_us": 53739.911,
+          "total_us": 56275.382,
+          "warm_get_us": 2117.375,
+          "worker_peak_rss": 8253440
+        }
+      ],
+      "ingress_peak_rss": 6664192,
+      "worker_exchanges": [
+        {
+          "sent": 1700,
+          "received": 2539
+        },
+        {
+          "sent": 1700,
+          "received": 2539
+        },
+        {
+          "sent": 1700,
+          "received": 2538
+        },
+        {
+          "sent": 1700,
+          "received": 2537
+        },
+        {
+          "sent": 1700,
+          "received": 2538
+        },
+        {
+          "sent": 1700,
+          "received": 2539
+        },
+        {
+          "sent": 1700,
+          "received": 2538
+        },
+        {
+          "sent": 1700,
+          "received": 2538
+        },
+        {
+          "sent": 1700,
+          "received": 2537
+        },
+        {
+          "sent": 1700,
+          "received": 2538
+        },
+        {
+          "sent": 1700,
+          "received": 2537
+        },
+        {
+          "sent": 1700,
+          "received": 2537
+        },
+        {
+          "sent": 1700,
+          "received": 2537
+        },
+        {
+          "sent": 1700,
+          "received": 2537
+        },
+        {
+          "sent": 1700,
+          "received": 2537
+        },
+        {
+          "sent": 1700,
+          "received": 2538
+        },
+        {
+          "sent": 1700,
+          "received": 2537
+        },
+        {
+          "sent": 1700,
+          "received": 2539
+        },
+        {
+          "sent": 1700,
+          "received": 2538
+        },
+        {
+          "sent": 1700,
+          "received": 2538
+        },
+        {
+          "sent": 1700,
+          "received": 2537
+        },
+        {
+          "sent": 1700,
+          "received": 2539
+        },
+        {
+          "sent": 1700,
+          "received": 2539
+        },
+        {
+          "sent": 1700,
+          "received": 2538
+        },
+        {
+          "sent": 1700,
+          "received": 2537
+        },
+        {
+          "sent": 1700,
+          "received": 2538
+        },
+        {
+          "sent": 1700,
+          "received": 2539
+        },
+        {
+          "sent": 1700,
+          "received": 2537
+        },
+        {
+          "sent": 1700,
+          "received": 2537
+        },
+        {
+          "sent": 1700,
+          "received": 2538
+        },
+        {
+          "sent": 1700,
+          "received": 2539
+        },
+        {
+          "sent": 1700,
+          "received": 2538
+        }
+      ],
+      "ingress_handshake": {
+        "sent": 1518,
+        "received": 2354
+      }
+    },
+    {
+      "profile": "economy",
+      "harbor": false,
+      "signature": "ecdsa_secp256r1_sha256",
+      "direct_handshake": {
+        "sent": 1518,
+        "received": 2357
+      },
+      "restart_worker": true,
+      "samples": [
+        {
+          "start_us": 4690.227,
+          "before_connect_us": 5503.634,
+          "connect_us": 52280.246,
+          "wake_get_us": 258.46,
+          "total_us": 58042.34,
+          "warm_get_us": 132.693,
+          "worker_peak_rss": 9007104
+        },
+        {
+          "start_us": 3779.244,
+          "before_connect_us": 4605.265,
+          "connect_us": 52246.221,
+          "wake_get_us": 307.635,
+          "total_us": 57159.121,
+          "warm_get_us": 126.52,
+          "worker_peak_rss": 8949760
+        },
+        {
+          "start_us": 3704.393,
+          "before_connect_us": 4515.524,
+          "connect_us": 49691.674,
+          "wake_get_us": 324.838,
+          "total_us": 54532.036,
+          "warm_get_us": 156.498,
+          "worker_peak_rss": 8974336
+        },
+        {
+          "start_us": 3757.915,
+          "before_connect_us": 4531.285,
+          "connect_us": 51378.362,
+          "wake_get_us": 309.248,
+          "total_us": 56218.895,
+          "warm_get_us": 170.233,
+          "worker_peak_rss": 8843264
+        },
+        {
+          "start_us": 4227.908,
+          "before_connect_us": 5033.46,
+          "connect_us": 49377.788,
+          "wake_get_us": 315.71,
+          "total_us": 54726.958,
+          "warm_get_us": 154.113,
+          "worker_peak_rss": 8990720
+        },
+        {
+          "start_us": 3480.939,
+          "before_connect_us": 4237.316,
+          "connect_us": 53887.01,
+          "wake_get_us": 274.782,
+          "total_us": 58399.108,
+          "warm_get_us": 131.28,
+          "worker_peak_rss": 8962048
+        },
+        {
+          "start_us": 3027.635,
+          "before_connect_us": 3867.292,
+          "connect_us": 51860.788,
+          "wake_get_us": 338.304,
+          "total_us": 56066.384,
+          "warm_get_us": 173.39,
+          "worker_peak_rss": 8818688
+        },
+        {
+          "start_us": 3395.485,
+          "before_connect_us": 4337.898,
+          "connect_us": 54963.386,
+          "wake_get_us": 385.995,
+          "total_us": 59687.279,
+          "warm_get_us": 111.041,
+          "worker_peak_rss": 8978432
+        },
+        {
+          "start_us": 3205.354,
+          "before_connect_us": 4037.647,
+          "connect_us": 54662.785,
+          "wake_get_us": 371.967,
+          "total_us": 59072.399,
+          "warm_get_us": 143.212,
+          "worker_peak_rss": 8937472
+        },
+        {
+          "start_us": 2816.836,
+          "before_connect_us": 3686.338,
+          "connect_us": 51750.298,
+          "wake_get_us": 319.838,
+          "total_us": 55756.474,
+          "warm_get_us": 135.328,
+          "worker_peak_rss": 8994816
+        },
+        {
+          "start_us": 3631.926,
+          "before_connect_us": 4423.129,
+          "connect_us": 49942.2,
+          "wake_get_us": 328.876,
+          "total_us": 54694.205,
+          "warm_get_us": 123.995,
+          "worker_peak_rss": 8937472
+        },
+        {
+          "start_us": 3034.119,
+          "before_connect_us": 3824.592,
+          "connect_us": 50805.551,
+          "wake_get_us": 357.46,
+          "total_us": 54987.603,
+          "warm_get_us": 176.505,
+          "worker_peak_rss": 9084928
+        },
+        {
+          "start_us": 4088.503,
+          "before_connect_us": 5075.389,
+          "connect_us": 55821.389,
+          "wake_get_us": 307.715,
+          "total_us": 61204.493,
+          "warm_get_us": 136.489,
+          "worker_peak_rss": 8753152
+        },
+        {
+          "start_us": 3667.402,
+          "before_connect_us": 4410.887,
+          "connect_us": 52443.776,
+          "wake_get_us": 531.23,
+          "total_us": 57385.893,
+          "warm_get_us": 181.145,
+          "worker_peak_rss": 8806400
+        },
+        {
+          "start_us": 3608.872,
+          "before_connect_us": 4441.684,
+          "connect_us": 71392.161,
+          "wake_get_us": 461.648,
+          "total_us": 76295.493,
+          "warm_get_us": 207.585,
+          "worker_peak_rss": 8957952
+        },
+        {
+          "start_us": 3032.185,
+          "before_connect_us": 4049.389,
+          "connect_us": 53895.857,
+          "wake_get_us": 466.678,
+          "total_us": 58411.924,
+          "warm_get_us": 339.736,
+          "worker_peak_rss": 8982528
+        }
+      ],
+      "ingress_peak_rss": null,
+      "worker_exchanges": [],
+      "ingress_handshake": null
+    },
+    {
+      "profile": "economy",
+      "harbor": false,
+      "signature": "mldsa65",
+      "direct_handshake": {
+        "sent": 1518,
+        "received": 15847
+      },
+      "restart_worker": true,
+      "samples": [
+        {
+          "start_us": 6493.996,
+          "before_connect_us": 7354.602,
+          "connect_us": 48544.073,
+          "wake_get_us": 260.055,
+          "total_us": 56158.73,
+          "warm_get_us": 105.07,
+          "worker_peak_rss": 8736768
+        },
+        {
+          "start_us": 3705.795,
+          "before_connect_us": 4356.933,
+          "connect_us": 50187.827,
+          "wake_get_us": 295.712,
+          "total_us": 54840.472,
+          "warm_get_us": 112.414,
+          "worker_peak_rss": 8704000
+        },
+        {
+          "start_us": 4138.618,
+          "before_connect_us": 4920.496,
+          "connect_us": 54263.917,
+          "wake_get_us": 288.909,
+          "total_us": 59473.322,
+          "warm_get_us": 210.991,
+          "worker_peak_rss": 8974336
+        },
+        {
+          "start_us": 3727.636,
+          "before_connect_us": 4651.744,
+          "connect_us": 49886.545,
+          "wake_get_us": 359.293,
+          "total_us": 54897.582,
+          "warm_get_us": 143.553,
+          "worker_peak_rss": 8790016
+        },
+        {
+          "start_us": 4185.346,
+          "before_connect_us": 4971.22,
+          "connect_us": 50490.894,
+          "wake_get_us": 285.573,
+          "total_us": 55747.687,
+          "warm_get_us": 111.191,
+          "worker_peak_rss": 8765440
+        },
+        {
+          "start_us": 4170.55,
+          "before_connect_us": 4897.06,
+          "connect_us": 51596.326,
+          "wake_get_us": 298.548,
+          "total_us": 56791.934,
+          "warm_get_us": 165.504,
+          "worker_peak_rss": 8966144
+        },
+        {
+          "start_us": 4992.262,
+          "before_connect_us": 5885.008,
+          "connect_us": 53492.019,
+          "wake_get_us": 336.991,
+          "total_us": 59714.018,
+          "warm_get_us": 196.764,
+          "worker_peak_rss": 8712192
+        },
+        {
+          "start_us": 4663.927,
+          "before_connect_us": 5623.12,
+          "connect_us": 53062.283,
+          "wake_get_us": 291.884,
+          "total_us": 58977.287,
+          "warm_get_us": 218.115,
+          "worker_peak_rss": 8822784
+        },
+        {
+          "start_us": 3810.945,
+          "before_connect_us": 4609.604,
+          "connect_us": 51115.05,
+          "wake_get_us": 231.179,
+          "total_us": 55955.833,
+          "warm_get_us": 99.871,
+          "worker_peak_rss": 8806400
+        },
+        {
+          "start_us": 3784.636,
+          "before_connect_us": 4526.066,
+          "connect_us": 50671.507,
+          "wake_get_us": 308.707,
+          "total_us": 55506.28,
+          "warm_get_us": 139.786,
+          "worker_peak_rss": 8810496
+        },
+        {
+          "start_us": 3425.172,
+          "before_connect_us": 4201.367,
+          "connect_us": 51419.77,
+          "wake_get_us": 334.306,
+          "total_us": 55955.443,
+          "warm_get_us": 179.791,
+          "worker_peak_rss": 8835072
+        },
+        {
+          "start_us": 4918.591,
+          "before_connect_us": 5863.117,
+          "connect_us": 50954.905,
+          "wake_get_us": 242.542,
+          "total_us": 57060.564,
+          "warm_get_us": 100.871,
+          "worker_peak_rss": 8491008
+        },
+        {
+          "start_us": 3761.852,
+          "before_connect_us": 4483.645,
+          "connect_us": 51675.666,
+          "wake_get_us": 256.067,
+          "total_us": 56415.378,
+          "warm_get_us": 112.324,
+          "worker_peak_rss": 8880128
+        },
+        {
+          "start_us": 5362.094,
+          "before_connect_us": 6074.979,
+          "connect_us": 49257.789,
+          "wake_get_us": 263.401,
+          "total_us": 55596.169,
+          "warm_get_us": 149.374,
+          "worker_peak_rss": 8790016
+        },
+        {
+          "start_us": 4643.198,
+          "before_connect_us": 5482.984,
+          "connect_us": 56450.744,
+          "wake_get_us": 468.101,
+          "total_us": 62401.829,
+          "warm_get_us": 169.702,
+          "worker_peak_rss": 8867840
+        },
+        {
+          "start_us": 4195.617,
+          "before_connect_us": 5065.32,
+          "connect_us": 55333.45,
+          "wake_get_us": 317.414,
+          "total_us": 60716.184,
+          "warm_get_us": 172.868,
+          "worker_peak_rss": 8638464
+        }
+      ],
+      "ingress_peak_rss": null,
+      "worker_exchanges": [],
+      "ingress_handshake": null
+    },
+    {
+      "profile": "economy",
+      "harbor": false,
+      "signature": "mldsa65",
+      "direct_handshake": {
+        "sent": 1518,
+        "received": 15847
+      },
+      "restart_worker": true,
+      "samples": [
+        {
+          "start_us": 6303.203,
+          "before_connect_us": 7340.906,
+          "connect_us": 52901.717,
+          "wake_get_us": 329.326,
+          "total_us": 60571.949,
+          "warm_get_us": 127.262,
+          "worker_peak_rss": 8753152
+        },
+        {
+          "start_us": 5219.142,
+          "before_connect_us": 6067.226,
+          "connect_us": 53301.517,
+          "wake_get_us": 446.509,
+          "total_us": 59815.252,
+          "warm_get_us": 194.029,
+          "worker_peak_rss": 8609792
+        },
+        {
+          "start_us": 4892.04,
+          "before_connect_us": 5724.282,
+          "connect_us": 63504.615,
+          "wake_get_us": 358.171,
+          "total_us": 69587.068,
+          "warm_get_us": 211.963,
+          "worker_peak_rss": 8769536
+        },
+        {
+          "start_us": 5503.193,
+          "before_connect_us": 6496.341,
+          "connect_us": 57539.945,
+          "wake_get_us": 322.864,
+          "total_us": 64359.15,
+          "warm_get_us": 193.538,
+          "worker_peak_rss": 8974336
+        },
+        {
+          "start_us": 5432.197,
+          "before_connect_us": 6487.824,
+          "connect_us": 56626.639,
+          "wake_get_us": 427.533,
+          "total_us": 63541.996,
+          "warm_get_us": 176.646,
+          "worker_peak_rss": 8740864
+        },
+        {
+          "start_us": 4492.842,
+          "before_connect_us": 5343.128,
+          "connect_us": 54212.961,
+          "wake_get_us": 252.098,
+          "total_us": 59808.187,
+          "warm_get_us": 109.068,
+          "worker_peak_rss": 8757248
+        },
+        {
+          "start_us": 3587.561,
+          "before_connect_us": 4248.687,
+          "connect_us": 54630.184,
+          "wake_get_us": 354.223,
+          "total_us": 59233.094,
+          "warm_get_us": 184.862,
+          "worker_peak_rss": 8605696
+        },
+        {
+          "start_us": 5534.583,
+          "before_connect_us": 6468.577,
+          "connect_us": 55907.563,
+          "wake_get_us": 329.686,
+          "total_us": 62705.826,
+          "warm_get_us": 133.504,
+          "worker_peak_rss": 8642560
+        },
+        {
+          "start_us": 4746.012,
+          "before_connect_us": 5674.428,
+          "connect_us": 50200.241,
+          "wake_get_us": 263.631,
+          "total_us": 56138.3,
+          "warm_get_us": 106.652,
+          "worker_peak_rss": 8744960
+        },
+        {
+          "start_us": 3649.198,
+          "before_connect_us": 4314.983,
+          "connect_us": 51786.858,
+          "wake_get_us": 233.824,
+          "total_us": 56335.665,
+          "warm_get_us": 110.23,
+          "worker_peak_rss": 8847360
+        },
+        {
+          "start_us": 3447.935,
+          "before_connect_us": 4224.161,
+          "connect_us": 49401.404,
+          "wake_get_us": 272.898,
+          "total_us": 53898.463,
+          "warm_get_us": 217.504,
+          "worker_peak_rss": 8818688
+        },
+        {
+          "start_us": 4214.392,
+          "before_connect_us": 5058.677,
+          "connect_us": 52645.019,
+          "wake_get_us": 313.968,
+          "total_us": 58017.664,
+          "warm_get_us": 154.614,
+          "worker_peak_rss": 8855552
+        },
+        {
+          "start_us": 4504.033,
+          "before_connect_us": 5297.271,
+          "connect_us": 52835.442,
+          "wake_get_us": 223.615,
+          "total_us": 58356.328,
+          "warm_get_us": 106.371,
+          "worker_peak_rss": 8683520
+        },
+        {
+          "start_us": 3609.581,
+          "before_connect_us": 4344.268,
+          "connect_us": 55552.758,
+          "wake_get_us": 317.885,
+          "total_us": 60214.911,
+          "warm_get_us": 187.396,
+          "worker_peak_rss": 8753152
+        },
+        {
+          "start_us": 4195.707,
+          "before_connect_us": 4981.632,
+          "connect_us": 50199.359,
+          "wake_get_us": 421.752,
+          "total_us": 55602.743,
+          "warm_get_us": 128.144,
+          "worker_peak_rss": 8830976
+        },
+        {
+          "start_us": 4375.659,
+          "before_connect_us": 5347.736,
+          "connect_us": 52836.173,
+          "wake_get_us": 468.351,
+          "total_us": 58652.26,
+          "warm_get_us": 204.739,
+          "worker_peak_rss": 8708096
+        }
+      ],
+      "ingress_peak_rss": null,
+      "worker_exchanges": [],
+      "ingress_handshake": null
+    },
+    {
+      "profile": "economy",
+      "harbor": false,
+      "signature": "ecdsa_secp256r1_sha256",
+      "direct_handshake": {
+        "sent": 1518,
+        "received": 2360
+      },
+      "restart_worker": true,
+      "samples": [
+        {
+          "start_us": 4164.588,
+          "before_connect_us": 4995.918,
+          "connect_us": 52432.826,
+          "wake_get_us": 270.635,
+          "total_us": 57699.379,
+          "warm_get_us": 251.468,
+          "worker_peak_rss": 9015296
+        },
+        {
+          "start_us": 2812.337,
+          "before_connect_us": 3640.741,
+          "connect_us": 53401.016,
+          "wake_get_us": 301.313,
+          "total_us": 57343.07,
+          "warm_get_us": 205.01,
+          "worker_peak_rss": 9064448
+        },
+        {
+          "start_us": 3254.527,
+          "before_connect_us": 4252.905,
+          "connect_us": 49240.647,
+          "wake_get_us": 298.918,
+          "total_us": 53792.47,
+          "warm_get_us": 113.155,
+          "worker_peak_rss": 8884224
+        },
+        {
+          "start_us": 3374.236,
+          "before_connect_us": 4290.598,
+          "connect_us": 49026.108,
+          "wake_get_us": 256.758,
+          "total_us": 53573.464,
+          "warm_get_us": 132.463,
+          "worker_peak_rss": 8900608
+        },
+        {
+          "start_us": 2782.059,
+          "before_connect_us": 3533.077,
+          "connect_us": 51555.458,
+          "wake_get_us": 341.75,
+          "total_us": 55430.285,
+          "warm_get_us": 199.96,
+          "worker_peak_rss": 9003008
+        },
+        {
+          "start_us": 3172.17,
+          "before_connect_us": 3961.832,
+          "connect_us": 51300.212,
+          "wake_get_us": 289.471,
+          "total_us": 55551.515,
+          "warm_get_us": 153.532,
+          "worker_peak_rss": 8945664
+        },
+        {
+          "start_us": 3662.393,
+          "before_connect_us": 4464.958,
+          "connect_us": 47640.134,
+          "wake_get_us": 271.466,
+          "total_us": 52376.558,
+          "warm_get_us": 152.73,
+          "worker_peak_rss": 9011200
+        },
+        {
+          "start_us": 3422.747,
+          "before_connect_us": 4299.134,
+          "connect_us": 50484.24,
+          "wake_get_us": 299.53,
+          "total_us": 55082.904,
+          "warm_get_us": 121.11,
+          "worker_peak_rss": 9052160
+        },
+        {
+          "start_us": 3487.831,
+          "before_connect_us": 4320.774,
+          "connect_us": 52928.699,
+          "wake_get_us": 302.515,
+          "total_us": 57551.988,
+          "warm_get_us": 121.822,
+          "worker_peak_rss": 8876032
+        },
+        {
+          "start_us": 2675.656,
+          "before_connect_us": 3360.468,
+          "connect_us": 52409.822,
+          "wake_get_us": 323.686,
+          "total_us": 56093.976,
+          "warm_get_us": 124.697,
+          "worker_peak_rss": 8945664
+        },
+        {
+          "start_us": 2952.243,
+          "before_connect_us": 3888.493,
+          "connect_us": 51253.945,
+          "wake_get_us": 405.471,
+          "total_us": 55547.909,
+          "warm_get_us": 184.501,
+          "worker_peak_rss": 8994816
+        },
+        {
+          "start_us": 3361.471,
+          "before_connect_us": 4147.806,
+          "connect_us": 59624.78,
+          "wake_get_us": 362.549,
+          "total_us": 64135.135,
+          "warm_get_us": 147.53,
+          "worker_peak_rss": 8765440
+        },
+        {
+          "start_us": 2979.614,
+          "before_connect_us": 3913.67,
+          "connect_us": 61039.179,
+          "wake_get_us": 277.176,
+          "total_us": 65230.025,
+          "warm_get_us": 130.088,
+          "worker_peak_rss": 8962048
+        },
+        {
+          "start_us": 3393.221,
+          "before_connect_us": 4230.673,
+          "connect_us": 62252.015,
+          "wake_get_us": 425.478,
+          "total_us": 66908.166,
+          "warm_get_us": 147.13,
+          "worker_peak_rss": 8990720
+        },
+        {
+          "start_us": 4837.476,
+          "before_connect_us": 5725.595,
+          "connect_us": 56242.759,
+          "wake_get_us": 329.306,
+          "total_us": 62297.66,
+          "warm_get_us": 183.639,
+          "worker_peak_rss": 8998912
+        },
+        {
+          "start_us": 4205.124,
+          "before_connect_us": 5058.419,
+          "connect_us": 52650.719,
+          "wake_get_us": 309.819,
+          "total_us": 58018.957,
+          "warm_get_us": 149.114,
+          "worker_peak_rss": 8904704
+        }
+      ],
+      "ingress_peak_rss": null,
+      "worker_exchanges": [],
+      "ingress_handshake": null
+    },
+    {
+      "profile": "economy",
+      "harbor": true,
+      "signature": "ecdsa_secp256r1_sha256",
+      "direct_handshake": {
+        "sent": 1518,
+        "received": 2359
+      },
+      "restart_worker": true,
+      "samples": [
+        {
+          "start_us": 3910.774,
+          "before_connect_us": 1.302,
+          "connect_us": 2675.077,
+          "wake_get_us": 54015.875,
+          "total_us": 56692.254,
+          "warm_get_us": 1874.483,
+          "worker_peak_rss": 8916992
+        },
+        {
+          "start_us": 2907.89,
+          "before_connect_us": 0.752,
+          "connect_us": 2352.623,
+          "wake_get_us": 51899.993,
+          "total_us": 54253.368,
+          "warm_get_us": 1603.999,
+          "worker_peak_rss": 9035776
+        },
+        {
+          "start_us": 3062.692,
+          "before_connect_us": 0.822,
+          "connect_us": 2530.922,
+          "wake_get_us": 62639.54,
+          "total_us": 65171.284,
+          "warm_get_us": 1690.755,
+          "worker_peak_rss": 8855552
+        },
+        {
+          "start_us": 3415.925,
+          "before_connect_us": 0.792,
+          "connect_us": 3178.643,
+          "wake_get_us": 53921.906,
+          "total_us": 57101.341,
+          "warm_get_us": 2051.08,
+          "worker_peak_rss": 9027584
+        },
+        {
+          "start_us": 3106.296,
+          "before_connect_us": 0.992,
+          "connect_us": 2710.383,
+          "wake_get_us": 53903.212,
+          "total_us": 56614.587,
+          "warm_get_us": 1914.67,
+          "worker_peak_rss": 8916992
+        },
+        {
+          "start_us": 3266.511,
+          "before_connect_us": 0.762,
+          "connect_us": 2989.534,
+          "wake_get_us": 53599.764,
+          "total_us": 56590.06,
+          "warm_get_us": 1641.33,
+          "worker_peak_rss": 8990720
+        },
+        {
+          "start_us": 3184.555,
+          "before_connect_us": 1.412,
+          "connect_us": 2840.411,
+          "wake_get_us": 51551.551,
+          "total_us": 54393.374,
+          "warm_get_us": 1632.013,
+          "worker_peak_rss": 8970240
+        },
+        {
+          "start_us": 3047.965,
+          "before_connect_us": 0.892,
+          "connect_us": 2446.581,
+          "wake_get_us": 51651.35,
+          "total_us": 54098.823,
+          "warm_get_us": 1629.699,
+          "worker_peak_rss": 8974336
+        },
+        {
+          "start_us": 3444.749,
+          "before_connect_us": 0.851,
+          "connect_us": 2987.169,
+          "wake_get_us": 52160.609,
+          "total_us": 55148.629,
+          "warm_get_us": 1582.318,
+          "worker_peak_rss": 8802304
+        },
+        {
+          "start_us": 3119.231,
+          "before_connect_us": 0.691,
+          "connect_us": 2353.514,
+          "wake_get_us": 59107.727,
+          "total_us": 61461.932,
+          "warm_get_us": 1867.05,
+          "worker_peak_rss": 8835072
+        },
+        {
+          "start_us": 3099.062,
+          "before_connect_us": 0.881,
+          "connect_us": 2950.009,
+          "wake_get_us": 53083.774,
+          "total_us": 56034.664,
+          "warm_get_us": 2011.975,
+          "worker_peak_rss": 8998912
+        },
+        {
+          "start_us": 3453.937,
+          "before_connect_us": 0.901,
+          "connect_us": 2588.061,
+          "wake_get_us": 59288.911,
+          "total_us": 61877.873,
+          "warm_get_us": 2007.988,
+          "worker_peak_rss": 8773632
+        },
+        {
+          "start_us": 3656.111,
+          "before_connect_us": 1.573,
+          "connect_us": 3550.481,
+          "wake_get_us": 54393.583,
+          "total_us": 57945.637,
+          "warm_get_us": 2211.645,
+          "worker_peak_rss": 8978432
+        },
+        {
+          "start_us": 3444.698,
+          "before_connect_us": 1.082,
+          "connect_us": 3152.354,
+          "wake_get_us": 68846.391,
+          "total_us": 71999.827,
+          "warm_get_us": 2721.004,
+          "worker_peak_rss": 8990720
+        },
+        {
+          "start_us": 3188.462,
+          "before_connect_us": 1.352,
+          "connect_us": 2891.187,
+          "wake_get_us": 57176.945,
+          "total_us": 60069.484,
+          "warm_get_us": 1867.42,
+          "worker_peak_rss": 9154560
+        },
+        {
+          "start_us": 3825.914,
+          "before_connect_us": 1.964,
+          "connect_us": 4709.053,
+          "wake_get_us": 55111.428,
+          "total_us": 59822.445,
+          "warm_get_us": 1822.255,
+          "worker_peak_rss": 8818688
+        }
+      ],
+      "ingress_peak_rss": 6901760,
+      "worker_exchanges": [
+        {
+          "sent": 1700,
+          "received": 2539
+        },
+        {
+          "sent": 1700,
+          "received": 2539
+        },
+        {
+          "sent": 1700,
+          "received": 2538
+        },
+        {
+          "sent": 1700,
+          "received": 2540
+        },
+        {
+          "sent": 1700,
+          "received": 2540
+        },
+        {
+          "sent": 1700,
+          "received": 2538
+        },
+        {
+          "sent": 1700,
+          "received": 2538
+        },
+        {
+          "sent": 1700,
+          "received": 2539
+        },
+        {
+          "sent": 1700,
+          "received": 2539
+        },
+        {
+          "sent": 1700,
+          "received": 2539
+        },
+        {
+          "sent": 1700,
+          "received": 2539
+        },
+        {
+          "sent": 1700,
+          "received": 2540
+        },
+        {
+          "sent": 1700,
+          "received": 2539
+        },
+        {
+          "sent": 1700,
+          "received": 2539
+        },
+        {
+          "sent": 1700,
+          "received": 2539
+        },
+        {
+          "sent": 1700,
+          "received": 2539
+        },
+        {
+          "sent": 1700,
+          "received": 2538
+        },
+        {
+          "sent": 1700,
+          "received": 2539
+        },
+        {
+          "sent": 1700,
+          "received": 2538
+        },
+        {
+          "sent": 1700,
+          "received": 2540
+        },
+        {
+          "sent": 1700,
+          "received": 2539
+        },
+        {
+          "sent": 1700,
+          "received": 2538
+        },
+        {
+          "sent": 1700,
+          "received": 2539
+        },
+        {
+          "sent": 1700,
+          "received": 2540
+        },
+        {
+          "sent": 1700,
+          "received": 2540
+        },
+        {
+          "sent": 1700,
+          "received": 2539
+        },
+        {
+          "sent": 1700,
+          "received": 2538
+        },
+        {
+          "sent": 1700,
+          "received": 2540
+        },
+        {
+          "sent": 1700,
+          "received": 2540
+        },
+        {
+          "sent": 1700,
+          "received": 2540
+        },
+        {
+          "sent": 1700,
+          "received": 2539
+        },
+        {
+          "sent": 1700,
+          "received": 2539
+        }
+      ],
+      "ingress_handshake": {
+        "sent": 1518,
+        "received": 2355
+      }
+    },
+    {
+      "profile": "economy",
+      "harbor": true,
+      "signature": "mldsa65",
+      "direct_handshake": {
+        "sent": 1518,
+        "received": 15847
+      },
+      "restart_worker": true,
+      "samples": [
+        {
+          "start_us": 5386.451,
+          "before_connect_us": 1.493,
+          "connect_us": 3040.531,
+          "wake_get_us": 54589.997,
+          "total_us": 57632.021,
+          "warm_get_us": 2333.146,
+          "worker_peak_rss": 8757248
+        },
+        {
+          "start_us": 3982.401,
+          "before_connect_us": 0.932,
+          "connect_us": 4009.162,
+          "wake_get_us": 55243.52,
+          "total_us": 59253.614,
+          "warm_get_us": 2438.717,
+          "worker_peak_rss": 8798208
+        },
+        {
+          "start_us": 4328.338,
+          "before_connect_us": 1.002,
+          "connect_us": 3355.53,
+          "wake_get_us": 55601.91,
+          "total_us": 58958.442,
+          "warm_get_us": 1830.581,
+          "worker_peak_rss": 8847360
+        },
+        {
+          "start_us": 4150.711,
+          "before_connect_us": 0.991,
+          "connect_us": 4231.085,
+          "wake_get_us": 56661.154,
+          "total_us": 60893.23,
+          "warm_get_us": 4590.368,
+          "worker_peak_rss": 8830976
+        },
+        {
+          "start_us": 4698.504,
+          "before_connect_us": 1.683,
+          "connect_us": 3886.459,
+          "wake_get_us": 74637.211,
+          "total_us": 78525.353,
+          "warm_get_us": 2509.14,
+          "worker_peak_rss": 8814592
+        },
+        {
+          "start_us": 4906.228,
+          "before_connect_us": 0.852,
+          "connect_us": 3602.018,
+          "wake_get_us": 58442.331,
+          "total_us": 62045.201,
+          "warm_get_us": 2753.986,
+          "worker_peak_rss": 8859648
+        },
+        {
+          "start_us": 5916.108,
+          "before_connect_us": 1.372,
+          "connect_us": 4180.198,
+          "wake_get_us": 73419.255,
+          "total_us": 77600.825,
+          "warm_get_us": 2686.048,
+          "worker_peak_rss": 8847360
+        },
+        {
+          "start_us": 4718.79,
+          "before_connect_us": 0.801,
+          "connect_us": 3841.634,
+          "wake_get_us": 58770.705,
+          "total_us": 62613.14,
+          "warm_get_us": 2976.759,
+          "worker_peak_rss": 8814592
+        },
+        {
+          "start_us": 4829.171,
+          "before_connect_us": 1.673,
+          "connect_us": 4198.913,
+          "wake_get_us": 64289.579,
+          "total_us": 68490.165,
+          "warm_get_us": 2710.132,
+          "worker_peak_rss": 8884224
+        },
+        {
+          "start_us": 5404.064,
+          "before_connect_us": 0.761,
+          "connect_us": 3636.924,
+          "wake_get_us": 62549.991,
+          "total_us": 66187.676,
+          "warm_get_us": 2678.492,
+          "worker_peak_rss": 8802304
+        },
+        {
+          "start_us": 4258.326,
+          "before_connect_us": 1.833,
+          "connect_us": 4024.281,
+          "wake_get_us": 57394.83,
+          "total_us": 61420.944,
+          "warm_get_us": 2373.602,
+          "worker_peak_rss": 8699904
+        },
+        {
+          "start_us": 4547.606,
+          "before_connect_us": 1.212,
+          "connect_us": 3568.665,
+          "wake_get_us": 58905.291,
+          "total_us": 62475.168,
+          "warm_get_us": 2115.844,
+          "worker_peak_rss": 8736768
+        },
+        {
+          "start_us": 4161.522,
+          "before_connect_us": 0.811,
+          "connect_us": 3880.518,
+          "wake_get_us": 56722.351,
+          "total_us": 60603.68,
+          "warm_get_us": 2949.558,
+          "worker_peak_rss": 8683520
+        },
+        {
+          "start_us": 5703.274,
+          "before_connect_us": 1.082,
+          "connect_us": 4476.081,
+          "wake_get_us": 58625.639,
+          "total_us": 63102.802,
+          "warm_get_us": 2183.111,
+          "worker_peak_rss": 8757248
+        },
+        {
+          "start_us": 4586.46,
+          "before_connect_us": 1.362,
+          "connect_us": 4630.314,
+          "wake_get_us": 56730.617,
+          "total_us": 61362.293,
+          "warm_get_us": 2289.713,
+          "worker_peak_rss": 8998912
+        },
+        {
+          "start_us": 4433.188,
+          "before_connect_us": 1.463,
+          "connect_us": 4765.54,
+          "wake_get_us": 56574.429,
+          "total_us": 61341.432,
+          "warm_get_us": 2069.846,
+          "worker_peak_rss": 8790016
+        }
+      ],
+      "ingress_peak_rss": 6774784,
+      "worker_exchanges": [
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        }
+      ],
+      "ingress_handshake": {
+        "sent": 1518,
+        "received": 15843
+      }
+    },
+    {
+      "profile": "economy",
+      "harbor": true,
+      "signature": "mldsa65",
+      "direct_handshake": {
+        "sent": 1518,
+        "received": 15847
+      },
+      "restart_worker": true,
+      "samples": [
+        {
+          "start_us": 5946.907,
+          "before_connect_us": 1.243,
+          "connect_us": 3878.063,
+          "wake_get_us": 56989.589,
+          "total_us": 60868.895,
+          "warm_get_us": 2387.108,
+          "worker_peak_rss": 8699904
+        },
+        {
+          "start_us": 4436.815,
+          "before_connect_us": 0.561,
+          "connect_us": 3428.768,
+          "wake_get_us": 55629.504,
+          "total_us": 59058.833,
+          "warm_get_us": 3006.897,
+          "worker_peak_rss": 8704000
+        },
+        {
+          "start_us": 5127.608,
+          "before_connect_us": 0.872,
+          "connect_us": 3863.205,
+          "wake_get_us": 59139.376,
+          "total_us": 63003.453,
+          "warm_get_us": 2662.823,
+          "worker_peak_rss": 8658944
+        },
+        {
+          "start_us": 4538.438,
+          "before_connect_us": 0.962,
+          "connect_us": 3696.628,
+          "wake_get_us": 53911.668,
+          "total_us": 57609.258,
+          "warm_get_us": 2319.139,
+          "worker_peak_rss": 8769536
+        },
+        {
+          "start_us": 4198.602,
+          "before_connect_us": 0.661,
+          "connect_us": 3638.658,
+          "wake_get_us": 60296.727,
+          "total_us": 63936.046,
+          "warm_get_us": 1976.568,
+          "worker_peak_rss": 8892416
+        },
+        {
+          "start_us": 4902.52,
+          "before_connect_us": 1.342,
+          "connect_us": 3499.243,
+          "wake_get_us": 58376.496,
+          "total_us": 61877.081,
+          "warm_get_us": 2528.948,
+          "worker_peak_rss": 8839168
+        },
+        {
+          "start_us": 5168.135,
+          "before_connect_us": 1.492,
+          "connect_us": 4434.322,
+          "wake_get_us": 59001.964,
+          "total_us": 63437.778,
+          "warm_get_us": 2661.531,
+          "worker_peak_rss": 8781824
+        },
+        {
+          "start_us": 5342.848,
+          "before_connect_us": 0.561,
+          "connect_us": 3626.023,
+          "wake_get_us": 57812.233,
+          "total_us": 61438.817,
+          "warm_get_us": 2190.946,
+          "worker_peak_rss": 8704000
+        },
+        {
+          "start_us": 5012.549,
+          "before_connect_us": 1.022,
+          "connect_us": 3739.66,
+          "wake_get_us": 65566.155,
+          "total_us": 69306.837,
+          "warm_get_us": 2734.79,
+          "worker_peak_rss": 8798208
+        },
+        {
+          "start_us": 5428.43,
+          "before_connect_us": 2.094,
+          "connect_us": 3902.24,
+          "wake_get_us": 56564.48,
+          "total_us": 60468.814,
+          "warm_get_us": 2784.084,
+          "worker_peak_rss": 8736768
+        },
+        {
+          "start_us": 4488.415,
+          "before_connect_us": 1.494,
+          "connect_us": 3750.57,
+          "wake_get_us": 75629.058,
+          "total_us": 79381.122,
+          "warm_get_us": 3101.546,
+          "worker_peak_rss": 8757248
+        },
+        {
+          "start_us": 6739.203,
+          "before_connect_us": 0.781,
+          "connect_us": 3251.091,
+          "wake_get_us": 58451.949,
+          "total_us": 61703.821,
+          "warm_get_us": 2257.131,
+          "worker_peak_rss": 8888320
+        },
+        {
+          "start_us": 4401.618,
+          "before_connect_us": 0.882,
+          "connect_us": 4083.653,
+          "wake_get_us": 58390.063,
+          "total_us": 62474.598,
+          "warm_get_us": 2283.892,
+          "worker_peak_rss": 8589312
+        },
+        {
+          "start_us": 4659.609,
+          "before_connect_us": 1.182,
+          "connect_us": 6162.856,
+          "wake_get_us": 57404.729,
+          "total_us": 63568.767,
+          "warm_get_us": 2252.984,
+          "worker_peak_rss": 8732672
+        },
+        {
+          "start_us": 5614.795,
+          "before_connect_us": 1.102,
+          "connect_us": 4348.988,
+          "wake_get_us": 69506.066,
+          "total_us": 73856.156,
+          "warm_get_us": 2330.29,
+          "worker_peak_rss": 8794112
+        },
+        {
+          "start_us": 4255.791,
+          "before_connect_us": 0.631,
+          "connect_us": 3284.505,
+          "wake_get_us": 56925.648,
+          "total_us": 60210.784,
+          "warm_get_us": 2282.36,
+          "worker_peak_rss": 8704000
+        }
+      ],
+      "ingress_peak_rss": 6737920,
+      "worker_exchanges": [
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        },
+        {
+          "sent": 1700,
+          "received": 16026
+        }
+      ],
+      "ingress_handshake": {
+        "sent": 1518,
+        "received": 15843
+      }
+    },
+    {
+      "profile": "economy",
+      "harbor": true,
+      "signature": "ecdsa_secp256r1_sha256",
+      "direct_handshake": {
+        "sent": 1518,
+        "received": 2357
+      },
+      "restart_worker": true,
+      "samples": [
+        {
+          "start_us": 4250.66,
+          "before_connect_us": 1.252,
+          "connect_us": 2274.525,
+          "wake_get_us": 56385.099,
+          "total_us": 58660.876,
+          "warm_get_us": 2247.503,
+          "worker_peak_rss": 8908800
+        },
+        {
+          "start_us": 3923.69,
+          "before_connect_us": 0.722,
+          "connect_us": 2963.254,
+          "wake_get_us": 68205.302,
+          "total_us": 71169.278,
+          "warm_get_us": 2220.442,
+          "worker_peak_rss": 8962048
+        },
+        {
+          "start_us": 3515.434,
+          "before_connect_us": 0.992,
+          "connect_us": 2747.052,
+          "wake_get_us": 52942.325,
+          "total_us": 55690.369,
+          "warm_get_us": 1888.991,
+          "worker_peak_rss": 8941568
+        },
+        {
+          "start_us": 3232.385,
+          "before_connect_us": 1.343,
+          "connect_us": 2761.31,
+          "wake_get_us": 51710.382,
+          "total_us": 54473.035,
+          "warm_get_us": 1782.66,
+          "worker_peak_rss": 9048064
+        },
+        {
+          "start_us": 2881.177,
+          "before_connect_us": 1.273,
+          "connect_us": 2877.54,
+          "wake_get_us": 52755.649,
+          "total_us": 55634.462,
+          "warm_get_us": 1543.084,
+          "worker_peak_rss": 8826880
+        },
+        {
+          "start_us": 3167.502,
+          "before_connect_us": 0.882,
+          "connect_us": 2239.909,
+          "wake_get_us": 54184.937,
+          "total_us": 56425.728,
+          "warm_get_us": 1622.564,
+          "worker_peak_rss": 9023488
+        },
+        {
+          "start_us": 2886.568,
+          "before_connect_us": 1.313,
+          "connect_us": 2558.313,
+          "wake_get_us": 53130.593,
+          "total_us": 55690.219,
+          "warm_get_us": 1782.188,
+          "worker_peak_rss": 9056256
+        },
+        {
+          "start_us": 2962.222,
+          "before_connect_us": 0.841,
+          "connect_us": 2571.6,
+          "wake_get_us": 52086.347,
+          "total_us": 54658.788,
+          "warm_get_us": 1712.516,
+          "worker_peak_rss": 8847360
+        },
+        {
+          "start_us": 3019.28,
+          "before_connect_us": 0.681,
+          "connect_us": 2462.382,
+          "wake_get_us": 52902.399,
+          "total_us": 55365.462,
+          "warm_get_us": 1823.647,
+          "worker_peak_rss": 8851456
+        },
+        {
+          "start_us": 3300.635,
+          "before_connect_us": 0.772,
+          "connect_us": 2682.549,
+          "wake_get_us": 56107.001,
+          "total_us": 58790.322,
+          "warm_get_us": 2114.731,
+          "worker_peak_rss": 9023488
+        },
+        {
+          "start_us": 3135.26,
+          "before_connect_us": 1.733,
+          "connect_us": 2754.587,
+          "wake_get_us": 55284.588,
+          "total_us": 58040.908,
+          "warm_get_us": 1614.39,
+          "worker_peak_rss": 8855552
+        },
+        {
+          "start_us": 3166.58,
+          "before_connect_us": 1.313,
+          "connect_us": 2396.396,
+          "wake_get_us": 53683.764,
+          "total_us": 56081.473,
+          "warm_get_us": 1889.782,
+          "worker_peak_rss": 9048064
+        },
+        {
+          "start_us": 3864.096,
+          "before_connect_us": 1.402,
+          "connect_us": 2803.981,
+          "wake_get_us": 63917.561,
+          "total_us": 66722.944,
+          "warm_get_us": 2875.537,
+          "worker_peak_rss": 9084928
+        },
+        {
+          "start_us": 3855.079,
+          "before_connect_us": 1.914,
+          "connect_us": 3099.864,
+          "wake_get_us": 58308.236,
+          "total_us": 61410.014,
+          "warm_get_us": 2205.664,
+          "worker_peak_rss": 8892416
+        },
+        {
+          "start_us": 3554.147,
+          "before_connect_us": 0.741,
+          "connect_us": 2827.686,
+          "wake_get_us": 59158.983,
+          "total_us": 61987.41,
+          "warm_get_us": 1672.32,
+          "worker_peak_rss": 8925184
+        },
+        {
+          "start_us": 3426.825,
+          "before_connect_us": 1.233,
+          "connect_us": 3270.428,
+          "wake_get_us": 53273.794,
+          "total_us": 56545.455,
+          "warm_get_us": 1929.639,
+          "worker_peak_rss": 8994816
+        }
+      ],
+      "ingress_peak_rss": 6873088,
+      "worker_exchanges": [
+        {
+          "sent": 1700,
+          "received": 2537
+        },
+        {
+          "sent": 1700,
+          "received": 2536
+        },
+        {
+          "sent": 1700,
+          "received": 2537
+        },
+        {
+          "sent": 1700,
+          "received": 2538
+        },
+        {
+          "sent": 1700,
+          "received": 2538
+        },
+        {
+          "sent": 1700,
+          "received": 2537
+        },
+        {
+          "sent": 1700,
+          "received": 2537
+        },
+        {
+          "sent": 1700,
+          "received": 2537
+        },
+        {
+          "sent": 1700,
+          "received": 2538
+        },
+        {
+          "sent": 1700,
+          "received": 2537
+        },
+        {
+          "sent": 1700,
+          "received": 2536
+        },
+        {
+          "sent": 1700,
+          "received": 2537
+        },
+        {
+          "sent": 1700,
+          "received": 2538
+        },
+        {
+          "sent": 1700,
+          "received": 2537
+        },
+        {
+          "sent": 1700,
+          "received": 2536
+        },
+        {
+          "sent": 1700,
+          "received": 2536
+        },
+        {
+          "sent": 1700,
+          "received": 2537
+        },
+        {
+          "sent": 1700,
+          "received": 2536
+        },
+        {
+          "sent": 1700,
+          "received": 2536
+        },
+        {
+          "sent": 1700,
+          "received": 2536
+        },
+        {
+          "sent": 1700,
+          "received": 2537
+        },
+        {
+          "sent": 1700,
+          "received": 2537
+        },
+        {
+          "sent": 1700,
+          "received": 2538
+        },
+        {
+          "sent": 1700,
+          "received": 2537
+        },
+        {
+          "sent": 1700,
+          "received": 2537
+        },
+        {
+          "sent": 1700,
+          "received": 2537
+        },
+        {
+          "sent": 1700,
+          "received": 2536
+        },
+        {
+          "sent": 1700,
+          "received": 2537
+        },
+        {
+          "sent": 1700,
+          "received": 2537
+        },
+        {
+          "sent": 1700,
+          "received": 2537
+        },
+        {
+          "sent": 1700,
+          "received": 2537
+        },
+        {
+          "sent": 1700,
+          "received": 2537
+        }
+      ],
+      "ingress_handshake": {
+        "sent": 1518,
+        "received": 2355
+      }
+    }
+  ]
+}

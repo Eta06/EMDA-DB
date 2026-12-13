@@ -190,6 +190,25 @@ class ChainTest(unittest.TestCase):
         context.load_cert_chain(path, self.old.key)
         return rotation.pilot.handshake(context, trust, "localhost")[0]
 
+    @unittest.skipUnless("EMDA_SERVER" in os.environ, "EMDA_SERVER is not set")
+    def test_worker_restart_timing_includes_launch_once(self):
+        import tls_route_cost as cost
+
+        binary = Path(os.environ["EMDA_SERVER"]).resolve(strict=True)
+        sdk = rotation.drill.load_sdk(rotation.pilot.ROOT)
+        for harbor in (False, True):
+            with self.subTest(harbor=harbor), tempfile.TemporaryDirectory(dir="/tmp") as tmp:
+                trial = cost.trial(binary, self.openssl, sdk, Path(tmp).resolve(),
+                                   "economy", harbor, cost.ML, 2, restart=True)
+                self.assertEqual(len(trial["samples"]), 2)
+                self.assertEqual(len(trial["worker_exchanges"]), 4 if harbor else 0)
+                for sample in trial["samples"]:
+                    self.assertGreater(sample["start_us"], 0)
+                    self.assertLessEqual(sample["start_us"],
+                                         sample["wake_get_us" if harbor else "before_connect_us"])
+                    self.assertAlmostEqual(sample["total_us"], sample["before_connect_us"]
+                                           + sample["connect_us"] + sample["wake_get_us"])
+
     def test_trust_dates_cover_unused_roots(self):
         check = Path(__file__).resolve().parents[1] / "check_trust_dates.py"
         staged = self.root / "staged.pem"

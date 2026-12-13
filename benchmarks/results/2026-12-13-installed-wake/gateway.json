@@ -1,0 +1,734 @@
+{
+  "platform": "Linux-6.12.118+deb13-amd64-x86_64-with-glibc2.41",
+  "tools": {
+    "server": {
+      "version": "emda-server 0.9.0",
+      "sha256": "fa9b728bb9b28f228c15f32c3913d9132743b86c696f7c0e4b5b0118819f6498"
+    },
+    "openssl": {
+      "version": "OpenSSL 3.5.10 1 Dec 2026 (Library: OpenSSL 3.5.10 1 Dec 2026)",
+      "sha256": "f2c0a1d66c49d2c4ba6988afaa4e44a3218846152c9f2fdfe9e7680e19854a76"
+    },
+    "python": {
+      "version": "3.15.3 / OpenSSL 3.5.10 1 Dec 2026",
+      "sha256": "dd0ac8097bf5ae770bbabc21c297517d78a97983799d57ad6d6e8e1e8639fca5"
+    },
+    "scripts": {
+      "tls_management_cost.py": "41e53c722ef79caff87228f5107508cfb43183fd5bc9aab0aaad2dcba95223a3",
+      "tls_management_rotation.py": "1a48c3cc9a8a4c81e10f2a1834292c2d91754c71c4db4c591ec87ce44c02ecbd",
+      "tls_chain_rotation.py": "ab92024d684039fe3d272f6434ba6cf11b945a843b3473a97fa9e6c2b1ee4ebe",
+      "tls_identity_pilot.py": "ede9178537765ea4f15664083377834d5568572032021957e77ce333442640ad",
+      "upgrade_drill.py": "6c7efad2c1fa6247156074f7446228e7c77f7998b0d636b15962d5c2e5b795df"
+    }
+  },
+  "samples_per_gateway": 16,
+  "tls": "TLSv1.3 X25519MLKEM768 TLS_AES_256_GCM_SHA384",
+  "handshake_bytes": "TLS records until the client handshake completes, without TCP/IP headers",
+  "latency": "request_us includes the gateway's check of the client chain and signature",
+  "summary": {
+    "ecdsa_secp256r1_sha256": {
+      "reads": 32,
+      "client_to_server_bytes": {
+        "median": 2548.0,
+        "min": 2546,
+        "max": 2549
+      },
+      "server_to_client_bytes": {
+        "median": 2395.0,
+        "min": 2394,
+        "max": 2396
+      },
+      "tcp_connect_us": {
+        "median": 60.204,
+        "min": 41.659,
+        "max": 100.59
+      },
+      "handshake_us": {
+        "median": 1819.0030000000002,
+        "min": 1436.992,
+        "max": 2388.892
+      },
+      "request_us": {
+        "median": 578.5060000000001,
+        "min": 481.575,
+        "max": 783.891
+      },
+      "total_us": {
+        "median": 2466.5695,
+        "min": 1988.39,
+        "max": 3209.062
+      },
+      "server_vmhwm_ready_bytes": [
+        5976064,
+        5902336
+      ],
+      "server_vmhwm_bytes": [
+        7155712,
+        7081984
+      ]
+    },
+    "mldsa65": {
+      "reads": 32,
+      "client_to_server_bytes": {
+        "median": 16035.0,
+        "min": 16035,
+        "max": 16035
+      },
+      "server_to_client_bytes": {
+        "median": 15883.0,
+        "min": 15883,
+        "max": 15883
+      },
+      "tcp_connect_us": {
+        "median": 57.820499999999996,
+        "min": 47.861,
+        "max": 114.808
+      },
+      "handshake_us": {
+        "median": 3891.6985,
+        "min": 2906.226,
+        "max": 7765.043
+      },
+      "request_us": {
+        "median": 652.992,
+        "min": 513.547,
+        "max": 996.094
+      },
+      "total_us": {
+        "median": 4606.1925,
+        "min": 3505.285,
+        "max": 8538.202
+      },
+      "server_vmhwm_ready_bytes": [
+        5799936,
+        5808128
+      ],
+      "server_vmhwm_bytes": [
+        6934528,
+        6942720
+      ]
+    }
+  },
+  "gateways": [
+    {
+      "signature": "ecdsa_secp256r1_sha256",
+      "certificate_der_bytes": {
+        "server": {
+          "leaf": 473,
+          "intermediate": 437,
+          "root": 399
+        },
+        "client": {
+          "leaf": 474,
+          "intermediate": 437,
+          "root": 398
+        }
+      },
+      "server_vmhwm_ready_bytes": 5976064,
+      "server_vmhwm_bytes": 7155712,
+      "first_connection": {
+        "client_to_server_bytes": 2547,
+        "server_to_client_bytes": 2395,
+        "tcp_connect_us": 126.16,
+        "handshake_us": 54050.742,
+        "request_us": 4228.809,
+        "total_us": 58405.711
+      },
+      "samples": [
+        {
+          "client_to_server_bytes": 2549,
+          "server_to_client_bytes": 2396,
+          "tcp_connect_us": 59.703,
+          "handshake_us": 1719.919,
+          "request_us": 485.524,
+          "total_us": 2265.146
+        },
+        {
+          "client_to_server_bytes": 2547,
+          "server_to_client_bytes": 2395,
+          "tcp_connect_us": 62.489,
+          "handshake_us": 1679.122,
+          "request_us": 512.545,
+          "total_us": 2254.156
+        },
+        {
+          "client_to_server_bytes": 2549,
+          "server_to_client_bytes": 2395,
+          "tcp_connect_us": 50.035,
+          "handshake_us": 1563.572,
+          "request_us": 487.898,
+          "total_us": 2101.505
+        },
+        {
+          "client_to_server_bytes": 2549,
+          "server_to_client_bytes": 2396,
+          "tcp_connect_us": 72.438,
+          "handshake_us": 1928.065,
+          "request_us": 630.569,
+          "total_us": 2631.072
+        },
+        {
+          "client_to_server_bytes": 2547,
+          "server_to_client_bytes": 2395,
+          "tcp_connect_us": 51.588,
+          "handshake_us": 1567.25,
+          "request_us": 611.693,
+          "total_us": 2230.531
+        },
+        {
+          "client_to_server_bytes": 2547,
+          "server_to_client_bytes": 2395,
+          "tcp_connect_us": 52.699,
+          "handshake_us": 1513.358,
+          "request_us": 483.249,
+          "total_us": 2049.306
+        },
+        {
+          "client_to_server_bytes": 2548,
+          "server_to_client_bytes": 2395,
+          "tcp_connect_us": 48.843,
+          "handshake_us": 1436.992,
+          "request_us": 502.555,
+          "total_us": 1988.39
+        },
+        {
+          "client_to_server_bytes": 2547,
+          "server_to_client_bytes": 2396,
+          "tcp_connect_us": 50.987,
+          "handshake_us": 1712.195,
+          "request_us": 551.018,
+          "total_us": 2314.2
+        },
+        {
+          "client_to_server_bytes": 2548,
+          "server_to_client_bytes": 2395,
+          "tcp_connect_us": 50.916,
+          "handshake_us": 1569.644,
+          "request_us": 498.849,
+          "total_us": 2119.409
+        },
+        {
+          "client_to_server_bytes": 2547,
+          "server_to_client_bytes": 2395,
+          "tcp_connect_us": 41.659,
+          "handshake_us": 1542.462,
+          "request_us": 572.97,
+          "total_us": 2157.091
+        },
+        {
+          "client_to_server_bytes": 2547,
+          "server_to_client_bytes": 2395,
+          "tcp_connect_us": 74.642,
+          "handshake_us": 1865.988,
+          "request_us": 597.606,
+          "total_us": 2538.236
+        },
+        {
+          "client_to_server_bytes": 2548,
+          "server_to_client_bytes": 2394,
+          "tcp_connect_us": 85.582,
+          "handshake_us": 2114.04,
+          "request_us": 779.491,
+          "total_us": 2979.113
+        },
+        {
+          "client_to_server_bytes": 2549,
+          "server_to_client_bytes": 2394,
+          "tcp_connect_us": 63.661,
+          "handshake_us": 2361.51,
+          "request_us": 783.891,
+          "total_us": 3209.062
+        },
+        {
+          "client_to_server_bytes": 2548,
+          "server_to_client_bytes": 2395,
+          "tcp_connect_us": 60.705,
+          "handshake_us": 2211.966,
+          "request_us": 775.625,
+          "total_us": 3048.296
+        },
+        {
+          "client_to_server_bytes": 2548,
+          "server_to_client_bytes": 2395,
+          "tcp_connect_us": 55.506,
+          "handshake_us": 1834.317,
+          "request_us": 665.395,
+          "total_us": 2555.218
+        },
+        {
+          "client_to_server_bytes": 2548,
+          "server_to_client_bytes": 2395,
+          "tcp_connect_us": 77.517,
+          "handshake_us": 1609.58,
+          "request_us": 584.972,
+          "total_us": 2272.069
+        }
+      ]
+    },
+    {
+      "signature": "mldsa65",
+      "certificate_der_bytes": {
+        "server": {
+          "leaf": 5598,
+          "intermediate": 5562,
+          "root": 5524
+        },
+        "client": {
+          "leaf": 5598,
+          "intermediate": 5562,
+          "root": 5524
+        }
+      },
+      "server_vmhwm_ready_bytes": 5799936,
+      "server_vmhwm_bytes": 6934528,
+      "first_connection": {
+        "client_to_server_bytes": 16035,
+        "server_to_client_bytes": 15883,
+        "tcp_connect_us": 149.925,
+        "handshake_us": 56386.302,
+        "request_us": 3957.785,
+        "total_us": 60494.012
+      },
+      "samples": [
+        {
+          "client_to_server_bytes": 16035,
+          "server_to_client_bytes": 15883,
+          "tcp_connect_us": 52.058,
+          "handshake_us": 3579.375,
+          "request_us": 796.425,
+          "total_us": 4427.858
+        },
+        {
+          "client_to_server_bytes": 16035,
+          "server_to_client_bytes": 15883,
+          "tcp_connect_us": 54.272,
+          "handshake_us": 5273.617,
+          "request_us": 650.958,
+          "total_us": 5978.847
+        },
+        {
+          "client_to_server_bytes": 16035,
+          "server_to_client_bytes": 15883,
+          "tcp_connect_us": 52.199,
+          "handshake_us": 3238.067,
+          "request_us": 996.094,
+          "total_us": 4286.36
+        },
+        {
+          "client_to_server_bytes": 16035,
+          "server_to_client_bytes": 15883,
+          "tcp_connect_us": 56.437,
+          "handshake_us": 3013.459,
+          "request_us": 575.985,
+          "total_us": 3645.881
+        },
+        {
+          "client_to_server_bytes": 16035,
+          "server_to_client_bytes": 15883,
+          "tcp_connect_us": 60.816,
+          "handshake_us": 3999.994,
+          "request_us": 655.026,
+          "total_us": 4715.836
+        },
+        {
+          "client_to_server_bytes": 16035,
+          "server_to_client_bytes": 15883,
+          "tcp_connect_us": 49.645,
+          "handshake_us": 5552.436,
+          "request_us": 617.404,
+          "total_us": 6219.485
+        },
+        {
+          "client_to_server_bytes": 16035,
+          "server_to_client_bytes": 15883,
+          "tcp_connect_us": 114.808,
+          "handshake_us": 4084.245,
+          "request_us": 683.73,
+          "total_us": 4882.783
+        },
+        {
+          "client_to_server_bytes": 16035,
+          "server_to_client_bytes": 15883,
+          "tcp_connect_us": 48.702,
+          "handshake_us": 4546.253,
+          "request_us": 611.012,
+          "total_us": 5205.967
+        },
+        {
+          "client_to_server_bytes": 16035,
+          "server_to_client_bytes": 15883,
+          "tcp_connect_us": 49.434,
+          "handshake_us": 3857.364,
+          "request_us": 599.139,
+          "total_us": 4505.937
+        },
+        {
+          "client_to_server_bytes": 16035,
+          "server_to_client_bytes": 15883,
+          "tcp_connect_us": 65.214,
+          "handshake_us": 3787.741,
+          "request_us": 703.979,
+          "total_us": 4556.934
+        },
+        {
+          "client_to_server_bytes": 16035,
+          "server_to_client_bytes": 15883,
+          "tcp_connect_us": 51.387,
+          "handshake_us": 3506.096,
+          "request_us": 622.615,
+          "total_us": 4180.098
+        },
+        {
+          "client_to_server_bytes": 16035,
+          "server_to_client_bytes": 15883,
+          "tcp_connect_us": 62.028,
+          "handshake_us": 3995.445,
+          "request_us": 871.407,
+          "total_us": 4928.88
+        },
+        {
+          "client_to_server_bytes": 16035,
+          "server_to_client_bytes": 15883,
+          "tcp_connect_us": 78.219,
+          "handshake_us": 5768.226,
+          "request_us": 681.225,
+          "total_us": 6527.67
+        },
+        {
+          "client_to_server_bytes": 16035,
+          "server_to_client_bytes": 15883,
+          "tcp_connect_us": 68.531,
+          "handshake_us": 3712.898,
+          "request_us": 711.543,
+          "total_us": 4492.972
+        },
+        {
+          "client_to_server_bytes": 16035,
+          "server_to_client_bytes": 15883,
+          "tcp_connect_us": 53.423,
+          "handshake_us": 4381.058,
+          "request_us": 684.01,
+          "total_us": 5118.491
+        },
+        {
+          "client_to_server_bytes": 16035,
+          "server_to_client_bytes": 15883,
+          "tcp_connect_us": 76.685,
+          "handshake_us": 7765.043,
+          "request_us": 696.474,
+          "total_us": 8538.202
+        }
+      ]
+    },
+    {
+      "signature": "mldsa65",
+      "certificate_der_bytes": {
+        "server": {
+          "leaf": 5598,
+          "intermediate": 5562,
+          "root": 5524
+        },
+        "client": {
+          "leaf": 5598,
+          "intermediate": 5562,
+          "root": 5524
+        }
+      },
+      "server_vmhwm_ready_bytes": 5808128,
+      "server_vmhwm_bytes": 6942720,
+      "first_connection": {
+        "client_to_server_bytes": 16035,
+        "server_to_client_bytes": 15883,
+        "tcp_connect_us": 100.752,
+        "handshake_us": 52674.605,
+        "request_us": 2920.824,
+        "total_us": 55696.181
+      },
+      "samples": [
+        {
+          "client_to_server_bytes": 16035,
+          "server_to_client_bytes": 15883,
+          "tcp_connect_us": 58.001,
+          "handshake_us": 4467.854,
+          "request_us": 805.201,
+          "total_us": 5331.056
+        },
+        {
+          "client_to_server_bytes": 16035,
+          "server_to_client_bytes": 15883,
+          "tcp_connect_us": 64.914,
+          "handshake_us": 3624.41,
+          "request_us": 649.675,
+          "total_us": 4338.999
+        },
+        {
+          "client_to_server_bytes": 16035,
+          "server_to_client_bytes": 15883,
+          "tcp_connect_us": 54.192,
+          "handshake_us": 4123.841,
+          "request_us": 677.017,
+          "total_us": 4855.05
+        },
+        {
+          "client_to_server_bytes": 16035,
+          "server_to_client_bytes": 15883,
+          "tcp_connect_us": 63.631,
+          "handshake_us": 3397.259,
+          "request_us": 535.157,
+          "total_us": 3996.047
+        },
+        {
+          "client_to_server_bytes": 16035,
+          "server_to_client_bytes": 15883,
+          "tcp_connect_us": 54.935,
+          "handshake_us": 3867.422,
+          "request_us": 565.335,
+          "total_us": 4487.692
+        },
+        {
+          "client_to_server_bytes": 16035,
+          "server_to_client_bytes": 15883,
+          "tcp_connect_us": 65.915,
+          "handshake_us": 2906.226,
+          "request_us": 533.144,
+          "total_us": 3505.285
+        },
+        {
+          "client_to_server_bytes": 16035,
+          "server_to_client_bytes": 15883,
+          "tcp_connect_us": 70.404,
+          "handshake_us": 5018.21,
+          "request_us": 559.313,
+          "total_us": 5647.927
+        },
+        {
+          "client_to_server_bytes": 16035,
+          "server_to_client_bytes": 15883,
+          "tcp_connect_us": 51.959,
+          "handshake_us": 3878.904,
+          "request_us": 559.745,
+          "total_us": 4490.608
+        },
+        {
+          "client_to_server_bytes": 16035,
+          "server_to_client_bytes": 15883,
+          "tcp_connect_us": 47.861,
+          "handshake_us": 3145.24,
+          "request_us": 581.696,
+          "total_us": 3774.797
+        },
+        {
+          "client_to_server_bytes": 16035,
+          "server_to_client_bytes": 15883,
+          "tcp_connect_us": 57.64,
+          "handshake_us": 3904.493,
+          "request_us": 633.805,
+          "total_us": 4595.938
+        },
+        {
+          "client_to_server_bytes": 16035,
+          "server_to_client_bytes": 15883,
+          "tcp_connect_us": 62.168,
+          "handshake_us": 3233.567,
+          "request_us": 513.547,
+          "total_us": 3809.282
+        },
+        {
+          "client_to_server_bytes": 16035,
+          "server_to_client_bytes": 15883,
+          "tcp_connect_us": 60.595,
+          "handshake_us": 3747.285,
+          "request_us": 808.567,
+          "total_us": 4616.447
+        },
+        {
+          "client_to_server_bytes": 16035,
+          "server_to_client_bytes": 15883,
+          "tcp_connect_us": 54.403,
+          "handshake_us": 3305.435,
+          "request_us": 545.446,
+          "total_us": 3905.284
+        },
+        {
+          "client_to_server_bytes": 16035,
+          "server_to_client_bytes": 15883,
+          "tcp_connect_us": 78.559,
+          "handshake_us": 6146.246,
+          "request_us": 773.62,
+          "total_us": 6998.425
+        },
+        {
+          "client_to_server_bytes": 16035,
+          "server_to_client_bytes": 15883,
+          "tcp_connect_us": 56.288,
+          "handshake_us": 6194.637,
+          "request_us": 883.45,
+          "total_us": 7134.375
+        },
+        {
+          "client_to_server_bytes": 16035,
+          "server_to_client_bytes": 15883,
+          "tcp_connect_us": 62.9,
+          "handshake_us": 4451.604,
+          "request_us": 778.89,
+          "total_us": 5293.394
+        }
+      ]
+    },
+    {
+      "signature": "ecdsa_secp256r1_sha256",
+      "certificate_der_bytes": {
+        "server": {
+          "leaf": 473,
+          "intermediate": 437,
+          "root": 399
+        },
+        "client": {
+          "leaf": 474,
+          "intermediate": 437,
+          "root": 398
+        }
+      },
+      "server_vmhwm_ready_bytes": 5902336,
+      "server_vmhwm_bytes": 7081984,
+      "first_connection": {
+        "client_to_server_bytes": 2548,
+        "server_to_client_bytes": 2394,
+        "tcp_connect_us": 76.816,
+        "handshake_us": 48578.018,
+        "request_us": 2813.549,
+        "total_us": 51468.383
+      },
+      "samples": [
+        {
+          "client_to_server_bytes": 2547,
+          "server_to_client_bytes": 2396,
+          "tcp_connect_us": 53.111,
+          "handshake_us": 1803.689,
+          "request_us": 601.073,
+          "total_us": 2457.873
+        },
+        {
+          "client_to_server_bytes": 2547,
+          "server_to_client_bytes": 2395,
+          "tcp_connect_us": 80.423,
+          "handshake_us": 1848.924,
+          "request_us": 536.14,
+          "total_us": 2465.487
+        },
+        {
+          "client_to_server_bytes": 2549,
+          "server_to_client_bytes": 2395,
+          "tcp_connect_us": 69.221,
+          "handshake_us": 2102.758,
+          "request_us": 616.692,
+          "total_us": 2788.671
+        },
+        {
+          "client_to_server_bytes": 2548,
+          "server_to_client_bytes": 2394,
+          "tcp_connect_us": 64.363,
+          "handshake_us": 2170.246,
+          "request_us": 560.735,
+          "total_us": 2795.344
+        },
+        {
+          "client_to_server_bytes": 2548,
+          "server_to_client_bytes": 2396,
+          "tcp_connect_us": 53.552,
+          "handshake_us": 1560.807,
+          "request_us": 481.575,
+          "total_us": 2095.934
+        },
+        {
+          "client_to_server_bytes": 2547,
+          "server_to_client_bytes": 2394,
+          "tcp_connect_us": 50.867,
+          "handshake_us": 1690.273,
+          "request_us": 548.514,
+          "total_us": 2289.654
+        },
+        {
+          "client_to_server_bytes": 2547,
+          "server_to_client_bytes": 2395,
+          "tcp_connect_us": 69.022,
+          "handshake_us": 1847.441,
+          "request_us": 551.189,
+          "total_us": 2467.652
+        },
+        {
+          "client_to_server_bytes": 2547,
+          "server_to_client_bytes": 2394,
+          "tcp_connect_us": 88.898,
+          "handshake_us": 2217.656,
+          "request_us": 584.042,
+          "total_us": 2890.596
+        },
+        {
+          "client_to_server_bytes": 2546,
+          "server_to_client_bytes": 2394,
+          "tcp_connect_us": 50.045,
+          "handshake_us": 1608.067,
+          "request_us": 516.142,
+          "total_us": 2174.254
+        },
+        {
+          "client_to_server_bytes": 2549,
+          "server_to_client_bytes": 2395,
+          "tcp_connect_us": 58.632,
+          "handshake_us": 1787.589,
+          "request_us": 592.746,
+          "total_us": 2438.967
+        },
+        {
+          "client_to_server_bytes": 2547,
+          "server_to_client_bytes": 2395,
+          "tcp_connect_us": 45.826,
+          "handshake_us": 1661.45,
+          "request_us": 779.982,
+          "total_us": 2487.258
+        },
+        {
+          "client_to_server_bytes": 2548,
+          "server_to_client_bytes": 2395,
+          "tcp_connect_us": 59.523,
+          "handshake_us": 2343.606,
+          "request_us": 699.68,
+          "total_us": 3102.809
+        },
+        {
+          "client_to_server_bytes": 2547,
+          "server_to_client_bytes": 2395,
+          "tcp_connect_us": 81.805,
+          "handshake_us": 2388.892,
+          "request_us": 564.954,
+          "total_us": 3035.651
+        },
+        {
+          "client_to_server_bytes": 2549,
+          "server_to_client_bytes": 2395,
+          "tcp_connect_us": 65.515,
+          "handshake_us": 2093.41,
+          "request_us": 738.083,
+          "total_us": 2897.008
+        },
+        {
+          "client_to_server_bytes": 2547,
+          "server_to_client_bytes": 2396,
+          "tcp_connect_us": 71.044,
+          "handshake_us": 2085.375,
+          "request_us": 534.266,
+          "total_us": 2690.685
+        },
+        {
+          "client_to_server_bytes": 2548,
+          "server_to_client_bytes": 2396,
+          "tcp_connect_us": 100.59,
+          "handshake_us": 2271.068,
+          "request_us": 732.322,
+          "total_us": 3103.98
+        }
+      ]
+    }
+  ]
+}

@@ -1,4 +1,5 @@
 from contextlib import ExitStack
+import json
 import os
 from pathlib import Path
 import shutil
@@ -82,10 +83,25 @@ class ChainTest(unittest.TestCase):
             raise unittest.SkipTest("OpenSSL lacks ML-DSA-65")
         scratch = tempfile.TemporaryDirectory()
         cls.addClassCleanup(scratch.cleanup)
+        cls.openssl = openssl
         cls.root = Path(scratch.name).resolve()
         cls.server = rotation.issue_chain(openssl, cls.root / "server", "server")
         cls.client, cls.wrong_purpose = management.issue_client_chain(openssl, cls.root / "client", "client")
         cls.other, _ = management.issue_client_chain(openssl, cls.root / "other", "other")
+
+    @unittest.skipUnless("EMDA_SERVER" in os.environ, "EMDA_SERVER is not set")
+    def test_management_cost_compares_both_identities(self):
+        script = Path(__file__).resolve().parents[1] / "benchmarks/tls_management_cost.py"
+        report = json.loads(subprocess.check_output(
+            [sys.executable, "-B", "-W", "error", script, "--openssl", self.openssl, "--samples", "1"],
+            timeout=60))
+        gateways = report["gateways"]
+        p256, ml = "ecdsa_secp256r1_sha256", "mldsa65"
+        self.assertEqual([g["signature"] for g in gateways], [p256, ml, ml, p256])
+        for gateway in gateways:
+            sample, = gateway["samples"]
+            for field in ("client_to_server_bytes", "server_to_client_bytes", "total_us"):
+                self.assertGreater(sample[field], 0)
 
     def verify_client(self, client, certs):
         """Let an OpenSSL server judge the same chains the probe presents."""

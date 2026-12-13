@@ -67,7 +67,7 @@ def issue_chain(openssl, directory, sigalg, purpose):
     pilot.run(openssl, "verify", "-x509_strict", "-check_ss_sig", "-CAfile", root,
               "-no-CApath", "-no-CAstore", "-untrusted", intermediate,
               "-purpose", f"ssl{purpose}", "-verify_hostname", "localhost", leaf)
-    return rotation.Chain(root, intermediate, leaf, key, lookalike=None)
+    return rotation.Identity(root, intermediate, leaf, key)
 
 
 class Wire:

@@ -57,19 +57,23 @@ authorityKeyIdentifier = keyid:always
 
 
 @dataclass(frozen=True)
-class Chain:
+class Identity:
     root: Path
     intermediate: Path
     leaf: Path
     key: Path
-    lookalike: Path  # Same issuer, subject and key identifier, but another key.
-    # Reissues of the two CA certificates that differ only in serial and dates.
-    expired_intermediate: Path
-    expired_root: Path
 
     def ders(self):
         return [ssl.PEM_cert_to_DER_cert(path.read_text(encoding="ascii"))
                 for path in (self.leaf, self.intermediate, self.root)]
+
+
+@dataclass(frozen=True)
+class Chain(Identity):
+    lookalike: Path  # Same issuer, subject and key identifier, but another key.
+    # Reissues of the two CA certificates that differ only in serial and dates.
+    expired_intermediate: Path
+    expired_root: Path
 
 
 def bundle(*paths):

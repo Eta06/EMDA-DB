@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import queue
 import secrets
 import socket
 import socketserver
@@ -88,15 +89,15 @@ class CountedSocket:
         return data
 
 
-def start_proxy(stack, directory, port, ca, spec, transfers):
+def start_proxy(stack, directory, get_port, ca, spec, record):
     class Tunnel(socketserver.BaseRequestHandler):
         def handle(self):
-            with socket.create_connection(("127.0.0.1", port), timeout=5) as upstream:
+            with socket.create_connection(("127.0.0.1", get_port()), timeout=5) as upstream:
                 # Match deploy/harbor/route.py Route.connect for short TLS records.
                 upstream.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
                 client, server = CountedSocket(self.request), CountedSocket(upstream)
                 relay(client, server, 10)
-                transfers.append(dict(sent=client.size, received=server.size))
+                record(dict(sent=client.size, received=server.size))
 
     path = directory / "route.sock"
     proxy = stack.enter_context(socketserver.UnixStreamServer(str(path), Tunnel))
@@ -107,11 +108,71 @@ def start_proxy(stack, directory, port, ca, spec, transfers):
     return dict(id=spec["id"], socket=str(path), server_name="localhost", ca_file=str(ca))
 
 
-def trial(binary, openssl, sdk, directory, profile, harbor, sig, count):
+def restart_samples(binary, config, sdk, directory, spec, token, marker, worker, front, sig, count):
+    """Start from no worker, keeping the optional ingress alive across samples."""
+    samples, transfers = [], []
+    completed = queue.Queue()
+    ingress = None
+    with ExitStack() as workers, ExitStack() as stack:
+        # UnixStreamServer handles one request at a time. Only the relay
+        # thread launches a routed worker. Both relays finish before stop.
+        proc = None
+
+        def get_port():
+            nonlocal proc, port, launched, ready
+            if proc is None:
+                launched = time.perf_counter_ns()
+                proc, port = drill.start_server(workers, binary, config, "worker", [])
+                ready = time.perf_counter_ns()
+            return port
+
+        port = launched = ready = 0
+        if front:
+            chain, cert = front
+            route = start_proxy(stack, directory, get_port, worker.root, spec, completed.put)
+            ingress, public = rotation.launch_ingress_process(
+                stack, binary, directory, cert, [spec], [route], tls_key=chain.key)
+            client = drill.make_client(sdk, port=public, project="pilot", token=token, ca_file=chain.root)
+            front_handshake = measure_handshake(sdk, public, chain, sig)
+        for _ in range(count):
+            start = time.perf_counter_ns()
+            if not front:
+                client = drill.make_client(sdk, port=get_port(), project="pilot", token=token, ca_file=worker.root)
+            connect = time.perf_counter_ns()
+            with client.open_session() as session:
+                connected = time.perf_counter_ns()
+                first = session.kv_get("point")
+                wake = time.perf_counter_ns()
+                second = session.kv_get("point")
+                warm = time.perf_counter_ns()
+                pilot.tls_details(session._stream, sig)
+            if front:
+                transfers.extend(completed.get(timeout=5) for _ in range(2))
+            if first != marker or second != marker or not proc or proc.poll() is not None:
+                raise RuntimeError("incorrect restarted worker state")
+            if not ((connected if front else start) <= launched < ready <= (wake if front else connect)):
+                raise RuntimeError("worker did not start inside the expected operation")
+            samples.append(dict(start_us=(ready-launched)/1000, before_connect_us=(connect-start)/1000,
+                                connect_us=(connected-connect)/1000, wake_get_us=(wake-connected)/1000,
+                                total_us=(wake-start)/1000, warm_get_us=(warm-wake)/1000,
+                                worker_peak_rss=peak_rss(proc.pid)))
+            workers.close()
+            if proc.returncode != 0:
+                raise RuntimeError("unclean worker stop")
+            proc = None
+        ingress_peak = peak_rss(ingress.pid) if ingress else None
+    if not completed.empty() or any(min(x.values()) <= 0 for x in transfers):
+        raise RuntimeError("unexpected worker transfers")
+    return dict(samples=samples, ingress_peak_rss=ingress_peak, worker_exchanges=transfers,
+                ingress_handshake=front_handshake if front else None)
+
+
+def trial(binary, openssl, sdk, directory, profile, harbor, sig, count, restart=False):
     worker, cert = setup_identity(openssl, directory, "worker", sig)
     token = secrets.token_hex(32)
     spec = drill.build_project_spec("pilot", token, economy_bytes=16 << 20 if profile == "economy" else None)
-    spec["idle_timeout_ms"] = 250
+    if not restart:
+        spec["idle_timeout_ms"] = 250
     config = drill.write_server_config(directory / "config.json",
         data_root=drill.make_private_dir(directory / "data"), tls_cert=cert,
         tls_key=worker.key, projects=[spec])
@@ -121,10 +182,17 @@ def trial(binary, openssl, sdk, directory, profile, harbor, sig, count):
         proc, port = drill.start_server(stack, binary, config, "worker", [])
         handshake = measure_handshake(sdk, port, worker, sig)
         direct = drill.make_client(sdk, port=port, project="pilot", token=token, ca_file=worker.root)
+        if restart:
+            direct.kv_put("point", marker)
+            stack.close()
+            front = setup_identity(openssl, directory, "front", sig) if harbor else None
+            result = restart_samples(binary, config, sdk, directory, spec, token, marker, worker, front, sig, count)
+            return dict(profile=profile, harbor=harbor, signature=sig, direct_handshake=handshake,
+                        restart_worker=True, **result)
         front_handshake, ingress, client = None, None, direct
         if harbor:
             front, front_cert = setup_identity(openssl, directory, "front", sig)
-            route = start_proxy(stack, directory, port, worker.root, spec, transfers)
+            route = start_proxy(stack, directory, lambda: port, worker.root, spec, transfers.append)
             ingress, public = rotation.launch_ingress_process(
                 stack, binary, directory, front_cert, [spec], [route], tls_key=front.key)
             front_handshake = measure_handshake(sdk, public, front, sig)
@@ -162,6 +230,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--openssl", required=True, type=Path)
     parser.add_argument("--samples", type=int, default=16)
+    parser.add_argument("--restart-worker", action="store_true",
+                        help="restart the worker process for each session instead of closing storage")
     args = parser.parse_args()
     if not 1 <= args.samples <= 128:
         parser.error("--samples must be 1..128")
@@ -173,7 +243,7 @@ def main():
             for sig in (P256, ML, ML, P256):
                 with tempfile.TemporaryDirectory(dir="/tmp") as tmp:
                     trials.append(trial(binary, args.openssl, sdk, Path(tmp).resolve(),
-                                        profile, harbor, sig, args.samples))
+                                        profile, harbor, sig, args.samples, args.restart_worker))
     print(json.dumps(dict(server_sha256=hashlib.sha256(binary.read_bytes()).hexdigest(),
                           sdk_sha256=hashlib.sha256(Path(sdk.__file__).read_bytes()).hexdigest(),
                           python=platform.python_version(), openssl=ssl.OPENSSL_VERSION,
