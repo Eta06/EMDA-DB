@@ -1,0 +1,6 @@
+{"arm": "A", "size": 4096, "groups": 1024, "verified": 16384, "slowest": 1017, "changes": [1017], "before": [67098730, 0], "after": [67164772, 1], "elapsed_ns": 102732438, "pre_sync_ns": 100695164, "sync_ns": 1199040}
+{"arm": "A", "size": 3584, "groups": 1184, "verified": 18944, "slowest": 1024, "changes": [1024], "before": [59180608, 0], "after": [59238458, 1], "elapsed_ns": 95092890, "pre_sync_ns": 93295552, "sync_ns": 1169183}
+{"arm": "A", "size": 6144, "groups": 704, "verified": 11264, "slowest": 680, "changes": [680], "before": [67092048, 0], "after": [67190858, 1], "elapsed_ns": 99382387, "pre_sync_ns": 97230264, "sync_ns": 1230660}
+{"arm": "B", "size": 4096, "groups": 1024, "verified": 16384, "slowest": 1017, "changes": [1017], "before": [67098730, 0], "after": [67164772, 1], "elapsed_ns": 107740513, "pre_sync_ns": 105817054, "sync_ns": 1095264}
+{"arm": "B", "size": 3584, "groups": 1184, "verified": 18944, "slowest": 1024, "changes": [1024], "before": [59180608, 0], "after": [59238458, 1], "elapsed_ns": 100577691, "pre_sync_ns": 98840297, "sync_ns": 1147192}
+{"arm": "B", "size": 6144, "groups": 704, "verified": 11264, "slowest": 680, "changes": [680], "before": [67092048, 0], "after": [67190858, 1], "elapsed_ns": 100163593, "pre_sync_ns": 98388738, "sync_ns": 1054756}
