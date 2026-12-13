@@ -1,0 +1,4935 @@
+{
+  "inputs": {
+    "baseline": {
+      "sha256": "f3a074f1e222eef32499f1839db12ff1c6d94bc817f0bd09fba127a338bc0b4c",
+      "server_runtime": "python",
+      "server_runtime_image": "python@sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d",
+      "server_version": "emda-server 0.9.0"
+    },
+    "candidate": {
+      "sha256": "f94be21fcf25841e9e319875a40a034c942dbcbf71556d57f8a87fab1273b2e7",
+      "server_runtime": "python",
+      "server_runtime_image": "python@sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d",
+      "server_version": "emda-server 0.9.0"
+    }
+  },
+  "pinned": false,
+  "cycles": 4,
+  "sdk_sha256": "885950a71e37e0e8aee3c46ef02f5fd14d49aff0b2156b9b25fb2df715c5e811",
+  "requests": 3072,
+  "warmup": 48,
+  "trials": [
+    {
+      "arm": "baseline",
+      "profiles": {
+        "ordinary": {
+          "two": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 188.228,
+                "p99_us": 341.139,
+                "max_us": 616.181
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 183.9795,
+                "p99_us": 315.269,
+                "max_us": 892.878
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 162.194,
+                "p99_us": 326.039,
+                "max_us": 733.135
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 168.64,
+                "p99_us": 335.738,
+                "max_us": 1461.089
+              }
+            ],
+            "seconds": 0.616866805,
+            "reads_per_second": 19920.021470437205,
+            "server_cpu_ns": 898316000,
+            "cpu_interval_ns": [
+              145261000,
+              1043577000
+            ]
+          },
+          "three": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 209.489,
+                "p99_us": 427.753,
+                "max_us": 694.32
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 197.4,
+                "p99_us": 415.891,
+                "max_us": 1850.569
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 195.171,
+                "p99_us": 351.428,
+                "max_us": 709.529
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 207.144,
+                "p99_us": 368.0,
+                "max_us": 667.529
+              }
+            ],
+            "seconds": 0.69018304,
+            "reads_per_second": 17803.972696866036,
+            "server_cpu_ns": 1090802000,
+            "cpu_interval_ns": [
+              1069199000,
+              2160001000
+            ]
+          },
+          "mixed": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 196.794,
+                "p99_us": 478.158,
+                "max_us": 1835.74
+              },
+              {
+                "credential": "red",
+                "visible": 1536,
+                "hidden": 1536,
+                "forbidden": 0,
+                "p50_us": 223.455,
+                "p99_us": 506.974,
+                "max_us": 1440.839
+              },
+              {
+                "credential": "blue",
+                "visible": 1536,
+                "hidden": 1536,
+                "forbidden": 0,
+                "p50_us": 211.877,
+                "p99_us": 555.737,
+                "max_us": 1664.004
+              },
+              {
+                "credential": "denied",
+                "visible": 0,
+                "hidden": 0,
+                "forbidden": 3072,
+                "p50_us": 147.575,
+                "p99_us": 414.448,
+                "max_us": 2143.645
+              }
+            ],
+            "seconds": 0.735347995,
+            "reads_per_second": 12532.841678585117,
+            "server_cpu_ns": 1056300000,
+            "cpu_interval_ns": [
+              2192936000,
+              3249236000
+            ]
+          }
+        },
+        "economy": {
+          "two": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 211.6875,
+                "p99_us": 406.033,
+                "max_us": 1872.279
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 222.1075,
+                "p99_us": 501.914,
+                "max_us": 1983.982
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 219.5325,
+                "p99_us": 441.139,
+                "max_us": 2191.958
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 202.896,
+                "p99_us": 501.694,
+                "max_us": 2324.228
+              }
+            ],
+            "seconds": 0.751495695,
+            "reads_per_second": 16351.391074835099,
+            "server_cpu_ns": 1114628000,
+            "cpu_interval_ns": [
+              3276358000,
+              4390986000
+            ]
+          },
+          "three": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 234.5755,
+                "p99_us": 486.054,
+                "max_us": 1740.919
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 235.9835,
+                "p99_us": 473.731,
+                "max_us": 3349.709
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 232.197,
+                "p99_us": 453.311,
+                "max_us": 1689.312
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 233.123,
+                "p99_us": 497.576,
+                "max_us": 1548.704
+              }
+            ],
+            "seconds": 0.789652566,
+            "reads_per_second": 15561.27407050052,
+            "server_cpu_ns": 1251158000,
+            "cpu_interval_ns": [
+              4417934000,
+              5669092000
+            ]
+          },
+          "mixed": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 231.33,
+                "p99_us": 430.509,
+                "max_us": 1025.229
+              },
+              {
+                "credential": "red",
+                "visible": 1536,
+                "hidden": 1536,
+                "forbidden": 0,
+                "p50_us": 236.8605,
+                "p99_us": 443.883,
+                "max_us": 977.9
+              },
+              {
+                "credential": "blue",
+                "visible": 1536,
+                "hidden": 1536,
+                "forbidden": 0,
+                "p50_us": 228.8,
+                "p99_us": 441.279,
+                "max_us": 1239.015
+              },
+              {
+                "credential": "denied",
+                "visible": 0,
+                "hidden": 0,
+                "forbidden": 3072,
+                "p50_us": 222.573,
+                "p99_us": 440.216,
+                "max_us": 1270.305
+              }
+            ],
+            "seconds": 0.780035865,
+            "reads_per_second": 11814.841359890548,
+            "server_cpu_ns": 1184507000,
+            "cpu_interval_ns": [
+              5692624000,
+              6877131000
+            ]
+          }
+        }
+      },
+      "peak_bytes": 7888896,
+      "events": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0
+      },
+      "cpu_before_us": 69456,
+      "cpu_after_us": 6877597,
+      "limits": {
+        "memory.max": "67108864",
+        "memory.swap.max": "0",
+        "cpu.max": "200000 100000"
+      }
+    },
+    {
+      "arm": "candidate",
+      "profiles": {
+        "ordinary": {
+          "two": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 201.327,
+                "p99_us": 524.526,
+                "max_us": 1992.668
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 193.338,
+                "p99_us": 535.919,
+                "max_us": 2585.676
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 181.4845,
+                "p99_us": 369.854,
+                "max_us": 865.165
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 191.484,
+                "p99_us": 494.35,
+                "max_us": 1914.57
+              }
+            ],
+            "seconds": 0.692125614,
+            "reads_per_second": 17754.002671543956,
+            "server_cpu_ns": 941260000,
+            "cpu_interval_ns": [
+              133920000,
+              1075180000
+            ]
+          },
+          "three": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 211.2165,
+                "p99_us": 395.232,
+                "max_us": 1162.64
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 197.3955,
+                "p99_us": 505.461,
+                "max_us": 3036.412
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 206.6825,
+                "p99_us": 420.239,
+                "max_us": 1284.611
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 204.9755,
+                "p99_us": 417.113,
+                "max_us": 1093.77
+              }
+            ],
+            "seconds": 0.690354047,
+            "reads_per_second": 17799.562490288405,
+            "server_cpu_ns": 1120576000,
+            "cpu_interval_ns": [
+              1099295000,
+              2219871000
+            ]
+          },
+          "mixed": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 176.636,
+                "p99_us": 312.994,
+                "max_us": 573.56
+              },
+              {
+                "credential": "red",
+                "visible": 1536,
+                "hidden": 1536,
+                "forbidden": 0,
+                "p50_us": 197.465,
+                "p99_us": 336.871,
+                "max_us": 1288.019
+              },
+              {
+                "credential": "blue",
+                "visible": 1536,
+                "hidden": 1536,
+                "forbidden": 0,
+                "p50_us": 202.5405,
+                "p99_us": 348.914,
+                "max_us": 1267.73
+              },
+              {
+                "credential": "denied",
+                "visible": 0,
+                "hidden": 0,
+                "forbidden": 3072,
+                "p50_us": 145.4015,
+                "p99_us": 242.972,
+                "max_us": 338.694
+              }
+            ],
+            "seconds": 0.656485267,
+            "reads_per_second": 14038.39577712869,
+            "server_cpu_ns": 969367000,
+            "cpu_interval_ns": [
+              2241495000,
+              3210862000
+            ]
+          }
+        },
+        "economy": {
+          "two": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 219.698,
+                "p99_us": 427.774,
+                "max_us": 901.013
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 214.774,
+                "p99_us": 394.399,
+                "max_us": 1444.356
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 210.455,
+                "p99_us": 375.955,
+                "max_us": 1266.728
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 211.968,
+                "p99_us": 432.292,
+                "max_us": 2408.579
+              }
+            ],
+            "seconds": 0.729516189,
+            "reads_per_second": 16844.040180717635,
+            "server_cpu_ns": 1043230000,
+            "cpu_interval_ns": [
+              3246007000,
+              4289237000
+            ]
+          },
+          "three": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 247.9815,
+                "p99_us": 531.06,
+                "max_us": 2874.014
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 255.781,
+                "p99_us": 553.021,
+                "max_us": 4288.192
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 248.483,
+                "p99_us": 528.043,
+                "max_us": 3124.681
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 249.876,
+                "p99_us": 564.192,
+                "max_us": 2695.164
+              }
+            ],
+            "seconds": 0.870820159,
+            "reads_per_second": 14110.835484229989,
+            "server_cpu_ns": 1288388000,
+            "cpu_interval_ns": [
+              4315667000,
+              5604055000
+            ]
+          },
+          "mixed": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 270.6195,
+                "p99_us": 866.287,
+                "max_us": 2140.83
+              },
+              {
+                "credential": "red",
+                "visible": 1536,
+                "hidden": 1536,
+                "forbidden": 0,
+                "p50_us": 274.9775,
+                "p99_us": 727.704,
+                "max_us": 2551.12
+              },
+              {
+                "credential": "blue",
+                "visible": 1536,
+                "hidden": 1536,
+                "forbidden": 0,
+                "p50_us": 277.011,
+                "p99_us": 638.875,
+                "max_us": 3127.304
+              },
+              {
+                "credential": "denied",
+                "visible": 0,
+                "hidden": 0,
+                "forbidden": 3072,
+                "p50_us": 255.251,
+                "p99_us": 659.924,
+                "max_us": 2481.167
+              }
+            ],
+            "seconds": 0.93928917,
+            "reads_per_second": 9811.674928605851,
+            "server_cpu_ns": 1454027000,
+            "cpu_interval_ns": [
+              5632251000,
+              7086278000
+            ]
+          }
+        }
+      },
+      "peak_bytes": 10301440,
+      "events": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0
+      },
+      "cpu_before_us": 61211,
+      "cpu_after_us": 7086568,
+      "limits": {
+        "memory.max": "67108864",
+        "memory.swap.max": "0",
+        "cpu.max": "200000 100000"
+      }
+    },
+    {
+      "arm": "candidate",
+      "profiles": {
+        "ordinary": {
+          "two": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 197.129,
+                "p99_us": 371.957,
+                "max_us": 1736.201
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 201.7785,
+                "p99_us": 365.515,
+                "max_us": 1436.491
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 201.0475,
+                "p99_us": 436.961,
+                "max_us": 8490.482
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 156.828,
+                "p99_us": 334.757,
+                "max_us": 876.767
+              }
+            ],
+            "seconds": 0.692187403,
+            "reads_per_second": 17752.41783763002,
+            "server_cpu_ns": 955294000,
+            "cpu_interval_ns": [
+              145243000,
+              1100537000
+            ]
+          },
+          "three": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 206.933,
+                "p99_us": 442.341,
+                "max_us": 1274.563
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 213.08,
+                "p99_us": 437.041,
+                "max_us": 1185.504
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 197.04,
+                "p99_us": 452.701,
+                "max_us": 1925.02
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 210.314,
+                "p99_us": 432.382,
+                "max_us": 2882.78
+              }
+            ],
+            "seconds": 0.710293376,
+            "reads_per_second": 17299.893839922282,
+            "server_cpu_ns": 1128519000,
+            "cpu_interval_ns": [
+              1131128000,
+              2259647000
+            ]
+          },
+          "mixed": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 204.4035,
+                "p99_us": 498.788,
+                "max_us": 2309.1
+              },
+              {
+                "credential": "red",
+                "visible": 1536,
+                "hidden": 1536,
+                "forbidden": 0,
+                "p50_us": 199.695,
+                "p99_us": 368.551,
+                "max_us": 744.506
+              },
+              {
+                "credential": "blue",
+                "visible": 1536,
+                "hidden": 1536,
+                "forbidden": 0,
+                "p50_us": 214.9835,
+                "p99_us": 485.143,
+                "max_us": 4555.31
+              },
+              {
+                "credential": "denied",
+                "visible": 0,
+                "hidden": 0,
+                "forbidden": 3072,
+                "p50_us": 150.3705,
+                "p99_us": 355.235,
+                "max_us": 805.141
+              }
+            ],
+            "seconds": 0.716235102,
+            "reads_per_second": 12867.283346299886,
+            "server_cpu_ns": 1086123000,
+            "cpu_interval_ns": [
+              2285512000,
+              3371635000
+            ]
+          }
+        },
+        "economy": {
+          "two": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 214.158,
+                "p99_us": 517.703,
+                "max_us": 3723.759
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 224.452,
+                "p99_us": 500.973,
+                "max_us": 3759.047
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 214.328,
+                "p99_us": 449.915,
+                "max_us": 1419.709
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 206.5685,
+                "p99_us": 459.764,
+                "max_us": 1478.371
+              }
+            ],
+            "seconds": 0.758115825,
+            "reads_per_second": 16208.605063744713,
+            "server_cpu_ns": 1064390000,
+            "cpu_interval_ns": [
+              3402407000,
+              4466797000
+            ]
+          },
+          "three": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 248.7225,
+                "p99_us": 579.321,
+                "max_us": 4165.709
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 248.232,
+                "p99_us": 692.196,
+                "max_us": 2632.755
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 247.9355,
+                "p99_us": 670.134,
+                "max_us": 3650.53
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 253.0915,
+                "p99_us": 699.951,
+                "max_us": 2551.952
+              }
+            ],
+            "seconds": 0.870620662,
+            "reads_per_second": 14114.068889396516,
+            "server_cpu_ns": 1376701000,
+            "cpu_interval_ns": [
+              4495518000,
+              5872219000
+            ]
+          },
+          "mixed": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 226.641,
+                "p99_us": 438.584,
+                "max_us": 2359.857
+              },
+              {
+                "credential": "red",
+                "visible": 1536,
+                "hidden": 1536,
+                "forbidden": 0,
+                "p50_us": 234.05,
+                "p99_us": 413.075,
+                "max_us": 1074.914
+              },
+              {
+                "credential": "blue",
+                "visible": 1536,
+                "hidden": 1536,
+                "forbidden": 0,
+                "p50_us": 232.532,
+                "p99_us": 436.199,
+                "max_us": 2668.143
+              },
+              {
+                "credential": "denied",
+                "visible": 0,
+                "hidden": 0,
+                "forbidden": 3072,
+                "p50_us": 215.3645,
+                "p99_us": 410.451,
+                "max_us": 1259.024
+              }
+            ],
+            "seconds": 0.75920794,
+            "reads_per_second": 12138.966829035007,
+            "server_cpu_ns": 1166057000,
+            "cpu_interval_ns": [
+              5894728000,
+              7060785000
+            ]
+          }
+        }
+      },
+      "peak_bytes": 8081408,
+      "events": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0
+      },
+      "cpu_before_us": 70907,
+      "cpu_after_us": 7061181,
+      "limits": {
+        "memory.max": "67108864",
+        "memory.swap.max": "0",
+        "cpu.max": "200000 100000"
+      }
+    },
+    {
+      "arm": "baseline",
+      "profiles": {
+        "ordinary": {
+          "two": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 199.334,
+                "p99_us": 399.7,
+                "max_us": 2170.798
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 189.455,
+                "p99_us": 349.275,
+                "max_us": 1164.374
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 201.222,
+                "p99_us": 419.337,
+                "max_us": 1477.469
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 186.144,
+                "p99_us": 400.691,
+                "max_us": 1887.237
+              }
+            ],
+            "seconds": 0.669154646,
+            "reads_per_second": 18363.46810629482,
+            "server_cpu_ns": 1001419000,
+            "cpu_interval_ns": [
+              158935000,
+              1160354000
+            ]
+          },
+          "three": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 192.706,
+                "p99_us": 506.693,
+                "max_us": 1505.412
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 213.236,
+                "p99_us": 581.926,
+                "max_us": 1530.469
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 205.5655,
+                "p99_us": 577.377,
+                "max_us": 1716.233
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 209.929,
+                "p99_us": 501.554,
+                "max_us": 1457.09
+              }
+            ],
+            "seconds": 0.723349128,
+            "reads_per_second": 16987.6474918485,
+            "server_cpu_ns": 1167572000,
+            "cpu_interval_ns": [
+              1190424000,
+              2357996000
+            ]
+          },
+          "mixed": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 200.6565,
+                "p99_us": 609.91,
+                "max_us": 1803.801
+              },
+              {
+                "credential": "red",
+                "visible": 1536,
+                "hidden": 1536,
+                "forbidden": 0,
+                "p50_us": 215.6505,
+                "p99_us": 400.08,
+                "max_us": 2051.66
+              },
+              {
+                "credential": "blue",
+                "visible": 1536,
+                "hidden": 1536,
+                "forbidden": 0,
+                "p50_us": 195.221,
+                "p99_us": 445.046,
+                "max_us": 3056.681
+              },
+              {
+                "credential": "denied",
+                "visible": 0,
+                "hidden": 0,
+                "forbidden": 3072,
+                "p50_us": 156.077,
+                "p99_us": 381.936,
+                "max_us": 1583.501
+              }
+            ],
+            "seconds": 0.706146854,
+            "reads_per_second": 13051.109620889141,
+            "server_cpu_ns": 1103136000,
+            "cpu_interval_ns": [
+              2379832000,
+              3482968000
+            ]
+          }
+        },
+        "economy": {
+          "two": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 217.1675,
+                "p99_us": 536.009,
+                "max_us": 2256.179
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 217.163,
+                "p99_us": 404.949,
+                "max_us": 1913.348
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 210.5155,
+                "p99_us": 409.359,
+                "max_us": 2488.332
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 205.506,
+                "p99_us": 462.179,
+                "max_us": 3108.751
+              }
+            ],
+            "seconds": 0.738297667,
+            "reads_per_second": 16643.69338986412,
+            "server_cpu_ns": 1080433000,
+            "cpu_interval_ns": [
+              3510311000,
+              4590744000
+            ]
+          },
+          "three": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 249.7755,
+                "p99_us": 460.044,
+                "max_us": 842.712
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 246.3735,
+                "p99_us": 492.367,
+                "max_us": 1461.298
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 248.322,
+                "p99_us": 512.744,
+                "max_us": 3856.192
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 241.879,
+                "p99_us": 484.913,
+                "max_us": 2635.841
+              }
+            ],
+            "seconds": 0.845731225,
+            "reads_per_second": 14529.438711453513,
+            "server_cpu_ns": 1330768000,
+            "cpu_interval_ns": [
+              4618002000,
+              5948770000
+            ]
+          },
+          "mixed": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 263.306,
+                "p99_us": 544.585,
+                "max_us": 3169.165
+              },
+              {
+                "credential": "red",
+                "visible": 1536,
+                "hidden": 1536,
+                "forbidden": 0,
+                "p50_us": 270.644,
+                "p99_us": 605.562,
+                "max_us": 3245.61
+              },
+              {
+                "credential": "blue",
+                "visible": 1536,
+                "hidden": 1536,
+                "forbidden": 0,
+                "p50_us": 267.3335,
+                "p99_us": 586.606,
+                "max_us": 3231.463
+              },
+              {
+                "credential": "denied",
+                "visible": 0,
+                "hidden": 0,
+                "forbidden": 3072,
+                "p50_us": 245.998,
+                "p99_us": 594.54,
+                "max_us": 3200.103
+              }
+            ],
+            "seconds": 0.916318664,
+            "reads_per_second": 10057.636455607544,
+            "server_cpu_ns": 1341505000,
+            "cpu_interval_ns": [
+              5973579000,
+              7315084000
+            ]
+          }
+        }
+      },
+      "peak_bytes": 8286208,
+      "events": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0
+      },
+      "cpu_before_us": 67925,
+      "cpu_after_us": 7315458,
+      "limits": {
+        "memory.max": "67108864",
+        "memory.swap.max": "0",
+        "cpu.max": "200000 100000"
+      }
+    },
+    {
+      "arm": "baseline",
+      "profiles": {
+        "ordinary": {
+          "two": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 175.8845,
+                "p99_us": 426.862,
+                "max_us": 8931.961
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 193.869,
+                "p99_us": 426.581,
+                "max_us": 1311.082
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 176.321,
+                "p99_us": 337.161,
+                "max_us": 686.785
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 198.312,
+                "p99_us": 522.454,
+                "max_us": 2863.764
+              }
+            ],
+            "seconds": 0.671731255,
+            "reads_per_second": 18293.030000517098,
+            "server_cpu_ns": 940367000,
+            "cpu_interval_ns": [
+              143248000,
+              1083615000
+            ]
+          },
+          "three": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 200.1765,
+                "p99_us": 387.637,
+                "max_us": 1509.008
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 177.984,
+                "p99_us": 376.446,
+                "max_us": 1015.251
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 207.9405,
+                "p99_us": 432.652,
+                "max_us": 2219.73
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 195.0065,
+                "p99_us": 461.668,
+                "max_us": 1472.059
+              }
+            ],
+            "seconds": 0.690914856,
+            "reads_per_second": 17785.114755152983,
+            "server_cpu_ns": 1115169000,
+            "cpu_interval_ns": [
+              1108179000,
+              2223348000
+            ]
+          },
+          "mixed": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 182.1055,
+                "p99_us": 358.552,
+                "max_us": 655.306
+              },
+              {
+                "credential": "red",
+                "visible": 1536,
+                "hidden": 1536,
+                "forbidden": 0,
+                "p50_us": 232.001,
+                "p99_us": 669.774,
+                "max_us": 2007.497
+              },
+              {
+                "credential": "blue",
+                "visible": 1536,
+                "hidden": 1536,
+                "forbidden": 0,
+                "p50_us": 190.0865,
+                "p99_us": 375.443,
+                "max_us": 1538.013
+              },
+              {
+                "credential": "denied",
+                "visible": 0,
+                "hidden": 0,
+                "forbidden": 3072,
+                "p50_us": 152.164,
+                "p99_us": 346.819,
+                "max_us": 1173.872
+              }
+            ],
+            "seconds": 0.782711698,
+            "reads_per_second": 11774.450316187813,
+            "server_cpu_ns": 1092599000,
+            "cpu_interval_ns": [
+              2247155000,
+              3339754000
+            ]
+          }
+        },
+        "economy": {
+          "two": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 220.1425,
+                "p99_us": 481.575,
+                "max_us": 2515.422
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 217.4485,
+                "p99_us": 499.189,
+                "max_us": 3912.528
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 208.1715,
+                "p99_us": 460.797,
+                "max_us": 2928.447
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 209.083,
+                "p99_us": 440.828,
+                "max_us": 3739.249
+              }
+            ],
+            "seconds": 0.737913398,
+            "reads_per_second": 16652.360606684633,
+            "server_cpu_ns": 1066671000,
+            "cpu_interval_ns": [
+              3372644000,
+              4439315000
+            ]
+          },
+          "three": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 228.585,
+                "p99_us": 526.131,
+                "max_us": 2875.958
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 232.2465,
+                "p99_us": 462.409,
+                "max_us": 2855.429
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 234.23,
+                "p99_us": 442.551,
+                "max_us": 2309.55
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 233.589,
+                "p99_us": 457.61,
+                "max_us": 1387.808
+              }
+            ],
+            "seconds": 0.788042752,
+            "reads_per_second": 15593.062646428605,
+            "server_cpu_ns": 1244943000,
+            "cpu_interval_ns": [
+              4468761000,
+              5713704000
+            ]
+          },
+          "mixed": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 240.9185,
+                "p99_us": 405.681,
+                "max_us": 1368.722
+              },
+              {
+                "credential": "red",
+                "visible": 1536,
+                "hidden": 1536,
+                "forbidden": 0,
+                "p50_us": 243.002,
+                "p99_us": 413.586,
+                "max_us": 1594.452
+              },
+              {
+                "credential": "blue",
+                "visible": 1536,
+                "hidden": 1536,
+                "forbidden": 0,
+                "p50_us": 244.179,
+                "p99_us": 383.489,
+                "max_us": 568.05
+              },
+              {
+                "credential": "denied",
+                "visible": 0,
+                "hidden": 0,
+                "forbidden": 3072,
+                "p50_us": 228.124,
+                "p99_us": 417.583,
+                "max_us": 1854.947
+              }
+            ],
+            "seconds": 0.803756006,
+            "reads_per_second": 11466.166263397105,
+            "server_cpu_ns": 1246633000,
+            "cpu_interval_ns": [
+              5740202000,
+              6986835000
+            ]
+          }
+        }
+      },
+      "peak_bytes": 7864320,
+      "events": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0
+      },
+      "cpu_before_us": 65810,
+      "cpu_after_us": 6987256,
+      "limits": {
+        "memory.max": "67108864",
+        "memory.swap.max": "0",
+        "cpu.max": "200000 100000"
+      }
+    },
+    {
+      "arm": "candidate",
+      "profiles": {
+        "ordinary": {
+          "two": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 209.0575,
+                "p99_us": 388.127,
+                "max_us": 836.35
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 207.565,
+                "p99_us": 346.269,
+                "max_us": 1247.442
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 194.405,
+                "p99_us": 423.254,
+                "max_us": 2334.218
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 206.623,
+                "p99_us": 446.057,
+                "max_us": 903.808
+              }
+            ],
+            "seconds": 0.682786235,
+            "reads_per_second": 17996.84787142787,
+            "server_cpu_ns": 973386000,
+            "cpu_interval_ns": [
+              131215000,
+              1104601000
+            ]
+          },
+          "three": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 221.1255,
+                "p99_us": 551.859,
+                "max_us": 2449.747
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 225.914,
+                "p99_us": 558.251,
+                "max_us": 1012.897
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 217.654,
+                "p99_us": 506.302,
+                "max_us": 1511.704
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 189.335,
+                "p99_us": 413.386,
+                "max_us": 3530.361
+              }
+            ],
+            "seconds": 0.755810244,
+            "reads_per_second": 16258.049024273347,
+            "server_cpu_ns": 1159676000,
+            "cpu_interval_ns": [
+              1132750000,
+              2292426000
+            ]
+          },
+          "mixed": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 229.882,
+                "p99_us": 510.892,
+                "max_us": 4163.997
+              },
+              {
+                "credential": "red",
+                "visible": 1536,
+                "hidden": 1536,
+                "forbidden": 0,
+                "p50_us": 242.531,
+                "p99_us": 1065.416,
+                "max_us": 3022.466
+              },
+              {
+                "credential": "blue",
+                "visible": 1536,
+                "hidden": 1536,
+                "forbidden": 0,
+                "p50_us": 248.0365,
+                "p99_us": 490.322,
+                "max_us": 1430.34
+              },
+              {
+                "credential": "denied",
+                "visible": 0,
+                "hidden": 0,
+                "forbidden": 3072,
+                "p50_us": 179.626,
+                "p99_us": 353.382,
+                "max_us": 2075.014
+              }
+            ],
+            "seconds": 0.844560954,
+            "reads_per_second": 10912.178637138368,
+            "server_cpu_ns": 1253025000,
+            "cpu_interval_ns": [
+              2322316000,
+              3575341000
+            ]
+          }
+        },
+        "economy": {
+          "two": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 235.5025,
+                "p99_us": 776.557,
+                "max_us": 6965.944
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 230.959,
+                "p99_us": 1175.264,
+                "max_us": 8636.93
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 234.0205,
+                "p99_us": 1083.611,
+                "max_us": 9640.178
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 237.1505,
+                "p99_us": 1215.461,
+                "max_us": 9718.306
+              }
+            ],
+            "seconds": 0.914050224,
+            "reads_per_second": 13443.462599052982,
+            "server_cpu_ns": 1438249000,
+            "cpu_interval_ns": [
+              3623263000,
+              5061512000
+            ]
+          },
+          "three": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 303.112,
+                "p99_us": 1470.185,
+                "max_us": 20922.356
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 302.816,
+                "p99_us": 1809.209,
+                "max_us": 23398.115
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 305.821,
+                "p99_us": 1504.66,
+                "max_us": 23486.211
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 304.183,
+                "p99_us": 1704.8,
+                "max_us": 23118.061
+              }
+            ],
+            "seconds": 1.260389079,
+            "reads_per_second": 9749.370416434716,
+            "server_cpu_ns": 2163740000,
+            "cpu_interval_ns": [
+              5103230000,
+              7266970000
+            ]
+          },
+          "mixed": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 258.6465,
+                "p99_us": 517.684,
+                "max_us": 1369.804
+              },
+              {
+                "credential": "red",
+                "visible": 1536,
+                "hidden": 1536,
+                "forbidden": 0,
+                "p50_us": 262.299,
+                "p99_us": 776.676,
+                "max_us": 2664.917
+              },
+              {
+                "credential": "blue",
+                "visible": 1536,
+                "hidden": 1536,
+                "forbidden": 0,
+                "p50_us": 261.898,
+                "p99_us": 545.647,
+                "max_us": 2585.225
+              },
+              {
+                "credential": "denied",
+                "visible": 0,
+                "hidden": 0,
+                "forbidden": 3072,
+                "p50_us": 239.1205,
+                "p99_us": 517.565,
+                "max_us": 1372.87
+              }
+            ],
+            "seconds": 0.892524581,
+            "reads_per_second": 10325.76603063888,
+            "server_cpu_ns": 1326519000,
+            "cpu_interval_ns": [
+              7300931000,
+              8627450000
+            ]
+          }
+        }
+      },
+      "peak_bytes": 7639040,
+      "events": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0
+      },
+      "cpu_before_us": 60137,
+      "cpu_after_us": 8627917,
+      "limits": {
+        "memory.max": "67108864",
+        "memory.swap.max": "0",
+        "cpu.max": "200000 100000"
+      }
+    },
+    {
+      "arm": "candidate",
+      "profiles": {
+        "ordinary": {
+          "two": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 194.294,
+                "p99_us": 376.446,
+                "max_us": 679.782
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 198.4075,
+                "p99_us": 473.159,
+                "max_us": 2230.02
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 192.957,
+                "p99_us": 438.473,
+                "max_us": 1738.676
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 193.4275,
+                "p99_us": 347.821,
+                "max_us": 1742.132
+              }
+            ],
+            "seconds": 0.669871824,
+            "reads_per_second": 18343.807814791744,
+            "server_cpu_ns": 938841000,
+            "cpu_interval_ns": [
+              139501000,
+              1078342000
+            ]
+          },
+          "three": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 194.815,
+                "p99_us": 654.334,
+                "max_us": 2340.159
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 191.689,
+                "p99_us": 424.137,
+                "max_us": 1448.594
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 199.4745,
+                "p99_us": 517.314,
+                "max_us": 1713.398
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 184.3355,
+                "p99_us": 457.019,
+                "max_us": 2285.275
+              }
+            ],
+            "seconds": 0.682259584,
+            "reads_per_second": 18010.74002941379,
+            "server_cpu_ns": 1121309000,
+            "cpu_interval_ns": [
+              1113676000,
+              2234985000
+            ]
+          },
+          "mixed": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 205.1205,
+                "p99_us": 384.191,
+                "max_us": 1706.465
+              },
+              {
+                "credential": "red",
+                "visible": 1536,
+                "hidden": 1536,
+                "forbidden": 0,
+                "p50_us": 208.511,
+                "p99_us": 400.903,
+                "max_us": 1542.382
+              },
+              {
+                "credential": "blue",
+                "visible": 1536,
+                "hidden": 1536,
+                "forbidden": 0,
+                "p50_us": 211.8785,
+                "p99_us": 360.405,
+                "max_us": 1485.134
+              },
+              {
+                "credential": "denied",
+                "visible": 0,
+                "hidden": 0,
+                "forbidden": 3072,
+                "p50_us": 143.308,
+                "p99_us": 322.394,
+                "max_us": 767.098
+              }
+            ],
+            "seconds": 0.681361166,
+            "reads_per_second": 13525.866251085992,
+            "server_cpu_ns": 1038175000,
+            "cpu_interval_ns": [
+              2260124000,
+              3298299000
+            ]
+          }
+        },
+        "economy": {
+          "two": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 227.3575,
+                "p99_us": 532.312,
+                "max_us": 2291.717
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 220.5545,
+                "p99_us": 525.8,
+                "max_us": 1664.053
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 227.082,
+                "p99_us": 585.163,
+                "max_us": 2567.312
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 215.2535,
+                "p99_us": 530.518,
+                "max_us": 2110.894
+              }
+            ],
+            "seconds": 0.796143677,
+            "reads_per_second": 15434.400039831002,
+            "server_cpu_ns": 1102070000,
+            "cpu_interval_ns": [
+              3325483000,
+              4427553000
+            ]
+          },
+          "three": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 279.671,
+                "p99_us": 643.513,
+                "max_us": 1932.755
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 278.5855,
+                "p99_us": 644.325,
+                "max_us": 2309.17
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 279.572,
+                "p99_us": 697.606,
+                "max_us": 2784.885
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 274.3815,
+                "p99_us": 872.528,
+                "max_us": 1843.856
+              }
+            ],
+            "seconds": 0.962194706,
+            "reads_per_second": 12770.803999829946,
+            "server_cpu_ns": 1447441000,
+            "cpu_interval_ns": [
+              4454677000,
+              5902118000
+            ]
+          },
+          "mixed": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 282.8275,
+                "p99_us": 698.418,
+                "max_us": 2069.626
+              },
+              {
+                "credential": "red",
+                "visible": 1536,
+                "hidden": 1536,
+                "forbidden": 0,
+                "p50_us": 283.794,
+                "p99_us": 653.923,
+                "max_us": 2089.803
+              },
+              {
+                "credential": "blue",
+                "visible": 1536,
+                "hidden": 1536,
+                "forbidden": 0,
+                "p50_us": 285.6325,
+                "p99_us": 694.41,
+                "max_us": 2078.271
+              },
+              {
+                "credential": "denied",
+                "visible": 0,
+                "hidden": 0,
+                "forbidden": 3072,
+                "p50_us": 252.9705,
+                "p99_us": 554.273,
+                "max_us": 1939.909
+              }
+            ],
+            "seconds": 0.968093832,
+            "reads_per_second": 9519.738371806918,
+            "server_cpu_ns": 1470072000,
+            "cpu_interval_ns": [
+              5932485000,
+              7402557000
+            ]
+          }
+        }
+      },
+      "peak_bytes": 7888896,
+      "events": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0
+      },
+      "cpu_before_us": 63058,
+      "cpu_after_us": 7403098,
+      "limits": {
+        "memory.max": "67108864",
+        "memory.swap.max": "0",
+        "cpu.max": "200000 100000"
+      }
+    },
+    {
+      "arm": "baseline",
+      "profiles": {
+        "ordinary": {
+          "two": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 189.0895,
+                "p99_us": 508.596,
+                "max_us": 2263.202
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 208.4665,
+                "p99_us": 385.593,
+                "max_us": 2336.542
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 212.785,
+                "p99_us": 376.946,
+                "max_us": 1856.139
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 212.6345,
+                "p99_us": 428.955,
+                "max_us": 1684.732
+              }
+            ],
+            "seconds": 0.697770755,
+            "reads_per_second": 17610.368322186274,
+            "server_cpu_ns": 1035492000,
+            "cpu_interval_ns": [
+              138791000,
+              1174283000
+            ]
+          },
+          "three": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 226.1,
+                "p99_us": 717.935,
+                "max_us": 3483.953
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 216.8875,
+                "p99_us": 684.871,
+                "max_us": 2149.407
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 229.246,
+                "p99_us": 565.654,
+                "max_us": 1671.857
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 216.682,
+                "p99_us": 669.352,
+                "max_us": 2122.496
+              }
+            ],
+            "seconds": 0.780121387,
+            "reads_per_second": 15751.394853119185,
+            "server_cpu_ns": 1271741000,
+            "cpu_interval_ns": [
+              1202415000,
+              2474156000
+            ]
+          },
+          "mixed": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 205.4705,
+                "p99_us": 463.021,
+                "max_us": 1575.465
+              },
+              {
+                "credential": "red",
+                "visible": 1536,
+                "hidden": 1536,
+                "forbidden": 0,
+                "p50_us": 226.576,
+                "p99_us": 459.644,
+                "max_us": 2421.064
+              },
+              {
+                "credential": "blue",
+                "visible": 1536,
+                "hidden": 1536,
+                "forbidden": 0,
+                "p50_us": 235.6885,
+                "p99_us": 433.625,
+                "max_us": 1817.797
+              },
+              {
+                "credential": "denied",
+                "visible": 0,
+                "hidden": 0,
+                "forbidden": 3072,
+                "p50_us": 154.153,
+                "p99_us": 353.804,
+                "max_us": 1082.779
+              }
+            ],
+            "seconds": 0.759122855,
+            "reads_per_second": 12140.327404580647,
+            "server_cpu_ns": 1170493000,
+            "cpu_interval_ns": [
+              2501547000,
+              3672040000
+            ]
+          }
+        },
+        "economy": {
+          "two": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 215.4505,
+                "p99_us": 456.659,
+                "max_us": 1432.353
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 212.6995,
+                "p99_us": 482.447,
+                "max_us": 2596.025
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 181.7955,
+                "p99_us": 361.798,
+                "max_us": 1481.075
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 198.718,
+                "p99_us": 428.614,
+                "max_us": 1952.221
+              }
+            ],
+            "seconds": 0.730530727,
+            "reads_per_second": 16820.64770973008,
+            "server_cpu_ns": 1006504000,
+            "cpu_interval_ns": [
+              3706188000,
+              4712692000
+            ]
+          },
+          "three": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 227.8185,
+                "p99_us": 437.862,
+                "max_us": 1926.251
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 235.853,
+                "p99_us": 482.779,
+                "max_us": 1900.974
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 229.9825,
+                "p99_us": 436.389,
+                "max_us": 2008.758
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 234.746,
+                "p99_us": 474.893,
+                "max_us": 1978.832
+              }
+            ],
+            "seconds": 0.785705072,
+            "reads_per_second": 15639.456124065851,
+            "server_cpu_ns": 1212242000,
+            "cpu_interval_ns": [
+              4741922000,
+              5954164000
+            ]
+          },
+          "mixed": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 239.0345,
+                "p99_us": 514.778,
+                "max_us": 3533.277
+              },
+              {
+                "credential": "red",
+                "visible": 1536,
+                "hidden": 1536,
+                "forbidden": 0,
+                "p50_us": 242.957,
+                "p99_us": 528.515,
+                "max_us": 5332.797
+              },
+              {
+                "credential": "blue",
+                "visible": 1536,
+                "hidden": 1536,
+                "forbidden": 0,
+                "p50_us": 241.6945,
+                "p99_us": 510.611,
+                "max_us": 3564.488
+              },
+              {
+                "credential": "denied",
+                "visible": 0,
+                "hidden": 0,
+                "forbidden": 3072,
+                "p50_us": 227.4275,
+                "p99_us": 471.556,
+                "max_us": 3562.874
+              }
+            ],
+            "seconds": 0.830708882,
+            "reads_per_second": 11094.139234206477,
+            "server_cpu_ns": 1251707000,
+            "cpu_interval_ns": [
+              5982774000,
+              7234481000
+            ]
+          }
+        }
+      },
+      "peak_bytes": 7557120,
+      "events": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0
+      },
+      "cpu_before_us": 62613,
+      "cpu_after_us": 7234913,
+      "limits": {
+        "memory.max": "67108864",
+        "memory.swap.max": "0",
+        "cpu.max": "200000 100000"
+      }
+    },
+    {
+      "arm": "baseline",
+      "profiles": {
+        "ordinary": {
+          "two": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 182.222,
+                "p99_us": 352.45,
+                "max_us": 788.549
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 184.9965,
+                "p99_us": 349.534,
+                "max_us": 820.12
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 164.998,
+                "p99_us": 308.937,
+                "max_us": 702.895
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 156.106,
+                "p99_us": 288.257,
+                "max_us": 1809.321
+              }
+            ],
+            "seconds": 0.604191918,
+            "reads_per_second": 20337.908591488307,
+            "server_cpu_ns": 855800000,
+            "cpu_interval_ns": [
+              131501000,
+              987301000
+            ]
+          },
+          "three": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 198.878,
+                "p99_us": 345.788,
+                "max_us": 637.192
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 200.0455,
+                "p99_us": 341.108,
+                "max_us": 2474.845
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 172.167,
+                "p99_us": 310.481,
+                "max_us": 1065.726
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 198.7825,
+                "p99_us": 378.039,
+                "max_us": 974.402
+              }
+            ],
+            "seconds": 0.656734861,
+            "reads_per_second": 18710.74725847392,
+            "server_cpu_ns": 1070713000,
+            "cpu_interval_ns": [
+              1009269000,
+              2079982000
+            ]
+          },
+          "mixed": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 214.4985,
+                "p99_us": 444.204,
+                "max_us": 2752.242
+              },
+              {
+                "credential": "red",
+                "visible": 1536,
+                "hidden": 1536,
+                "forbidden": 0,
+                "p50_us": 235.117,
+                "p99_us": 481.877,
+                "max_us": 2436.973
+              },
+              {
+                "credential": "blue",
+                "visible": 1536,
+                "hidden": 1536,
+                "forbidden": 0,
+                "p50_us": 229.1305,
+                "p99_us": 421.862,
+                "max_us": 1300.312
+              },
+              {
+                "credential": "denied",
+                "visible": 0,
+                "hidden": 0,
+                "forbidden": 3072,
+                "p50_us": 167.894,
+                "p99_us": 314.328,
+                "max_us": 648.663
+              }
+            ],
+            "seconds": 0.779322339,
+            "reads_per_second": 11825.658702181769,
+            "server_cpu_ns": 1148916000,
+            "cpu_interval_ns": [
+              2105728000,
+              3254644000
+            ]
+          }
+        },
+        "economy": {
+          "two": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 221.551,
+                "p99_us": 448.772,
+                "max_us": 3584.425
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 222.688,
+                "p99_us": 566.898,
+                "max_us": 2637.355
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 219.302,
+                "p99_us": 448.472,
+                "max_us": 2380.886
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 210.3245,
+                "p99_us": 453.612,
+                "max_us": 1667.07
+              }
+            ],
+            "seconds": 0.765721932,
+            "reads_per_second": 16047.600945561004,
+            "server_cpu_ns": 1104346000,
+            "cpu_interval_ns": [
+              3286070000,
+              4390416000
+            ]
+          },
+          "three": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 241.2935,
+                "p99_us": 509.769,
+                "max_us": 2268.073
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 241.318,
+                "p99_us": 476.456,
+                "max_us": 957.902
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 239.3995,
+                "p99_us": 488.718,
+                "max_us": 1606.665
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 238.032,
+                "p99_us": 460.395,
+                "max_us": 2793.871
+              }
+            ],
+            "seconds": 0.817375625,
+            "reads_per_second": 15033.47986429128,
+            "server_cpu_ns": 1255280000,
+            "cpu_interval_ns": [
+              4417452000,
+              5672732000
+            ]
+          },
+          "mixed": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 241.399,
+                "p99_us": 437.722,
+                "max_us": 947.852
+              },
+              {
+                "credential": "red",
+                "visible": 1536,
+                "hidden": 1536,
+                "forbidden": 0,
+                "p50_us": 244.986,
+                "p99_us": 442.812,
+                "max_us": 3342.124
+              },
+              {
+                "credential": "blue",
+                "visible": 1536,
+                "hidden": 1536,
+                "forbidden": 0,
+                "p50_us": 246.729,
+                "p99_us": 484.892,
+                "max_us": 1233.895
+              },
+              {
+                "credential": "denied",
+                "visible": 0,
+                "hidden": 0,
+                "forbidden": 3072,
+                "p50_us": 230.488,
+                "p99_us": 429.828,
+                "max_us": 1188.209
+              }
+            ],
+            "seconds": 0.811895096,
+            "reads_per_second": 11351.220182761148,
+            "server_cpu_ns": 1243339000,
+            "cpu_interval_ns": [
+              5701473000,
+              6944812000
+            ]
+          }
+        }
+      },
+      "peak_bytes": 9601024,
+      "events": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0
+      },
+      "cpu_before_us": 58402,
+      "cpu_after_us": 6945259,
+      "limits": {
+        "memory.max": "67108864",
+        "memory.swap.max": "0",
+        "cpu.max": "200000 100000"
+      }
+    },
+    {
+      "arm": "candidate",
+      "profiles": {
+        "ordinary": {
+          "two": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 151.273,
+                "p99_us": 314.367,
+                "max_us": 647.681
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 167.338,
+                "p99_us": 289.2,
+                "max_us": 1128.235
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 168.23,
+                "p99_us": 367.079,
+                "max_us": 1325.62
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 174.9725,
+                "p99_us": 310.1,
+                "max_us": 708.938
+              }
+            ],
+            "seconds": 0.576955518,
+            "reads_per_second": 21298.002387768134,
+            "server_cpu_ns": 843445000,
+            "cpu_interval_ns": [
+              139898000,
+              983343000
+            ]
+          },
+          "three": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 214.2675,
+                "p99_us": 455.255,
+                "max_us": 1380.775
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 207.334,
+                "p99_us": 415.861,
+                "max_us": 3105.195
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 215.45,
+                "p99_us": 449.103,
+                "max_us": 2449.476
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 214.2525,
+                "p99_us": 455.977,
+                "max_us": 990.602
+              }
+            ],
+            "seconds": 0.72478221,
+            "reads_per_second": 16954.05851641971,
+            "server_cpu_ns": 1163553000,
+            "cpu_interval_ns": [
+              1009240000,
+              2172793000
+            ]
+          },
+          "mixed": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 217.859,
+                "p99_us": 415.911,
+                "max_us": 789.801
+              },
+              {
+                "credential": "red",
+                "visible": 1536,
+                "hidden": 1536,
+                "forbidden": 0,
+                "p50_us": 228.725,
+                "p99_us": 432.863,
+                "max_us": 1365.276
+              },
+              {
+                "credential": "blue",
+                "visible": 1536,
+                "hidden": 1536,
+                "forbidden": 0,
+                "p50_us": 229.196,
+                "p99_us": 506.393,
+                "max_us": 1912.646
+              },
+              {
+                "credential": "denied",
+                "visible": 0,
+                "hidden": 0,
+                "forbidden": 3072,
+                "p50_us": 154.729,
+                "p99_us": 353.071,
+                "max_us": 4016.376
+              }
+            ],
+            "seconds": 0.77157462,
+            "reads_per_second": 11944.405325307356,
+            "server_cpu_ns": 1108801000,
+            "cpu_interval_ns": [
+              2207420000,
+              3316221000
+            ]
+          }
+        },
+        "economy": {
+          "two": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 229.346,
+                "p99_us": 517.734,
+                "max_us": 2529.488
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 234.9315,
+                "p99_us": 463.561,
+                "max_us": 3269.917
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 232.432,
+                "p99_us": 461.137,
+                "max_us": 4025.504
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 234.35,
+                "p99_us": 499.91,
+                "max_us": 2335.541
+              }
+            ],
+            "seconds": 0.789366486,
+            "reads_per_second": 15566.913744042586,
+            "server_cpu_ns": 1169388000,
+            "cpu_interval_ns": [
+              3348682000,
+              4518070000
+            ]
+          },
+          "three": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 277.1115,
+                "p99_us": 817.875,
+                "max_us": 3102.809
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 277.0165,
+                "p99_us": 876.736,
+                "max_us": 2546.362
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 280.7585,
+                "p99_us": 768.691,
+                "max_us": 1998.93
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 280.885,
+                "p99_us": 993.639,
+                "max_us": 4002.8
+              }
+            ],
+            "seconds": 0.98316053,
+            "reads_per_second": 12498.467569685694,
+            "server_cpu_ns": 1537298000,
+            "cpu_interval_ns": [
+              4551377000,
+              6088675000
+            ]
+          },
+          "mixed": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 264.9235,
+                "p99_us": 731.841,
+                "max_us": 3225.021
+              },
+              {
+                "credential": "red",
+                "visible": 1536,
+                "hidden": 1536,
+                "forbidden": 0,
+                "p50_us": 266.8125,
+                "p99_us": 718.876,
+                "max_us": 2918.579
+              },
+              {
+                "credential": "blue",
+                "visible": 1536,
+                "hidden": 1536,
+                "forbidden": 0,
+                "p50_us": 270.639,
+                "p99_us": 889.14,
+                "max_us": 2873.854
+              },
+              {
+                "credential": "denied",
+                "visible": 0,
+                "hidden": 0,
+                "forbidden": 3072,
+                "p50_us": 241.0735,
+                "p99_us": 921.662,
+                "max_us": 3200.183
+              }
+            ],
+            "seconds": 0.935632202,
+            "reads_per_second": 9850.024379558497,
+            "server_cpu_ns": 1440972000,
+            "cpu_interval_ns": [
+              6118183000,
+              7559155000
+            ]
+          }
+        }
+      },
+      "peak_bytes": 7839744,
+      "events": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0
+      },
+      "cpu_before_us": 60834,
+      "cpu_after_us": 7560686,
+      "limits": {
+        "memory.max": "67108864",
+        "memory.swap.max": "0",
+        "cpu.max": "200000 100000"
+      }
+    },
+    {
+      "arm": "candidate",
+      "profiles": {
+        "ordinary": {
+          "two": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 182.3165,
+                "p99_us": 400.001,
+                "max_us": 2373.402
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 172.7335,
+                "p99_us": 392.496,
+                "max_us": 6506.379
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 166.657,
+                "p99_us": 423.395,
+                "max_us": 1597.658
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 183.5995,
+                "p99_us": 514.88,
+                "max_us": 2779.484
+              }
+            ],
+            "seconds": 0.635206935,
+            "reads_per_second": 19344.87695730211,
+            "server_cpu_ns": 878835000,
+            "cpu_interval_ns": [
+              139086000,
+              1017921000
+            ]
+          },
+          "three": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 189.536,
+                "p99_us": 322.253,
+                "max_us": 859.214
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 189.19,
+                "p99_us": 323.445,
+                "max_us": 683.82
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 189.811,
+                "p99_us": 414.488,
+                "max_us": 2165.027
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 190.367,
+                "p99_us": 343.883,
+                "max_us": 1023.757
+              }
+            ],
+            "seconds": 0.641570582,
+            "reads_per_second": 19152.997884806384,
+            "server_cpu_ns": 1058384000,
+            "cpu_interval_ns": [
+              1042691000,
+              2101075000
+            ]
+          },
+          "mixed": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 205.7915,
+                "p99_us": 381.295,
+                "max_us": 3307.388
+              },
+              {
+                "credential": "red",
+                "visible": 1536,
+                "hidden": 1536,
+                "forbidden": 0,
+                "p50_us": 221.1605,
+                "p99_us": 431.029,
+                "max_us": 1742.543
+              },
+              {
+                "credential": "blue",
+                "visible": 1536,
+                "hidden": 1536,
+                "forbidden": 0,
+                "p50_us": 201.8235,
+                "p99_us": 397.026,
+                "max_us": 1696.887
+              },
+              {
+                "credential": "denied",
+                "visible": 0,
+                "hidden": 0,
+                "forbidden": 3072,
+                "p50_us": 160.195,
+                "p99_us": 527.003,
+                "max_us": 2677.441
+              }
+            ],
+            "seconds": 0.727993357,
+            "reads_per_second": 12659.456176878273,
+            "server_cpu_ns": 1102550000,
+            "cpu_interval_ns": [
+              2125325000,
+              3227875000
+            ]
+          }
+        },
+        "economy": {
+          "two": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 193.668,
+                "p99_us": 392.706,
+                "max_us": 2319.089
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 213.4965,
+                "p99_us": 487.907,
+                "max_us": 2355.377
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 210.8215,
+                "p99_us": 499.279,
+                "max_us": 3614.773
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 206.082,
+                "p99_us": 489.03,
+                "max_us": 1836.802
+              }
+            ],
+            "seconds": 0.727385351,
+            "reads_per_second": 16893.38393068628,
+            "server_cpu_ns": 1044341000,
+            "cpu_interval_ns": [
+              3258011000,
+              4302352000
+            ]
+          },
+          "three": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 258.181,
+                "p99_us": 793.298,
+                "max_us": 3383.182
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 253.237,
+                "p99_us": 1009.791,
+                "max_us": 2883.863
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 256.668,
+                "p99_us": 881.005,
+                "max_us": 4289.985
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 257.149,
+                "p99_us": 1053.614,
+                "max_us": 3413.329
+              }
+            ],
+            "seconds": 0.94248957,
+            "reads_per_second": 13037.810062980325,
+            "server_cpu_ns": 1467560000,
+            "cpu_interval_ns": [
+              4335966000,
+              5803526000
+            ]
+          },
+          "mixed": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 240.306,
+                "p99_us": 505.49,
+                "max_us": 1930.099
+              },
+              {
+                "credential": "red",
+                "visible": 1536,
+                "hidden": 1536,
+                "forbidden": 0,
+                "p50_us": 247.7205,
+                "p99_us": 502.064,
+                "max_us": 1881.838
+              },
+              {
+                "credential": "blue",
+                "visible": 1536,
+                "hidden": 1536,
+                "forbidden": 0,
+                "p50_us": 246.769,
+                "p99_us": 527.022,
+                "max_us": 2014.52
+              },
+              {
+                "credential": "denied",
+                "visible": 0,
+                "hidden": 0,
+                "forbidden": 3072,
+                "p50_us": 235.9885,
+                "p99_us": 585.373,
+                "max_us": 3364.176
+              }
+            ],
+            "seconds": 0.830750216,
+            "reads_per_second": 11093.587245001692,
+            "server_cpu_ns": 1268723000,
+            "cpu_interval_ns": [
+              5832074000,
+              7100797000
+            ]
+          }
+        }
+      },
+      "peak_bytes": 8237056,
+      "events": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0
+      },
+      "cpu_before_us": 62738,
+      "cpu_after_us": 7101182,
+      "limits": {
+        "memory.max": "67108864",
+        "memory.swap.max": "0",
+        "cpu.max": "200000 100000"
+      }
+    },
+    {
+      "arm": "baseline",
+      "profiles": {
+        "ordinary": {
+          "two": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 196.0625,
+                "p99_us": 511.152,
+                "max_us": 4006.447
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 192.6065,
+                "p99_us": 435.399,
+                "max_us": 1576.096
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 206.8175,
+                "p99_us": 457.32,
+                "max_us": 1379.032
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 181.195,
+                "p99_us": 357.29,
+                "max_us": 1037.272
+              }
+            ],
+            "seconds": 0.690090317,
+            "reads_per_second": 17806.364902233516,
+            "server_cpu_ns": 1021389000,
+            "cpu_interval_ns": [
+              168853000,
+              1190242000
+            ]
+          },
+          "three": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 210.3445,
+                "p99_us": 412.505,
+                "max_us": 1789.783
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 205.902,
+                "p99_us": 533.253,
+                "max_us": 1572.91
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 210.0845,
+                "p99_us": 541.53,
+                "max_us": 1695.875
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 200.616,
+                "p99_us": 360.515,
+                "max_us": 1802.306
+              }
+            ],
+            "seconds": 0.714519944,
+            "reads_per_second": 17197.560548428864,
+            "server_cpu_ns": 1183988000,
+            "cpu_interval_ns": [
+              1218751000,
+              2402739000
+            ]
+          },
+          "mixed": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 218.671,
+                "p99_us": 517.375,
+                "max_us": 2168.773
+              },
+              {
+                "credential": "red",
+                "visible": 1536,
+                "hidden": 1536,
+                "forbidden": 0,
+                "p50_us": 222.393,
+                "p99_us": 426.38,
+                "max_us": 2029.369
+              },
+              {
+                "credential": "blue",
+                "visible": 1536,
+                "hidden": 1536,
+                "forbidden": 0,
+                "p50_us": 222.864,
+                "p99_us": 487.147,
+                "max_us": 2817.266
+              },
+              {
+                "credential": "denied",
+                "visible": 0,
+                "hidden": 0,
+                "forbidden": 3072,
+                "p50_us": 169.8725,
+                "p99_us": 389.039,
+                "max_us": 1230.671
+              }
+            ],
+            "seconds": 0.738512367,
+            "reads_per_second": 12479.141056821327,
+            "server_cpu_ns": 1118074000,
+            "cpu_interval_ns": [
+              2424424000,
+              3542498000
+            ]
+          }
+        },
+        "economy": {
+          "two": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 217.909,
+                "p99_us": 495.341,
+                "max_us": 2077.941
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 216.692,
+                "p99_us": 508.747,
+                "max_us": 3072.782
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 222.243,
+                "p99_us": 438.854,
+                "max_us": 1903.579
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 220.378,
+                "p99_us": 428.124,
+                "max_us": 2052.793
+              }
+            ],
+            "seconds": 0.744412884,
+            "reads_per_second": 16506.96846348511,
+            "server_cpu_ns": 1111032000,
+            "cpu_interval_ns": [
+              3570750000,
+              4681782000
+            ]
+          },
+          "three": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 243.723,
+                "p99_us": 482.988,
+                "max_us": 1787.368
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 244.5445,
+                "p99_us": 491.985,
+                "max_us": 1686.426
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 239.8805,
+                "p99_us": 459.133,
+                "max_us": 1537.412
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 239.024,
+                "p99_us": 474.243,
+                "max_us": 3101.556
+              }
+            ],
+            "seconds": 0.81932758,
+            "reads_per_second": 14997.664304184656,
+            "server_cpu_ns": 1270987000,
+            "cpu_interval_ns": [
+              4717613000,
+              5988600000
+            ]
+          },
+          "mixed": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 227.4225,
+                "p99_us": 452.701,
+                "max_us": 2078.812
+              },
+              {
+                "credential": "red",
+                "visible": 1536,
+                "hidden": 1536,
+                "forbidden": 0,
+                "p50_us": 231.7955,
+                "p99_us": 411.723,
+                "max_us": 2716.224
+              },
+              {
+                "credential": "blue",
+                "visible": 1536,
+                "hidden": 1536,
+                "forbidden": 0,
+                "p50_us": 229.892,
+                "p99_us": 403.938,
+                "max_us": 1037.112
+              },
+              {
+                "credential": "denied",
+                "visible": 0,
+                "hidden": 0,
+                "forbidden": 3072,
+                "p50_us": 212.073,
+                "p99_us": 404.87,
+                "max_us": 777.839
+              }
+            ],
+            "seconds": 0.757644249,
+            "reads_per_second": 12164.020266984167,
+            "server_cpu_ns": 1153675000,
+            "cpu_interval_ns": [
+              6010862000,
+              7164537000
+            ]
+          }
+        }
+      },
+      "peak_bytes": 7659520,
+      "events": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0
+      },
+      "cpu_before_us": 76442,
+      "cpu_after_us": 7164813,
+      "limits": {
+        "memory.max": "67108864",
+        "memory.swap.max": "0",
+        "cpu.max": "200000 100000"
+      }
+    },
+    {
+      "arm": "baseline",
+      "profiles": {
+        "ordinary": {
+          "two": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 181.079,
+                "p99_us": 393.528,
+                "max_us": 899.56
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 176.636,
+                "p99_us": 383.469,
+                "max_us": 2459.917
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 197.44,
+                "p99_us": 508.257,
+                "max_us": 1864.926
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 192.2855,
+                "p99_us": 358.912,
+                "max_us": 1085.663
+              }
+            ],
+            "seconds": 0.670809432,
+            "reads_per_second": 18318.168191767465,
+            "server_cpu_ns": 938371000,
+            "cpu_interval_ns": [
+              131022000,
+              1069393000
+            ]
+          },
+          "three": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 207.484,
+                "p99_us": 410.621,
+                "max_us": 1561.849
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 177.3065,
+                "p99_us": 370.775,
+                "max_us": 994.14
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 193.658,
+                "p99_us": 382.056,
+                "max_us": 1259.214
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 196.7885,
+                "p99_us": 397.415,
+                "max_us": 1902.998
+              }
+            ],
+            "seconds": 0.680211678,
+            "reads_per_second": 18064.964771157604,
+            "server_cpu_ns": 1068309000,
+            "cpu_interval_ns": [
+              1097168000,
+              2165477000
+            ]
+          },
+          "mixed": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 194.3005,
+                "p99_us": 424.057,
+                "max_us": 1789.782
+              },
+              {
+                "credential": "red",
+                "visible": 1536,
+                "hidden": 1536,
+                "forbidden": 0,
+                "p50_us": 192.465,
+                "p99_us": 350.857,
+                "max_us": 1023.897
+              },
+              {
+                "credential": "blue",
+                "visible": 1536,
+                "hidden": 1536,
+                "forbidden": 0,
+                "p50_us": 193.403,
+                "p99_us": 345.857,
+                "max_us": 702.145
+              },
+              {
+                "credential": "denied",
+                "visible": 0,
+                "hidden": 0,
+                "forbidden": 3072,
+                "p50_us": 157.955,
+                "p99_us": 279.943,
+                "max_us": 785.293
+              }
+            ],
+            "seconds": 0.658132913,
+            "reads_per_second": 14003.250434612439,
+            "server_cpu_ns": 1037463000,
+            "cpu_interval_ns": [
+              2191189000,
+              3228652000
+            ]
+          }
+        },
+        "economy": {
+          "two": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 192.0255,
+                "p99_us": 382.277,
+                "max_us": 2007.036
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 212.394,
+                "p99_us": 380.073,
+                "max_us": 1247.582
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 217.148,
+                "p99_us": 387.416,
+                "max_us": 1546.179
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 211.3725,
+                "p99_us": 385.563,
+                "max_us": 682.959
+              }
+            ],
+            "seconds": 0.709365184,
+            "reads_per_second": 17322.53044998611,
+            "server_cpu_ns": 1005446000,
+            "cpu_interval_ns": [
+              3258015000,
+              4263461000
+            ]
+          },
+          "three": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 238.58,
+                "p99_us": 472.629,
+                "max_us": 1390.613
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 234.451,
+                "p99_us": 514.409,
+                "max_us": 1889.943
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 234.0245,
+                "p99_us": 512.284,
+                "max_us": 2081.888
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 242.3865,
+                "p99_us": 516.421,
+                "max_us": 1401.795
+              }
+            ],
+            "seconds": 0.81207352,
+            "reads_per_second": 15131.634879561152,
+            "server_cpu_ns": 1226302000,
+            "cpu_interval_ns": [
+              4289654000,
+              5515956000
+            ]
+          },
+          "mixed": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 247.2155,
+                "p99_us": 505.981,
+                "max_us": 6530.015
+              },
+              {
+                "credential": "red",
+                "visible": 1536,
+                "hidden": 1536,
+                "forbidden": 0,
+                "p50_us": 254.389,
+                "p99_us": 584.682,
+                "max_us": 1239.747
+              },
+              {
+                "credential": "blue",
+                "visible": 1536,
+                "hidden": 1536,
+                "forbidden": 0,
+                "p50_us": 254.714,
+                "p99_us": 598.508,
+                "max_us": 2073.221
+              },
+              {
+                "credential": "denied",
+                "visible": 0,
+                "hidden": 0,
+                "forbidden": 3072,
+                "p50_us": 235.9185,
+                "p99_us": 533.013,
+                "max_us": 1860.558
+              }
+            ],
+            "seconds": 0.866712389,
+            "reads_per_second": 10633.28517852766,
+            "server_cpu_ns": 1286740000,
+            "cpu_interval_ns": [
+              5541872000,
+              6828612000
+            ]
+          }
+        }
+      },
+      "peak_bytes": 8073216,
+      "events": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0
+      },
+      "cpu_before_us": 56362,
+      "cpu_after_us": 6829193,
+      "limits": {
+        "memory.max": "67108864",
+        "memory.swap.max": "0",
+        "cpu.max": "200000 100000"
+      }
+    },
+    {
+      "arm": "candidate",
+      "profiles": {
+        "ordinary": {
+          "two": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 192.6315,
+                "p99_us": 333.805,
+                "max_us": 2345.018
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 186.344,
+                "p99_us": 313.827,
+                "max_us": 743.815
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 153.056,
+                "p99_us": 350.587,
+                "max_us": 1704.932
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 193.122,
+                "p99_us": 395.732,
+                "max_us": 1671.087
+              }
+            ],
+            "seconds": 0.641366658,
+            "reads_per_second": 19159.087624414675,
+            "server_cpu_ns": 925208000,
+            "cpu_interval_ns": [
+              137117000,
+              1062325000
+            ]
+          },
+          "three": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 232.1515,
+                "p99_us": 1321.292,
+                "max_us": 4216.186
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 232.392,
+                "p99_us": 1158.974,
+                "max_us": 2633.526
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 242.011,
+                "p99_us": 1033.375,
+                "max_us": 5794.206
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 243.693,
+                "p99_us": 944.636,
+                "max_us": 4617.128
+              }
+            ],
+            "seconds": 0.872384953,
+            "reads_per_second": 14085.524925370877,
+            "server_cpu_ns": 1533907000,
+            "cpu_interval_ns": [
+              1091180000,
+              2625087000
+            ]
+          },
+          "mixed": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 227.342,
+                "p99_us": 440.447,
+                "max_us": 1066.508
+              },
+              {
+                "credential": "red",
+                "visible": 1536,
+                "hidden": 1536,
+                "forbidden": 0,
+                "p50_us": 251.273,
+                "p99_us": 676.777,
+                "max_us": 2227.505
+              },
+              {
+                "credential": "blue",
+                "visible": 1536,
+                "hidden": 1536,
+                "forbidden": 0,
+                "p50_us": 238.939,
+                "p99_us": 554.293,
+                "max_us": 2001.605
+              },
+              {
+                "credential": "denied",
+                "visible": 0,
+                "hidden": 0,
+                "forbidden": 3072,
+                "p50_us": 168.941,
+                "p99_us": 328.955,
+                "max_us": 942.512
+              }
+            ],
+            "seconds": 0.839065848,
+            "reads_per_second": 10983.643324260293,
+            "server_cpu_ns": 1238423000,
+            "cpu_interval_ns": [
+              2650631000,
+              3889054000
+            ]
+          }
+        },
+        "economy": {
+          "two": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 231.2445,
+                "p99_us": 594.37,
+                "max_us": 3232.054
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 234.21,
+                "p99_us": 682.508,
+                "max_us": 2751.02
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 240.8285,
+                "p99_us": 539.956,
+                "max_us": 3036.152
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 231.035,
+                "p99_us": 525.368,
+                "max_us": 2592.369
+              }
+            ],
+            "seconds": 0.827738794,
+            "reads_per_second": 14845.26288857255,
+            "server_cpu_ns": 1174571000,
+            "cpu_interval_ns": [
+              3923348000,
+              5097919000
+            ]
+          },
+          "three": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 254.3085,
+                "p99_us": 682.417,
+                "max_us": 4675.7
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 252.9255,
+                "p99_us": 594.22,
+                "max_us": 2339.036
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 253.2715,
+                "p99_us": 596.984,
+                "max_us": 1429.519
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 258.627,
+                "p99_us": 607.114,
+                "max_us": 2032.764
+              }
+            ],
+            "seconds": 0.884821138,
+            "reads_per_second": 13887.552491993021,
+            "server_cpu_ns": 1366377000,
+            "cpu_interval_ns": [
+              5128017000,
+              6494394000
+            ]
+          },
+          "mixed": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 274.422,
+                "p99_us": 967.62,
+                "max_us": 3421.724
+              },
+              {
+                "credential": "red",
+                "visible": 1536,
+                "hidden": 1536,
+                "forbidden": 0,
+                "p50_us": 278.9455,
+                "p99_us": 802.656,
+                "max_us": 2720.262
+              },
+              {
+                "credential": "blue",
+                "visible": 1536,
+                "hidden": 1536,
+                "forbidden": 0,
+                "p50_us": 280.403,
+                "p99_us": 948.592,
+                "max_us": 2721.153
+              },
+              {
+                "credential": "denied",
+                "visible": 0,
+                "hidden": 0,
+                "forbidden": 3072,
+                "p50_us": 256.127,
+                "p99_us": 1024.728,
+                "max_us": 3494.564
+              }
+            ],
+            "seconds": 0.962958951,
+            "reads_per_second": 9570.501411747095,
+            "server_cpu_ns": 1540953000,
+            "cpu_interval_ns": [
+              6528819000,
+              8069772000
+            ]
+          }
+        }
+      },
+      "peak_bytes": 8183808,
+      "events": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0
+      },
+      "cpu_before_us": 61563,
+      "cpu_after_us": 8070301,
+      "limits": {
+        "memory.max": "67108864",
+        "memory.swap.max": "0",
+        "cpu.max": "200000 100000"
+      }
+    },
+    {
+      "arm": "candidate",
+      "profiles": {
+        "ordinary": {
+          "two": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 183.5945,
+                "p99_us": 392.637,
+                "max_us": 3606.487
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 183.644,
+                "p99_us": 467.49,
+                "max_us": 2093.38
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 187.251,
+                "p99_us": 387.578,
+                "max_us": 1909.39
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 195.5865,
+                "p99_us": 420.038,
+                "max_us": 1041.541
+              }
+            ],
+            "seconds": 0.656147169,
+            "reads_per_second": 18727.505932438155,
+            "server_cpu_ns": 919250000,
+            "cpu_interval_ns": [
+              133903000,
+              1053153000
+            ]
+          },
+          "three": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 214.588,
+                "p99_us": 497.416,
+                "max_us": 9984.151
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 207.3885,
+                "p99_us": 432.492,
+                "max_us": 1024.869
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 212.7435,
+                "p99_us": 484.571,
+                "max_us": 1470.536
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 207.1745,
+                "p99_us": 434.226,
+                "max_us": 2109.009
+              }
+            ],
+            "seconds": 0.742992647,
+            "reads_per_second": 16538.52167934039,
+            "server_cpu_ns": 1151939000,
+            "cpu_interval_ns": [
+              1080743000,
+              2232682000
+            ]
+          },
+          "mixed": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 197.836,
+                "p99_us": 395.481,
+                "max_us": 3232.997
+              },
+              {
+                "credential": "red",
+                "visible": 1536,
+                "hidden": 1536,
+                "forbidden": 0,
+                "p50_us": 218.16,
+                "p99_us": 395.954,
+                "max_us": 1172.009
+              },
+              {
+                "credential": "blue",
+                "visible": 1536,
+                "hidden": 1536,
+                "forbidden": 0,
+                "p50_us": 225.444,
+                "p99_us": 417.073,
+                "max_us": 1759.264
+              },
+              {
+                "credential": "denied",
+                "visible": 0,
+                "hidden": 0,
+                "forbidden": 3072,
+                "p50_us": 142.206,
+                "p99_us": 313.366,
+                "max_us": 681.416
+              }
+            ],
+            "seconds": 0.725343835,
+            "reads_per_second": 12705.698394748195,
+            "server_cpu_ns": 1065970000,
+            "cpu_interval_ns": [
+              2259489000,
+              3325459000
+            ]
+          }
+        },
+        "economy": {
+          "two": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 210.9965,
+                "p99_us": 421.071,
+                "max_us": 2611.956
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 213.5155,
+                "p99_us": 449.374,
+                "max_us": 1698.64
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 210.5305,
+                "p99_us": 397.826,
+                "max_us": 2331.564
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 210.636,
+                "p99_us": 446.119,
+                "max_us": 3092.018
+              }
+            ],
+            "seconds": 0.714210879,
+            "reads_per_second": 17205.00255779498,
+            "server_cpu_ns": 1050419000,
+            "cpu_interval_ns": [
+              3355204000,
+              4405623000
+            ]
+          },
+          "three": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 243.102,
+                "p99_us": 437.151,
+                "max_us": 8796.614
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 245.1515,
+                "p99_us": 410.01,
+                "max_us": 8770.003
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 246.694,
+                "p99_us": 447.862,
+                "max_us": 8729.025
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 245.973,
+                "p99_us": 413.797,
+                "max_us": 8838.554
+              }
+            ],
+            "seconds": 0.827833325,
+            "reads_per_second": 14843.567695224157,
+            "server_cpu_ns": 1279501000,
+            "cpu_interval_ns": [
+              4431073000,
+              5710574000
+            ]
+          },
+          "mixed": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 241.669,
+                "p99_us": 547.089,
+                "max_us": 3075.107
+              },
+              {
+                "credential": "red",
+                "visible": 1536,
+                "hidden": 1536,
+                "forbidden": 0,
+                "p50_us": 250.782,
+                "p99_us": 600.261,
+                "max_us": 3423.88
+              },
+              {
+                "credential": "blue",
+                "visible": 1536,
+                "hidden": 1536,
+                "forbidden": 0,
+                "p50_us": 249.5745,
+                "p99_us": 578.409,
+                "max_us": 2482.5
+              },
+              {
+                "credential": "denied",
+                "visible": 0,
+                "hidden": 0,
+                "forbidden": 3072,
+                "p50_us": 233.048,
+                "p99_us": 519.457,
+                "max_us": 3646.382
+              }
+            ],
+            "seconds": 0.857372294,
+            "reads_per_second": 10749.1227142453,
+            "server_cpu_ns": 1201240000,
+            "cpu_interval_ns": [
+              5737608000,
+              6938848000
+            ]
+          }
+        }
+      },
+      "peak_bytes": 7471104,
+      "events": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0
+      },
+      "cpu_before_us": 64596,
+      "cpu_after_us": 6939232,
+      "limits": {
+        "memory.max": "67108864",
+        "memory.swap.max": "0",
+        "cpu.max": "200000 100000"
+      }
+    },
+    {
+      "arm": "baseline",
+      "profiles": {
+        "ordinary": {
+          "two": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 170.8745,
+                "p99_us": 363.923,
+                "max_us": 2319.299
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 181.3595,
+                "p99_us": 300.141,
+                "max_us": 482.308
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 169.1365,
+                "p99_us": 355.647,
+                "max_us": 1037.683
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 162.834,
+                "p99_us": 303.286,
+                "max_us": 564.333
+              }
+            ],
+            "seconds": 0.586465144,
+            "reads_per_second": 20952.651876613487,
+            "server_cpu_ns": 856483000,
+            "cpu_interval_ns": [
+              157259000,
+              1013742000
+            ]
+          },
+          "three": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 160.8305,
+                "p99_us": 350.245,
+                "max_us": 1444.005
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 176.7915,
+                "p99_us": 338.804,
+                "max_us": 828.105
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 186.294,
+                "p99_us": 354.063,
+                "max_us": 733.755
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 190.783,
+                "p99_us": 355.637,
+                "max_us": 1236.501
+              }
+            ],
+            "seconds": 0.635326967,
+            "reads_per_second": 19341.22213956015,
+            "server_cpu_ns": 1022984000,
+            "cpu_interval_ns": [
+              1042574000,
+              2065558000
+            ]
+          },
+          "mixed": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 190.993,
+                "p99_us": 368.922,
+                "max_us": 1118.748
+              },
+              {
+                "credential": "red",
+                "visible": 1536,
+                "hidden": 1536,
+                "forbidden": 0,
+                "p50_us": 181.4295,
+                "p99_us": 320.169,
+                "max_us": 1386.145
+              },
+              {
+                "credential": "blue",
+                "visible": 1536,
+                "hidden": 1536,
+                "forbidden": 0,
+                "p50_us": 208.4015,
+                "p99_us": 341.389,
+                "max_us": 1313.757
+              },
+              {
+                "credential": "denied",
+                "visible": 0,
+                "hidden": 0,
+                "forbidden": 3072,
+                "p50_us": 152.906,
+                "p99_us": 288.809,
+                "max_us": 6291.742
+              }
+            ],
+            "seconds": 0.668535012,
+            "reads_per_second": 13785.366262911597,
+            "server_cpu_ns": 988271000,
+            "cpu_interval_ns": [
+              2091941000,
+              3080212000
+            ]
+          }
+        },
+        "economy": {
+          "two": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 210.475,
+                "p99_us": 431.381,
+                "max_us": 1515.501
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 208.306,
+                "p99_us": 416.242,
+                "max_us": 1521.122
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 211.332,
+                "p99_us": 500.05,
+                "max_us": 2168.403
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 211.5765,
+                "p99_us": 553.262,
+                "max_us": 1662.31
+              }
+            ],
+            "seconds": 0.7324627,
+            "reads_per_second": 16776.280894576612,
+            "server_cpu_ns": 1023874000,
+            "cpu_interval_ns": [
+              3105953000,
+              4129827000
+            ]
+          },
+          "three": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 249.544,
+                "p99_us": 501.455,
+                "max_us": 2618.839
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 252.7055,
+                "p99_us": 506.775,
+                "max_us": 1364.174
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 253.462,
+                "p99_us": 543.884,
+                "max_us": 2636.282
+              },
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 249.509,
+                "p99_us": 494.671,
+                "max_us": 1268.772
+              }
+            ],
+            "seconds": 0.865428572,
+            "reads_per_second": 14198.745451172832,
+            "server_cpu_ns": 1287416000,
+            "cpu_interval_ns": [
+              4156019000,
+              5443435000
+            ]
+          },
+          "mixed": {
+            "lanes": [
+              {
+                "credential": "operator",
+                "visible": 3072,
+                "hidden": 0,
+                "forbidden": 0,
+                "p50_us": 248.082,
+                "p99_us": 425.93,
+                "max_us": 2553.845
+              },
+              {
+                "credential": "red",
+                "visible": 1536,
+                "hidden": 1536,
+                "forbidden": 0,
+                "p50_us": 250.587,
+                "p99_us": 448.192,
+                "max_us": 2279.914
+              },
+              {
+                "credential": "blue",
+                "visible": 1536,
+                "hidden": 1536,
+                "forbidden": 0,
+                "p50_us": 249.9005,
+                "p99_us": 439.235,
+                "max_us": 2014.35
+              },
+              {
+                "credential": "denied",
+                "visible": 0,
+                "hidden": 0,
+                "forbidden": 3072,
+                "p50_us": 238.2825,
+                "p99_us": 406.653,
+                "max_us": 1509.13
+              }
+            ],
+            "seconds": 0.827259076,
+            "reads_per_second": 11140.403614018494,
+            "server_cpu_ns": 1271566000,
+            "cpu_interval_ns": [
+              5474494000,
+              6746060000
+            ]
+          }
+        }
+      },
+      "peak_bytes": 8278016,
+      "events": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0
+      },
+      "cpu_before_us": 56653,
+      "cpu_after_us": 6746496,
+      "limits": {
+        "memory.max": "67108864",
+        "memory.swap.max": "0",
+        "cpu.max": "200000 100000"
+      }
+    }
+  ]
+}

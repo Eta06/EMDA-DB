@@ -64,8 +64,12 @@ before making another change.
   ordinary and 0.58% on economy. [Linux with four readers](../benchmarks/results/2026-12-13-sql-scope-load/linux)
   found 2.24% higher ordinary CPU for three projections on pinned CPUs.
   Pinned mixed economy throughput fell 4.21% and p99 rose 9.80%,
-  while default placement reversed both trends. Investigate contention
-  and cache admission under mixed scopes before claiming broader savings.
+  while default placement reversed both trends. [Counting successful reuse](../benchmarks/results/2026-12-13-sql-scope-load/success/linux)
+  reduced pinned mixed economy CPU 2.58% with nearly flat throughput.
+  Ordinary mixed throughput fell 0.86% pinned and 1.60% by default.
+  [Syntax miss counts](../benchmarks/results/2026-12-13-sql-scope-load/success/probe)
+  show more parsing under concurrent rotation than FIFO. Test alternative
+  policies with unrelated KV traffic before changing eviction behavior.
 - **Read speed and cost.** The [million-key embedded comparison](../benchmarks/results/2026-12-12-embedded-reads)
   found slower repeated reads for default economy than SQLite at 64 MiB.
   A [continuing random stream](../benchmarks/results/2026-12-13-residency)
