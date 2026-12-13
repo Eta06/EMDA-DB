@@ -262,15 +262,15 @@ class RoutingTest(unittest.TestCase):
                             ready_timeout_seconds=2, max_connections=4, connection_seconds=5,
                             server_name="localhost", ca_file="ca.pem",
                             probe_token_file="token", probe_credential="probe")
-            for flag in (True, False, None, 0, 1, "true", "false", [], {}):
-                with self.subTest(flag=flag):
-                    settings["check_server_crl"] = flag
-                    path.write_text(json.dumps(settings))
-                    if type(flag) is bool:
-                        self.assertIs(settings_from(path, ["local"])["check_server_crl"], flag)
-                    else:
-                        with self.assertRaisesRegex(LifecycleError, "check_server_crl"):
-                            settings_from(path, ["local"])
+            for option in ("check_server_crl", "check_server_crl_chain"):
+                for flag in (True, False, None, 0, 1, "true", "false", [], {}):
+                    with self.subTest(option=option, flag=flag):
+                        path.write_text(json.dumps(dict(settings, **{option: flag})))
+                        if type(flag) is bool:
+                            self.assertIs(settings_from(path, ["local"])[option], flag)
+                        else:
+                            with self.assertRaisesRegex(LifecycleError, option):
+                                settings_from(path, ["local"])
 
     def test_probe_retains_crl_policy_until_ready_and_checks_volume(self):
         class Refusal(Exception):
@@ -291,6 +291,17 @@ class RoutingTest(unittest.TestCase):
             for legacy in (settings, dict(settings, check_server_crl=False)):
                 self.assertTrue(readiness_probe("library", 64, legacy)(endpoint, 2))
                 self.assertNotIn("check_server_crl", client.call_args.kwargs)
+                self.assertNotIn("check_server_crl_chain", client.call_args.kwargs)
+
+            strict = readiness_probe("library", 64, dict(settings, check_server_crl_chain=True))
+            self.assertTrue(strict(endpoint, 2))
+            self.assertIs(client.call_args.kwargs["check_server_crl_chain"], True)
+            client.reset_mock()
+            client.side_effect = TypeError("unsupported SDK keyword")
+            with self.assertRaises(TypeError):
+                strict(endpoint, 2)
+            self.assertEqual(client.call_count, 1)
+            client.side_effect = None
 
             client.reset_mock()
             healthy = readiness_probe("library", 64, dict(settings, check_server_crl=True))

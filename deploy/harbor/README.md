@@ -821,7 +821,11 @@ the option. Include the trusted CA certificates and a complete, signed PEM
 CRL from the worker leaf issuer together in `ca_file`. Replace this bundle
 atomically before expiry. Each readiness attempt loads the file again.
 A missing, expired or invalid list or a listed leaf prevents readiness.
-Omit the option or set it to `false` to retain the previous behavior.
+For intermediate revocation as well, set `"check_server_crl_chain": true`
+in `route.json` and deploy the matching [Python SDK](../../sdk/python/README.md#checking-the-server-certificate-against-a-revocation-list).
+Provide the root and both issuer lists in the same PEM bundle. This
+enables chain checking even if the leaf flag is false. Both flags default
+to false. An older SDK cannot perform a probe with an unsupported option.
 
 The router does not recheck cached routes or existing connections. Clients
 connecting through the tunnel must enforce their own verification policy.
@@ -973,7 +977,7 @@ leaf certificate. Use a regular file up to 1 MiB readable by ingress.
 Explicit null, unreadable files and malformed DER prevent route setup.
 Omitting the field keeps the previous behavior without revocation checks.
 This setting belongs to ingress. The [router readiness probe](#on-demand-routing)
-uses its own `check_server_crl` setting and PEM bundle.
+uses its own `check_server_crl` or `check_server_crl_chain` setting and PEM bundle.
 
 With a CRL configured, ingress disables worker TLS session resumption.
 A revoked leaf, unknown status, expired list or invalid list signature

@@ -448,6 +448,9 @@ def read_private(path, limit):
         return content
 
 
+_CRL_OPTIONS = ("check_server_crl", "check_server_crl_chain")
+
+
 def settings_from(path, workers, fleet=False):
     settings = json.loads(read_private(path, 8192))
     required = {
@@ -456,10 +459,11 @@ def settings_from(path, workers, fleet=False):
         "probe_credential",
     }
     if (not isinstance(settings, dict) or not required <= settings.keys()
-            or settings.keys() - required - {"ingress_gid", "failover", "check_server_crl"}):
+            or settings.keys() - required - {"ingress_gid", "failover", *_CRL_OPTIONS}):
         raise LifecycleError("Invalid route configuration fields")
-    if type(settings.get("check_server_crl", False)) is not bool:
-        raise LifecycleError("Invalid route check_server_crl")
+    for option in _CRL_OPTIONS:
+        if type(settings.get(option, False)) is not bool:
+            raise LifecycleError(f"Invalid route {option}")
     if "ingress_gid" in settings and (type(settings["ingress_gid"]) is not int
                                       or not 0 < settings["ingress_gid"] < (1 << 32) - 1):
         raise LifecycleError("Invalid route ingress group")
@@ -546,7 +550,7 @@ def readiness_probe(project_id, volume_limit, settings):
 
     # Preserve the old SDK call when the field is absent. An SDK without
     # CRL support must never get a retry with the configured check removed.
-    policy = {"check_server_crl": True} if settings.get("check_server_crl") else {}
+    policy = {k: True for k in _CRL_OPTIONS if settings.get(k)}
 
     def healthy(endpoint, timeout):
         client = Client(host=endpoint[0], port=endpoint[1], server_name=settings["server_name"],

@@ -50,6 +50,8 @@ class FrameTest(unittest.TestCase):
             for invalid in (None, 0, 1, "", "false", "true"):
                 with self.subTest(invalid=invalid), self.assertRaises(TypeError):
                     sdk.Client(**options, check_server_crl=invalid)
+                with self.subTest(invalid_chain=invalid), self.assertRaises(TypeError):
+                    sdk.Client(**options, check_server_crl_chain=invalid)
             context.assert_not_called()
             sdk.Client(**options)
             self.assertIs(context.call_args.kwargs["check_server_crl"], False)

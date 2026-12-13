@@ -81,7 +81,13 @@ Priority order after the existing-harness runs:
    refusal of trust certificates in CRL inputs. [Linux and macOS checks](../benchmarks/results/2026-12-13-listener-chain/)
    also cover the presented certificate order and the publisher using
    one listener identity for both handshakes. This covers staged identities
-   only. Deployed clients still need a response to intermediate revocation.
+   only. The [macOS run](../benchmarks/results/2026-12-14-python-chain-crl/) of the [live Python test](../scripts/tests/test_tls_chain_rotation.py)
+   exercises `check_server_crl_chain=True` on direct and Harbor front-end
+   connections. It requires rejection of a revoked leaf or intermediate,
+   expired lists and missing lists, then checks the original value after
+   trust repair. Harbor readiness supports this option separately. Repeat on
+   the signed candidate with deployed trust. The Rust ingress-to-worker leg
+   still needs an operational response to intermediate revocation.
 
    The [local operator procedure](CRL_OPERATIONS.md) passed [Linux and macOS tests](../benchmarks/results/2026-12-13-crl-rollout/) for direct Python, a fixed Harbor worker route and management reload. Repeat with the candidate, all deployed clients and routes, including expiry renewal and restart/reload. Positive: current lists block only revoked credentials while siblings work. Negative: stale/missing/damaged lists fail closed where configured, and an older still-valid list cannot restore access under the advertised operational control. Automatic distribution, intermediate revocation and anti-rollback require implementation or a documented enforced operational mechanism; a test-only change cannot establish them.
 4. **External federation and candidate replay.** Repeat the rollover with the deployment issuer and the signed candidate. Record which issuers support the required access-token profile and key rotation.

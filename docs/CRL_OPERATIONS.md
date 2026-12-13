@@ -15,10 +15,10 @@ reloaded or restarted according to the component:
 
 | Consumer | Explicit configuration | Target `--format` | Activation after atomic replacement | Held sessions / caches |
 | --- | --- | --- | --- | --- |
-| Python SDK direct client | `check_server_crl=True`, `ca_file` ([sdk/python/README.md](../sdk/python/README.md)) | `pem-bundle` (CA certs + PEM CRL) | Recreate every `Client` and close open sessions (`open_session()` reloads `ca_file`; single-request `Client` reuses its construction-time `SSLContext`) | Existing `Session` instances keep their handshake identity until closed |
+| Python SDK direct client | `check_server_crl=True` or `check_server_crl_chain=True`, `ca_file` ([sdk/python/README.md](../sdk/python/README.md)) | `pem-bundle` (CA certs + required PEM CRLs) | Recreate every `Client` and close open sessions (`open_session()` reloads `ca_file`; single-request `Client` reuses its construction-time `SSLContext`) | Existing `Session` instances keep their handshake identity until closed |
 | Node.js SDK direct client | `serverCrl` alongside `ca` ([sdk/node/README.md](../sdk/node/README.md)) | `pem` (single PEM CRL) | Reload the file in the application, recreate every `Client`, and close open sessions | Shared `SecureContext` and open sessions are not refreshed in place |
 | Rust SDK direct client | `Client::with_ca_pem_and_server_crl(options, ca_path, der)` ([SELF_HOSTED_SERVER.md](SELF_HOSTED_SERVER.md#rust-server-certificate-revocation)) | `der` (single DER CRL, `<= 1 MiB`) | Re-read the file, rebuild `Client`, and close open sessions | Existing sessions are not revalidated |
-| Harbor router readiness probe | `route.json` `"check_server_crl": true`, `ca_file` ([deploy/harbor/README.md](../deploy/harbor/README.md#on-demand-routing)) | `pem-bundle` (CA certs + PEM CRL) | Each new readiness attempt reloads `ca_file` | Does **not** recheck cached routes or existing connections; drain and restart the router to evict a cached worker route |
+| Harbor router readiness probe | `route.json` `"check_server_crl": true` or `"check_server_crl_chain": true`, `ca_file` ([deploy/harbor/README.md](../deploy/harbor/README.md#on-demand-routing)) | `pem-bundle` (CA certs + required PEM CRLs) | Each new readiness attempt reloads `ca_file` | Does **not** recheck cached routes or existing connections; drain and restart the router to evict a cached worker route |
 | Harbor ingress static worker route | `ingress.json` `projects[].worker_crl` alongside `ca_file` ([deploy/harbor/README.md](../deploy/harbor/README.md#worker-certificate-revocation)) | `der` (single DER CRL, `<= 1 MiB`) | **Restart ingress.** `SIGHUP` reloads only the client-facing listener certificate/key, not worker trust or `worker_crl` | Worker TLS session resumption is disabled when `worker_crl` is set, but worker trust is read only at startup |
 | Harbor ingress KV group shards | Active/candidate manifest `shards[].route.worker_crl` ([SELF_HOSTED_SERVER.md](SELF_HOSTED_SERVER.md#switch-harbor-ingress-to-an-activated-kv-layout)) | `der` (single DER CRL, `<= 1 MiB`) | **Restart ingress** for a same-generation CRL update, or activate a new-generation candidate manifest; every shard in a layout must enable `worker_crl` together and replacement layouts cannot remove it | Same-generation candidate rewrites do not refresh the active layout |
 | Management gateway (`key-api-tls`) | `gateway.json` `"client_crl"` alongside `"client_ca"` ([SELF_HOSTED_SERVER.md](SELF_HOSTED_SERVER.md#management-client-certificate-revocation)) | `der` (single DER CRL, `<= 1 MiB`) | Send `SIGHUP` (`kill -HUP`) and verify stderr logs `emda-server key API TLS configuration reloaded` (if deployed with systemd `LoadCredential=`, restart the service instead) | An already-admitted connection can finish its single request; enabling/disabling `client_crl` or changing paths requires a restart |
@@ -128,6 +128,15 @@ the files during verification does not test the replacement.
 
 ### 2. Direct clients (Python, Node.js, Rust)
 
+For Python chain checks on a three-level hierarchy, stage a PEM bundle
+containing the trusted root certificate and both signed full CRLs. Use
+`check_listener_tls.py` with the root as `--ca` and each issuer's list as
+a separate `--crl`. Deploy the complete bundle atomically and enable
+`check_server_crl_chain=True`. The single-list publisher command below
+would replace the bundle with only one list. Avoid using it on that target.
+Repeat the same procedure for Harbor readiness when configured for chain
+checks. This setting does not change the Rust ingress-to-worker verifier.
+
 1. Stage the new CRL on each client host and run `publish_crl.py` with the
    format matching that SDK (`pem-bundle` for Python, `pem` for Node.js, `der`
    for Rust). When updating a server CRL and you have a valid server leaf (and
@@ -178,10 +187,12 @@ the files during verification does not test the replacement.
 
 ### 3. Harbor (router readiness, static ingress routes, KV groups)
 
-Harbor separates router readiness (`route.json` `check_server_crl`) from
+Harbor separates router readiness (`route.json` leaf or chain policy) from
 ingress-to-worker forwarding (`worker_crl`). Update both when both are enabled:
 
-1. **Router readiness bundle (`pem-bundle`):**
+1. **Router readiness bundle.** Use the two-list staging procedure in
+   section 2 for chain checks. The following example publishes a single
+   list for leaf checks only.
 
    ```sh
    python3.15 -B scripts/publish_crl.py \
@@ -324,8 +335,8 @@ The drill checks:
   gated through `publish_crl.py` and host permissions block direct overwrites
   or stale backup restores.
 - **Server leaf revocation.** The Rust client and Harbor worker verifiers
-  (`only_check_end_entity_revocation()`) and Python SDK
-  (`VERIFY_CRL_CHECK_LEAF`) do not check intermediate CA revocation. Revoking a
+  (`only_check_end_entity_revocation()`) and Python's `check_server_crl=True`
+  alone do not check intermediate CA revocation. Revoking a
   compromised intermediate CA requires rotating trust anchors and restarting or
   reloading affected components per
   [SELF_HOSTED_SERVER.md](SELF_HOSTED_SERVER.md#live-listener-certificate-rotation).

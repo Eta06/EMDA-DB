@@ -12,8 +12,18 @@ current signed certificate revocation list (CRL). The default is
 server leaf on both single requests and new sessions through Python's
 [`VERIFY_CRL_CHECK_LEAF`](https://docs.python.org/3/library/ssl.html#ssl.VERIFY_CRL_CHECK_LEAF).
 Provision a complete CRL for the leaf issuer. Missing or expired lists
-fail the handshake. The SDK does not fetch updates or check revocation
-of intermediate CAs.
+fail the handshake.
+
+For a chain with an intermediate CA, pass `check_server_crl_chain=True`
+to check the leaf and its issuer using
+[`VERIFY_CRL_CHECK_CHAIN`](https://docs.python.org/3/library/ssl.html#ssl.VERIFY_CRL_CHECK_CHAIN).
+This works independently of the leaf flag and takes precedence if both
+are true. Both options default to false. For a root → intermediate → leaf
+path, put the trusted root certificate, the root's CRL covering the
+intermediate and the intermediate's CRL covering the leaf in `ca_file`.
+The server presents the leaf and intermediate. Do not add an intermediate
+as a trust anchor to work around a missing CRL. The SDK does not fetch
+lists. Test the complete staged bundle before deployment.
 
 Replace the bundle atomically after each update and before the list
 expires. Recreate every client and close existing sessions. Single

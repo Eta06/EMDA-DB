@@ -140,11 +140,13 @@ def _validate_sql_value(value):
     raise ValueError("Invalid SQL parameter, expected a scalar with a supported numeric range")
 
 
-def _tls_context(ca_file, session=False, *, check_server_crl=False):
+def _tls_context(ca_file, session=False, *, check_server_crl=False, check_server_crl_chain=False):
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
     context.minimum_version = context.maximum_version = ssl.TLSVersion.TLSv1_3
     context.load_verify_locations(cafile=ca_file)
-    if check_server_crl:
+    if check_server_crl_chain:
+        context.verify_flags |= ssl.VERIFY_CRL_CHECK_CHAIN
+    elif check_server_crl:
         context.verify_flags |= ssl.VERIFY_CRL_CHECK_LEAF
     context.set_groups(_GROUP)
     context.set_ciphersuites(_CIPHER)
@@ -334,7 +336,7 @@ class Client(_OperationMethods):
     """Reusable configuration for one authenticated TLS exchange per operation."""
 
     def __init__(self, *, host, port, server_name, project, credential, token, ca_file, timeout=3,
-                 check_server_crl=False):
+                 check_server_crl=False, check_server_crl_chain=False):
         self._ip = ipaddress.ip_address(host)
         if not isinstance(port, int) or isinstance(port, bool) or not 1 <= port <= 65535:
             raise ValueError("Invalid EMDA-DB port")
@@ -346,9 +348,12 @@ class Client(_OperationMethods):
             raise ValueError("Invalid EMDA-DB timeout")
         if not isinstance(check_server_crl, bool):
             raise TypeError("check_server_crl must be a boolean")
-        self._check_server_crl = check_server_crl
+        if not isinstance(check_server_crl_chain, bool):
+            raise TypeError("check_server_crl_chain must be a boolean")
+        self._crl_options = dict(check_server_crl=check_server_crl,
+                                 check_server_crl_chain=check_server_crl_chain)
         self._ca_file = os.path.abspath(ca_file)
-        self._tls = _tls_context(self._ca_file, check_server_crl=check_server_crl)
+        self._tls = _tls_context(self._ca_file, **self._crl_options)
         self._port = port
         self._server_name = server_name
         self._project = project
@@ -364,7 +369,7 @@ class Client(_OperationMethods):
         """Open a sequential session without sending or retrying any operation."""
         deadline = time.monotonic() + self._timeout
         try:
-            context = _tls_context(self._ca_file, session=True, check_server_crl=self._check_server_crl)
+            context = _tls_context(self._ca_file, session=True, **self._crl_options)
         except OSError as error:
             raise ConnectError("Could not configure EMDA-DB session TLS") from error
         return Session(self, self._connect(context, deadline, session=True))

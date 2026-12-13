@@ -1,4 +1,4 @@
-from contextlib import redirect_stdout
+from contextlib import ExitStack, redirect_stdout
 import io
 import os
 from pathlib import Path
@@ -183,15 +183,9 @@ class ChainTest(unittest.TestCase):
         cls.root, cls.openssl = Path(scratch.name).resolve(), openssl
         cls.old, cls.new = (rotation.issue_chain(openssl, cls.root / name, name) for name in ("old", "new"))
 
-    def test_listener_preflight_checks_revocation_at_both_levels(self):
-        check = Path(__file__).resolve().parents[1] / "check_listener_tls.py"
-        chain = self.root / "crl-chain.pem"
-        chain.write_bytes(rotation.bundle(self.old.leaf, self.old.intermediate))
-        overlap = self.root / "crl-overlap.pem"
-        overlap.write_bytes(rotation.bundle(self.old.root, self.new.root))
-
+    def crls(self, home):
         def lists(issuer, subject):
-            directory = self.root / (issuer.stem + "-crls")
+            directory = home / (issuer.stem + "-crls")
             directory.mkdir()
             index = directory / "index"
             index.touch()
@@ -214,8 +208,70 @@ default_crl_days = 1
             rotation.pilot.run(*command, "-gencrl", "-out", revoked)
             return valid, revoked, stale
 
-        root, revoked_ca, stale = lists(self.old.root, self.old.intermediate)
-        issuer, revoked_leaf, _ = lists(self.old.intermediate, self.old.leaf)
+        return (*lists(self.old.root, self.old.intermediate),
+                *lists(self.old.intermediate, self.old.leaf))
+
+    @unittest.skipUnless("EMDA_SERVER" in os.environ, "EMDA_SERVER is not set")
+    def test_python_chain_crls_on_direct_and_ingress(self):
+        binary = Path(os.environ["EMDA_SERVER"]).resolve(strict=True)
+        sdk = rotation.drill.load_sdk(rotation.pilot.ROOT)
+        with tempfile.TemporaryDirectory(dir="/tmp") as scratch, ExitStack() as stack:
+            home = Path(scratch).resolve()
+            root, revoked_ca, stale_ca, issuer, revoked_leaf, stale_leaf = self.crls(home)
+            token = os.urandom(32).hex()
+            spec = rotation.drill.build_project_spec("chain", token)
+            cert, key = rotation.install(home, self.old)
+            config = rotation.drill.write_server_config(
+                home / "server.json", data_root=rotation.drill.make_private_dir(home / "data"),
+                tls_cert=cert, tls_key=key, projects=[spec])
+            _, port = rotation.drill.start_server(stack, binary, config, "chain", [])
+            front = rotation.drill.make_private_dir(home / "in")
+            routes = rotation.start_routes(stack, front, port, self.old.root, [spec])
+            _, ingress = rotation.launch_ingress_process(
+                stack, binary, front, cert, [spec], routes, tls_key=key)
+            bundle = home / "trust.pem"
+            marker = os.urandom(16)
+            for label, endpoint in (("direct", port), ("ingress", ingress)):
+                options = dict(host="127.0.0.1", port=endpoint, server_name="localhost",
+                               project="chain", credential="operator", token=token, ca_file=bundle)
+                rotation.publish(bundle, rotation.bundle(self.old.root, root, issuer))
+                good = sdk.Client(**options, check_server_crl_chain=True)
+                good.kv_put("marker", marker)
+                with good.open_session() as session:
+                    rotation.check_session(session, self.old, marker)
+                # Preserve leaf-only compatibility for deployments with one CRL.
+                rotation.publish(bundle, rotation.bundle(self.old.root, issuer))
+                leaf_only = sdk.Client(**options, check_server_crl=True)
+                self.assertEqual(leaf_only.kv_get("marker"), marker)
+                # OpenSSL verification codes for revoked, expired and missing CRLs.
+                for lists, code in (
+                    ((revoked_ca, issuer), 23), ((root, revoked_leaf), 23),
+                    ((stale_ca, issuer), 12), ((root, stale_leaf), 12),
+                    ((issuer,), 3), ((root,), 3),
+                ):
+                    with self.subTest(endpoint=label, lists=lists):
+                        rotation.publish(bundle, rotation.bundle(self.old.root, *lists))
+                        rotation.expect_refusal(sdk, good, code)  # New session reloads trust.
+                        for leaf in (False, True):
+                            client = sdk.Client(**options, check_server_crl=leaf,
+                                                check_server_crl_chain=True)
+                            with self.assertRaises(sdk.ConnectError) as caught:
+                                client.kv_put("marker", b"must not reach server")
+                            cause = caught.exception.__cause__
+                            self.assertIsInstance(cause, ssl.SSLCertVerificationError)
+                            self.assertEqual(cause.verify_code, code)
+                rotation.publish(bundle, rotation.bundle(self.old.root, root, issuer))
+                with good.open_session() as session:
+                    self.assertEqual(session.kv_get("marker"), marker)
+
+    def test_listener_preflight_checks_revocation_at_both_levels(self):
+        check = Path(__file__).resolve().parents[1] / "check_listener_tls.py"
+        chain = self.root / "crl-chain.pem"
+        chain.write_bytes(rotation.bundle(self.old.leaf, self.old.intermediate))
+        overlap = self.root / "crl-overlap.pem"
+        overlap.write_bytes(rotation.bundle(self.old.root, self.new.root))
+
+        root, revoked_ca, stale, issuer, revoked_leaf, _ = self.crls(self.root)
         combined = self.root / "combined.crl"
         combined.write_bytes(rotation.bundle(root, issuer))
         for paths, error in (
