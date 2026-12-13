@@ -2,7 +2,8 @@
 
 from __future__ import annotations
 
-from contextlib import ExitStack
+from contextlib import ExitStack, redirect_stdout
+import io
 from datetime import datetime, timedelta, timezone
 import json
 import os
@@ -387,6 +388,30 @@ class PublishCrlTest(unittest.TestCase):
                     openssl=self.openssl,
                     quiet=True,
                 )
+            self.assertFalse(revoked_target.exists())
+
+            # Changing both paths after baseline verification must not
+            # substitute a different, unrevoked listener for the CRL check.
+            chain = self.root / f"{label}-changing.pem"
+            key = self.root / f"{label}-changing.key"
+            chain.write_bytes(revoked_cert.read_bytes())
+            key.write_bytes(revoked_key.read_bytes())
+            handshake = pilot.handshake
+
+            def replace_after_handshake(*args, **kwargs):
+                result = handshake(*args, **kwargs)
+                chain.write_bytes(sibling_cert.read_bytes())
+                key.write_bytes(sibling_key.read_bytes())
+                return result
+
+            output = io.StringIO()
+            with patch.object(pilot, "handshake", replace_after_handshake), redirect_stdout(output):
+                with self.assertRaisesRegex(tool.PublishError, "CRL preflight failed"):
+                    tool.publish_crl(crl_path=crl2_der, ca_path=ca.cert, target_path=revoked_target,
+                                     fmt="der", initial=True, now=now, chain_path=chain,
+                                     key_path=key, hostname="localhost", openssl=self.openssl, quiet=False)
+            self.assertEqual(chain.read_bytes(), sibling_cert.read_bytes())
+            self.assertNotIn("Verified ", output.getvalue())
             self.assertFalse(revoked_target.exists())
 
             # Wrong hostname or mismatched key fails check_listener_tls preflight

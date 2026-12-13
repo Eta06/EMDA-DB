@@ -583,7 +583,13 @@ python3.15 -B scripts/check_listener_tls.py --hostname db.example.org \
 
 Require exit zero before publishing the exact files checked. Keep the
 previous pair available for rollback. This checks the name, key and chain
-against the supplied roots with OpenSSL. It also checks the dates of every
+against the supplied roots with OpenSSL. For each bundle, the listener
+must present the selected path in order, starting with its leaf. Only
+the final trust anchor may be omitted. A client bundle containing a
+missing intermediate can otherwise make an incomplete chain appear valid.
+Remove duplicate or unrelated certificates. If a cross-signed chain leads
+to a different verified path, this conservative check also rejects it.
+It also checks the dates of every
 CA loaded into each client context, including unused overlap roots.
 It prints success only after all bundles pass. Keep the separate PEM
 check above for file contents, CA constraints and the renewal margin.

@@ -15,6 +15,12 @@ from scripts.benchmarks import tls_identity_pilot as pilot  # noqa: E402
 
 
 def check(chain, key, hostname, roots, crls=()):
+    _, verified = verify_listener(chain, key, hostname, roots, crls)
+    print_verified(hostname, verified)
+
+
+def verify_listener(chain, key, hostname, roots, crls=()):
+    """Return the loaded identity so follow-up checks never reopen its files."""
     if not crls:
         return check_bundles(chain, key, hostname, roots, None)
     # OpenSSL cafile also accepts trust anchors. Never let a CRL input
@@ -28,7 +34,7 @@ def check(chain, key, hostname, roots, crls=()):
                     if kind != "X509 CRL":
                         raise ValueError(f"{path}: expected only X509 CRL blocks")
                     output.write(pem)
-        check_bundles(chain, key, hostname, roots, snapshot)
+        return check_bundles(chain, key, hostname, roots, snapshot)
 
 
 def check_bundles(chain, key, hostname, roots, snapshot):
@@ -41,6 +47,13 @@ def check_bundles(chain, key, hostname, roots, snapshot):
     for root in roots:
         # Separate contexts prevent one cohort's trust from masking another's failure.
         client, _, _ = pilot.handshake(server, root, hostname, chain_crls=snapshot)
+        # OpenSSL may reorder or ignore certificates, or fill a missing
+        # intermediate from the client's bundle. Require the actual wire
+        # chain to be the selected path, with only the final anchor optional.
+        presented = client.get_unverified_chain()
+        path = client.get_verified_chain()
+        if not presented or presented not in (path, path[:-1]):
+            raise ValueError(f"{root}: presented chain differs from verified path")
         # Inspect the exact CA store loaded for the handshake. A successful
         # path can bypass an expired or future root in an overlap bundle.
         anchors = client.context.get_ca_certs()
@@ -53,6 +66,10 @@ def check_bundles(chain, key, hostname, roots, snapshot):
             if now >= ssl.cert_time_to_seconds(anchor["notAfter"]):
                 raise ValueError(f"{root}: expired CA {index}")
         verified.append((root, hashlib.sha256(client.getpeercert(binary_form=True)).hexdigest()))
+    return server, verified
+
+
+def print_verified(hostname, verified):
     for root, fingerprint in verified:
         print(f"Verified {hostname} with {root}: leaf_sha256={fingerprint}")
 

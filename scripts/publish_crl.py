@@ -15,7 +15,6 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 import fcntl
 import hashlib
-import io
 import json
 import os
 from pathlib import Path
@@ -703,42 +702,22 @@ def run_listener_tls_preflight(
     if not supported:
         raise PublishError(f"listener TLS preflight unavailable: {reason}")
     try:
-        if quiet:
-            with contextlib.redirect_stdout(io.StringIO()):
-                check_listener_tls.check(chain, key, hostname, [ca_pem_path])
-        else:
-            check_listener_tls.check(chain, key, hostname, [ca_pem_path])
-    except (OSError, ValueError, RuntimeError, AttributeError, ssl.SSLError) as error:
+        server, verified = check_listener_tls.verify_listener(chain, key, hostname, [ca_pem_path])
+    except (OSError, ValueError, RuntimeError, AttributeError) as error:
         raise PublishError(f"listener TLS preflight failed: {error}") from error
 
-    # Now repeat the in-memory hybrid TLS 1.3 handshake with leaf CRL enforcement.
-    server_ctx = pilot.tls_context(ssl.PROTOCOL_TLS_SERVER)
-    server_ctx.load_cert_chain(chain, key, password=lambda: b"")
-    client_ctx = pilot.tls_context(ssl.PROTOCOL_TLS_CLIENT)
-    client_ctx.hostname_checks_common_name = False
-    client_ctx.verify_flags |= ssl.VERIFY_CRL_CHECK_LEAF
-    client_ctx.load_verify_locations(cafile=bundle_pem_path)
-
-    client_in, client_out, server_in, server_out = (ssl.MemoryBIO() for _ in range(4))
-    client = client_ctx.wrap_bio(client_in, client_out, server_hostname=hostname)
-    server = server_ctx.wrap_bio(server_in, server_out, server_side=True)
-    peers = ((client, client_out, server_in), (server, server_out, client_in))
-    done = [False, False]
+    # Use the exact same server identity with a fresh client enforcing
+    # the candidate leaf CRL. Report success only after both handshakes.
     try:
-        for _ in range(16):
-            for idx, (peer, outgoing, incoming) in enumerate(peers):
-                if not done[idx]:
-                    try:
-                        peer.do_handshake()
-                        done[idx] = True
-                    except ssl.SSLWantReadError:
-                        pass
-                incoming.write(outgoing.read())
-            if all(done):
-                return
-    except ssl.SSLError as error:
+        client = pilot.tls_context(ssl.PROTOCOL_TLS_CLIENT)
+        client.hostname_checks_common_name = False
+        client.verify_flags |= ssl.VERIFY_CRL_CHECK_LEAF
+        client.load_verify_locations(cafile=bundle_pem_path)
+        pilot.handshake_contexts(server, client, hostname)
+    except (OSError, ValueError, RuntimeError, AttributeError) as error:
         raise PublishError(f"listener hybrid TLS CRL preflight failed: {error}") from error
-    raise PublishError("listener hybrid TLS CRL preflight handshake did not complete")
+    if not quiet:
+        check_listener_tls.print_verified(hostname, verified)
 
 
 def atomic_write_target(target: Path, payload: bytes, mode: int, dir_fd: int) -> None:

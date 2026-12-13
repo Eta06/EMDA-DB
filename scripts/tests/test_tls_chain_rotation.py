@@ -315,6 +315,33 @@ default_crl_days = 1
                 self.assertIn(str(trust), result.stderr)
                 self.assertEqual(result.stdout, "")
 
+    def test_listener_requires_presented_chain_to_match_verified_path(self):
+        check = Path(__file__).resolve().parents[1] / "check_listener_tls.py"
+        chain = self.root / "staged-path.pem"
+        trust = self.root / "cached-issuer.pem"
+        trust.write_bytes(rotation.bundle(self.old.root, self.old.intermediate))
+        for name, parts, root, ok in (
+            ("omitted root", (self.old.intermediate,), self.old.root, True),
+            ("included root", (self.old.intermediate, self.old.root), self.old.root, True),
+            ("extra", (self.old.intermediate, self.new.root), self.old.root, False),
+            ("duplicate", (self.old.intermediate, self.old.intermediate), self.old.root, False),
+            ("unordered", (self.old.root, self.old.intermediate), self.old.root, False),
+            ("cached issuer", (), trust, False),
+        ):
+            with self.subTest(name=name):
+                presented = (self.old.leaf, *parts)
+                # Each path succeeds with ordinary OpenSSL path building.
+                self.connect(presented, root)
+                chain.write_bytes(rotation.bundle(*presented))
+                result = subprocess.run(
+                    [sys.executable, "-B", check, "--chain", chain, "--key", self.old.key,
+                     "--hostname", "localhost", "--ca", root],
+                    capture_output=True, text=True, timeout=10)
+                self.assertEqual(result.returncode, 0 if ok else 1, result.stderr)
+                if not ok:
+                    self.assertIn("presented chain", result.stderr)
+                    self.assertEqual(result.stdout, "")
+
     def test_staged_files_require_every_client_trust_bundle(self):
         check = Path(__file__).resolve().parents[1] / "check_listener_tls.py"
         cert = self.root / "staged.pem"

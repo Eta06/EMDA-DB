@@ -119,6 +119,13 @@ For server leaf checks with a three-level hierarchy, pass
 `--issuer /etc/emda/trust/intermediate-ca.pem` while keeping `--ca` pointed at
 the root trust bundle.
 
+When using `--chain`, `--key` and `--hostname`, the publisher checks the
+[presented chain](SELF_HOSTED_SERVER.md#live-listener-certificate-rotation)
+and repeats the handshake with leaf revocation enabled against the same
+in-memory listener identity. It prints the verified fingerprint only after
+both checks pass. Keep the staged files fixed until deployment. Replacing
+the files during verification does not test the replacement.
+
 ### 2. Direct clients (Python, Node.js, Rust)
 
 1. Stage the new CRL on each client host and run `publish_crl.py` with the

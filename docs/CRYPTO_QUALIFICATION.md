@@ -76,7 +76,9 @@ Priority order after the existing-harness runs:
 3. **CRL operations.** The [listener preflight](../scripts/check_listener_tls.py)
    accepts repeatable `--crl` inputs. The [ML-DSA chain test](../scripts/tests/test_tls_chain_rotation.py)
    checks leaf and intermediate revocation, missing and expired lists, and
-   refusal of trust certificates in CRL inputs. This covers staged identities
+   refusal of trust certificates in CRL inputs. [Linux and macOS checks](../benchmarks/results/2026-12-13-listener-chain/)
+   also cover the presented certificate order and the publisher using
+   one listener identity for both handshakes. This covers staged identities
    only. Deployed clients still need a response to intermediate revocation.
 
    The [local operator procedure](CRL_OPERATIONS.md) passed [Linux and macOS tests](../benchmarks/results/2026-12-13-crl-rollout/) for direct Python, a fixed Harbor worker route and management reload. Repeat with the candidate, all deployed clients and routes, including expiry renewal and restart/reload. Positive: current lists block only revoked credentials while siblings work. Negative: stale/missing/damaged lists fail closed where configured, and an older still-valid list cannot restore access under the advertised operational control. Automatic distribution, intermediate revocation and anti-rollback require implementation or a documented enforced operational mechanism; a test-only change cannot establish them.
