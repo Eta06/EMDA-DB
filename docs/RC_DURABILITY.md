@@ -12,6 +12,10 @@ This record consolidates durability verification executed against a development 
 
 ## Scope of the follow-up
 
+[Full one-shot EINTR campaign](../benchmarks/results/2026-12-13-eintr/)
+on `7b3232ca` passed all nine Linux syscall groups across 5,206 injections.
+Repeat on the frozen source alongside the separate EIO campaigns.
+
 [Linux results and commands](../benchmarks/results/2026-12-13-rc-faults/)
 record 38 passing tests and two separate kernel ENOSPC probes on the
 development engine at `78cf1a17`. The two revised integration tests

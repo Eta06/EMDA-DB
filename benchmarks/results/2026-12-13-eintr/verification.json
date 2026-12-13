@@ -1,0 +1,88 @@
+{
+  "eintr-full-data.json": {
+    "controls": 26,
+    "errno": "EINTR",
+    "injections": 206,
+    "outcomes": {
+      "error": 22,
+      "success": 184
+    },
+    "sha256": "d23ffb135e9849adf3d95bdc08cf84c908e15af5532233e1178f041ca8725b6e"
+  },
+  "eintr-full-lock.json": {
+    "controls": 26,
+    "errno": "EINTR",
+    "injections": 276,
+    "outcomes": {
+      "error": 192,
+      "success": 84
+    },
+    "sha256": "379e16dddb358ba06def7ed41f11dd50aefd9c87f1fa1af1f011557d29e3fef6"
+  },
+  "eintr-full-metadata.json": {
+    "controls": 26,
+    "errno": "EINTR",
+    "injections": 1844,
+    "outcomes": {
+      "error": 1788,
+      "success": 56
+    },
+    "sha256": "0b87f727218618cb4dbc59ed2bc0e3edcfd58f80acb22e49082a6048abe11465"
+  },
+  "eintr-full-namespace.json": {
+    "controls": 26,
+    "errno": "EINTR",
+    "injections": 148,
+    "outcomes": {
+      "error": 92,
+      "success": 56
+    },
+    "sha256": "d5951dacac5e0745acc3e53e31e32ac98cc02b68fe240abe3e4b33b9701b1c63"
+  },
+  "eintr-full-open.json": {
+    "controls": 26,
+    "errno": "EINTR",
+    "injections": 676,
+    "outcomes": {
+      "error": 48,
+      "success": 628
+    },
+    "sha256": "8225790ddfbfe64fcc1a45502951a720374a13842323e8bc75a6cf4cdd9cb7d8"
+  },
+  "eintr-full-path-read.json": {
+    "controls": 26,
+    "errno": "EINTR",
+    "injections": 164,
+    "outcomes": {
+      "error": 164
+    },
+    "sha256": "5e0df3fd19d1cb667078652dadc39a5cc353aecdfa056f6b827b0126342abf0c"
+  },
+  "eintr-full-read.json": {
+    "controls": 26,
+    "errno": "EINTR",
+    "injections": 884,
+    "outcomes": {
+      "success": 884
+    },
+    "sha256": "a84874ccd300d8907651815af13d75819c0d6a9f3662564c584f000f0ee1b366"
+  },
+  "eintr-full-sync.json": {
+    "controls": 26,
+    "errno": "EINTR",
+    "injections": 822,
+    "outcomes": {
+      "success": 822
+    },
+    "sha256": "fe0ee83a6ed3b329fbc8e8a988245a6d6820254727b0b89ca36bb426cf28ba8f"
+  },
+  "eintr-full-xattr-read.json": {
+    "controls": 26,
+    "errno": "EINTR",
+    "injections": 186,
+    "outcomes": {
+      "success": 186
+    },
+    "sha256": "f2a5bc1799edf32757d5b1d4b10044ec821affe5a232330080ef98e1a8372580"
+  }
+}
