@@ -67,6 +67,26 @@ pub struct RecoveredCheckpointView {
     pub(crate) tail_operations: u64,
 }
 
+// All locations refer to immutable committed bytes in this exact log.
+// The reader owns any inline bytes and never consults a newer index.
+pub(crate) struct BulkRead {
+    log: Arc<Log>,
+    locations: Vec<Option<ValueLocation>>,
+    inline: Vec<Option<Vec<u8>>>,
+}
+
+impl BulkRead {
+    pub(crate) fn finish(self) -> io::Result<Vec<Option<Vec<u8>>>> {
+        let mut values = self.log.read_many_locations::<true>(&self.locations)?;
+        for (value, inline) in values.iter_mut().zip(self.inline) {
+            if inline.is_some() {
+                *value = inline;
+            }
+        }
+        Ok(values)
+    }
+}
+
 type ChangeRange<'a> = std::collections::btree_map::Range<'a, Arc<[u8]>, Option<ValueLocation>>;
 type DeltaRun = crate::checkpoint_store::delta_blocks::BlockRun;
 /// One merged change: a key and its location, `None` for a tombstone.
@@ -651,7 +671,7 @@ impl RecoveredCheckpointView {
 
     // Public callers validate all key lengths and the key count before
     // capturing the view. Preserve input order for admission and errors.
-    pub(crate) fn get_many(&self, keys: &[&[u8]]) -> io::Result<Vec<Option<Vec<u8>>>> {
+    pub(crate) fn prepare_many(&self, keys: &[&[u8]]) -> io::Result<BulkRead> {
         let mut size = 0_usize;
         let mut locations = Vec::with_capacity(keys.len());
         let mut inline = Vec::with_capacity(keys.len());
@@ -674,14 +694,11 @@ impl RecoveredCheckpointView {
             locations.push(if value.is_some() { None } else { location });
             inline.push(value);
         }
-        drop(lookup);
-        let mut values = self.base.log.read_many_locations::<true>(&locations)?;
-        for (value, inline) in values.iter_mut().zip(inline) {
-            if inline.is_some() {
-                *value = inline;
-            }
-        }
-        Ok(values)
+        Ok(BulkRead {
+            log: Arc::clone(&self.base.log),
+            locations,
+            inline,
+        })
     }
 
     /// Scans recovered keys in bytewise order with exclusive optional bounds.

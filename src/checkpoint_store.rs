@@ -1208,7 +1208,10 @@ impl CheckpointStore {
             record::validate_key(key)?;
         }
         let _admission = self.direct_reads.acquire()?;
-        self.read()?.view.get_many(keys)
+        // Resolve the whole batch under one state guard, then let writers
+        // append while the admitted reader checks the captured log bytes.
+        let batch = self.read()?.view.prepare_many(keys)?;
+        batch.finish()
     }
 
     /// Reads one ordered page. Separate calls do not form a snapshot.

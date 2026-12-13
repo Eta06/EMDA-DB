@@ -142,3 +142,63 @@ fn direct_limit_covers_state_lock_wait_and_releases_after_recovery() {
     );
     assert_eq!(recovered.get(b"second").unwrap(), None);
 }
+
+#[test]
+fn paused_bulk_io_keeps_admission_but_allows_writes_and_rollover() {
+    let (dir, path, checkpoint, digest) = fixture();
+    let mut store = retry_lock(|| CheckpointStore::open(&path, &checkpoint, &digest)).unwrap();
+    store.enable_direct_read_limit(1).unwrap();
+    store.put(b"suffix", b"old").unwrap();
+    let (entered, reading) = mpsc::channel();
+    let (resume, release) = mpsc::channel();
+    Arc::get_mut(&mut store.state.write().unwrap().view.base.log)
+        .unwrap()
+        .replace_io_for_test(Box::new(PausingLog {
+            file: File::open(path.join("records.log")).unwrap(),
+            armed: AtomicBool::new(true),
+            entered,
+            resume: Mutex::new(release),
+        }));
+    let keys: &[&[u8]] = &[b"base", b"suffix", b"absent", b"base"];
+    thread::scope(|scope| {
+        let reader = scope.spawn(|| store.get_many(keys));
+        reading.recv_timeout(Duration::from_secs(10)).unwrap();
+        assert_eq!(store.direct_read_status().active, Some(1));
+        assert_eq!(
+            store.get(b"base").unwrap_err().kind(),
+            io::ErrorKind::WouldBlock
+        );
+        let (sent, written) = mpsc::channel();
+        let replacement = dir.path().join("replacement");
+        let store = &store;
+        scope.spawn(move || {
+            store.put(b"base", b"new").unwrap();
+            store.delete(b"suffix").unwrap();
+            store.put(b"absent", b"created").unwrap();
+            store.rollover_managed(replacement).unwrap();
+            sent.send(()).unwrap();
+        });
+        let early = written.recv_timeout(Duration::from_secs(5));
+        resume.send(()).unwrap();
+        early.expect("writes and rollover waited for the value read");
+        assert_eq!(
+            reader.join().unwrap().unwrap(),
+            [
+                Some(b"acknowledged".to_vec()),
+                Some(b"old".to_vec()),
+                None,
+                Some(b"acknowledged".to_vec()),
+            ]
+        );
+    });
+    assert_eq!(store.direct_read_status().active, Some(0));
+    assert_eq!(
+        store.get_many(keys).unwrap(),
+        [
+            Some(b"new".to_vec()),
+            None,
+            Some(b"created".to_vec()),
+            Some(b"new".to_vec()),
+        ]
+    );
+}

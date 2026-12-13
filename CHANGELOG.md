@@ -31,6 +31,10 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 ### Changed
 
+- `CheckpointStore::get_many` releases its state read lock once all keys
+  are resolved. Writers can append while the batch reads committed log
+  values. See the [concurrent trials](benchmarks/results/2026-12-13-bulk-concurrency).
+
 - Linux `CheckpointStore::get_many` issues bounded read-ahead hints
   for slow, scattered log reads. See the [bulk read trials](benchmarks/results/2026-12-13-bulk-read).
 

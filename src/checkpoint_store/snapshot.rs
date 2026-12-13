@@ -287,7 +287,8 @@ impl CheckpointSnapshot<'_> {
         data.view
             .as_ref()
             .expect("active snapshot has a view")
-            .get_many(keys)
+            .prepare_many(keys)?
+            .finish()
     }
 
     /// Reads a stable ordered page. Bounds are exclusive; continue until empty.

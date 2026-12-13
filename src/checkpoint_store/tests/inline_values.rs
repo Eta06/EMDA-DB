@@ -641,3 +641,37 @@ fn point_reads_follow_folds_with_old_snapshot_and_reclaim() {
         crate::checkpoint_view::requested_block_bytes()
     );
 }
+
+#[test]
+fn admitted_bulk_read_keeps_inline_log_run_and_overlay_values_through_fold() {
+    let (_dir, path) = delta_fixture();
+    let store = folded_inline(&path);
+    store.put(&key(7), b"run").unwrap();
+    store.publish_delta().unwrap();
+    store.put(&key(8), b"overlay").unwrap();
+    store.delete(&key(9)).unwrap();
+    let keys = [key(0), key(3), key(4), key(7), key(8), key(9), key(3)];
+    let refs = keys.each_ref().map(Vec::as_slice);
+    let batch = store.read().unwrap().view.prepare_many(&refs).unwrap();
+    for k in &keys {
+        store.put(k, b"changed").unwrap();
+    }
+    store.publish_delta().unwrap();
+    store.fold_deltas_into_base().unwrap();
+    assert_eq!(
+        batch.finish().unwrap(),
+        [
+            Some(value(0)),
+            Some(value(3)),
+            Some(value(4)),
+            Some(b"run".to_vec()),
+            Some(b"overlay".to_vec()),
+            None,
+            Some(value(3)),
+        ]
+    );
+    assert_eq!(
+        store.get_many(&refs).unwrap(),
+        vec![Some(b"changed".to_vec()); keys.len()]
+    );
+}

@@ -99,9 +99,11 @@ before making another change.
   read 27.5% more across open and both passes. Measure costs over the
   expected worker lifetime before changing defaults.
   [Scattered checkpoint bulk reads](../benchmarks/results/2026-12-13-bulk-read)
-  improved in all 12 pairs at 64 MiB. Check concurrent writer latency and
-  storage contention before generalizing to other workloads. Single-key
-  reads and server requests remain outside this result.
+  improved in all 12 pairs at 64 MiB. In separate
+  [concurrent trials](../benchmarks/results/2026-12-13-bulk-concurrency),
+  shortening the state lock reduced writer p99 by 34–36% at 64 MiB while
+  median single GET latency increased 5–12%. Check sustained contention
+  and server workloads before generalizing.
   The [wide mixed workload](../benchmarks/results/2026-12-12-kv-wide)
   measured a single timed round. Repeat with pinned builds, equal
   durability, matched data and client resource accounting before making
