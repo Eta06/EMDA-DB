@@ -873,7 +873,7 @@ fn sql_index_build_crash_worker() {
     let dir = PathBuf::from(std::env::var(ENV_DIR).expect("missing dir"));
     let backend = BackendKind::from_str(&std::env::var(ENV_BACKEND).expect("missing backend"));
     let unique = std::env::var(ENV_INDEX_CRASH_UNIQUE).ok().as_deref() == Some("1");
-    let opened = open_backend(&dir, backend);
+    let opened = open_index_backend(&dir, backend);
     let db = opened.sql();
 
     let mut out = io::stdout();
@@ -890,6 +890,70 @@ fn sql_index_build_crash_worker() {
     let _ = out.flush();
 }
 
+fn seed_index_rows(dir: &Path, kind: BackendKind) {
+    let opened = open_index_backend(dir, kind);
+    let db = opened.sql();
+    let total_rows = 8_000i64;
+    for chunk in (0..total_rows).collect::<Vec<_>>().chunks(250) {
+        let placeholders = vec!["(?, ?, ?)"; chunk.len()].join(", ");
+        let params: Vec<SqlValue> = chunk
+            .iter()
+            .flat_map(|&i| {
+                [
+                    SqlValue::Integer(i),
+                    SqlValue::Integer(i % 50),
+                    SqlValue::Text(format!("u-{i}")),
+                ]
+            })
+            .collect();
+        db.execute(&format!("INSERT INTO t VALUES {placeholders}"), &params)
+            .unwrap();
+    }
+}
+
+// Each unique indexed row needs the row, index entry and unique owner.
+// The default 16,384-key ordinary snapshot covers only a partial build.
+// Configure both the worker and each recovery handle for the full fixture.
+fn open_index_backend(dir: &Path, kind: BackendKind) -> OpenBackend {
+    let opened = open_backend(dir, kind);
+    if let OpenBackend::Ordinary(store) = &opened {
+        store
+            .set_transaction_snapshot_limits(32_768, database_engine::MAX_SNAPSHOT_KEY_BYTES)
+            .unwrap();
+    }
+    opened
+}
+
+#[test]
+fn ordinary_unique_index_can_resume_after_snapshot_limit() {
+    let dir = tempfile::tempdir().unwrap();
+    let kind = BackendKind::Ordinary;
+    init_backend(dir.path(), kind);
+    seed_index_rows(dir.path(), kind);
+    let create = "CREATE UNIQUE INDEX idx_crash ON t (b)";
+    {
+        let opened = open_backend(dir.path(), kind);
+        assert!(matches!(
+            opened.sql().execute(create, &[]),
+            Err(SqlError::Bounds(message)) if message == "snapshot key count limit exceeded"
+        ));
+    }
+    {
+        let opened = open_index_backend(dir.path(), kind);
+        let db = opened.sql();
+        assert!(!db.document_database().index_jobs("t").unwrap().is_empty());
+        assert_eq!(db.execute(create, &[]).unwrap(), SqlOutcome::IndexCreated);
+    }
+    let opened = open_index_backend(dir.path(), kind);
+    let db = opened.sql();
+    assert!(db.document_database().index_jobs("t").unwrap().is_empty());
+    let q = "SELECT id FROM t WHERE b = 'u-123'";
+    let result = db.execute(q, &[]).unwrap();
+    assert_eq!(result, db.execute_force_full_scan_for_test(q, &[]).unwrap());
+    assert!(matches!(result, SqlOutcome::Rows { rows, .. }
+        if rows == vec![vec![SqlValue::Integer(123)]]));
+}
+
 fn run_index_build_crash_drill(kind: BackendKind) {
     for (resume_via_create, unique) in [(true, false), (false, true)] {
         let mut delay_us = 12_000u64;
@@ -900,26 +964,7 @@ fn run_index_build_crash_drill(kind: BackendKind) {
         for attempt in 0..12 {
             let dir = tempfile::tempdir().unwrap();
             init_backend(dir.path(), kind);
-            {
-                let opened = open_backend(dir.path(), kind);
-                let db = opened.sql();
-                let total_rows = 8_000i64;
-                for chunk in (0..total_rows).collect::<Vec<_>>().chunks(250) {
-                    let placeholders = vec!["(?, ?, ?)"; chunk.len()].join(", ");
-                    let params: Vec<SqlValue> = chunk
-                        .iter()
-                        .flat_map(|&i| {
-                            [
-                                SqlValue::Integer(i),
-                                SqlValue::Integer(i % 50),
-                                SqlValue::Text(format!("u-{i}")),
-                            ]
-                        })
-                        .collect();
-                    db.execute(&format!("INSERT INTO t VALUES {placeholders}"), &params)
-                        .unwrap();
-                }
-            }
+            seed_index_rows(dir.path(), kind);
 
             let mut child = Command::new(std::env::current_exe().unwrap())
                 .args(["--exact", "sql_index_build_crash_worker", "--nocapture"])
@@ -958,9 +1003,17 @@ fn run_index_build_crash_drill(kind: BackendKind) {
 
             std::thread::sleep(Duration::from_micros(delay_us));
             let _ = child.kill();
-            let _ = child.wait();
+            let status = child.wait().unwrap();
+            #[cfg(unix)]
+            {
+                use std::os::unix::process::ExitStatusExt;
+                assert!(
+                    status.success() || status.signal() == Some(9),
+                    "index worker: {status}"
+                );
+            }
 
-            let opened = open_backend(dir.path(), kind);
+            let opened = open_index_backend(dir.path(), kind);
             let db = opened.sql();
 
             // Whether killed before build started, mid-build, or at completion,
