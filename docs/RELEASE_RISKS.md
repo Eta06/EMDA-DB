@@ -99,7 +99,10 @@ before making another change.
   read 27.5% more across open and both passes. Measure costs over the
   expected worker lifetime before changing defaults.
   [Scattered checkpoint bulk reads](../benchmarks/results/2026-12-13-bulk-read)
-  improved in all 12 pairs at 64 MiB. In separate
+  improved in all 12 pairs at 64 MiB. With [repeated log offsets](../benchmarks/results/2026-12-13-bulk-hints)
+  the narrower Linux hint change doubled median continuing slot throughput
+  for four copies per key at 64 MiB. Two-copy latency varied and the
+  extended two-copy run read 6.7% more bytes. In separate
   [concurrent trials](../benchmarks/results/2026-12-13-bulk-concurrency),
   shortening the state lock reduced writer p99 by 34–36% at 64 MiB while
   median single GET latency increased 5–12%. Check sustained contention

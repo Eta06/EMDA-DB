@@ -1,0 +1,2 @@
+phase=prepare engine=economy keys=1000000 seconds=6.56 rss_mib=121.4 peak_mib=121.4
+phase=reclaim engine=economy seconds=3.49 old_bytes=101026164 new_bytes=135000268 live_keys=1000000 disk_read_mib=0.0 disk_write_mib=128.8 rss_mib=7.6 peak_mib=11.8

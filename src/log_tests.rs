@@ -1936,8 +1936,40 @@ fn bulk_read_hints_bound_the_window_and_skip_dense_or_short_batches() {
     assert!(BulkReadHints::new(false, &far).started.is_none());
     assert!(BulkReadHints::new(true, &far[..15]).started.is_none());
     assert!(BulkReadHints::new(true, &entries(100)).started.is_none());
+    let repeat = |items: &[SmallRead]| {
+        items
+            .iter()
+            .flat_map(|&entry| [entry; 4])
+            .collect::<Vec<_>>()
+    };
+    let pairs: Vec<_> = far.iter().flat_map(|&entry| [entry; 2]).collect();
+    let pair_hints = BulkReadHints::new(true, &pairs);
+    assert!(!pair_hints.repeated);
+    assert!(pair_hints.started.is_none());
+    let repeated = repeat(&far);
+    assert!(BulkReadHints::new(true, &repeated).started.is_some());
+    assert!(
+        BulkReadHints::new(true, &repeat(&entries(100)))
+            .started
+            .is_none()
+    );
+    assert!(BulkReadHints::new(true, &[far[0]; 64]).started.is_none());
+    assert!(
+        BulkReadHints::new(true, &repeat(&far[..4]))
+            .started
+            .is_some()
+    );
+    let mut repeated_hints = BulkReadHints::new(true, &repeated);
+    assert!(repeated_hints.repeated);
+    repeated_hints.started = Some(std::time::Instant::now() - std::time::Duration::from_millis(1));
+    repeated_hints.issue(&log, &repeated, 4);
+    assert_eq!(repeated_hints.next, 4 + 24 * 4);
+    repeated_hints.issue(&log, &repeated, 100);
+    assert_eq!(repeated_hints.next, repeated.len());
+
     let mut hints = BulkReadHints::new(true, &far);
     assert!(hints.started.is_some());
+    assert!(!hints.repeated);
     hints.started = Some(std::time::Instant::now() - std::time::Duration::from_millis(1));
     for (index, next) in [(0, 4), (4, 28), (27, 28), (28, 38)] {
         hints.issue(&log, &far, index);

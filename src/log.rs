@@ -53,20 +53,57 @@ type SmallRead = (u64, u64, usize, ValueLocation);
 
 #[cfg(target_os = "linux")]
 struct BulkReadHints {
+    repeated: bool,
     started: Option<std::time::Instant>,
     next: usize,
 }
 
 #[cfg(target_os = "linux")]
 impl BulkReadHints {
+    // Repeated locations share a read. Sample four different offsets so
+    // a repeated first key cannot hide an otherwise scattered batch.
+    fn scattered(entries: &[SmallRead]) -> bool {
+        let first = entries[0].0;
+        let mut last = first;
+        let mut distinct = 1;
+        for &(offset, ..) in &entries[1..] {
+            if offset != last {
+                distinct += 1;
+                if distinct == 4 {
+                    return offset - first > SCAN_READ_AHEAD_BYTES as u64;
+                }
+                last = offset;
+            }
+        }
+        false
+    }
+
     fn new(enabled: bool, entries: &[SmallRead]) -> Self {
-        let scattered = enabled
-            && entries.len() >= 16
-            && entries[3].0 - entries[0].0 > SCAN_READ_AHEAD_BYTES as u64;
+        let eligible = enabled && entries.len() >= 16;
+        // Only widen the sample when all four sorted slots refer to
+        // one offset. Keep the existing policy for mixed prefixes.
+        let repeated = eligible && entries[0].0 == entries[3].0;
+        let scattered = eligible
+            && (entries[3].0 - entries[0].0 > SCAN_READ_AHEAD_BYTES as u64
+                || (repeated && Self::scattered(entries)));
         Self {
+            repeated,
             started: scattered.then(std::time::Instant::now),
             next: 4,
         }
+    }
+
+    fn window_end(entries: &[SmallRead], index: usize) -> usize {
+        let mut distinct = 0;
+        for i in index..entries.len() {
+            if i == index || entries[i - 1].0 != entries[i].0 {
+                if distinct == 24 {
+                    return i;
+                }
+                distinct += 1;
+            }
+        }
+        entries.len()
     }
 
     fn issue(&mut self, log: &Log, entries: &[SmallRead], index: usize) {
@@ -84,8 +121,9 @@ impl BulkReadHints {
         };
         // Entries are sorted, nonempty and already admitted. Never pass
         // zero to fadvise (it would mean the entire remaining file).
-        self.next = (index + 24).min(entries.len());
-        for &(offset, end, _, _) in &entries[index..self.next] {
+        // Preserve the original contiguous hint loop unless the sample
+        // showed duplicates. Count distinct offsets only on that path.
+        let advise = |&(offset, end, _, _): &SmallRead| {
             if (1..=4096).contains(&(end - offset)) {
                 let _ = rustix::fs::fadvise(
                     file.as_ref(),
@@ -94,6 +132,19 @@ impl BulkReadHints {
                     rustix::fs::Advice::WillNeed,
                 );
             }
+        };
+        if self.repeated {
+            self.next = Self::window_end(entries, index);
+            let mut previous = None;
+            for entry in &entries[index..self.next] {
+                if previous != Some(entry.0) {
+                    advise(entry);
+                    previous = Some(entry.0);
+                }
+            }
+        } else {
+            self.next = (index + 24).min(entries.len());
+            entries[index..self.next].iter().for_each(advise);
         }
     }
 }
