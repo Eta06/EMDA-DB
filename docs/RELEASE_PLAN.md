@@ -4,6 +4,8 @@ This is the delivery order for the
 [engineering roadmap](ROADMAP.md). An item remains open until its acceptance
 evidence is recorded. A version number does not establish production readiness.
 
+Track individual owners and pass criteria in the [RC work queue](RC_CHECKLIST.md).
+
 ## 0.6.x — usable projects and recovery
 
 The 0.6.0 publication was cancelled after a reclaim ownership race was
