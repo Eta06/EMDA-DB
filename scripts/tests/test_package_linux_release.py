@@ -16,6 +16,7 @@ import unittest
 
 REPOSITORY = Path(__file__).resolve().parents[2]
 SCRIPT = REPOSITORY / "scripts" / "package_linux_release.py"
+CRATES = "registry+https://github.com/rust-lang/crates.io-index"
 COMMIT = "0123456789abcdef0123456789abcdef01234567"
 NAME = "emda-db-0.1.0-x86_64-unknown-linux-gnu"
 ARCHIVE = f"{NAME}.tar.gz"
@@ -35,6 +36,8 @@ class PackageLinuxReleaseTests(unittest.TestCase):
         self.directory = Path(temp.name)
         self.root = self.directory / "source"
         self.write(self.root / "Cargo.toml", '[package]\nname = "database-engine"\nversion = "0.1.0"\n')
+        self.lock = self.root / "Cargo.lock"
+        self.write(self.lock, f'[[package]]\nname="dep"\nversion="1.0.0"\nsource="{CRATES}"\nchecksum="{"a"*64}"\n')
         self.write(self.root / "LICENSE", "license text\n")
         self.write(self.root / "NOTICE", "notice text\n")
         self.write(self.root / "docs" / "LINUX_RELEASE.md", "# Readme\n")
@@ -54,7 +57,7 @@ class PackageLinuxReleaseTests(unittest.TestCase):
     def write_metadata(self, version="0.1.0"):
         def package(key, name, release, manifest):
             return {"id": key, "name": name, "version": release, "license": "MIT",
-                    "license_file": None, "manifest_path": str(manifest)}
+                    "source": CRATES if key != "root" else None, "license_file": None, "manifest_path": str(manifest)}
 
         def node(key, *deps):
             return {"id": key, "features": ["server", "packed-sql"] if key == "root" else [],
@@ -117,7 +120,9 @@ class PackageLinuxReleaseTests(unittest.TestCase):
         graph = json.loads(self.metadata.read_text())
         tool = self.directory / "build-tool"
         self.write(tool / "LICENSE", "build tool terms\n")
-        graph["packages"].append(dict(id="tool", name="tool", version="1.2.3",
+        self.lock.write_text(self.lock.read_text() +
+                             f'[[package]]\nname="tool"\nversion="1.2.3"\nsource="{CRATES}"\nchecksum="{"b"*64}"\n')
+        graph["packages"].append(dict(id="tool", source=CRATES, name="tool", version="1.2.3",
                                       manifest_path=str(tool / "Cargo.toml"), license="MIT"))
         nodes = graph["resolve"]["nodes"]
         nodes[1]["deps"].append({"pkg": "tool", "dep_kinds": [{"kind": "build"}]})
@@ -125,6 +130,9 @@ class PackageLinuxReleaseTests(unittest.TestCase):
         self.metadata.write_text(json.dumps(graph))
         self.built()
         text = self.members()[f"{NAME}/THIRD_PARTY_LICENSES.txt"][1]
+        info = json.loads(self.members()[f"{NAME}/BUILD-INFO.json"][1])
+        self.assertEqual([item["name"] for item in info["crates_io"]], ["dep", "tool"])
+        self.assertEqual(info["crates_io"][1]["checksum"], "b" * 64)
         self.assertIn(b"tool 1.2.3 (MIT)", text)
         self.assertIn(b"build tool terms", text)
         self.assertNotIn(b"dev-only", text)
@@ -138,6 +146,46 @@ class PackageLinuxReleaseTests(unittest.TestCase):
         self.assert_rejected(verify_graph(), "differs from the Cargo dependency graph")
         (tool / "LICENSE").unlink()
         self.assert_rejected(verify_graph(), "no license file found for tool")
+
+    def test_lock_binding_before_and_after_packaging(self):
+        original = self.lock.read_text()
+        for changed in (original.replace("1.0.0", "1.0.1"), original.replace("a" * 64, "abc"),
+                        original + original, original.replace(CRATES, "git+file:///elsewhere")):
+            self.lock.write_text(changed)
+            self.assert_rejected(self.build(), "Cargo.lock")
+            self.assertFalse(self.output.exists())
+        self.lock.write_text(original)
+        self.built()
+        for changed in (original + "# edited", original.replace("a" * 64, "b" * 64)):
+            self.lock.write_text(changed)
+            self.assert_rejected(self.verify(), "BUILD-INFO.json does not match")
+
+    def test_offline_verification_binds_notice_labels_even_with_refreshed_checksums(self):
+        self.built()
+
+        def change_label(members):
+            for index, (member, data) in enumerate(members):
+                if member.name.endswith("THIRD_PARTY_LICENSES.txt"):
+                    members[index] = member, data.replace(b"(MIT)", b"(ISC)")
+            for index, (member, _) in enumerate(members):
+                if member.name.endswith("/SHA256SUMS"):
+                    members[index] = member, "".join(
+                        f"{hashlib.sha256(body).hexdigest()}  {item.name.removeprefix(NAME + '/')}\n"
+                        for item, body in members if item is not member
+                    ).encode()
+
+        self.rewrite(change_label)
+        self.assert_rejected(self.verify(), "BUILD-INFO.json does not match")
+
+    def test_foreign_metadata_cannot_claim_a_registry_checksum(self):
+        graph = json.loads(self.metadata.read_text())
+        graph["packages"][1]["source"] = None
+        self.metadata.write_text(json.dumps(graph))
+        self.assert_rejected(self.build(), "crates.io release dependency")
+
+    def test_license_cannot_introduce_another_crate_header(self):
+        self.write(self.crate / "LICENSE-MIT", "terms\n" + "=" * 72 + "\nother 1.2.3 (MIT)\n--- LICENSE ---\nx")
+        self.assert_rejected(self.build(), "ambiguous crate notice separator")
 
     def test_metadata_missing_release_feature(self):
         graph = json.loads(self.metadata.read_text())
@@ -157,6 +205,8 @@ class PackageLinuxReleaseTests(unittest.TestCase):
         info = json.loads(files["BUILD-INFO.json"])
         self.assertEqual((info["version"], info["commit"]), ("0.1.0", COMMIT))
         self.assertEqual(info["binary_sha256"], hashlib.sha256(elf()).hexdigest())
+        self.assertEqual(info["cargo_lock_sha256"], hashlib.sha256(self.lock.read_bytes()).hexdigest())
+        self.assertEqual(info["crates_io"], [dict(name="dep", version="1.0.0", license="MIT", checksum="a" * 64)])
         self.assertIn(b"dependency license", files["THIRD_PARTY_LICENSES.txt"])
         self.assertNotIn(b"dev-only", files["THIRD_PARTY_LICENSES.txt"])
         for line in files["SHA256SUMS"].decode().splitlines():
@@ -179,6 +229,7 @@ class PackageLinuxReleaseTests(unittest.TestCase):
 
     def test_build_rejects_missing_inputs(self):
         for path, message in (
+            (self.lock, "Cargo.lock is missing"),
             (self.binary, "binary is missing"),
             (self.metadata, "cargo metadata is missing"),
             (self.root / "LICENSE", "LICENSE is missing"),

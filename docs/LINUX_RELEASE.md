@@ -11,7 +11,7 @@ before 1.0; its Rust API and disk formats can change.
 | `bin/emda-server` | Network service and operator commands, built with the `server` and `packed-sql` features |
 | `LICENSE`, `NOTICE` | EMDA-DB license and attribution |
 | `THIRD_PARTY_LICENSES.txt` | License texts of the Rust crates in the dependency graph, including AWS-LC |
-| `BUILD-INFO.json` | Version, source commit, target, features and binary SHA-256 |
+| `BUILD-INFO.json` | Version, source commit, target, features, binary SHA-256 and Cargo inventory |
 | `SHA256SUMS` | Checksums of the files in this archive |
 
 The binary also contains the Rust standard library (MIT or Apache-2.0).
@@ -22,8 +22,19 @@ development dependencies. This includes build tools that may be absent
 from the final executable. Before upload the workflow regenerates the
 notice file from the same resolved graph and checks it byte for byte
 with `package_linux_release.py verify --cargo-metadata`. Verification
-without that argument checks archive integrity and a nonempty notice
-file. License policy and security review remain separate steps.
+without that argument checks archive integrity and reconstructs the
+inventory from notice headers and the checked-out lock. Only the check
+with Cargo metadata compares the full graph and license texts.
+
+In packages built after 0.9.0, `BUILD-INFO.json` includes
+`cargo_lock_sha256` for the complete source lock and a sorted `crates_io`
+array for the Linux graph above. Each entry records the name, version,
+declared license label and crates.io archive SHA-256 from Cargo.lock.
+The license label can refer to the included license file. The checksum
+covers the registry archive. It does not identify the compiled code or
+separately inventory vendored C sources. License policy and security
+review remain separate steps. Verify older releases with their tagged
+packaging scripts.
 
 ## Requirements
 

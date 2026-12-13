@@ -81,9 +81,11 @@ jobs:
           PYTHONPATH=scripts python3 - "$RUNNER_TEMP/cargo-metadata.json" <<'PYTHON'
           import sys, tomllib
           from pathlib import Path
-          from package_linux_release import third_party_licenses
+          from package_linux_release import cargo_inventory, third_party_licenses
           version = tomllib.loads(Path("Cargo.toml").read_text())["package"]["version"]
-          print(len(third_party_licenses(Path(sys.argv[1]), version)), "bytes of dependency notices")
+          notices = third_party_licenses(Path(sys.argv[1]), version)
+          inventory = cargo_inventory(Path("."), notices)
+          print(len(inventory["crates_io"]), "locked release crates,", len(notices), "bytes of notices")
           PYTHON
           python3 scripts/dependency_review.py --cargo-metadata "$RUNNER_TEMP/cargo-metadata.json" \
             > "$RUNNER_TEMP/dependencies.json"

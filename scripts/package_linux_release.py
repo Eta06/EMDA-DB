@@ -28,6 +28,8 @@ FEATURES = ["packed-sql", "server"]
 BINARY_MEMBER = "bin/emda-server"
 REPOSITORY_FILES = {"LICENSE": "LICENSE", "NOTICE": "NOTICE", "README.md": "docs/LINUX_RELEASE.md"}
 THIRD_PARTY_MEMBER = "THIRD_PARTY_LICENSES.txt"
+CRATES_IO = "registry+https://github.com/rust-lang/crates.io-index"
+NOTICE_SEPARATOR = b"\n" + b"=" * 72 + b"\n"
 INFO_MEMBER = "BUILD-INFO.json"
 CHECKSUMS = "SHA256SUMS"
 LICENSE_NAME = re.compile(r"(?i)^(licen[sc]e|copying|copyright|notice|unlicense)")
@@ -99,7 +101,10 @@ def release_crates(metadata_path: Path, version: str) -> list[dict]:
 
 def third_party_licenses(metadata_path: Path, version: str) -> bytes:
     output = [b"Normal and build dependencies from the emda-server Cargo metadata graph.\n"]
-    for package in release_crates(metadata_path, version):
+    crates = release_crates(metadata_path, version)
+    for package in crates:
+        if package.get("source") != CRATES_IO:
+            raise ValueError("expected a crates.io release dependency")
         label = f"{package['name']} {package['version']}"
         directory = Path(package["manifest_path"]).parent
         files = {path for path in directory.iterdir() if LICENSE_NAME.match(path.name) and path.is_file()}
@@ -107,19 +112,55 @@ def third_party_licenses(metadata_path: Path, version: str) -> bytes:
             files.add(directory / package["license_file"])
         if not files:
             raise ValueError(f"no license file found for {label}")
-        output.append(f"\n{'=' * 72}\n{label} ({package.get('license') or 'see license file'})\n".encode())
+        output.append(NOTICE_SEPARATOR)
+        output.append(f"{label} ({package.get('license') or 'see license file'})\n".encode())
         for path in sorted(files, key=lambda p: p.name):
             output.append(f"--- {path.name} ---\n".encode())
             output.append(read_input(path, f"license file of {label}").rstrip(b"\n") + b"\n")
-    return b"".join(output)
+    notices = b"".join(output)
+    if notices.count(NOTICE_SEPARATOR) != len(crates):
+        raise ValueError("ambiguous crate notice separator")
+    return notices
+
+
+def cargo_inventory(root: Path, notices: bytes) -> dict:
+    """Reconstruct the inventory offline from the checked-out lock and packaged notices."""
+    lock = read_input(root / "Cargo.lock", "Cargo.lock")
+    checksums = {}
+    for package in tomllib.loads(lock.decode())["package"]:
+        if package.get("source") != CRATES_IO:
+            continue
+        key = (package["name"], package["version"])
+        checksum = package.get("checksum")
+        if key in checksums or not isinstance(checksum, str) or not re.fullmatch("[a-f0-9]{64}", checksum):
+            raise ValueError(f"duplicate crate or invalid checksum in Cargo.lock: {key}")
+        checksums[key] = checksum
+
+    crates = []
+    previous = None
+    for section in notices.split(NOTICE_SEPARATOR)[1:]:
+        header, _, body = section.partition(b"\n")
+        match = re.fullmatch(r"(\S+) (\S+) \((.+)\)", header.decode())
+        if not match or not body.startswith(b"--- "):
+            raise ValueError("invalid crate notice header")
+        name, version, license_label = match.groups()
+        key = (name, version)
+        if key not in checksums or (previous is not None and previous >= key):
+            raise ValueError(f"unexpected or unordered Cargo.lock dependency: {key}")
+        previous = key
+        crates.append(dict(name=name, version=version, license=license_label, checksum=checksums[key]))
+    if not crates:
+        raise ValueError("missing crate notices")
+    return dict(cargo_lock_sha256=digest(lock), crates_io=crates)
 
 
 def checksum_lines(files: dict[str, bytes]) -> bytes:
     return "".join(f"{digest(files[name])}  {name}\n" for name in sorted(files)).encode()
 
 
-def build_info(version: str, commit: str, epoch: int, binary: bytes) -> bytes:
+def build_info(version: str, commit: str, epoch: int, binary: bytes, inventory: dict) -> bytes:
     info = {
+        **inventory,
         "binary_sha256": digest(binary),
         "commit": commit,
         "features": FEATURES,
@@ -155,7 +196,8 @@ def build(args: argparse.Namespace) -> Path:
     files = {name: read_input(args.root / source, source) for name, source in REPOSITORY_FILES.items()}
     files[BINARY_MEMBER] = binary
     files[THIRD_PARTY_MEMBER] = third_party_licenses(args.cargo_metadata, version)
-    files[INFO_MEMBER] = build_info(version, args.commit, args.source_date_epoch, binary)
+    inventory = cargo_inventory(args.root, files[THIRD_PARTY_MEMBER])
+    files[INFO_MEMBER] = build_info(version, args.commit, args.source_date_epoch, binary, inventory)
     files[CHECKSUMS] = checksum_lines(files)
 
     prefix = package_name(version)
@@ -201,13 +243,12 @@ def verify(args: argparse.Namespace) -> Path:
     if files[CHECKSUMS] != checksum_lines({k: v for k, v in files.items() if k != CHECKSUMS}):
         raise ValueError("archive contents do not match the internal SHA256SUMS")
     require_x86_64_elf(files[BINARY_MEMBER])
-    if files[INFO_MEMBER] != build_info(version, args.commit, args.source_date_epoch, files[BINARY_MEMBER]):
+    inventory = cargo_inventory(args.root, files[THIRD_PARTY_MEMBER])
+    if files[INFO_MEMBER] != build_info(version, args.commit, args.source_date_epoch, files[BINARY_MEMBER], inventory):
         raise ValueError("BUILD-INFO.json does not match this tag, commit and binary")
     for member, source in REPOSITORY_FILES.items():
         if files[member] != read_input(args.root / source, source):
             raise ValueError(f"packaged {member} differs from {source}")
-    if not files[THIRD_PARTY_MEMBER]:
-        raise ValueError("third-party license text is empty")
     if args.cargo_metadata is not None:
         expected_text = third_party_licenses(args.cargo_metadata, version)
         if files[THIRD_PARTY_MEMBER] != expected_text:
