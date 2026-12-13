@@ -6,30 +6,77 @@ cd "$(dirname "$0")"
 lens="$(pwd -P)"
 checkout="$(cd ../.. && pwd -P)"
 python="${EMDA_LENS_PYTHON:-python3.15}"
+profiles="$HOME/Library/Application Support/EMDA Lens"
 
 ./package.sh
 work="$(cd "$(mktemp -d)" && pwd -P)"
 trap 'rm -rf "$work"' EXIT
+mkdir -p "$work/home"
 ditto dist/Lens.app "$work/moved here/Lens.app"
 app="$work/moved here/Lens.app"
 
-# The relocated app runs with every read of the checkout denied.
+# Bundle metadata, legal/resource parity, no bytecode, system-only dynamic libraries, and seal.
+codesign --verify --deep --strict "$app"
+plist="$app/Contents/Info.plist"
+test "$(plutil -extract CFBundleExecutable raw "$plist")" = Lens
+test "$(plutil -extract CFBundleIdentifier raw "$plist")" = local.emda.lens
+test "$(plutil -extract CFBundlePackageType raw "$plist")" = APPL
+test "$(plutil -extract CFBundleName raw "$plist")" = Lens
+test "$(plutil -extract CFBundleIconFile raw "$plist")" = Lens
+test "$(plutil -extract NSPrincipalClass raw "$plist")" = NSApplication
+test "$(plutil -extract LSMinimumSystemVersion raw "$plist")" = 14.0
+test "$(plutil -extract NSHighResolutionCapable raw "$plist")" = true
+test -n "$(plutil -extract CFBundleShortVersionString raw "$plist")"
+test -n "$(plutil -extract CFBundleVersion raw "$plist")"
+test -n "$(plutil -extract NSLocalNetworkUsageDescription raw "$plist")"
+cmp -s bridge.py "$app/Contents/Resources/bridge.py"
+cmp -s ../../sdk/python/emda_db.py "$app/Contents/Resources/python/emda_db.py"
+cmp -s ../../LICENSE "$app/Contents/Resources/LICENSE"
+cmp -s ../../NOTICE "$app/Contents/Resources/NOTICE"
+test -z "$(find "$app" -name '__pycache__' -o -name '*.pyc')"
+bad_libs="$(otool -L "$app/Contents/MacOS/Lens" | tail -n +2 | awk '{print $1}' \
+    | grep -Ev '^(/System/Library/|/usr/lib/)' || true)"
+if [ -n "$bad_libs" ]; then
+    echo "test_app.sh: Lens links non-system libraries:" >&2
+    echo "$bad_libs" >&2
+    exit 1
+fi
+
+# The relocated app runs with reads of the checkout and access to user profiles denied.
 isolated() {
-    (cd / && sandbox-exec -p '(version 1)(allow default)(deny file-read* (subpath (param "CHECKOUT")))' \
-        -D "CHECKOUT=$checkout" "$@")
+    (cd / && sandbox-exec \
+        -p '(version 1)(allow default)(deny file-read* (subpath (param "CHECKOUT")))(deny file-read* file-write* (subpath (param "PROFILES")))' \
+        -D "CHECKOUT=$checkout" -D "PROFILES=$profiles" "$@")
 }
 if isolated /bin/cat "$lens/bridge.py" >/dev/null 2>&1; then
     echo "test_app.sh: the sandbox did not block the checkout" >&2
     exit 1
 fi
 isolated "$app/Contents/MacOS/Lens" --check-runtime
+if [ -x /opt/homebrew/bin/python3.15 ] || [ -x /usr/local/bin/python3.15 ] \
+    || [ -x /Library/Frameworks/Python.framework/Versions/3.15/bin/python3.15 ]; then
+    # Finder launches do not inherit shell PATH or EMDA_LENS_PYTHON.
+    isolated /usr/bin/env -i HOME="$work/home" PATH=/usr/bin:/bin:/usr/sbin:/sbin \
+        "$app/Contents/MacOS/Lens" --check-runtime
+fi
+isolated "$app/Contents/MacOS/Lens" --check-accessibility
 isolated "$app/Contents/MacOS/Lens" --snapshot-theme light --snapshot "$work/light.png"
 isolated "$app/Contents/MacOS/Lens" --snapshot-theme dark --snapshot "$work/dark.png"
 test -s "$work/light.png"
 test -s "$work/dark.png"
+for shot in light dark; do
+    test "$(sips -g format "$work/$shot.png" | awk '/format:/ {print $2}')" = png
+    w="$(sips -g pixelWidth "$work/$shot.png" | awk '/pixelWidth:/ {print $2}')"
+    h="$(sips -g pixelHeight "$work/$shot.png" | awk '/pixelHeight:/ {print $2}')"
+    test "$w" -ge 1080
+    test "$h" -ge 820
+done
+if cmp -s "$work/light.png" "$work/dark.png"; then
+    echo "test_app.sh: light and dark snapshots are identical" >&2
+    exit 1
+fi
 
 # The Finder icon holds every macOS size, and exporting the artwork is deterministic.
-test "$(plutil -extract CFBundleIconFile raw "$app/Contents/Info.plist")" = Lens
 iconutil -c iconset "$app/Contents/Resources/Lens.icns" -o "$work/bundled.iconset"
 isolated "$app/Contents/MacOS/Lens" --export-icon "$work/first.iconset"
 isolated "$app/Contents/MacOS/Lens" --export-icon "$work/second.iconset"
@@ -41,12 +88,13 @@ for points in 16 32 128 256 512; do
         for set in first bundled; do
             test "$(sips -g pixelWidth "$work/$set.iconset/$name" | awk '/pixelWidth/ {print $2}')" \
                 = "$((points * scale))"
+            test "$(sips -g pixelHeight "$work/$set.iconset/$name" | awk '/pixelHeight/ {print $2}')" \
+                = "$((points * scale))"
         done
     done
 done
 
-# Without its SDK the app fails, even with other copies of emda_db where Python could find
-# them: in the old checkout-relative place inside the app, and in site-packages.
+# Without its SDK or bridge the app fails closed, even with checkout copies or site-packages present.
 broken="$work/broken/Lens.app"
 ditto "$app" "$broken"
 "$python" -m venv --without-pip "$work/venv"
@@ -60,11 +108,19 @@ if EMDA_LENS_PYTHON="$work/venv/bin/python" "$broken/Contents/MacOS/Lens" --chec
     echo "test_app.sh: the app ran without its bundled SDK" >&2
     exit 1
 fi
+nobridge="$work/nobridge/Lens.app"
+ditto "$app" "$nobridge"
+rm "$nobridge/Contents/Resources/bridge.py"
+if "$nobridge/Contents/MacOS/Lens" --check-runtime; then
+    echo "test_app.sh: the app ran without its bundled bridge.py" >&2
+    exit 1
+fi
 
 # Real TLS server requests through the bridge and SDK inside the moved app.
 EMDA_LENS_BRIDGE="$app/Contents/Resources/bridge.py" "$python" -I -B test_bridge.py
-# Running it must not have changed the bundle.
-codesign --verify --strict "$app"
+# Running it must not have changed the bundle or written bytecode into it.
+test -z "$(find "$app" -name '__pycache__' -o -name '*.pyc')"
+codesign --verify --deep --strict "$app"
 if [ -n "${LENS_SNAPSHOT_DIR:-}" ]; then
     cp "$work/light.png" "$work/dark.png" "$LENS_SNAPSHOT_DIR/"
 fi

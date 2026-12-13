@@ -236,7 +236,7 @@ private enum SQLViewState: Equatable {
 }
 
 /// A scrollable results grid. Integers keep their exact text, so a 64-bit value is never rounded.
-private struct ResultTable: View {
+struct ResultTable: View {
     let columns: [String]
     let rows: [[SqlCell]]
     let date: Date

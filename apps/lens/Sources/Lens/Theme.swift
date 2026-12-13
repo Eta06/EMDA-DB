@@ -78,8 +78,10 @@ enum Theme {
     static let field = adaptive(light: 0xF1F5F4, dark: 0x0F1413)
     static let text = adaptive(light: 0x12201C, dark: 0xE9F0EE)
     static let secondary = adaptive(light: 0x4C5C57, dark: 0xA6B4B0)
-    static let tertiary = adaptive(light: 0x5F6E69, dark: 0x8A9995, lightContrast: 0x44524E, darkContrast: 0xB4C1BD)
-    static let line = adaptive(light: 0xDCE4E1, dark: 0x27302D, lightContrast: 0x8B9994, darkContrast: 0x66746F)
+    static let tertiarySwatch = Swatch(light: 0x5F6E69, dark: 0x8A9995, lightContrast: 0x44524E, darkContrast: 0xB4C1BD)
+    static let lineSwatch = Swatch(light: 0xDCE4E1, dark: 0x27302D, lightContrast: 0x8B9994, darkContrast: 0x66746F)
+    static let tertiary = adaptive(tertiarySwatch)
+    static let line = adaptive(lineSwatch)
     /// Teal for text, icons and rings.
     static let accent = adaptive(light: 0x0A7A62, dark: 0x5EEAB5)
     /// Fill behind `onAccent` text.
@@ -102,19 +104,34 @@ enum Theme {
     static let brandBottom = Color(hex: 0x1FA98A)
     static let brandInk = Color(hex: 0x04231B)
 
-    private static func adaptive(
-        light: UInt32, dark: UInt32, lightContrast: UInt32? = nil, darkContrast: UInt32? = nil
-    ) -> Color {
-        Color(nsColor: NSColor(name: nil) { appearance in
-            let names: [NSAppearance.Name] = [
-                .aqua, .darkAqua, .accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua,
-            ]
-            let hex = switch appearance.bestMatch(from: names) {
+    struct Swatch {
+        let light: UInt32
+        let dark: UInt32
+        let lightContrast: UInt32?
+        let darkContrast: UInt32?
+
+        func hex(for appearance: NSAppearance.Name) -> UInt32 {
+            switch appearance {
             case .darkAqua: dark
             case .accessibilityHighContrastAqua: lightContrast ?? light
             case .accessibilityHighContrastDarkAqua: darkContrast ?? dark
             default: light
             }
+        }
+    }
+
+    private static func adaptive(
+        light: UInt32, dark: UInt32, lightContrast: UInt32? = nil, darkContrast: UInt32? = nil
+    ) -> Color {
+        adaptive(Swatch(light: light, dark: dark, lightContrast: lightContrast, darkContrast: darkContrast))
+    }
+
+    private static func adaptive(_ swatch: Swatch) -> Color {
+        Color(nsColor: NSColor(name: nil) { appearance in
+            let names: [NSAppearance.Name] = [
+                .aqua, .darkAqua, .accessibilityHighContrastAqua, .accessibilityHighContrastDarkAqua,
+            ]
+            let hex = swatch.hex(for: appearance.bestMatch(from: names) ?? .aqua)
             return NSColor(
                 srgbRed: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
                 blue: CGFloat(hex & 0xFF) / 255, alpha: 1)

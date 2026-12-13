@@ -351,7 +351,7 @@ private enum DocState: Equatable {
 }
 
 /// The document body on screen, with contextual Replace and Delete.
-private struct DocumentView: View {
+struct DocumentView: View {
     let collection: String
     let id: String
     let document: String

@@ -181,15 +181,22 @@ swift build
 ```
 
 `test_app.sh` packages the app, copies it to a temporary folder and runs it with
-reads of the checkout blocked (`--check-runtime`, both snapshots and the icon
-export). It checks the icon sizes and that a copy without its SDK fails. It then runs
-the server tests against the moved app's bridge. Set `LENS_SNAPSHOT_DIR` to an
-existing folder to keep the snapshots.
+reads of the checkout and access to saved user profiles blocked
+(`--check-runtime`, including under a Finder-like minimal `PATH`,
+`--check-accessibility`, both snapshots and the icon export). It verifies
+`Info.plist`, bundled legal/SDK files, system-only dynamic library linkage,
+strict code signing, PNG snapshot dimensions and light/dark difference, icon
+sizes, and that copies missing the bundled SDK or `bridge.py` fail closed. It
+then runs the server tests against the moved app's bridge. Set
+`LENS_SNAPSHOT_DIR` to an existing folder to keep the snapshots.
 
 ### Manual accessibility checks
 
 The Swift tests exercise conflict and unconfirmed responses with a simulated
-bridge. They do not verify VoiceOver speech, SwiftUI focus order or motion.
+bridge, and `--check-accessibility` audits the packaged app's offscreen
+accessibility tree, multiline editor Tab exit and theme contrast. Automated
+checks still do not verify live VoiceOver speech and announcements, interactive
+SwiftUI focus traversal across modals/sheets, or OS Reduce Motion behavior.
 Use a disposable project and test credentials for these checks.
 
 - With Keyboard navigation on, move through each editor in both directions.

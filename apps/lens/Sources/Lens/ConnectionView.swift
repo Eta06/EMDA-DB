@@ -138,8 +138,9 @@ struct ConnectionView: View {
                 input("Port", .port, text: binding(\.port), prompt: "7443").frame(width: 76)
             }
             row("TLS name", problems: [.serverName]) {
-                input("TLS server name", .serverName, text: binding(\.serverName), prompt: "localhost")
-                    .help("The name on the server certificate")
+                input(
+                    "TLS server name", .serverName, text: binding(\.serverName), prompt: "localhost",
+                    help: "The name on the server certificate")
             }
             row("CA certificate", problems: [.caFile]) {
                 input("CA certificate", .caFile, text: binding(\.caFile), prompt: "/path/to/ca.pem")
@@ -243,7 +244,9 @@ struct ConnectionView: View {
         }
     }
 
-    private func input(_ title: String, _ id: ProfileField, text: Binding<String>, prompt: String) -> some View {
+    private func input(
+        _ title: String, _ id: ProfileField, text: Binding<String>, prompt: String, help: String? = nil
+    ) -> some View {
         TextField("", text: text, prompt: Theme.prompt(prompt))
             .textFieldStyle(.plain)
             .font(.system(size: 13, design: .monospaced))
@@ -251,8 +254,9 @@ struct ConnectionView: View {
             .focused($focus, equals: id)
             .inputChrome(focused: focus == id, invalid: session.problems[id] != nil)
             .modifier(shake(id))
+            .help(help ?? "")
             .accessibilityLabel(title)
-            .accessibilityHint(session.problems[id] ?? "")
+            .accessibilityHint(session.problems[id] ?? help ?? "")
             .id(id)
     }
 

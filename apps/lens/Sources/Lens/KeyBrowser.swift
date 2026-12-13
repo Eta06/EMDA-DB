@@ -103,9 +103,9 @@ struct KeyBrowser: View {
             .padding(.horizontal, 16).frame(height: 38).contentShape(Rectangle())
         }
         .buttonStyle(.plain)
+        .help(key.debugDescription)
         .accessibilityLabel(displayKey)
         .accessibilityHint("Inspects this key and closes the browser.")
-        .help(key.debugDescription)
     }
 }
 

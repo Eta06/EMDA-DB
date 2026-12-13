@@ -10,6 +10,9 @@ enum LensMain {
         if arguments.contains("--check-runtime") {
             RuntimeCheck.run()
         }
+        if arguments.contains("--check-accessibility") {
+            AccessibilityCheck.run()
+        }
         if arguments.contains("--export-icon") {
             guard let output = value(after: "--export-icon", in: arguments) else {
                 FileHandle.standardError.write(Data("usage: Lens --export-icon <Lens.iconset>\n".utf8))
