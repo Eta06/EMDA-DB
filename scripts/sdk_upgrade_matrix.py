@@ -105,6 +105,11 @@ def start_routes(stack, root, worker_port, ca, projects, *,
 
 
 def launch_ingress(stack, binary, root, ca, projects, routes, *, tls_key=None, groups=None):
+    return launch_ingress_process(stack, binary, root, ca, projects, routes,
+                                  tls_key=tls_key, groups=groups)[1]
+
+
+def launch_ingress_process(stack, binary, root, ca, projects, routes, *, tls_key=None, groups=None):
     credentials = root / "credentials"
     credentials.write_text(json.dumps(dict(projects=[
         dict(id=p["id"], credentials=p["credentials"]) for p in projects])))
@@ -119,7 +124,7 @@ def launch_ingress(stack, binary, root, ca, projects, routes, *, tls_key=None, g
     proc = subprocess.Popen([binary, "harbor-ingress", config], stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE, text=True, umask=0o077)
     stack.callback(drill.stop_server, proc, "ingress")
-    return drill.wait_ready_port(proc)
+    return proc, drill.wait_ready_port(proc)
 
 
 def check_batch(client, sdk, key, supported):
