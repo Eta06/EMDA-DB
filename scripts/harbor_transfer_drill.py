@@ -56,6 +56,11 @@ class Tenant:
             scope=dict(kv_prefixes={"items": "read", "handoff/": "read"},
                        document_collections={"items": "read"}, sql_tables={"items": "read"},
                        sql_row_filters={"items": {"column": "tenant", "equals": self.name}})))
+        self.writer_token = secrets.token_hex(32)
+        self.spec["credentials"].append(dict(
+            id="batch-writer", role="write", expires_unix_seconds=drill.EXPIRES_FAR_FUTURE,
+            token_sha256=hashlib.sha256(bytes.fromhex(self.writer_token)).hexdigest(),
+            scope=dict(kv_prefixes={"batch/": "write_only", "handoff/": "write_only"})))
         if index % 2:
             self.spec.update(economy_data_bytes=16 << 20, economy_sql=True, economy_documents=True)
         self.workers = {"alpha": f"127.1.{index}.1", "beta": f"127.1.{index}.2"}
@@ -108,6 +113,8 @@ class Tenant:
             # Only the destination drops this grant. Ingress continues to permit it.
             reader = next(c for c in settings["projects"][0]["credentials"] if c["id"] == "restricted")
             del reader["scope"]["kv_prefixes"]["handoff/"]
+            writer = next(c for c in settings["projects"][0]["credentials"] if c["id"] == "batch-writer")
+            del writer["scope"]["kv_prefixes"]["handoff/"]
         settings["bind"] = f"{self.workers[worker]}:{self.settings['port']}"
         config.write_text(json.dumps(settings))
         self.proc = subprocess.Popen([self.binary, config], stdout=subprocess.PIPE,
@@ -155,6 +162,20 @@ class Tenant:
         return SDK.Client(host="127.0.0.1", port=port, server_name="localhost",
                           project=self.name, credential="restricted", token=self.reader_token,
                           ca_file=str(self.cert), timeout=5)
+
+    def writer(self, port):
+        return SDK.Client(host="127.0.0.1", port=port, server_name="localhost",
+                          project=self.name, credential="batch-writer", token=self.writer_token,
+                          ca_file=str(self.cert), timeout=5)
+
+    def batch(self, rev):
+        tag = f"{self.name}/{rev}".encode()
+        return [("batch/a", tag), ("handoff/b", b"_" + tag), ("batch/empty", b"")]
+
+    def verify_batch(self, admin, rev):
+        keys, values = zip(*self.batch(rev))
+        actual = admin.kv_get_many([*keys, "batch/denied", "batch/pending"])
+        require(actual == [*values, None, None], "partial, misrouted or unauthorized atomic write")
 
     def verify_scope(self, session, admin, rev, owner):
         require(self.owner == owner, "unexpected owner during scope check")
@@ -243,14 +264,18 @@ def exercise(tenant, port, gate):
     cold_ms = round((time.monotonic() - start) * 1000, 2)
     require(tenant.owner == "alpha" and tenant.epoch == 1, "initial claim")
     # Hold the same ingress session through both moves and process loss.
-    with tenant.reader(port).open_session() as reader:
+    with (tenant.reader(port).open_session() as reader,
+          tenant.writer(port).open_session() as writer):
         tenant.verify_scope(reader, client, 0, "alpha")
-        transfer(tenant, client, reader)
+        writer.kv_put_many(tenant.batch(0))
+        forbidden(lambda: writer.kv_get("batch/a"))
+        tenant.verify_batch(client, 0)
+        transfer(tenant, client, reader, writer)
     return dict(project=tenant.name, cold_seed_ms=cold_ms, starts=tenant.starts, audit=tenant.audit,
-                scope_checks=tenant.scope_checks)
+                scope_checks=tenant.scope_checks, atomic_transfer=True)
 
 
-def transfer(tenant, client, reader):
+def transfer(tenant, client, reader, writer):
     tenant.fault = "lost-claim"
     refused_move(tenant, "beta")
     require(tenant.proc is None and tenant.router.endpoint is None, "stale endpoint")
@@ -273,12 +298,27 @@ def transfer(tenant, client, reader):
         require(exc.code == "unavailable", "wrong pending-claim read refusal")
     else:
         raise RuntimeError("scoped read before claim confirmation")
+    try:
+        writer.kv_put_many([("batch/pending", b"x"), ("batch/a", b"pending")])
+    except SDK.ServerError as exc:
+        require(exc.code == "unavailable", "wrong pending-claim write refusal")
+    else:
+        raise RuntimeError("atomic write before claim confirmation")
     require(tenant.proc is None, "worker started before confirmation")
     tenant.fault = None
     for _ in range(2):
         require(tenant.move("beta") == dict(owner="beta", epoch=2), "claim retry")
     require(len(tenant.starts) == 2, "duplicate worker start")
     tenant.verify(client, 0)
+    tenant.verify_batch(client, 0)
+    # Only the last key loses its grant at the destination. Verify that
+    # neither a new key nor the earlier overwrite slipped through.
+    forbidden(lambda: writer.kv_put_many([
+        ("batch/denied", b"x"), ("batch/a", b"denied"), ("handoff/b", b"denied")]))
+    tenant.verify_batch(client, 0)
+    writer.kv_put_many([("batch/a", b"beta"), ("batch/empty", b"beta")])
+    require(client.kv_get_many(["batch/a", "batch/empty"]) == [b"beta", b"beta"],
+            "destination refused retained writer permission")
     tenant.write(client, 1)
     tenant.verify_scope(reader, client, 1, "beta")
     # The admitted connection must drain before a planned move can stop beta.
@@ -303,7 +343,10 @@ def transfer(tenant, client, reader):
     tenant.verify(client, 1)
     tenant.verify_scope(reader, client, 1, "alpha")
     require(client.kv_get("drain") == tenant.name.encode(), "drain lost a committed write")
+    require(client.kv_get_many(["batch/a", "batch/empty"]) == [b"beta", b"beta"],
+            "return move lost destination batch")
     tenant.write(client, 2)
+    writer.kv_put_many(tenant.batch(2))
     tenant.crash()
     try:
         client.kv_get("items")
@@ -313,6 +356,7 @@ def transfer(tenant, client, reader):
         raise RuntimeError("dead worker answered")
     require(tenant.router.endpoint is None, "dead endpoint retained")
     tenant.verify(client, 2)
+    tenant.verify_batch(client, 2)
     require(client.kv_get("drain") == tenant.name.encode(), "process loss lost the drain write")
     tenant.verify_scope(reader, client, 2, "alpha")
 
@@ -466,9 +510,9 @@ def main():
             for spec in routes:
                 spec["max_in_flight"] = 1
         # Preserve the original 16 connection slots for operator traffic
-        # alongside a long-lived restricted session per tenant.
+        # alongside two persistent scoped sessions per tenant.
         port = launch_ingress(stack, binary, root, ca, [t.spec for t in tenants], routes,
-                              max_connections=16 + len(tenants))
+                              max_connections=16 + 2 * len(tenants))
         for i, t in enumerate(tenants):
             try:
                 t.client(port, tenants[i-1].token).kv_get("items")
@@ -476,6 +520,7 @@ def main():
                 require(exc.code == "unauthorized", "wrong authorization result")
             else:
                 raise RuntimeError("cross-project access")
+            forbidden(lambda: t.writer(port).kv_put_many([("batch/denied", b"x"), ("private", b"x")]))
             with t.reader(port).open_session() as reader:
                 forbidden(lambda: reader.kv_get_many(["items"] * 63 + ["private"]))
                 forbidden(lambda: reader.document_get("private", "1"))
@@ -504,6 +549,7 @@ def main():
                 t.verify_scope(reader, t.client(port), 2, "alpha")
             require([(c["generation"], c["revision"]) for c in t.scope_checks] ==
                     [(1, 0), (2, 1), (3, 1), (4, 2), (5, 2)], "missing transfer scope check")
+            t.verify_batch(t.client(port), 2)
             require(t.client(port).kv_get("drain") == t.name.encode(), "wake lost the drain write")
         if args.stalled_replies:
             for i in (0, 1):

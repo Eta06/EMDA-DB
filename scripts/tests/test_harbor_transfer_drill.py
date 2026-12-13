@@ -23,6 +23,18 @@ class IsolationTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "unexpectedly succeeded"):
             transfer.forbidden(lambda: None)
 
+    def test_batch_requires_exact_values_and_no_partial_writes(self):
+        tenant = object.__new__(transfer.Tenant)
+        tenant.name = "t0"
+        admin = MagicMock()
+        expected = [b"t0/2", b"_t0/2", b"", None, None]
+        admin.kv_get_many.return_value = expected
+        tenant.verify_batch(admin, 2)
+        for i, wrong in enumerate([b"t0/1", b"_t1/2", None, b"", b"x"]):
+            with self.subTest(index=i), self.assertRaisesRegex(RuntimeError, "atomic write"):
+                admin.kv_get_many.return_value = expected[:i] + [wrong] + expected[i+1:]
+                tenant.verify_batch(admin, 2)
+
     def test_scope_probe_rejects_extra_row_and_stale_destination_grant(self):
         tenant = object.__new__(transfer.Tenant)
         tenant.name, tenant.owner = "t0", "beta"
@@ -83,6 +95,8 @@ class BurstTest(unittest.TestCase):
             with ThreadPoolExecutor(8) as pool:
                 list(pool.map(lambda t: t.write(t.client(port), 0), tenants))
             for t in tenants[:2]:
+                t.writer(port).kv_put_many(t.batch(0))
+                t.verify_batch(t.client(port), 0)
                 with t.reader(port).open_session() as session:
                     t.verify_scope(session, t.client(port), 0, "alpha")
             time.sleep(1.1)
@@ -92,6 +106,8 @@ class BurstTest(unittest.TestCase):
             for t in tenants:
                 self.assertEqual([start[:2] for start in t.starts], [["alpha", 1], ["alpha", 1]])
                 t.verify(t.client(port), 0)
+                if t in tenants[:2]:
+                    t.verify_batch(t.client(port), 0)
                 self.assertEqual(len(reports[t.name]), 2)
                 for report in reports[t.name]:
                     self.assertEqual(report["attempted"], report["acknowledged"] + report["busy"])
