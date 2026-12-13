@@ -1,0 +1,44 @@
+    let trial: usize = std::env::args().nth(1).unwrap().parse().unwrap();
+    let expected = vec![Some((0..64).collect::<Vec<u8>>())];
+    for (i, arm) in order(trial).chars().enumerate() {
+        let decode = std::hint::black_box(if arm == 'a' {
+            database_engine::remote::legacy
+        } else {
+            database_engine::remote::decode_many
+        });
+        let mut samples = Vec::with_capacity(900);
+        for n in 0..932 {
+            let start = std::time::Instant::now();
+            let result = session.kv_control(decode, &["k/64/0"]).unwrap();
+            let ns = start.elapsed().as_nanos();
+            assert_eq!(result, expected);
+            if n >= 32 { samples.push(ns); }
+        }
+        samples.sort_unstable();
+        println!("{} {trial} {i} {arm} {} {} {}", input["project"].as_str().unwrap(),
+                 samples.iter().sum::<u128>() / 900, samples[449], samples[890]);
+    }
+}
+
+fn order(trial: usize) -> &'static str {
+    if trial % 2 == 0 { "abbabaab" } else { "baababba" }
+}
+
+fn local() {
+    use database_engine::remote::{decode_many, legacy};
+    use std::hint::black_box;
+    let expected = vec![Some((0..64).collect::<Vec<u8>>())];
+    let hex: String = (0..64).map(|i| format!("{i:02x}")).collect();
+    let reply = serde_json::json!([hex]);
+    for trial in 0..12 {
+        for (i, arm) in order(trial).chars().enumerate() {
+            let f = if arm == 'a' { legacy } else { decode_many };
+            let start = std::time::Instant::now();
+            for _ in 0..50000 {
+                let result = f(black_box(reply.clone()), 1).unwrap();
+                assert_eq!(result, expected);
+            }
+            println!("local {trial} {i} {arm} {}", start.elapsed().as_nanos() / 50000);
+        }
+    }
+}
