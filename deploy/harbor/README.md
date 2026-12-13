@@ -33,6 +33,13 @@ hardened unit with `MemoryMax=64M`, `MemoryHigh=60M`, `MemorySwapMax=0` and
 `MALLOC_ARENA_MAX=2`. Ordinary projects keep `emda-server@.service` and its
 limits.
 
+Keep the 60 MiB pressure threshold when sizing workers. In the
+[concurrent TLS trials](../../benchmarks/results/2026-12-13-tls-memory-high)
+with one CPU of quota, the median worker peak was 60.48 MiB with the
+threshold and 64 MiB without it. Monitor `memory.events`, `memory.peak`
+and `cpu.stat` alongside request latency. A low process RSS alone misses
+file cache pressure. Budget for ingress and clients separately.
+
 Give the project an `economy_data_bytes` quota in its `server.json`. That one
 setting turns on the economy defaults: group commit for independent writes,
 the reclaim reserve, and admin-triggered reclaim with no extra quota. The

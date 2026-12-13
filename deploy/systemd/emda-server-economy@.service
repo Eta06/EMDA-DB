@@ -45,7 +45,7 @@ RestrictSUIDSGID=yes
 LockPersonality=yes
 
 CPUQuota=100%
-# Economy projects: KV only, bounded to 64 MiB with no swap. The data must
+# KV, optional documents and SQL share the same 64 MiB with no swap. Data must
 # be configured with economy_data_bytes in server.json.
 MemoryHigh=60M
 MemoryMax=64M
