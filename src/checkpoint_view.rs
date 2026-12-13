@@ -171,10 +171,19 @@ fn reserve_directory_bytes(
     Ok(())
 }
 
+// A block starts after the header and at most 131,071 earlier blocks.
+// Its end and the checkpoint length may exceed u32::MAX. Only the start
+// is narrowed, after the directory slot limit has been enforced.
+const _: () = {
+    let last_start = checkpoint::HEADER_BYTES
+        + (MAX_CHECKPOINT_VIEW_BLOCKS as u64 - 1) * MAX_CHECKPOINT_VIEW_BLOCK_BYTES as u64;
+    assert!(last_start <= u32::MAX as u64);
+};
+
 struct Block {
-    first_key_end: u32,
+    first_key_start: u32,
     first_key_len: u16,
-    offset: u64,
+    offset: u32,
     // Stored only in memory. A view block is at most 32 KiB.
     length: u16,
     digest: [u8; 32],
@@ -198,7 +207,7 @@ fn compare_key_prefix(
 }
 
 struct BlockBuilder {
-    first_key_end: u32,
+    first_key_start: u32,
     first_key_len: u16,
     offset: u64,
     length: usize,
@@ -209,9 +218,10 @@ struct BlockBuilder {
 impl BlockBuilder {
     fn finish(self, landmarks: usize) -> io::Result<Block> {
         Ok(Block {
-            first_key_end: self.first_key_end,
+            first_key_start: self.first_key_start,
             first_key_len: self.first_key_len,
-            offset: self.offset,
+            offset: u32::try_from(self.offset)
+                .map_err(|_| record::invalid_data("checkpoint block offset overflow"))?,
             length: u16::try_from(self.length)
                 .map_err(|_| record::invalid_data("checkpoint block length overflow"))?,
             digest: self.digest.finalize().into(),
@@ -392,19 +402,14 @@ impl CheckpointPin {
 }
 
 impl CheckpointIndex {
-    fn first_key_prefix(&self, position: usize) -> &[u8] {
-        let start = position
-            .checked_sub(1)
-            .map_or(0, |i| self.blocks[i].first_key_end as usize);
-        &self.first_keys[start..self.blocks[position].first_key_end as usize]
-    }
-
     fn compare_first_key_prefix(&self, position: usize, key: &[u8]) -> Option<std::cmp::Ordering> {
-        compare_key_prefix(
-            self.first_key_prefix(position),
-            usize::from(self.blocks[position].first_key_len),
-            key,
-        )
+        // Keep both bounds local to this descriptor. A binary search need
+        // not load the preceding block to find the start of this prefix.
+        let block = &self.blocks[position];
+        let start = block.first_key_start as usize;
+        let len = usize::from(block.first_key_len);
+        let end = start + len.min(MAX_FIRST_KEY_PREFIX_BYTES);
+        compare_key_prefix(&self.first_keys[start..end], len, key)
     }
 
     fn landmarks(&self, position: usize) -> &[u16] {
@@ -761,15 +766,15 @@ impl CheckpointView {
                             )
                         },
                     )?;
-                    first_keys.extend_from_slice(&key[..prefix_len]);
-                    let first_key_end = u32::try_from(first_keys.len()).map_err(|_| {
+                    let first_key_start = u32::try_from(first_keys.len()).map_err(|_| {
                         record::invalid_data("checkpoint block prefix directory overflow")
                     })?;
+                    first_keys.extend_from_slice(&key[..prefix_len]);
                     let first_key_len = u16::try_from(key.len()).map_err(|_| {
                         record::invalid_data("checkpoint block key length overflow")
                     })?;
                     current = Some(BlockBuilder {
-                        first_key_end,
+                        first_key_start,
                         first_key_len,
                         offset,
                         length: 0,
@@ -1029,7 +1034,9 @@ impl CheckpointView {
 
     fn fill_verified_block(&self, block: &Block, bytes: &mut [u8]) -> io::Result<()> {
         debug_assert_eq!(bytes.len(), usize::from(block.length));
-        self.index.file.read_exact_at(bytes, block.offset)?;
+        self.index
+            .file
+            .read_exact_at(bytes, u64::from(block.offset))?;
         if Sha256::digest(&*bytes).as_slice() != block.digest {
             return Err(record::invalid_data(
                 "checkpoint view block checksum mismatch",
@@ -1588,21 +1595,33 @@ mod tests {
     use super::*;
 
     #[test]
-    fn compact_directory_lengths_cover_a_full_block_without_truncation() {
-        assert!(std::mem::size_of::<Block>() <= 56);
-        let make = |length| BlockBuilder {
-            first_key_end: 1,
+    fn compact_directory_covers_the_final_full_block_without_truncation() {
+        assert!(std::mem::size_of::<Block>() <= 48);
+        let make = |offset, length| BlockBuilder {
+            first_key_start: 0,
             first_key_len: 1,
-            offset: 1 << 33,
+            offset,
             length,
             digest: Sha256::new(),
             entries: 1,
         };
-        let full = make(MAX_CHECKPOINT_VIEW_BLOCK_BYTES).finish(0).unwrap();
+        let last_start =
+            checkpoint::HEADER_BYTES + (1_u64 << 32) - MAX_CHECKPOINT_VIEW_BLOCK_BYTES as u64;
+        let full = make(last_start, MAX_CHECKPOINT_VIEW_BLOCK_BYTES)
+            .finish(0)
+            .unwrap();
         assert_eq!(usize::from(full.length), MAX_CHECKPOINT_VIEW_BLOCK_BYTES);
-        assert_eq!(full.offset, 1 << 33);
+        assert_eq!(u64::from(full.offset), last_start);
+        let end = u64::from(full.offset) + u64::from(full.length);
+        assert_eq!(end, checkpoint::HEADER_BYTES + (1_u64 << 32));
+        for offset in [u64::from(u32::MAX) + 1, 1 << 33, u64::MAX] {
+            assert!(matches!(
+                make(offset, MIN_ENTRY_BYTES).finish(0),
+                Err(e) if e.kind() == io::ErrorKind::InvalidData
+            ));
+        }
         assert!(matches!(
-            make(usize::from(u16::MAX) + 1).finish(0),
+            make(checkpoint::HEADER_BYTES, usize::from(u16::MAX) + 1).finish(0),
             Err(e) if e.kind() == io::ErrorKind::InvalidData
         ));
     }

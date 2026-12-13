@@ -50,7 +50,7 @@ pub(crate) fn inline_threshold() -> usize {
             .unwrap_or(64)
     })
 }
-const HEADER_BYTES: u64 = 68;
+pub(crate) const HEADER_BYTES: u64 = 68;
 const DIGEST_BYTES: u64 = 32;
 pub(crate) const ENTRY_FIXED_BYTES: u64 = 18;
 
