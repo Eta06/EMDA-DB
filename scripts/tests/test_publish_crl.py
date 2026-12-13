@@ -105,8 +105,6 @@ class DisposableCA:
         *,
         ca_ext: str = "ca",
         issuer: DisposableCA | None = None,
-        not_before: datetime | None = None,
-        not_after: datetime | None = None,
     ):
         self.openssl = openssl
         self.dir = directory
@@ -124,15 +122,10 @@ class DisposableCA:
                 openssl, "req", "-new", "-key", self.key, "-out", csr,
                 "-config", self.cert_cfg, "-subj", f"/CN={name}",
             )
-            validity = (
-                ("-not_before", fmt_openssl_time(not_before), "-not_after", fmt_openssl_time(not_after))
-                if not_before and not_after
-                else ("-days", "5")
-            )
             run_openssl(
                 openssl, "x509", "-req", "-in", csr, "-signkey", self.key,
                 "-out", self.cert, "-extfile", self.cert_cfg, "-extensions", ca_ext,
-                *validity,
+                "-days", "5",
             )
         else:
             csr = self.dir / f"{name}.csr"
@@ -516,16 +509,18 @@ class PublishCrlTest(unittest.TestCase):
                 fmt="der", initial=True, now=now, openssl=self.openssl,
             )
 
-        expired_ca = DisposableCA(
-            self.openssl, self.root / "expired-ca", "expired-ca", pilot.P256,
-            not_before=now - timedelta(days=10), not_after=now - timedelta(days=1),
-        )
-        _, crl_expca = expired_ca.gencrl("c1", last_update=now - timedelta(hours=1), next_update=now + timedelta(hours=24))
+        # OpenSSL 3.0 x509 lacks -not_before/-not_after. Move the verifier's
+        # clock past the five-day CA lifetime while the CRL is still fresh.
+        expired_ca = DisposableCA(self.openssl, self.root / "expired-ca", "expired-ca", pilot.P256)
+        issued = datetime.now(timezone.utc).replace(microsecond=0)
+        _, crl_expca = expired_ca.gencrl("c1", last_update=issued, next_update=issued + timedelta(days=7))
+        target = self.root / "out3.der"
+        args = dict(crl_path=crl_expca, ca_path=expired_ca.cert, target_path=target,
+                    fmt="der", initial=True, openssl=self.openssl)
+        tool.publish_crl(**args, now=issued, check_only=True)
         with self.assertRaisesRegex(tool.PublishError, "is not valid at"):
-            tool.publish_crl(
-                crl_path=crl_expca, ca_path=expired_ca.cert, target_path=self.root / "out3.der",
-                fmt="der", initial=True, now=now, openssl=self.openssl,
-            )
+            tool.publish_crl(**args, now=issued + timedelta(days=6))
+        self.assertFalse(target.exists())
 
     def test_rejects_stale_future_missing_number_delta_indirect_and_malformed(self):
         ca = DisposableCA(self.openssl, self.root / "bad", "bad-ca", pilot.P256)
