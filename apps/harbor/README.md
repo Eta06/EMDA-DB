@@ -225,7 +225,10 @@ npm run build
 ```
 
 Commit the generated files under `assets/` with source changes, including
-the license notices. The checked-in build opens directly in a browser.
+the license notices. The build traces bundled JavaScript and CSS imports,
+includes the inlined font, and checks package versions and license identifiers
+against the lockfile. Live mode also serves the bundled notices at
+`/assets/LICENSES.txt`. The checked-in build opens directly in a browser.
 
 ## Running tests
 

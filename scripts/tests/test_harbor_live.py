@@ -67,7 +67,8 @@ class Controls(unittest.TestCase):
         self.assertNotIn(self.server.capability, json.dumps(data))
 
     def test_private_assets(self):
-        for url, expected in (("/", 200), ("/live.js", 200), ("/../LICENSE", 404), ("/tests/browser.py", 404)):
+        for url, expected in (("/", 200), ("/live.js", 200), ("/assets/LICENSES.txt", 200),
+                              ("/assets/other.txt", 404), ("/../LICENSE", 404), ("/tests/browser.py", 404)):
             conn = http.client.HTTPConnection(self.server.authority, timeout=3)
             try:
                 conn.request("GET", url)
@@ -75,6 +76,9 @@ class Controls(unittest.TestCase):
                 data = reply.read()
                 self.assertEqual(reply.status, expected)
                 self.assertNotIn(self.server.capability.encode(), data)
+                if url == "/assets/LICENSES.txt":
+                    self.assertEqual(reply.getheader("Content-Type"), "text/plain; charset=utf-8")
+                    self.assertEqual(data, (ROOT / "apps/harbor/assets/LICENSES.txt").read_bytes())
                 if url == "/":
                     self.assertIn("frame-ancestors 'none'", reply.getheader("Content-Security-Policy"))
                     self.assertIn(b"connect-src 'self'", data)

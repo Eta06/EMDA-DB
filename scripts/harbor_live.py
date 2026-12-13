@@ -18,8 +18,8 @@ from emda_db import Client, ConnectError, ServerError
 WEB = ROOT / "apps/harbor"
 FILES = {"/": "index.html", "/live.js": "live.js", "/theme.js": "theme.js",
          "/schema.js": "schema.js", "/assets/harbor.css": "assets/harbor.css",
-         "/assets/harbor.js": "assets/harbor.js"}
-TYPES = {".js": "text/javascript", ".css": "text/css", ".html": "text/html"}
+         "/assets/harbor.js": "assets/harbor.js", "/assets/LICENSES.txt": "assets/LICENSES.txt"}
+TYPES = {".js": "text/javascript", ".css": "text/css", ".html": "text/html", ".txt": "text/plain"}
 POLICY = ("default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
           "font-src data:; img-src data:; connect-src 'self'; frame-ancestors 'none'; "
           "base-uri 'none'; form-action 'none'; worker-src 'none'")

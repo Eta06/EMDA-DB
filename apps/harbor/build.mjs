@@ -1,9 +1,9 @@
 // Builds src/ into assets/harbor.js and assets/harbor.css.
 // Run with: npm ci && npm run build
 import { execFileSync } from "node:child_process";
-import { mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { dirname, join } from "node:path";
+import { dirname, join, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import esbuild from "esbuild";
 
@@ -44,27 +44,48 @@ const css = readFileSync(staged, "utf8");
 if (!css.includes("geist.woff2")) throw new Error("font placeholder missing from CSS");
 rmSync(staged);
 
-// CSS imports and the inlined font are outside esbuild's JavaScript graph.
-const packages = new Set([
-  "node_modules/@heroui/styles",
-  "node_modules/tailwindcss",
-  "node_modules/@fontsource-variable/geist",
-]);
+// Trace CSS imports, including nested dependencies, for notices only.
+// Tailwind still produces the shipped CSS. The inlined font is read above.
+const styles = await esbuild.build({
+  absWorkingDir: root,
+  entryPoints: ["src/harbor.css"],
+  bundle: true,
+  conditions: ["style"],
+  mainFields: ["style"],
+  external: ["*.woff2"],
+  write: false,
+  metafile: true,
+});
+const packages = new Set(["node_modules/@fontsource-variable/geist"]);
+// esbuild may report paths through a symlinked node_modules directory.
+const modules = realpathSync(join(root, "node_modules"));
+function includePackage(path) {
+  const installed = join(root, path);
+  if (installed.startsWith(modules + sep)) {
+    path = "node_modules/" + installed.slice(modules.length + 1).split(sep).join("/");
+  }
+  const parts = path.split("/");
+  // Use the actual installed copy when npm nests multiple versions.
+  const index = parts.lastIndexOf("node_modules");
+  if (index === -1) return;
+  const end = index + (parts[index + 1].startsWith("@") ? 3 : 2);
+  packages.add(parts.slice(0, end).join("/"));
+}
+for (const path of Object.keys(styles.metafile.inputs)) includePackage(path);
 for (const { inputs } of Object.values(metafile.outputs)) {
   for (const [path, { bytesInOutput }] of Object.entries(inputs)) {
-    if (!bytesInOutput) continue;
-    const parts = path.split("/");
-    // Use the actual installed copy when npm nests multiple versions.
-    const index = parts.lastIndexOf("node_modules");
-    if (index === -1) continue;
-    const end = index + (parts[index + 1].startsWith("@") ? 3 : 2);
-    packages.add(parts.slice(0, end).join("/"));
+    if (bytesInOutput) includePackage(path);
   }
 }
 
+const lock = JSON.parse(readFileSync(join(root, "package-lock.json"), "utf8"));
 const notices = [...packages].sort().map((path) => {
   const dir = join(root, path);
   const { name, version, license } = JSON.parse(readFileSync(join(dir, "package.json"), "utf8"));
+  const pinned = lock.packages[path];
+  if (!license || pinned?.version !== version || pinned.license !== license) {
+    throw new Error(`Installed version or license differs from package-lock.json for ${path}`);
+  }
   const files = readdirSync(dir).filter((file) => /^(license|licence|copying|notice)(\..*)?$/i.test(file)).sort();
   if (!files.some((file) => /^(license|licence|copying)\b/i.test(file))) {
     throw new Error(`Missing license for ${path}`);

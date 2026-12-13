@@ -238,7 +238,9 @@ reads of the checkout and access to saved user profiles blocked
 (`--check-runtime`, including under a Finder-like minimal `PATH`,
 `--check-accessibility`, both snapshots and the icon export). It verifies
 `Info.plist`, bundled legal/SDK files, system-only dynamic library linkage,
-strict code signing, PNG snapshot dimensions and light/dark difference, icon
+an empty SwiftPM dependency list and standard-library-only static Python
+imports apart from the bundled SDK. Dynamic Python imports are outside this
+check. The suite also verifies strict code signing, PNG snapshot dimensions and light/dark difference, icon
 sizes, and that copies missing the bundled SDK or `bridge.py` fail closed. It
 then runs the server tests against the moved app's bridge. Set
 `LENS_SNAPSHOT_DIR` to an existing folder to keep the snapshots.

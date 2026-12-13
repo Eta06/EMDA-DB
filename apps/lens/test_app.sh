@@ -15,6 +15,34 @@ mkdir -p "$work/home"
 ditto dist/Lens.app "$work/moved here/Lens.app"
 app="$work/moved here/Lens.app"
 
+# otool cannot see statically linked Swift packages. Inspect the resolved
+# manifest and the two bundled scripts before checking dynamic linkage.
+swift package dump-package > "$work/package.json"
+"$python" -I -S - "$work/package.json" "$app/Contents/Resources" <<'PYTHON'
+import ast
+import json
+from pathlib import Path
+import sys
+
+manifest, resources = map(Path, sys.argv[1:])
+if json.loads(manifest.read_text())["dependencies"] != []:
+    raise SystemExit("Review Swift package dependencies and update the bundled notices")
+for path in (resources / "bridge.py", resources / "python/emda_db.py"):
+    allowed = sys.stdlib_module_names
+    if path.name == "bridge.py":
+        allowed = allowed | {"emda_db"}
+    for node in ast.walk(ast.parse(path.read_bytes())):
+        if isinstance(node, ast.Import):
+            names = [item.name for item in node.names]
+        elif isinstance(node, ast.ImportFrom):
+            names = ["." * node.level + (node.module or "")]
+        else:
+            continue
+        for name in names:
+            if name.partition(".")[0] not in allowed:
+                raise SystemExit(f"Review new Lens dependency in {path.name} at line {node.lineno}: {name}")
+PYTHON
+
 # Bundle metadata, legal/resource parity, no bytecode, system-only dynamic libraries, and seal.
 codesign --verify --deep --strict "$app"
 plist="$app/Contents/Info.plist"
