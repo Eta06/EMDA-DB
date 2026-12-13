@@ -47,6 +47,9 @@ def inspect_profile(directory, profile, binary):
     common = dict(project=run.project, profile=profile, run_id=run.run_id,
                   journal_sha256=digest(raw), planned=3 * run.groups, acknowledged=history.acks,
                   stop="unknown", truncated_tail=False)
+    if run.atomic:
+        common["atomic_batches_acknowledged"] = history.batch_acks
+        check(history.batch_acks > 0, "no acknowledged atomic batch")
     boots = []
     stack = None
     hashes = {"oracle.log": digest(raw)}
@@ -80,9 +83,11 @@ def inspect_profile(directory, profile, binary):
                             present=live, absent=2 * run.groups - live)
         matches(actual, expected)
     check(boots[0] != boots[1], "unchanged boot ID")
-    return stack, boots, dict(project=run.project, run_id=run.run_id, acknowledged=history.acks,
-                       log_inode=original_inode,
-                       ambiguous_state=state, sha256=hashes)
+    result = dict(project=run.project, run_id=run.run_id, acknowledged=history.acks,
+                  log_inode=original_inode, ambiguous_state=state, sha256=hashes)
+    if run.atomic:
+        result["atomic_batches_acknowledged"] = common["atomic_batches_acknowledged"]
+    return stack, boots, result
 
 
 def check_second_start(stack, boots, ordinary, current, boot, inode):
@@ -112,6 +117,8 @@ def verify(root, binary, *, preflight_economy=False, preflight_sha256=None):
         return receipt(binary, ordinary, digest(raw))
 
     current, second_boots, economy = inspect_profile(directory, "economy", binary)
+    check(("atomic_batches_acknowledged" in ordinary) == ("atomic_batches_acknowledged" in economy),
+          "different observer workloads")
     check_second_start(stack, boots, ordinary, current, second_boots[0], economy["log_inode"])
     check(second_boots[1] not in boots, "reused recovery boot")
     check(ordinary["project"] != economy["project"] and ordinary["run_id"] != economy["run_id"],

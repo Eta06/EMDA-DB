@@ -142,6 +142,53 @@ class ObserverTest(unittest.TestCase):
             with self.assertRaises(observer.ObserverError):
                 observer.read_history(io.BytesIO(bad))
 
+    def test_atomic_outcome_requires_both_changes_or_neither(self):
+        run = observer.Run(self.run.project, "ordinary", self.run.run_id, 1, atomic=True)
+        self.session.kv_compare_put.side_effect = lambda k, _, v: self.values.update({k: v})
+        self.session.kv_put_many.side_effect = ConnectionResetError()
+        history = observer.record(self.session, run, self.path)
+        self.assertEqual(history, observer.History(run, 1, "unknown"))
+        self.assertEqual(history, self.read())
+        (keep, old, new), (remove, _, inserted) = run.changes(1)
+        self.session.kv_put_many.assert_called_once_with([(keep, new), (remove, inserted)])
+        self.session.kv_compare_delete.assert_not_called()
+        self.assertEqual(observer.verify(self.session, history)["ambiguous_state"], "before")
+        self.values[keep] = new
+        with self.assertRaisesRegex(observer.ObserverError, "partial atomic write"):
+            observer.verify(self.session, history)
+        self.values[remove] = inserted
+        self.assertEqual(observer.verify(self.session, history)["ambiguous_state"], "after")
+        self.values[keep] = old
+        with self.assertRaisesRegex(observer.ObserverError, "partial atomic write"):
+            observer.verify(self.session, history)
+        raw = self.path.read_bytes()
+        for tag in (b"v1", b"v3"):
+            with self.assertRaises(observer.ObserverError):
+                observer.read_history(io.BytesIO(raw.replace(b"v2 ", tag + b" ", 1)))
+        # Even a checksum-valid v1 header cannot reinterpret v2 records.
+        with self.assertRaises(observer.ObserverError):
+            legacy = observer.Run(run.project, run.profile, run.run_id, run.groups)
+            observer.read_history(io.BytesIO(legacy.header() + raw[len(run.header()):]))
+
+    def test_atomic_refusal_and_ack_bind_the_overwritten_value(self):
+        run = observer.Run(self.run.project, "ordinary", self.run.run_id, 1, atomic=True)
+        (keep, old, new), (remove, _, inserted) = run.changes(1)
+        self.values[keep] = old
+        refusal = observer.History(run, 1, "refused")
+        observer.verify(self.session, refusal)
+        self.values[keep] = new
+        with self.assertRaises(observer.ObserverError):
+            observer.verify(self.session, refusal)
+        complete = observer.History(run, 3, "complete")
+        observer.verify(self.session, complete)
+        self.values[remove] = inserted
+        with self.assertRaises(observer.ObserverError):
+            observer.verify(self.session, complete)
+        del self.values[remove]
+        self.values[keep] = old
+        with self.assertRaises(observer.ObserverError):
+            observer.verify(self.session, complete)
+
     def test_unknown_delete_allows_only_the_two_whole_states(self):
         self.session.kv_compare_delete.side_effect = observer.sdk.ResponseUnknownError("private")
         self.session.kv_compare_put.side_effect = lambda key, _, value: self.values.update({key: value})
@@ -241,6 +288,8 @@ class ObserverTest(unittest.TestCase):
                       ["--disposable-target", "--groups", "1", "--journal-sha256", "0" * 64]):
             with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                 observer.parse_args(flags + extra)
+        with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+            observer.parse_args(["verify", *flags[1:], "--disposable-target", "--atomic"])
         for digest in ("", "0" * 63, "0" * 65, "g" * 64):
             with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                 observer.parse_args(["verify", *flags[1:], "--disposable-target", "--journal-sha256", digest])
@@ -248,6 +297,14 @@ class ObserverTest(unittest.TestCase):
     @unittest.skipUnless(os.environ.get("EMDA_SERVER") and sys.version_info >= (3, 15),
                          "set EMDA_SERVER and use Python 3.15 for private TLS")
     def test_tls_restart(self):
+        self.restart(atomic=False)
+
+    @unittest.skipUnless(os.environ.get("EMDA_SERVER") and sys.version_info >= (3, 15),
+                         "set EMDA_SERVER and use Python 3.15 for private TLS")
+    def test_tls_atomic_restart(self):
+        self.restart(atomic=True)
+
+    def restart(self, *, atomic):
         cert, key = drill.generate_self_signed_tls(self.root / "tls", [])
         tokens = {profile: secrets.token_hex(32) for profile in observer.PROFILES}
         projects = [drill.build_project_spec("durability-test-" + profile, token,
@@ -276,6 +333,8 @@ class ObserverTest(unittest.TestCase):
                              "--disposable-target", "--host", "127.0.0.1", "--port", str(port),
                              "--server-name", "localhost", "--credential", "operator",
                              "--ca-file", str(cert), "--oracle", str(path)]
+                    if atomic and action == "record":
+                        flags.append("--atomic")
                     if action == "verify":
                         flags.extend(["--journal-sha256", digests[profile]])
                     output = io.StringIO()
@@ -290,6 +349,10 @@ class ObserverTest(unittest.TestCase):
                         self.assertEqual(inodes.setdefault(profile, inode), inode)
                     self.assertNotIn(token, output.getvalue() + path.read_text())
                     self.assertEqual(report["acknowledged"], 12)
+                    if atomic:
+                        self.assertEqual(report["atomic_batches_acknowledged"], 4)
+                    else:
+                        self.assertNotIn("atomic_batches_acknowledged", report)
                     self.assertEqual(report["journal_sha256"], hashlib.sha256(path.read_bytes()).hexdigest())
                     if action == "record":
                         digests[profile] = report["journal_sha256"]

@@ -39,6 +39,7 @@ class Run:
     profile: str
     run_id: str
     groups: int
+    atomic: bool = False
 
     def __post_init__(self):
         require(PROJECT.fullmatch(self.project) and self.profile in PROFILES,
@@ -47,7 +48,8 @@ class Run:
                 "invalid run ID or group count")
 
     def header(self):
-        body = f"emda-observer-v1 {self.project} {self.profile} {self.run_id} {self.groups}".encode()
+        version = 2 if self.atomic else 1
+        body = f"emda-observer-v{version} {self.project} {self.profile} {self.run_id} {self.groups}".encode()
         return body + b" " + hashlib.sha256(body).hexdigest().encode() + b"\n"
 
     def operation(self, index):
@@ -55,6 +57,15 @@ class Run:
         key = f"observer/{self.run_id}/{group:04d}/{'keep' if step == 0 else 'remove'}"
         value = hashlib.shake_256(key.encode()).digest(1024)
         return (key, value, None) if step == 2 else (key, None, value)
+
+    def changes(self, index):
+        """Every tuple in this intent shares one outcome."""
+        change = self.operation(index)
+        if self.atomic and index % 3 == 1:
+            keep, _, initial = self.operation(index - 1)
+            replacement = hashlib.shake_256(b"replace/" + keep.encode()).digest(1024)
+            return ((keep, initial, replacement), change)
+        return (change,)
 
     def event(self, kind, index):
         body = f"{kind} {index}".encode()
@@ -101,15 +112,20 @@ class History:
     acks: int
     stop: str
     truncated: bool = False
-    # Live recorder diagnostic only. The v1 journal stores just the outcome.
+    # Live recorder diagnostic only. The journal stores just the outcome.
     reason: str = field(default="", compare=False)
+
+    @property
+    def batch_acks(self):
+        # The second request of each v2 group is a batch.
+        return (self.acks + 1) // 3 if self.run.atomic else 0
 
 
 def read_history(journal):
     header = journal.readline(256)
     try:
-        _, project, profile, run_id, groups, _ = header.decode("ascii").split()
-        run = Run(project, profile, run_id, int(groups))
+        tag, project, profile, run_id, groups, _ = header.decode("ascii").split()
+        run = Run(project, profile, run_id, int(groups), atomic=tag == "emda-observer-v2")
     except ValueError:
         raise ObserverError("invalid oracle header") from None
     require(header == run.header(), "invalid oracle header")
@@ -158,10 +174,13 @@ def record(session, run, path, *, digest=None):
     with oracle(path, create=True) as journal:
         persist(journal, run.header())
         for index in range(3 * run.groups):
-            key, before, after = run.operation(index)
+            changes = run.changes(index)
+            key, before, after = changes[0]
             persist(journal, run.event("intent", index))
             try:
-                if after is None:
+                if len(changes) > 1:
+                    session.kv_put_many([(k, value) for k, _, value in changes])
+                elif after is None:
                     session.kv_compare_delete(key, before)
                 else:
                     session.kv_compare_put(key, None, after)
@@ -191,13 +210,13 @@ def verify(session, history):
     check_profile(session, run.profile)
     states = {}
     for index in range(3 * run.groups):
-        key, before, after = run.operation(index)
-        if index < history.acks:
-            states[key] = (after,)
-        elif index == history.acks and history.stop == "unknown":
-            states[key] = (before, after)
-        else:
-            states.setdefault(key, (None,))
+        for key, before, after in run.changes(index):
+            if index < history.acks:
+                states[key] = (after,)
+            elif index == history.acks and history.stop == "unknown":
+                states[key] = (before, after)
+            else:
+                states.setdefault(key, (None,))
     live = set()
     ambiguous = None
     for key, allowed in states.items():
@@ -206,7 +225,9 @@ def verify(session, history):
         if value is not None:
             live.add(key)
         if len(allowed) == 2:
-            ambiguous = "before" if value == allowed[0] else "after"
+            state = "before" if value == allowed[0] else "after"
+            require(ambiguous is None or ambiguous == state, "partial atomic write")
+            ambiguous = state
     # Bound enumeration to the point-checked keys. Reject foreign or missing keys.
     cursor = None
     remaining = live.copy()
@@ -234,6 +255,7 @@ def parse_args(argv=None):
     parser.add_argument("--oracle", type=Path, required=True)
     parser.add_argument("--host-capture", type=Path, help="private host metadata file to hash before connecting")
     parser.add_argument("--binary-sha256", help="independent worker digest required with --host-capture")
+    parser.add_argument("--atomic", action="store_true", help="record a v2 overwrite/insert batch per group")
     parser.add_argument("--groups", type=int, help=f"record only, 1–{MAX_GROUPS} groups of three writes")
     parser.add_argument("--journal-sha256", help="verify only, expected digest from the independent record report")
     args = parser.parse_args(argv)
@@ -249,6 +271,8 @@ def parse_args(argv=None):
         parser.error("use a dedicated durability-test- project")
     if args.action == "record" and (args.groups is None or not 1 <= args.groups <= MAX_GROUPS):
         parser.error(f"record requires --groups between 1 and {MAX_GROUPS}")
+    if args.action == "verify" and args.atomic:
+        parser.error("verify uses the workload in the journal")
     if args.action == "verify" and args.groups is not None:
         parser.error("verify uses the recorded group count")
     return args
@@ -274,7 +298,7 @@ def main(argv=None):
     details = {}
     digest = hashlib.sha256()
     if args.action == "record":
-        run = Run(args.project, args.profile, secrets.token_hex(16), args.groups)
+        run = Run(args.project, args.profile, secrets.token_hex(16), args.groups, atomic=args.atomic)
         with client.open_session() as session:
             history = record(session, run, args.oracle, digest=digest)
         details["record_reason"] = history.reason or "complete"
@@ -295,6 +319,8 @@ def main(argv=None):
                 details = verify(session, history)
         details["journal_digest_pinned"] = args.journal_sha256 is not None
         success = history.acks > 0
+    if run.atomic:
+        details["atomic_batches_acknowledged"] = history.batch_acks
     if capture is not None:
         details["host_capture_sha256"] = hashlib.sha256(capture).hexdigest()
     print(json.dumps(dict(action=args.action, project=run.project, profile=run.profile,

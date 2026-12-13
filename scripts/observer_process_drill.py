@@ -49,10 +49,10 @@ def check_active(client, log):
             "observer already stopped before interrupt")
 
 
-def check_terminal(log, report):
+def check_terminal(log, report, *, atomic=False):
     import durability_observer as observer
     require(report.get("record_reason") == "transport", "expected transport interruption")
-    run = observer.Run(report["project"], report["profile"], report["run_id"], 128)
+    run = observer.Run(report["project"], report["profile"], report["run_id"], 128, atomic=atomic)
     data = log.read_bytes()
     require(data.endswith(run.event("unknown", report["acknowledged"])),
             "missing or incomplete terminal outcome")
@@ -153,6 +153,8 @@ def trial(args, profile, trigger, out):
                        "--ca-file", str(cert), "--oracle", str(log)]
                 if phase == "record":
                     cmd.extend(["--groups", "128"])
+                    if args.atomic:
+                        cmd.append("--atomic")
                 else:
                     cmd.extend(["--journal-sha256", journal_digest])
                 with subprocess.Popen(cmd, env=dict(os.environ, EMDA_OBSERVER_TOKEN=token),
@@ -175,12 +177,15 @@ def trial(args, profile, trigger, out):
                 result = json.loads(output)
                 require(trigger <= result["acknowledged"] < 384 and result["stop"] == "unknown",
                         "did not interrupt a pending run")
+                if args.atomic:
+                    require(result.get("atomic_batches_acknowledged") == (result["acknowledged"] + 1) // 3,
+                            "wrong atomic batch count")
                 if phase == "record":
                     initial = result
-                    journal_digest = check_terminal(log, initial)
+                    journal_digest = check_terminal(log, initial, atomic=args.atomic)
                     require(initial["journal_sha256"] == journal_digest, "record digest mismatch")
                 else:
-                    require(result["journal_sha256"] == check_terminal(log, initial) == journal_digest,
+                    require(result["journal_sha256"] == check_terminal(log, initial, atomic=args.atomic) == journal_digest,
                             "journal digest changed")
                     require(all(initial[k] == result[k] for k in ("acknowledged", "run_id", "stop")),
                             "journal changed")
@@ -201,6 +206,7 @@ def main():
         if action == "serve":
             sub.add_argument("profile", choices=PROFILES)
         else:
+            sub.add_argument("--atomic", action="store_true")
             sub.add_argument("host")
             sub.add_argument("remote_root")
             sub.add_argument("output", type=Path)

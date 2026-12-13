@@ -31,7 +31,7 @@ class EvidenceTest(unittest.TestCase):
         for profile in observer.PROFILES:
             self.generate(profile, 2, profile == "ordinary")
 
-    def generate(self, profile, acks, applied):
+    def generate(self, profile, acks, applied, *, atomic=False):
         directory = self.root / profile
         directory.mkdir(mode=0o700, exist_ok=True)
         path = directory / "oracle.log"
@@ -58,6 +58,15 @@ class EvidenceTest(unittest.TestCase):
             if sent == acks + 1:
                 raise ConnectionResetError()
 
+        def batch(entries):
+            nonlocal sent
+            if sent != acks or applied:
+                values.update(entries)
+            sent += 1
+            if sent == acks + 1:
+                raise ConnectionResetError()
+
+        session.kv_put_many.side_effect = batch
         session.kv_compare_put.side_effect = session.kv_compare_delete.side_effect = write
         for phase, action in (("before", "record"), ("after", "verify")):
             capture = directory / (phase + ".json")
@@ -72,6 +81,8 @@ class EvidenceTest(unittest.TestCase):
                     "--host-capture", str(capture), "--binary-sha256", BINARY]
             if action == "record":
                 args.extend(["--groups", "2"])
+                if atomic:
+                    args.append("--atomic")
             else:
                 args.extend(["--journal-sha256", result["journal_sha256"]])
             out = io.StringIO()
@@ -89,6 +100,25 @@ class EvidenceTest(unittest.TestCase):
             self.assertEqual(evidence.main([str(self.root), "--binary-sha256", binary]), 1)
         self.assertEqual(out.getvalue(), "")
         self.assertNotIn(str(self.root), err.getvalue())
+
+    def test_atomic_requires_a_batch_ack(self):
+        self.generate("ordinary", 1, True, atomic=True)
+        self.generate("economy", 5, False, atomic=True)
+        self.reject()
+
+    def test_atomic_evidence_binds_workload_and_count(self):
+        self.generate("ordinary", 4, True, atomic=True)
+        self.reject()  # Second profile still uses v1.
+        self.generate("economy", 5, False, atomic=True)
+        pair = evidence.verify(self.root, BINARY)["profiles"]
+        self.assertEqual(pair["ordinary"]["atomic_batches_acknowledged"], 1)
+        self.assertEqual(pair["economy"]["atomic_batches_acknowledged"], 2)
+        for action in ("record", "verify"):
+            path = self.directory / (action + ".json")
+            report = json.loads(path.read_text())
+            save(path, dict(report, atomic_batches_acknowledged=2))
+            self.reject()
+            save(path, report)
 
     def test_each_interrupted_operation(self):
         for acks in range(1, 6):

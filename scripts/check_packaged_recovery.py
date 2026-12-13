@@ -1,4 +1,4 @@
-"""Run both mandatory TLS drills on the release artifact and reject skips."""
+"""Run mandatory TLS drills on the release artifact and reject skips."""
 import os
 from pathlib import Path
 import sys
@@ -14,6 +14,7 @@ def main() -> int:
     names = [
         "test_crash_upgrade_drill.CrashUpgradeTest.test_real_upgrade",
         "test_durability_observer.ObserverTest.test_tls_restart",
+        "test_durability_observer.ObserverTest.test_tls_atomic_restart",
     ]
     suite = unittest.defaultTestLoader.loadTestsFromNames(names)
     result = unittest.TextTestRunner(verbosity=2).run(suite)

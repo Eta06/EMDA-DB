@@ -75,6 +75,7 @@ box. Repeat affected checks after any candidate change.
   once the binary is pinned. Verify both profiles against independent ACKs.
   Preserve failed media and record device, firmware and write cache.
   The [six process kills](../benchmarks/results/2026-12-13-observer-writer/README.md)
+  and [atomic overwrite/insert trials](../benchmarks/results/2026-12-14-atomic-observer/)
   preserved the kernel and page cache. Physical cuts are still required.
 - [ ] **Cryptography · independent reviewer.** Check the candidate's TLS
   downgrade refusals, key rotation, ML-DSA interoperability, wake time and

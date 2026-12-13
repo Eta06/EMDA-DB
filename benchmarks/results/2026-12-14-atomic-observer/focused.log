@@ -1,0 +1,47 @@
+test_atomic_outcome_requires_both_changes_or_neither (scripts.tests.test_durability_observer.ObserverTest.test_atomic_outcome_requires_both_changes_or_neither) ... ok
+test_atomic_refusal_and_ack_bind_the_overwritten_value (scripts.tests.test_durability_observer.ObserverTest.test_atomic_refusal_and_ack_bind_the_overwritten_value) ... ok
+test_cli_guard (scripts.tests.test_durability_observer.ObserverTest.test_cli_guard) ... ok
+test_control_pipe_deadline_includes_partial_lines (scripts.tests.test_durability_observer.ObserverTest.test_control_pipe_deadline_includes_partial_lines) ... ok
+test_digest_rejects_loss_of_whole_records_before_opening_session (scripts.tests.test_durability_observer.ObserverTest.test_digest_rejects_loss_of_whole_records_before_opening_session) ... ok
+test_durable_order_and_verification (scripts.tests.test_durability_observer.ObserverTest.test_durable_order_and_verification) ... ok
+test_failed_ack_write_stops_before_next_dispatch (scripts.tests.test_durability_observer.ObserverTest.test_failed_ack_write_stops_before_next_dispatch) ... ok
+test_no_existing_data_or_oracle_reuse (scripts.tests.test_durability_observer.ObserverTest.test_no_existing_data_or_oracle_reuse) ... ok
+test_oracle_lock_and_sync_failure (scripts.tests.test_durability_observer.ObserverTest.test_oracle_lock_and_sync_failure) ... ok
+test_paged_listing_matches_point_reads (scripts.tests.test_durability_observer.ObserverTest.test_paged_listing_matches_point_reads) ... ok
+test_process_drill_requires_transport_loss_and_complete_outcome (scripts.tests.test_durability_observer.ObserverTest.test_process_drill_requires_transport_loss_and_complete_outcome) ... ok
+test_refusal_and_unstarted_keys_must_be_absent (scripts.tests.test_durability_observer.ObserverTest.test_refusal_and_unstarted_keys_must_be_absent) ... ok
+test_tls_atomic_restart (scripts.tests.test_durability_observer.ObserverTest.test_tls_atomic_restart) ... ok
+test_tls_restart (scripts.tests.test_durability_observer.ObserverTest.test_tls_restart) ... ok
+test_truncated_records (scripts.tests.test_durability_observer.ObserverTest.test_truncated_records) ... ok
+test_unknown_delete_allows_only_the_two_whole_states (scripts.tests.test_durability_observer.ObserverTest.test_unknown_delete_allows_only_the_two_whole_states) ... ok
+test_atomic_evidence_binds_workload_and_count (scripts.tests.test_power_cut_evidence.EvidenceTest.test_atomic_evidence_binds_workload_and_count) ... ok
+test_atomic_requires_a_batch_ack (scripts.tests.test_power_cut_evidence.EvidenceTest.test_atomic_requires_a_batch_ack) ... ok
+test_each_interrupted_operation (scripts.tests.test_power_cut_evidence.EvidenceTest.test_each_interrupted_operation) ... ok
+test_missing_explicit_transport_event_even_if_rehashed (scripts.tests.test_power_cut_evidence.EvidenceTest.test_missing_explicit_transport_event_even_if_rehashed) ... ok
+test_no_interruption_or_no_ack (scripts.tests.test_power_cut_evidence.EvidenceTest.test_no_interruption_or_no_ack) ... ok
+test_observer_mismatch (scripts.tests.test_power_cut_evidence.EvidenceTest.test_observer_mismatch) ... ok
+test_one_reboot_cannot_count_as_two_sequential_trials (scripts.tests.test_power_cut_evidence.EvidenceTest.test_one_reboot_cannot_count_as_two_sequential_trials) ... ok
+test_pinned_preflight_detects_replacement_of_otherwise_valid_evidence (scripts.tests.test_power_cut_evidence.EvidenceTest.test_pinned_preflight_detects_replacement_of_otherwise_valid_evidence) ... ok
+test_preflight_stops_before_credentials_or_writes (scripts.tests.test_power_cut_evidence.EvidenceTest.test_preflight_stops_before_credentials_or_writes) ... ok
+test_rehashed_capture_changes (scripts.tests.test_power_cut_evidence.EvidenceTest.test_rehashed_capture_changes) ... ok
+test_reused_log_rejected_even_with_matching_capture_hashes (scripts.tests.test_power_cut_evidence.EvidenceTest.test_reused_log_rejected_even_with_matching_capture_hashes) ... ok
+test_second_trial_preflight (scripts.tests.test_power_cut_evidence.EvidenceTest.test_second_trial_preflight) ... ok
+test_sequential_boot_boundaries (scripts.tests.test_power_cut_evidence.EvidenceTest.test_sequential_boot_boundaries) ... ok
+test_unsafe_or_malformed_evidence (scripts.tests.test_power_cut_evidence.EvidenceTest.test_unsafe_or_malformed_evidence) ... ok
+test_cli_refusals_have_no_sensitive_paths (scripts.tests.test_power_cut_capture.CaptureTests.test_cli_refusals_have_no_sensitive_paths) ... ok
+test_invalid_mounts_and_ambiguous_devices (scripts.tests.test_power_cut_capture.CaptureTests.test_invalid_mounts_and_ambiguous_devices) ... ok
+test_live_descriptor_access_and_mount (scripts.tests.test_power_cut_capture.CaptureTests.test_live_descriptor_access_and_mount) ... ok
+test_partition_and_escaped_mount_point (scripts.tests.test_power_cut_capture.CaptureTests.test_partition_and_escaped_mount_point) ... ok
+test_process_executable_changed_mid_capture (scripts.tests.test_power_cut_capture.CaptureTests.test_process_executable_changed_mid_capture) ... ok
+test_reject_closed_wrong_or_aliased_log (scripts.tests.test_power_cut_capture.CaptureTests.test_reject_closed_wrong_or_aliased_log) ... ok
+test_reject_log_replaced_between_snapshots (scripts.tests.test_power_cut_capture.CaptureTests.test_reject_log_replaced_between_snapshots) ... ok
+test_reject_malformed_capture (scripts.tests.test_power_cut_capture.CaptureTests.test_reject_malformed_capture) ... ok
+test_reject_mismatched_partition_device_missing_firmware_and_other_namespace (scripts.tests.test_power_cut_capture.CaptureTests.test_reject_mismatched_partition_device_missing_firmware_and_other_namespace) ... ok
+test_reject_virtual_controller_and_missing_firmware (scripts.tests.test_power_cut_capture.CaptureTests.test_reject_virtual_controller_and_missing_firmware) ... ok
+test_requires_writable_descriptor_on_captured_mount (scripts.tests.test_power_cut_capture.CaptureTests.test_requires_writable_descriptor_on_captured_mount) ... ok
+test_whole_device_and_root_alias (scripts.tests.test_power_cut_capture.CaptureTests.test_whole_device_and_root_alias) ... ok
+
+----------------------------------------------------------------------
+Ran 42 tests in 1.897s
+
+OK
