@@ -852,6 +852,14 @@ original credential and enforces its role and dataset grants on every
 operation. Configure the same project credentials at the ingress and
 workers. The routing probe credential may stay worker-only.
 
+Reusing an SDK session saves client handshakes. Ingress still opens
+a worker connection per request so idle clients cannot pin a worker.
+The router sets `TCP_NODELAY` on that connection to avoid delaying
+small TLS writes. See the [worker identity comparison](../../benchmarks/results/2026-12-13-harbor-worker-identity/)
+for the measured differences across test certificates. For multiple
+known keys on one unsharded project, [`kv_get_many`](../../docs/SELF_HOSTED_SERVER.md#reading-known-kv-keys-together)
+shares one handshake and one captured read state.
+
 ```json
 {
   "bind": "0.0.0.0:7443",

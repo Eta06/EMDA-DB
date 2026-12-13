@@ -16,9 +16,10 @@ import threading
 import time
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path[:0] = [str(ROOT / "scripts"), str(ROOT / "deploy/harbor")]
+sys.path[:0] = [str(Path(__file__).resolve().parent), str(ROOT / "scripts"), str(ROOT / "deploy/harbor")]
 import upgrade_drill as drill
 from route import Route, Server
+from economy_harbor_acceptance import WORKER_IDENTITIES, generate_cert
 
 
 class WarmWorker:
@@ -100,13 +101,17 @@ def measure(name, client, workload, server, cpu, worker, ingress, batch_size):
     }
 
 
-def run(binary, count, batch_size):
+def run(binary, count, batch_size, worker_identity):
     cpu = cpu_sampler()
     sdk = drill.load_sdk(ROOT)
     log = []
     with tempfile.TemporaryDirectory(dir="/tmp") as directory, ExitStack() as stack:
         root = Path(directory)
-        cert, key = drill.generate_self_signed_tls(root / "tls", log)
+        ingress_cert, ingress_key = drill.generate_self_signed_tls(root / "tls", log)
+        cert, key = ingress_cert, ingress_key
+        if worker_identity:
+            cert, key = root / "worker.pem", root / "worker.key"
+            generate_cert(cert, key, worker_identity)
         token = secrets.token_hex(32)
         spec = drill.build_project_spec("app", token, economy_bytes=32 << 20)
         config = drill.write_server_config(
@@ -115,10 +120,10 @@ def run(binary, count, batch_size):
         )
         worker, port = drill.start_server(stack, binary, config, "worker", log)
 
-        def client_at(address):
-            return drill.make_client(sdk, port=address, project="app", token=token, ca_file=cert)
+        def client_at(address, ca):
+            return drill.make_client(sdk, port=address, project="app", token=token, ca_file=ca)
 
-        direct = client_at(port)
+        direct = client_at(port, cert)
         dataset = [(f"k/{i}", hashlib.sha512(str(i).encode()).digest()) for i in range(128)]
         with direct.open_session() as writer:
             for k, v in dataset:
@@ -138,7 +143,7 @@ def run(binary, count, batch_size):
         policy.write_text(json.dumps({"projects": [{"id": "app", "credentials": spec["credentials"]}]}))
         path = root / "ingress.json"
         path.write_text(json.dumps({
-            "bind": "127.0.0.1:0", "tls_cert": str(cert), "tls_key": str(key),
+            "bind": "127.0.0.1:0", "tls_cert": str(ingress_cert), "tls_key": str(ingress_key),
             "max_connections": 16, "timeout_ms": 5000, "credentials_poll_ms": 1000,
             "credentials_file": str(policy), "projects": [{
                 "id": "app", "socket": address, "server_name": "localhost",
@@ -148,7 +153,7 @@ def run(binary, count, batch_size):
         ingress = subprocess.Popen([binary, "harbor-ingress", path], stdout=subprocess.PIPE,
                                    stderr=subprocess.PIPE, text=True, umask=0o077)
         stack.callback(drill.stop_server, ingress, "ingress")
-        harbor = client_at(drill.wait_ready_port(ingress))
+        harbor = client_at(drill.wait_ready_port(ingress), ingress_cert)
         arms = [("direct_session", direct), ("direct_single", direct),
                 ("harbor_session", harbor), ("harbor_single", harbor)]
         if batch_size:
@@ -163,6 +168,8 @@ if __name__ == "__main__":
     parser.add_argument("binary", type=Path)
     parser.add_argument("--count", type=int, default=512)
     parser.add_argument("--batch-size", type=int, help="replace single connections with session batches")
+    parser.add_argument("--worker-identity", choices=WORKER_IDENTITIES,
+                        help="use a separate worker leaf generated with OpenSSL 3.5+")
     args = parser.parse_args()
     if args.batch_size is not None and (not 1 <= args.batch_size <= 64 or args.count % args.batch_size):
         parser.error("batch size must be 1..64 and divide count")
@@ -173,5 +180,6 @@ if __name__ == "__main__":
         "binary_sha256": hashlib.sha256(binary.read_bytes()).hexdigest(),
         "os": platform.system(), "release": platform.release(), "arch": platform.machine(),
         "python": platform.python_version(), "ssl": ssl.OPENSSL_VERSION,
-        "batch_size": args.batch_size, "trials": run(binary, args.count, args.batch_size),
+        "batch_size": args.batch_size, "worker_identity": args.worker_identity or "shared-rsa2048",
+        "trials": run(binary, args.count, args.batch_size, args.worker_identity),
     }, indent=2))

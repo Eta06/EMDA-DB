@@ -215,6 +215,20 @@ class ParseArgsTests(unittest.TestCase):
             "--root", "/tmp/root",
         ]
 
+    def test_worker_identity_is_explicit_and_never_falls_back(self):
+        self.assertEqual(harness.parse_args(self.base_argv()).worker_identity, "rsa2048")
+        for identity, algorithm in (("rsa2048", "rsa:2048"), ("p256", "ec"), ("mldsa65", "ML-DSA-65")):
+            args = harness.parse_args([*self.base_argv(), "--worker-identity", identity])
+            with patch.object(harness.subprocess, "run", side_effect=OSError) as run:
+                with self.assertRaises(OSError):
+                    harness.generate_cert("cert", "key", args.worker_identity)
+                run.assert_called_once()
+                command = run.call_args.args[0]
+                self.assertEqual(command[command.index("-newkey") + 1], algorithm)
+                if identity == "p256":
+                    self.assertIn("ec_paramgen_curve:prime256v1", command)
+                self.assertTrue(run.call_args.kwargs["check"])
+
     def test_auto_idle_seconds_default_absent_preserves_legacy_mode(self):
         args = harness.parse_args(self.base_argv())
         self.assertIsNone(args.auto_idle_seconds)

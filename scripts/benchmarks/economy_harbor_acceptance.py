@@ -58,10 +58,17 @@ def free_port():
         return sock.getsockname()[1]
 
 
-def generate_cert(cert_path, key_path):
+WORKER_IDENTITIES = {
+    "rsa2048": ["rsa:2048"],
+    "p256": ["ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-pkeyopt", "ec_param_enc:named_curve"],
+    "mldsa65": ["ML-DSA-65"],
+}
+
+
+def generate_cert(cert_path, key_path, identity="rsa2048"):
     subprocess.run(
         [
-            "openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+            "openssl", "req", "-x509", "-newkey", *WORKER_IDENTITIES[identity], "-nodes", "-days", "1",
             "-subj", "/CN=localhost",
             "-addext", "subjectAltName=DNS:localhost,IP:127.0.0.1",
             # rustls (the ingress) rejects a CA certificate used as a server
@@ -1085,6 +1092,8 @@ def parse_args(argv=None):
     parser.add_argument("--clients", type=int, default=16)
     parser.add_argument("--quota", type=int, default=268_435_456)
     parser.add_argument("--sessions", action="store_true", help="Use bounded client TLS sessions for bulk KV phases only")
+    parser.add_argument("--worker-identity", choices=WORKER_IDENTITIES, default="rsa2048",
+                        help="ephemeral worker leaf only, ingress keeps RSA-2048")
     parser.add_argument("--compare-reads", type=int, choices=range(2, 65), metavar="2..64",
                         help="compare session GET and kv_get_many in four full passes after verification")
     parser.add_argument("--grant", type=int, default=0)
@@ -1315,7 +1324,7 @@ def main():
     # Worker TLS cert/key and private data_root with a dedicated ext4 loop volume.
     worker_cert = root / "worker-cert.pem"
     worker_key = root / "worker-key.pem"
-    generate_cert(worker_cert, worker_key)
+    generate_cert(worker_cert, worker_key, args.worker_identity)
     os.chmod(worker_cert, 0o644)
     os.chown(worker_key, nobody_uid, nogroup_gid)
     os.chmod(worker_key, 0o600)
@@ -1486,6 +1495,8 @@ def main():
         "volume_bytes": volume_bytes,
         "grant": args.grant,
         "kv_sessions": args.sessions,
+        "worker_identity": args.worker_identity,
+        "ingress_identity": "rsa2048",
         "binary_sha256": binary_sha256,
     }
     if auto_mode:

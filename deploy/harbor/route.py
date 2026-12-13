@@ -206,6 +206,10 @@ class Route:
                         self.endpoint = None
                 raise
             with upstream:
+                # A short TLS record (e.g. ChangeCipherSpec) can precede
+                # Finished and the request. Do not hold the latter behind
+                # the worker's delayed ACK for the first record.
+                upstream.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
                 self.check_term(term)
                 yield upstream
         finally:

@@ -86,6 +86,27 @@ class RoutingTest(unittest.TestCase):
         self.assertEqual(route.active, 0)
         self.assertEqual(self.provider.events, [("start-instances", "alpha")])
 
+    def test_worker_tcp_does_not_wait_for_ack_between_small_tls_records(self):
+        with socket.socket() as listener:
+            listener.bind(("127.0.0.1", 0))
+            listener.listen()
+            route = self.route(listener.getsockname()[1], lambda *_: True)
+            with route.connect() as upstream:
+                self.assertTrue(upstream.getsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY))
+            self.assertEqual(route.active, 0)
+
+    def test_failed_tcp_setup_releases_connection_without_invalidating_owner(self):
+        route = self.route(12345, lambda *_: True)
+        with patch("route.socket.create_connection") as connect:
+            upstream = connect.return_value
+            upstream.setsockopt.side_effect = OSError("socket option failed")
+            with self.assertRaisesRegex(OSError, "socket option failed"):
+                with route.connect():
+                    self.fail("failed setup exposed an upstream socket")
+            upstream.__exit__.assert_called_once()
+        self.assertEqual(route.active, 0)
+        self.assertIsNotNone(route.endpoint)
+
     def test_successful_but_late_probe_is_not_cached(self):
         def delayed(endpoint, timeout):
             self.provider.pause(timeout)
