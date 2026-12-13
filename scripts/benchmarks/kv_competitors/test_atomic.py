@@ -5,10 +5,10 @@ import sqlite3
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import MagicMock
+from unittest.mock import MagicMock, patch
 
 from . import adapters
-from .atomic import measure
+from .atomic import cpu_sample, measure
 from .errors import ExecutionError
 from .test_docker_lab import options
 
@@ -33,6 +33,40 @@ class AtomicTest(unittest.TestCase):
             self.assertEqual(result["p99_us"], max(result["commit_ns"]) / 1000)
             self.assertEqual(result["digest_sha256"],
                              "f6fd8da95b273b81bb969aa29580e1398a3177e96a606691e8477e9f33bff5c1")
+
+    def test_cpu_bounds_exclude_warmup_and_verification(self):
+        events = []
+        adapter = MagicMock(engine="sqlite")
+        values = {}
+
+        def write(entries):
+            events.append("put")
+            values.update(entries)
+
+        def sample():
+            events.append("sample")
+            return {"client": len(events)}
+
+        def read(key):
+            events.append("get")
+            return values[key]
+
+        adapter.open_worker.return_value.put_many.side_effect = write
+        adapter.reopen_for_verification.return_value.get.side_effect = read
+        result = measure(adapter, 4, 64, 2, sample_cpu=sample)
+        self.assertEqual(events, ["put", "sample", "put", "put", "sample"] + ["get"] * 6)
+        self.assertEqual(result["write_cpu_us"], {"before": {"client": 2}, "after": {"client": 5}})
+        for end in ({"client": 1}, {"server": 5}):
+            with self.assertRaisesRegex(ValueError, "CPU counters"):
+                measure(adapter, 4, 64, 2, sample_cpu=iter([{"client": 2}, end]).__next__)
+
+    def test_cpu_sources(self):
+        with patch.object(Path, "read_text", autospec=True,
+                          side_effect=["usage_usec 11", "usage_usec 12", "user_usec 1\nusage_usec 34"]) as read:
+            self.assertEqual(cpu_sample(True), {"client": 11})
+            self.assertEqual(cpu_sample(False), {"client": 12, "server": 34})
+            self.assertEqual([str(c.args[0]) for c in read.call_args_list],
+                             ["/sys/fs/cgroup/cpu.stat"] * 2 + ["/worker-cpu.stat"])
 
     def test_sqlite_failed_statement_rolls_back_all_rows(self):
         db = sqlite3.connect(":memory:", isolation_level=None)

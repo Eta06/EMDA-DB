@@ -47,7 +47,9 @@ box. Repeat affected checks after any candidate change.
   replay](../benchmarks/results/2026-12-13-kv-order/) measured single-client
   variation at 64 B on that package. The [7d16ac5f rehearsal](../benchmarks/results/2026-12-13-pinned-kv/)
   completed all 144 balanced launches across both payload sizes and client
-  counts. Repeat on the signed candidate.
+  counts. [Atomic insert CPU](../benchmarks/results/2026-12-14-atomic-cpu/)
+  isolates timed writes from setup and readback across 50 deployments.
+  Repeat on the signed candidate.
 - [ ] **Durability · engine owner.** Repeat the mixed soak, failure matrix,
   independent restore and verified ACK replay on both profiles. Archive
   the complete outputs, including any busy or uncertain outcomes.

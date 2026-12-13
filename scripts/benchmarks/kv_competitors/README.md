@@ -407,5 +407,12 @@ elapsed time, keys/s and nearest-rank p50 and p99 per request. Compare
 digest_sha256 across engines for matching key count, size and width.
 A fresh connection reads every value after the timed loop. SQLite also
 reopens its file and runs integrity_check. Servers stay running throughout.
-The cgroup counters include setup and verification. Keep atomic reports
+Outer cgroup counters include setup and verification. In atomic mode
+`benchmark.write_cpu_us` holds cumulative cgroup v2 `usage_usec` counters
+before and after the write loop. Subtract before from after for each role
+and divide by timed keys for CPU µs/key. SQLite shares the client process.
+For network services the driver reads a read-only bind mount of the
+worker's cpu.stat. Samples bracket the timer, include a small sampling
+cost and can include background work in the same cgroup. They exclude
+connection setup, the warmup call and verification. Keep atomic reports
 separate from mixed-workload report.py inputs.

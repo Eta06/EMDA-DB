@@ -68,10 +68,14 @@ def docker(*args, **kw):
     return subprocess.check_output(["docker", *args], text=True, **kw).strip()
 
 
-def read_group(cid, names):
+def group_path(cid):
     pid = int(docker("inspect", "-f", "{{.State.Pid}}", cid))
     group = Path(f"/proc/{pid}/cgroup").read_text().strip().split("0::/")[1]
-    path = Path("/sys/fs/cgroup") / group
+    return Path("/sys/fs/cgroup") / group
+
+
+def read_group(cid, names):
+    path = group_path(cid)
     return {name: (path / name).read_text().strip() for name in names}
 
 
@@ -250,6 +254,9 @@ def run(args, name, folder):
             client += ["--network", f"container:{cid}"]
             flags += ["--host", "127.0.0.1", "--port", str(port)]
             wait_ready(cid, port)
+            if args.atomic_width:
+                # Expose only this disposable worker's CPU counters to the driver.
+                client += ["--mount", f"type=bind,src={group_path(cid)}/cpu.stat,dst=/worker-cpu.stat,readonly"]
             report["before"] = sample(cid)
             check_oom("worker", report["before"])
         else:
