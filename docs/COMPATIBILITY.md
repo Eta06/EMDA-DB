@@ -180,7 +180,9 @@ Harbor requires a regular worker CA file. Rust PEM clients, ingress worker
 routes and management client trust reject any out-of-window certificate
 in the bundle, including a dormant overlap root. The new
 `Client::with_ca_pem_and_server_crl` checks dates and leaf revocation.
-Prebuilt Rust root stores still require caller-managed expiry.
+The additive [`Client::with_ca_pem_and_server_chain_crls`](SELF_HOSTED_SERVER.md#rust-server-certificate-revocation)
+also checks the intermediate using a second list. The existing constructors
+retain their behavior. Prebuilt Rust root stores still require caller-managed expiry.
 
 ## Pre-freeze inventory at 64810519
 

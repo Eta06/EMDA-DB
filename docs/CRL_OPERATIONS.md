@@ -16,8 +16,8 @@ reloaded or restarted according to the component:
 | Consumer | Explicit configuration | Target `--format` | Activation after atomic replacement | Held sessions / caches |
 | --- | --- | --- | --- | --- |
 | Python SDK direct client | `check_server_crl=True` or `check_server_crl_chain=True`, `ca_file` ([sdk/python/README.md](../sdk/python/README.md)) | `pem-bundle` (CA certs + required PEM CRLs) | Recreate every `Client` and close open sessions (`open_session()` reloads `ca_file`; single-request `Client` reuses its construction-time `SSLContext`) | Existing `Session` instances keep their handshake identity until closed |
-| Node.js SDK direct client | `serverCrl` alongside `ca` ([sdk/node/README.md](../sdk/node/README.md)) | `pem` (single PEM CRL) | Reload the file in the application, recreate every `Client`, and close open sessions | Shared `SecureContext` and open sessions are not refreshed in place |
-| Rust SDK direct client | `Client::with_ca_pem_and_server_crl(options, ca_path, der)` ([SELF_HOSTED_SERVER.md](SELF_HOSTED_SERVER.md#rust-server-certificate-revocation)) | `der` (single DER CRL, `<= 1 MiB`) | Re-read the file, rebuild `Client`, and close open sessions | Existing sessions are not revalidated |
+| Node.js SDK direct client | `serverCrl` alongside `ca` ([sdk/node/README.md](../sdk/node/README.md)) | `pem` (one PEM CRL per issuer) | Reload the file in the application, recreate every `Client`, and close open sessions | Shared `SecureContext` and open sessions are not refreshed in place |
+| Rust SDK direct client | `Client::with_ca_pem_and_server_crl` or `Client::with_ca_pem_and_server_chain_crls` ([SELF_HOSTED_SERVER.md](SELF_HOSTED_SERVER.md#rust-server-certificate-revocation)) | `der` (one list for leaf mode, two for chain mode) | Re-read the files, rebuild `Client`, and close open sessions | Existing sessions are not revalidated |
 | Harbor router readiness probe | `route.json` `"check_server_crl": true` or `"check_server_crl_chain": true`, `ca_file` ([deploy/harbor/README.md](../deploy/harbor/README.md#on-demand-routing)) | `pem-bundle` (CA certs + required PEM CRLs) | Each new readiness attempt reloads `ca_file` | Does **not** recheck cached routes or existing connections; drain and restart the router to evict a cached worker route |
 | Harbor ingress static worker route | `ingress.json` `projects[].worker_crl` and optional `worker_issuer_crl` alongside `ca_file` ([deploy/harbor/README.md](../deploy/harbor/README.md#worker-certificate-revocation)) | `der` (one per configured issuer, `<= 1 MiB` each) | **Restart ingress.** `SIGHUP` reloads only the client-facing listener certificate/key, not worker trust or `worker_crl` | Worker TLS session resumption is disabled when `worker_crl` is set, but worker trust is read only at startup |
 | Harbor ingress KV group shards | Active/candidate manifest `shards[].route.worker_crl` and optional `worker_issuer_crl` ([SELF_HOSTED_SERVER.md](SELF_HOSTED_SERVER.md#switch-harbor-ingress-to-an-activated-kv-layout)) | `der` (one per configured issuer, `<= 1 MiB` each) | **Restart ingress** for a same-generation CRL update, or activate a new-generation candidate manifest; all shards must share one policy and replacement layouts cannot weaken it | Same-generation candidate rewrites do not refresh the active layout |
@@ -127,6 +127,12 @@ both checks pass. Keep the staged files fixed until deployment. Replacing
 the files during verification does not test the replacement.
 
 ### 2. Direct clients (Python, Node.js, Rust)
+
+For Rust chain mode, stage two DER files as for the Harbor worker below.
+Use [the two-list constructor](SELF_HOSTED_SERVER.md#rust-server-certificate-revocation).
+For Node, provide both signed PEM lists as separate `serverCrl` array
+elements. Replace both files as a set before constructing clients.
+The single-list examples below assume a root-signed server leaf.
 
 For Python chain checks on a three-level hierarchy, stage a PEM bundle
 containing the trusted root certificate and both signed full CRLs. Use
@@ -341,7 +347,7 @@ The drill checks:
   still-valid list holds only while every write to the configured CRL file is
   gated through `publish_crl.py` and host permissions block direct overwrites
   or stale backup restores.
-- **Server leaf revocation.** The Rust client and Harbor leaf-only verifier
+- **Server leaf revocation.** The Rust single-list client and Harbor leaf-only verifier
   (`only_check_end_entity_revocation()`) and Python's `check_server_crl=True`
   alone do not check intermediate CA revocation. Revoking a
   compromised intermediate CA requires rotating trust anchors and restarting or

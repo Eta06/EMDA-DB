@@ -2,7 +2,7 @@
 
 use crate::{CollectionSchema, SqlValue};
 use rustls::crypto::aws_lc_rs;
-use rustls::pki_types::{CertificateDer, CertificateRevocationListDer, ServerName, pem::PemObject};
+use rustls::pki_types::{CertificateDer, ServerName, pem::PemObject};
 use rustls::{ClientConfig, ClientConnection, RootCertStore, StreamOwned};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -16,6 +16,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 mod partitioned;
+mod server_crl;
+use server_crl::ServerCrl;
 mod trust_window;
 mod wire_hex;
 pub use partitioned::{PartitionReadLimits, PartitionedProject, document_partition_index};
@@ -236,13 +238,13 @@ impl Client {
         roots: RootCertStore,
         crl_der: Vec<u8>,
     ) -> Result<Self, Error> {
-        Self::configure(options, roots, Some(crl_der), None)
+        Self::configure(options, roots, Some(ServerCrl::Leaf(crl_der)), None)
     }
 
     fn configure(
         options: ClientOptions,
         roots: RootCertStore,
-        crl: Option<Vec<u8>>,
+        crl: Option<ServerCrl>,
         window: Option<trust_window::TrustWindow>,
     ) -> Result<Self, Error> {
         let server_name = ServerName::try_from(options.server_name.clone())
@@ -278,16 +280,13 @@ impl Client {
         let builder = ClientConfig::builder_with_provider(Arc::clone(&provider))
             .with_protocol_versions(&[&rustls::version::TLS13])
             .map_err(|error| Error::Connect(io::Error::other(error)))?;
-        let mut tls = if let Some(bytes) = crl {
-            let verifier = rustls::client::WebPkiServerVerifier::builder_with_provider(
-                Arc::new(roots),
-                provider,
-            )
-            .with_crls([CertificateRevocationListDer::from(bytes)])
-            .only_check_end_entity_revocation()
-            .enforce_revocation_expiration()
-            .build()
-            .map_err(|_| Error::InvalidInput("invalid server CRL or trust roots"))?;
+        let mut tls = if let Some(policy) = crl {
+            let verifier = policy
+                .verifier(rustls::client::WebPkiServerVerifier::builder_with_provider(
+                    Arc::new(roots),
+                    provider,
+                ))
+                .map_err(Error::InvalidInput)?;
             let mut tls = builder.with_webpki_verifier(verifier).with_no_client_auth();
             tls.resumption = rustls::client::Resumption::disabled();
             tls
@@ -318,13 +317,36 @@ impl Client {
         path: impl AsRef<Path>,
         crl_der: Vec<u8>,
     ) -> Result<Self, Error> {
-        Self::configure_pem(options, path.as_ref(), Some(crl_der))
+        Self::configure_pem(options, path.as_ref(), Some(ServerCrl::Leaf(crl_der)))
+    }
+
+    /// Check trust dates and revocation along a root → intermediate → server path.
+    /// Supply a PEM root bundle and two full DER CRLs (at most 1 MiB each):
+    /// the intermediate's list for server leaves and the root's list for the
+    /// intermediate. Use distinct issuer names. Each new connection checks
+    /// every non-anchor certificate on the verified path. Unknown status and
+    /// expired lists fail the handshake. Rebuild the client and close existing
+    /// sessions when updating the lists or trust bundle.
+    pub fn with_ca_pem_and_server_chain_crls(
+        options: ClientOptions,
+        path: impl AsRef<Path>,
+        leaf_crl_der: Vec<u8>,
+        issuer_crl_der: Vec<u8>,
+    ) -> Result<Self, Error> {
+        Self::configure_pem(
+            options,
+            path.as_ref(),
+            Some(ServerCrl::Chain {
+                leaf: leaf_crl_der,
+                issuer: issuer_crl_der,
+            }),
+        )
     }
 
     fn configure_pem(
         options: ClientOptions,
         path: &Path,
-        crl: Option<Vec<u8>>,
+        crl: Option<ServerCrl>,
     ) -> Result<Self, Error> {
         let certificates = CertificateDer::pem_file_iter(path)
             .map_err(|err| Error::Connect(io::Error::other(err)))?;

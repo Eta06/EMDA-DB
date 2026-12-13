@@ -35,6 +35,13 @@ class ClientReceiptTest(unittest.TestCase):
                 rotation.check_clients([("Rust client", command)], listener, "unused",
                                        "root.pem", b"marker", "new")
 
+    def test_marker_receipt_cannot_satisfy_chain_revocation(self):
+        listener = SimpleNamespace(port=1234, label="direct")
+        command = [sys.executable, "-c", "print('PASSED direct old Rust client marker read')"]
+        with self.assertRaisesRegex(RuntimeError, "Missing client receipt"):
+            rotation.check_clients([("Rust client", command)], listener, "unused",
+                                   "root.pem", b"marker", "old", "chain-crls", chain_crls={})
+
     def test_expiry_uses_the_helpers_own_case(self):
         listener = SimpleNamespace(port=1234, label="direct")
         helper = ("import json, sys; p = json.load(sys.stdin); assert p['rotation'] == 'expired'; "
@@ -185,35 +192,7 @@ class ChainTest(unittest.TestCase):
         cls.old, cls.new = (rotation.issue_chain(openssl, cls.root / name, name) for name in ("old", "new"))
 
     def crls(self, home):
-        def lists(issuer, subject):
-            directory = home / (issuer.stem + "-crls")
-            directory.mkdir()
-            index = directory / "index"
-            index.touch()
-            number = directory / "number"
-            number.write_text("01\n")
-            config = directory / "ca.cnf"
-            config.write_text(f"""[ca]
-default_ca = test
-[test]
-certificate = {issuer}
-private_key = {issuer.with_suffix(".key")}
-database = {index}
-crlnumber = {number}
-default_md = default
-default_crl_days = 1
-""")
-            command = (self.openssl, "ca", "-config", config, "-batch")
-            valid, revoked, stale = (directory / name for name in ("valid", "revoked", "stale"))
-            rotation.pilot.run(*command, "-gencrl", "-out", valid)
-            rotation.pilot.run(*command, "-gencrl", "-out", stale,
-                               "-crl_lastupdate", "200101000000Z", "-crl_nextupdate", "200102000000Z")
-            rotation.pilot.run(*command, "-revoke", subject)
-            rotation.pilot.run(*command, "-gencrl", "-out", revoked)
-            return valid, revoked, stale
-
-        return (*lists(self.old.root, self.old.intermediate),
-                *lists(self.old.intermediate, self.old.leaf))
+        return rotation.issue_crls(self.openssl, home, self.old)
 
     @unittest.skipUnless("EMDA_SERVER" in os.environ, "EMDA_SERVER is not set")
     def test_python_chain_crls_on_direct_and_ingress(self):
@@ -341,7 +320,7 @@ default_crl_days = 1
             for leaf_list, ca_list, error in (
                 (None, root, "worker_issuer_crl requires worker_crl"),
                 (issuer, revoked_leaf, "distinct issuers"),
-                (issuer, self.old.root, "invalid worker chain CRL"),
+                (issuer, self.old.root, "invalid server chain CRL"),
             ):
                 with self.subTest(error=error):
                     route = original["projects"][0]

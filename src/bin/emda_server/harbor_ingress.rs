@@ -2,12 +2,13 @@ use crate::project::{
     Admission, CredentialBook, Permit, authenticate, load_credential_file, validate_id,
 };
 use crate::protocol::{self, Failure};
+use crate::server_crl::ServerCrl;
 use crate::{DeadlineSocket, remaining};
 use parking_lot::RwLock;
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::io::Errno;
 use rustix::net::{self, AddressFamily, SocketAddrUnix, SocketFlags, SocketType};
-use rustls::pki_types::{CertificateDer, CertificateRevocationListDer, ServerName, pem::PemObject};
+use rustls::pki_types::{CertificateDer, ServerName, pem::PemObject};
 use rustls::{ClientConfig, ClientConnection, StreamOwned};
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
@@ -253,30 +254,19 @@ impl Route {
             .with_protocol_versions(&[&rustls::version::TLS13])?;
         let mut tls = if let Some(path) = &config.worker_crl {
             let bytes = crate::read_config_bytes(crate::open_config_file(path)?)?;
-            let verifier = rustls::client::WebPkiServerVerifier::builder_with_provider(
-                Arc::new(roots),
-                provider,
-            )
-            .enforce_revocation_expiration();
-            let verifier = if let Some(issuer) = &config.worker_issuer_crl {
-                use x509_cert::{crl::CertificateList, der::Decode};
-                let other = crate::read_config_bytes(crate::open_config_file(issuer)?)?;
-                let issuer_name = |der: &[u8]| {
-                    CertificateList::from_der(der)
-                        .map(|list| list.tbs_cert_list.issuer)
-                        .map_err(|_| "invalid worker chain CRL")
-                };
-                if issuer_name(&bytes)? == issuer_name(&other)? {
-                    return Err("worker chain CRLs must have distinct issuers".into());
+            let policy = if let Some(issuer) = &config.worker_issuer_crl {
+                ServerCrl::Chain {
+                    leaf: bytes,
+                    issuer: crate::read_config_bytes(crate::open_config_file(issuer)?)?,
                 }
-                // Keep rustls's full-chain checks and rejection of unknown status.
-                verifier.with_crls([bytes.into(), other.into()])
             } else {
-                verifier
-                    .with_crls([CertificateRevocationListDer::from(bytes)])
-                    .only_check_end_entity_revocation()
-            }
-            .build()?;
+                ServerCrl::Leaf(bytes)
+            };
+            let verifier =
+                policy.verifier(rustls::client::WebPkiServerVerifier::builder_with_provider(
+                    Arc::new(roots),
+                    provider,
+                ))?;
             builder.with_webpki_verifier(verifier).with_no_client_auth()
         } else if config.worker_issuer_crl.is_some() {
             return Err("worker_issuer_crl requires worker_crl".into());

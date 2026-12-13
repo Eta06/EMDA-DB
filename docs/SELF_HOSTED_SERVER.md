@@ -505,14 +505,36 @@ Use `Client::with_ca_pem_and_server_crl(options, "roots.pem", std::fs::read("iss
 with a current PEM issuer bundle and one full DER-encoded certificate
 revocation list (CRL) from the server leaf issuer. This constructor disables
 session resumption and checks the leaf on each new TLS connection. It rejects
-unknown status and expired lists. It does not check intermediate revocation.
+unknown status and expired lists. It checks the leaf only.
+
+For a root → intermediate → server path, use the chain constructor.
+
+```rust
+let client = Client::with_ca_pem_and_server_chain_crls(
+    options,
+    "roots.pem",
+    std::fs::read("intermediate-signed.der")?,
+    std::fs::read("root-signed.der")?,
+)?;
+```
+
+The intermediate signs the list covering server leaves. The root signs
+the list covering the intermediate. Provide two complete DER lists with
+distinct issuer names, each at most 1 MiB. Keep the root in the trust
+bundle and serve the leaf and intermediate together. Every new connection
+checks the dates of the trust bundle and the revocation status of all
+non-anchor certificates on the verified path. This does not require a
+specific path length. Unknown status or expired lists fail the handshake.
+Test a real request before switching traffic. Constructing a client alone
+cannot verify that the lists cover the presented path.
+
 `Client::with_ca_pem` checks issuer dates without a CRL. Low-level
 `Client::new` and `Client::with_server_crl` accept a prebuilt
 `rustls::RootCertStore` that lacks certificate dates. Callers must enforce
 anchor lifetimes themselves on those paths.
 
 Supply trusted updates before expiry and after every revocation. Rebuild
-clients and close existing sessions when replacing the list. A still-valid
+clients and close existing sessions when replacing either list. A still-valid
 older list can continue to accept a newly revoked leaf. The SDK does not
 download updates or prevent rollback to an earlier list.
 

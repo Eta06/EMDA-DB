@@ -1,0 +1,147 @@
+Python 3.15.2 / OpenSSL 4.1.0 23 Oct 2026
+/opt/homebrew/Cellar/openssl@4/4.1.0/bin/openssl: OpenSSL 4.1.0 23 Oct 2026 (Library: OpenSSL 4.1.0 23 Oct 2026)
+emda-server: emda-server 0.9.0
+server_sha256=e65d5c44c437facc04314baa9a59214a509dfa069060d53dc7b65a02722071ac
+PASSED ML-DSA-65 root -> intermediate -> leaf: 3 hierarchies, OpenSSL strict verification
+Node v24.19.0 / OpenSSL 3.5.7
+PASSED direct old Node SDK marker read
+PASSED direct old Rust client marker read
+Node v24.19.0 / OpenSSL 3.5.7
+PASSED direct old Node SDK chain CRLs request and session
+PASSED direct old Rust client chain CRLs request and session
+Node v24.19.0 / OpenSSL 3.5.7
+PASSED direct old overlap Node SDK marker read
+PASSED direct old overlap Rust client marker read
+Node v24.19.0 / OpenSSL 3.5.7
+REJECTED direct premature new trust Node SDK untrusted (expected): UNABLE_TO_GET_ISSUER_CERT_LOCALLY
+REJECTED direct premature new trust Rust client untrusted (expected)
+REJECTED direct old chain classical only (expected): TLS_ALERT_HANDSHAKE_FAILURE
+REJECTED direct old chain AES-128 only (expected): TLS_ALERT_HANDSHAKE_FAILURE
+PASSED direct old chain: TLSv1.3 X25519MLKEM768 TLS_AES_256_GCM_SHA384, server_sigalg=mldsa65; old and overlap trust read, new-only trust refused (20)
+Node v24.19.0 / OpenSSL 3.5.7
+REJECTED direct missing intermediate Node SDK missing (expected): UNABLE_TO_VERIFY_LEAF_SIGNATURE
+REJECTED direct missing intermediate Rust client missing (expected)
+REJECTED direct missing intermediate (expected): 20; server reload accepted it, repaired chain reads
+Node v24.19.0 / OpenSSL 3.5.7
+REJECTED direct unrelated intermediate Node SDK missing (expected): UNABLE_TO_VERIFY_LEAF_SIGNATURE
+REJECTED direct unrelated intermediate Rust client missing (expected)
+REJECTED direct unrelated intermediate (expected): 20; server reload accepted it, repaired chain reads
+Node v24.19.0 / OpenSSL 3.5.7
+REJECTED direct lookalike intermediate Node SDK signature (expected): CERT_SIGNATURE_FAILURE
+REJECTED direct lookalike intermediate Rust client signature (expected)
+REJECTED direct lookalike intermediate (expected): 7; server reload accepted it, repaired chain reads
+Node v24.19.0 / OpenSSL 3.5.7
+REJECTED direct expired intermediate Node SDK expired (expected): CERT_HAS_EXPIRED
+REJECTED direct expired intermediate Rust client expired (expected)
+REJECTED direct expired intermediate (expected): 10; server reload accepted it, repaired chain reads
+Node v24.19.0 / OpenSSL 3.5.7
+REJECTED direct expired root Node SDK expired (expected): CERT_HAS_EXPIRED
+REJECTED direct expired root Rust client expired-root (expected)
+REJECTED direct expired trust anchor by Python (expected): 10; valid root of the same key reads
+REJECTED direct retained chain classical only (expected): TLS_ALERT_HANDSHAKE_FAILURE
+REJECTED direct retained chain AES-128 only (expected): TLS_ALERT_HANDSHAKE_FAILURE
+Node v24.19.0 / OpenSSL 3.5.7
+PASSED direct retained Node SDK marker read
+PASSED direct retained Rust client marker read
+PASSED direct mismatched key reload failed, old chain retained
+PASSED direct rotated: TLSv1.3 X25519MLKEM768 TLS_AES_256_GCM_SHA384, server_sigalg=mldsa65; overlap trust read, open session kept its old identity
+Node v24.19.0 / OpenSSL 3.5.7
+PASSED direct new overlap Node SDK marker read
+PASSED direct new overlap Rust client marker read
+Node v24.19.0 / OpenSSL 3.5.7
+PASSED direct new Node SDK marker read
+PASSED direct new Rust client marker read
+Node v24.19.0 / OpenSSL 3.5.7
+REJECTED direct retired old trust Node SDK untrusted (expected): UNABLE_TO_GET_ISSUER_CERT_LOCALLY
+REJECTED direct retired old trust Rust client untrusted (expected)
+REJECTED direct new chain classical only (expected): TLS_ALERT_HANDSHAKE_FAILURE
+REJECTED direct new chain AES-128 only (expected): TLS_ALERT_HANDSHAKE_FAILURE
+PASSED direct retirement: new-only trust read, retired root refused (20)
+Node v24.19.0 / OpenSSL 3.5.7
+PASSED Harbor ingress old Node SDK marker read
+PASSED Harbor ingress old Rust client marker read
+Node v24.19.0 / OpenSSL 3.5.7
+PASSED Harbor ingress old Node SDK chain CRLs request and session
+PASSED Harbor ingress old Rust client chain CRLs request and session
+Node v24.19.0 / OpenSSL 3.5.7
+PASSED Harbor ingress old overlap Node SDK marker read
+PASSED Harbor ingress old overlap Rust client marker read
+Node v24.19.0 / OpenSSL 3.5.7
+REJECTED Harbor ingress premature new trust Node SDK untrusted (expected): UNABLE_TO_GET_ISSUER_CERT_LOCALLY
+REJECTED Harbor ingress premature new trust Rust client untrusted (expected)
+REJECTED Harbor ingress old chain classical only (expected): TLS_ALERT_HANDSHAKE_FAILURE
+REJECTED Harbor ingress old chain AES-128 only (expected): TLS_ALERT_HANDSHAKE_FAILURE
+PASSED Harbor ingress old chain: TLSv1.3 X25519MLKEM768 TLS_AES_256_GCM_SHA384, server_sigalg=mldsa65; old and overlap trust read, new-only trust refused (20)
+Node v24.19.0 / OpenSSL 3.5.7
+REJECTED Harbor ingress missing intermediate Node SDK missing (expected): UNABLE_TO_VERIFY_LEAF_SIGNATURE
+REJECTED Harbor ingress missing intermediate Rust client missing (expected)
+REJECTED Harbor ingress missing intermediate (expected): 20; server reload accepted it, repaired chain reads
+Node v24.19.0 / OpenSSL 3.5.7
+REJECTED Harbor ingress unrelated intermediate Node SDK missing (expected): UNABLE_TO_VERIFY_LEAF_SIGNATURE
+REJECTED Harbor ingress unrelated intermediate Rust client missing (expected)
+REJECTED Harbor ingress unrelated intermediate (expected): 20; server reload accepted it, repaired chain reads
+Node v24.19.0 / OpenSSL 3.5.7
+REJECTED Harbor ingress lookalike intermediate Node SDK signature (expected): CERT_SIGNATURE_FAILURE
+REJECTED Harbor ingress lookalike intermediate Rust client signature (expected)
+REJECTED Harbor ingress lookalike intermediate (expected): 7; server reload accepted it, repaired chain reads
+Node v24.19.0 / OpenSSL 3.5.7
+REJECTED Harbor ingress expired intermediate Node SDK expired (expected): CERT_HAS_EXPIRED
+REJECTED Harbor ingress expired intermediate Rust client expired (expected)
+REJECTED Harbor ingress expired intermediate (expected): 10; server reload accepted it, repaired chain reads
+Node v24.19.0 / OpenSSL 3.5.7
+REJECTED Harbor ingress expired root Node SDK expired (expected): CERT_HAS_EXPIRED
+REJECTED Harbor ingress expired root Rust client expired-root (expected)
+REJECTED Harbor ingress expired trust anchor by Python (expected): 10; valid root of the same key reads
+REJECTED Harbor ingress retained chain classical only (expected): TLS_ALERT_HANDSHAKE_FAILURE
+REJECTED Harbor ingress retained chain AES-128 only (expected): TLS_ALERT_HANDSHAKE_FAILURE
+Node v24.19.0 / OpenSSL 3.5.7
+PASSED Harbor ingress retained Node SDK marker read
+PASSED Harbor ingress retained Rust client marker read
+PASSED Harbor ingress mismatched key reload failed, old chain retained
+PASSED Harbor ingress rotated: TLSv1.3 X25519MLKEM768 TLS_AES_256_GCM_SHA384, server_sigalg=mldsa65; overlap trust read, open session kept its old identity
+Node v24.19.0 / OpenSSL 3.5.7
+PASSED Harbor ingress new overlap Node SDK marker read
+PASSED Harbor ingress new overlap Rust client marker read
+Node v24.19.0 / OpenSSL 3.5.7
+PASSED Harbor ingress new Node SDK marker read
+PASSED Harbor ingress new Rust client marker read
+Node v24.19.0 / OpenSSL 3.5.7
+REJECTED Harbor ingress retired old trust Node SDK untrusted (expected): UNABLE_TO_GET_ISSUER_CERT_LOCALLY
+REJECTED Harbor ingress retired old trust Rust client untrusted (expected)
+REJECTED Harbor ingress new chain classical only (expected): TLS_ALERT_HANDSHAKE_FAILURE
+REJECTED Harbor ingress new chain AES-128 only (expected): TLS_ALERT_HANDSHAKE_FAILURE
+PASSED Harbor ingress retirement: new-only trust read, retired root refused (20)
+PASSED Harbor worker old chain: TLSv1.3 X25519MLKEM768 TLS_AES_256_GCM_SHA384, server_sigalg=mldsa65; old trust read
+REJECTED Harbor worker missing intermediate with old trust (expected): 20, ingress unavailable; repaired worker reads without an ingress restart
+REJECTED Harbor worker unrelated intermediate with old trust (expected): 20, ingress unavailable; repaired worker reads without an ingress restart
+REJECTED Harbor worker lookalike intermediate with old trust (expected): 7, ingress unavailable; repaired worker reads without an ingress restart
+REJECTED Harbor worker expired intermediate with old trust (expected): 10, ingress unavailable; repaired worker reads without an ingress restart
+PASSED Harbor worker overlap trust ignored on SIGHUP, ingress restart required
+REJECTED Harbor worker missing intermediate with overlap trust (expected): 20, ingress unavailable; repaired worker reads without an ingress restart
+REJECTED Harbor worker unrelated intermediate with overlap trust (expected): 20, ingress unavailable; repaired worker reads without an ingress restart
+REJECTED Harbor worker lookalike intermediate with overlap trust (expected): 7, ingress unavailable; repaired worker reads without an ingress restart
+REJECTED Harbor worker expired intermediate with overlap trust (expected): 10, ingress unavailable; repaired worker reads without an ingress restart
+PASSED Harbor worker rotated: TLSv1.3 X25519MLKEM768 TLS_AES_256_GCM_SHA384, server_sigalg=mldsa65; overlap trust read old and new without an ingress restart, open client session kept reading
+PASSED Harbor worker retired root still trusted after SIGHUP, ingress restart required
+REJECTED Harbor worker missing intermediate with new trust (expected): 20, ingress unavailable; repaired worker reads without an ingress restart
+REJECTED Harbor worker unrelated intermediate with new trust (expected): 20, ingress unavailable; repaired worker reads without an ingress restart
+REJECTED Harbor worker lookalike intermediate with new trust (expected): 7, ingress unavailable; repaired worker reads without an ingress restart
+REJECTED Harbor worker expired intermediate with new trust (expected): 10, ingress unavailable; repaired worker reads without an ingress restart
+PASSED Harbor worker retirement: new-only trust read, retired worker refused (20)
+REJECTED expired Harbor worker CA at startup, current CA restored reads and writes
+REJECTED Harbor ingress to test worker, old trust, missing intermediate (expected): TLSV1_ALERT_UNKNOWN_CA
+REJECTED Harbor ingress to test worker, old trust, unrelated intermediate (expected): TLSV1_ALERT_UNKNOWN_CA
+REJECTED Harbor ingress to test worker, old trust, lookalike intermediate (expected): TLSV1_ALERT_DECRYPT_ERROR
+REJECTED Harbor ingress to test worker, old trust, expired intermediate (expected): TLS_ALERT_CERTIFICATE_EXPIRED
+REJECTED Harbor ingress to test worker, old trust, untrusted root (expected): TLSV1_ALERT_UNKNOWN_CA
+REJECTED Harbor ingress to test worker, overlap trust, missing intermediate (expected): TLSV1_ALERT_UNKNOWN_CA
+REJECTED Harbor ingress to test worker, overlap trust, unrelated intermediate (expected): TLSV1_ALERT_UNKNOWN_CA
+REJECTED Harbor ingress to test worker, overlap trust, lookalike intermediate (expected): TLSV1_ALERT_DECRYPT_ERROR
+REJECTED Harbor ingress to test worker, overlap trust, expired intermediate (expected): TLS_ALERT_CERTIFICATE_EXPIRED
+REJECTED Harbor ingress to test worker, new trust, missing intermediate (expected): TLSV1_ALERT_UNKNOWN_CA
+REJECTED Harbor ingress to test worker, new trust, unrelated intermediate (expected): TLSV1_ALERT_UNKNOWN_CA
+REJECTED Harbor ingress to test worker, new trust, lookalike intermediate (expected): TLSV1_ALERT_DECRYPT_ERROR
+REJECTED Harbor ingress to test worker, new trust, expired intermediate (expected): TLS_ALERT_CERTIFICATE_EXPIRED
+REJECTED Harbor ingress to test worker, new trust, untrusted root (expected): TLSV1_ALERT_UNKNOWN_CA
+PASSED Harbor ingress to test worker: complete chains read under old, overlap and new trust
+PASSED direct, Harbor ingress and Harbor worker chain rotation

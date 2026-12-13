@@ -16,7 +16,11 @@ The SDK passes these lists to [Node TLS](https://nodejs.org/api/tls.html#tlscrea
 when it constructs the shared context for requests and sessions.
 Provision current lists for your issuer chain and test your chain before
 deployment. The [direct connection tests](../../benchmarks/results/2026-12-13-tls-identity/README.md#node-server-certificate-revocation)
-use a root that signs the server leaf directly.
+use a root that signs the server leaf directly. For a root → intermediate →
+leaf chain, supply the root as `ca` and set
+`serverCrl: [readFileSync('intermediate-signed.pem'), readFileSync('root-signed.pem')]`.
+The [three-level tests](../../benchmarks/results/2026-12-14-sdk-chain-crl/)
+exercise both lists on direct and Harbor ingress connections.
 
 The SDK does not download or refresh lists. Distribute updates through
 a trusted channel, recreate clients and close existing sessions on

@@ -147,6 +147,9 @@ fn remote_client_constructs_typed_operations() -> Result<(), Box<dyn std::error:
         Client::with_server_crl;
     let _: fn(ClientOptions, std::path::PathBuf, Vec<u8>) -> Result<Client, Error> =
         Client::with_ca_pem_and_server_crl;
+    type ChainClient =
+        fn(ClientOptions, std::path::PathBuf, Vec<u8>, Vec<u8>) -> Result<Client, Error>;
+    let _: ChainClient = Client::with_ca_pem_and_server_chain_crls;
     assert_eq!(
         serde_json::to_value(Operation::kv_put("order/42", &[0, 15, 255])?)?,
         json!({"op": "kv_put", "key": "order/42", "value_hex": "000fff"})

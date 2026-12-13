@@ -227,23 +227,79 @@ def expired_paths(chain):
     return (("expired intermediate", (chain.leaf, chain.expired_intermediate), EXPIRED),)
 
 
-def check_clients(clients, listener, token, ca, marker, stage, expected="read"):
+def issue_crls(openssl, home, chain):
+    """Issue current, revoked and stale PEM lists for root and intermediate."""
+    def lists(issuer, subject):
+        directory = home / (issuer.stem + "-crls")
+        directory.mkdir()
+        index = directory / "index"
+        index.touch()
+        number = directory / "number"
+        number.write_text("01\n")
+        config = directory / "ca.cnf"
+        config.write_text(f"""[ca]
+default_ca = test
+[test]
+certificate = {issuer}
+private_key = {issuer.with_suffix(".key")}
+database = {index}
+crlnumber = {number}
+default_md = default
+default_crl_days = 1
+""")
+        command = (openssl, "ca", "-config", config, "-batch")
+        valid, revoked, stale = (directory / name for name in ("valid", "revoked", "stale"))
+        pilot.run(*command, "-gencrl", "-out", valid)
+        pilot.run(*command, "-gencrl", "-out", stale,
+                  "-crl_lastupdate", "200101000000Z", "-crl_nextupdate", "200102000000Z")
+        pilot.run(*command, "-revoke", subject)
+        pilot.run(*command, "-gencrl", "-out", revoked)
+        return valid, revoked, stale
+
+    return (*lists(chain.root, chain.intermediate),
+            *lists(chain.intermediate, chain.leaf))
+
+def chain_lists(openssl, home, chain, other):
+    root, revoked_ca, stale_ca, leaf, revoked_leaf, stale_leaf = issue_crls(openssl, home, chain)
+    foreign_dir = drill.make_private_dir(home / "foreign")
+    foreign = issue_crls(openssl, foreign_dir, other)[3]
+    lists = {}
+    for label, path in (("root", root), ("leaf", leaf), ("revoked_ca", revoked_ca),
+                        ("revoked_leaf", revoked_leaf), ("stale_ca", stale_ca),
+                        ("stale_leaf", stale_leaf), ("foreign", foreign)):
+        der = path.with_suffix(".der")
+        pilot.run(openssl, "crl", "-in", path, "-outform", "DER", "-out", der)
+        lists[label] = str(der)
+    raw = Path(lists["root"]).read_bytes()
+    damaged = home / "damaged.der"
+    damaged.write_bytes(raw[:-1] + bytes([raw[-1] ^ 1]))
+    lists["damaged"] = str(damaged)
+    return lists
+
+
+def check_clients(clients, listener, token, ca, marker, stage, expected="read", *, chain_crls=None):
     for name, command in clients:
         payload = dict(port=listener.port, project=PROJECT, token=token, ca=str(ca),
                        marker=marker.hex(), label=f"{listener.label} {stage}", rotation=expected)
+        if expected == "chain-crls":
+            payload["chainCrls"] = chain_crls
         sys.stdout.flush()
         result = subprocess.run(command, input=json.dumps(payload), text=True, timeout=15,
                                 stdout=subprocess.PIPE, check=True)
         # An outdated helper or a no-op executable must not qualify a client.
         label = f"{payload['label']} {name}"
-        receipt = (f"PASSED {label} marker read" if expected == "read"
-                   else f"REJECTED {label} {expected} (expected)")
+        if expected == "chain-crls":
+            receipt = f"PASSED {label} chain CRLs request and session"
+        elif expected == "read":
+            receipt = f"PASSED {label} marker read"
+        else:
+            receipt = f"REJECTED {label} {expected} (expected)"
         if not any(line.split(": ", 1)[0] == receipt for line in result.stdout.splitlines()):
             raise RuntimeError(f"Missing client receipt for {label} ({expected})")
         print(result.stdout, end="")
 
 
-def rotate(sdk, listener, token, old, new, trust, clients=()):
+def rotate(sdk, listener, token, old, new, trust, clients=(), chain_crls=None):
     """Every accept and refusal below opens a new TLS connection."""
     label = listener.label
     marker = os.urandom(16)
@@ -264,6 +320,7 @@ def rotate(sdk, listener, token, old, new, trust, clients=()):
 
     client("old").kv_put("marker", marker)
     peers("old", "old")
+    check_clients(clients, listener, token, old.root, marker, "old", "chain-crls", chain_crls=chain_crls)
     peers("old overlap", "overlap")
     peers("premature new trust", "new", "untrusted")
     details = accept("old", old)
@@ -549,6 +606,9 @@ def observe_worker_alerts(binary, sdk, root, spec, token, front, old, new, trust
 def probe(binary, sdk, openssl, root, clients=()):
     old, new, worker = (issue_chain(openssl, root / name, name) for name in ("old", "new", "worker"))
     print("PASSED ML-DSA-65 root -> intermediate -> leaf: 3 hierarchies, OpenSSL strict verification")
+    chain_crls = None
+    if clients:
+        chain_crls = chain_lists(openssl, root, old, new)
     trust = {"old": old.root, "new": new.root, "overlap": root / "overlap.pem"}
     publish(trust["overlap"], bundle(old.root, new.root))
 
@@ -565,7 +625,7 @@ def probe(binary, sdk, openssl, root, clients=()):
     token = os.urandom(32).hex()
     with ExitStack() as stack:
         spec = drill.build_project_spec(PROJECT, token)
-        rotate(sdk, Listener("direct", *serve(stack, "direct", old, spec)), token, old, new, trust, clients)
+        rotate(sdk, Listener("direct", *serve(stack, "direct", old, spec)), token, old, new, trust, clients, chain_crls)
 
     token = os.urandom(32).hex()
     with ExitStack() as stack:
@@ -576,7 +636,7 @@ def probe(binary, sdk, openssl, root, clients=()):
         cert, key = install(home, old)
         routes = start_routes(stack, home, port, worker.root, [spec])
         proc, port = launch_ingress_process(stack, binary, home, cert, [spec], routes, tls_key=key)
-        rotate(sdk, Listener("Harbor ingress", proc, port, cert, key), token, old, new, trust, clients)
+        rotate(sdk, Listener("Harbor ingress", proc, port, cert, key), token, old, new, trust, clients, chain_crls)
 
     token = os.urandom(32).hex()
     with ExitStack() as stack:

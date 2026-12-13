@@ -9,6 +9,8 @@ mod project;
 mod protocol;
 mod replication;
 mod reshard;
+#[path = "../../remote/server_crl.rs"]
+mod server_crl;
 #[path = "../../remote/trust_window.rs"]
 mod trust_window;
 

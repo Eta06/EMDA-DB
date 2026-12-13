@@ -133,8 +133,8 @@ cover direct Rust connections, static worker forwarding and KV route changes.
 The [router readiness checks](../benchmarks/results/2026-12-13-tls-identity/README.md#harbor-router-readiness)
 exercise independent PEM bundle replacement between probes.
 Later [worker chain tests](../benchmarks/results/2026-12-14-worker-chain-crl/)
-cover intermediate revocation on opt-in Harbor routes. The direct Rust SDK
-still checks only the leaf. Automatic list distribution remains outside these results.
+cover intermediate revocation on opt-in Harbor routes. The [SDK chain tests](../benchmarks/results/2026-12-14-sdk-chain-crl/)
+also check Rust and Node clients against direct and ingress listeners. Automatic list distribution remains outside these results.
 The [0.9.0 release exercises](../benchmarks/results/2026-12-13-09-shipped/tls)
 include both directions of Harbor downgrade refusal on the published Linux
 server. A [worker-side measurement](../benchmarks/results/2026-12-13-harbor-worker-tls)

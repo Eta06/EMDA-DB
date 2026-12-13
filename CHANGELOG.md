@@ -24,7 +24,8 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 - Rust [`Client::with_server_crl`](docs/SELF_HOSTED_SERVER.md#rust-server-certificate-revocation)
   and Harbor [`worker_crl`](deploy/harbor/README.md#worker-certificate-revocation)
   optionally check the server leaf against a DER revocation list.
-  Harbor can also check the intermediate with `worker_issuer_crl`.
+  For intermediate revocation, Rust adds `Client::with_ca_pem_and_server_chain_crls`
+  and Harbor adds `worker_issuer_crl`.
   Older binaries reject unknown route fields. All shards must use the
   same policy and a live replacement cannot weaken it.
 

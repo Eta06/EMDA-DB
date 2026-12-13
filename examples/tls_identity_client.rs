@@ -6,6 +6,15 @@ use std::net::Ipv4Addr;
 use std::path::Path;
 use std::time::Duration;
 
+#[derive(Debug, Clone, Copy)]
+enum CrlResult {
+    Valid,
+    Revoked,
+    Expired,
+    Unknown,
+    BadSignature,
+}
+
 fn main() {
     let input: Value = serde_json::from_reader(std::io::stdin().lock()).unwrap();
     let label = input["label"].as_str().unwrap();
@@ -32,58 +41,61 @@ fn main() {
         println!("REJECTED {label} Rust client expired-root (expected)");
         return;
     }
+    if input["rotation"] == "chain-crls" {
+        let paths = &input["chainCrls"];
+        let read = |name: &str| std::fs::read(paths[name].as_str().unwrap()).unwrap();
+        let chain = |leaf, issuer| {
+            Client::with_ca_pem_and_server_chain_crls(options("localhost"), ca, leaf, issuer)
+        };
+        for invalid in [
+            vec![],
+            vec![0xff],
+            vec![0; 1024 * 1024 + 1],
+            read("revoked_leaf"),
+        ] {
+            assert!(matches!(
+                chain(read("leaf"), invalid),
+                Err(Error::InvalidInput(_))
+            ));
+        }
+        for (leaf, issuer, expected) in [
+            ("leaf", "root", CrlResult::Valid),
+            ("revoked_leaf", "root", CrlResult::Revoked),
+            ("leaf", "revoked_ca", CrlResult::Revoked),
+            ("stale_leaf", "root", CrlResult::Expired),
+            ("leaf", "stale_ca", CrlResult::Expired),
+            ("leaf", "damaged", CrlResult::BadSignature),
+            ("foreign", "root", CrlResult::Unknown),
+            ("leaf", "foreign", CrlResult::Unknown),
+        ] {
+            let peer = chain(read(leaf), read(issuer)).unwrap();
+            check_crl(&peer, expected);
+        }
+        println!("PASSED {label} Rust client chain CRLs request and session");
+        return;
+    }
     if let Some(directory) = input["crlDirectory"].as_str() {
         for invalid in [vec![], vec![0xff]] {
             assert!(matches!(make(invalid), Err(Error::InvalidInput(_))));
         }
         let revoked = input["leaf"] == "revoked";
-        for file in ["before", "current", "other/current", "damaged", "stale"] {
+        for (file, expected) in [
+            ("before", CrlResult::Valid),
+            (
+                "current",
+                if revoked {
+                    CrlResult::Revoked
+                } else {
+                    CrlResult::Valid
+                },
+            ),
+            ("other/current", CrlResult::Unknown),
+            ("damaged", CrlResult::BadSignature),
+            ("stale", CrlResult::Expired),
+        ] {
             let der = std::fs::read(Path::new(directory).join(format!("{file}.der"))).unwrap();
             let peer = make(der).unwrap();
-            for session in [false, true] {
-                let result = if session {
-                    peer.open_session()
-                        .and_then(|mut s| s.request(&Operation::ProjectStatus))
-                } else {
-                    peer.request(&Operation::ProjectStatus)
-                };
-                if file == "before" || (file == "current" && !revoked) {
-                    assert_eq!(result.unwrap()["storage"], "open");
-                    continue;
-                }
-                let Err(Error::Connect(error)) = result else {
-                    panic!("expected a handshake refusal for {file}");
-                };
-                let reason = error
-                    .get_ref()
-                    .and_then(|e| e.downcast_ref::<rustls::Error>())
-                    .unwrap();
-                use rustls::Error::{InvalidCertRevocationList, InvalidCertificate};
-                assert!(
-                    matches!(
-                        (file, reason),
-                        ("current", InvalidCertificate(CertificateError::Revoked))
-                            | (
-                                "stale",
-                                InvalidCertificate(
-                                    CertificateError::ExpiredRevocationListContext { .. }
-                                        | CertificateError::ExpiredRevocationList
-                                )
-                            )
-                            | (
-                                "other/current",
-                                InvalidCertificate(CertificateError::UnknownRevocationStatus)
-                            )
-                            | (
-                                "damaged",
-                                InvalidCertRevocationList(
-                                    rustls::CertRevocationListError::BadSignature
-                                )
-                            )
-                    ),
-                    "{file}: {reason:?}"
-                );
-            }
+            check_crl(&peer, expected);
             println!(
                 "PASSED {label} Rust {} {file} CRL request and session",
                 input["leaf"]
@@ -154,4 +166,49 @@ fn main() {
             CertificateError::NotValidForName | CertificateError::NotValidForNameContext { .. }
         )
     });
+}
+
+fn check_crl(peer: &Client, expected: CrlResult) {
+    for session in [false, true] {
+        let result = if session {
+            peer.open_session()
+                .and_then(|mut s| s.request(&Operation::ProjectStatus))
+        } else {
+            peer.request(&Operation::ProjectStatus)
+        };
+        if matches!(expected, CrlResult::Valid) {
+            assert_eq!(result.unwrap()["storage"], "open");
+            continue;
+        }
+        let Err(Error::Connect(error)) = result else {
+            panic!("expected a handshake refusal for {expected:?}");
+        };
+        let reason = error
+            .get_ref()
+            .and_then(|e| e.downcast_ref::<rustls::Error>())
+            .unwrap();
+        use rustls::Error::{InvalidCertRevocationList, InvalidCertificate};
+        assert!(
+            matches!(
+                (expected, reason),
+                (
+                    CrlResult::Revoked,
+                    InvalidCertificate(CertificateError::Revoked)
+                ) | (
+                    CrlResult::Expired,
+                    InvalidCertificate(
+                        CertificateError::ExpiredRevocationListContext { .. }
+                            | CertificateError::ExpiredRevocationList
+                    )
+                ) | (
+                    CrlResult::Unknown,
+                    InvalidCertificate(CertificateError::UnknownRevocationStatus)
+                ) | (
+                    CrlResult::BadSignature,
+                    InvalidCertRevocationList(rustls::CertRevocationListError::BadSignature)
+                )
+            ),
+            "{expected:?}: {reason:?}"
+        );
+    }
 }
