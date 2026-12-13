@@ -300,6 +300,10 @@ authority off the data plane's service port.
 
 #### Management client certificate revocation
 
+Follow the [CRL publication procedure](CRL_OPERATIONS.md) to validate
+and replace a list, reload the gateway and confirm both a revoked client
+and an unaffected client behave as expected.
+
 For a dedicated CA that signs client leaves directly, set
 `"client_crl": "management-clients.der"` in `gateway.json`. The path is
 relative to the gateway configuration. Supply one full, signed DER X.509

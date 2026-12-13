@@ -211,6 +211,7 @@ jobs:
             python@sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d \
             sh -ec '
               EMDA_SERVER=/server python -B scripts/benchmarks/tls_identity_pilot.py --openssl /usr/bin/openssl --management --harbor --require-ml-dsa --node /node --rust-client /rust-client --worker-crl
+              EMDA_SERVER=/server python -B -W error -m unittest -v scripts.tests.test_crl_rollout scripts.tests.test_publish_crl
               python -B scripts/harbor_transfer_drill.py /server --tenants 8
             '
       - name: Upload Linux x86_64 release
