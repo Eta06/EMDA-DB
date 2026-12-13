@@ -839,6 +839,22 @@ unknown-outcome handling still applies. A live route uses the current
 owner. To move it to another machine, drain the router, run the existing
 `move` command, and restart the router with the new owner in service.
 
+### Choosing when to stop a worker
+
+For bursty projects, consider a shorter project
+[`idle_timeout_ms`](../../docs/SELF_HOSTED_SERVER.md#project-sleep-and-wake)
+than the router's `idle_seconds` after converting units. For example,
+30,000 ms and 300 seconds let storage close during a quiet minute while
+the listener stays available. A longer gap can stop the process. The
+two clocks track different events, so the interval is approximate.
+
+Measure both idle memory and time through the first authorized operation.
+In one [Linux experiment](../../benchmarks/results/2026-12-13-tls-first-use/)
+the first TLS provider call after process start cost about 49 ms. A
+[storage-only wake](../../benchmarks/results/2026-12-13-installed-wake/)
+avoided repeating that cost. Process stop releases more memory. Choose
+the timeout using actual request gaps and your deployment's wake budget.
+
 ## Authenticated ingress
 
 Build `emda-server` with the `server` Cargo feature. Start its ingress
