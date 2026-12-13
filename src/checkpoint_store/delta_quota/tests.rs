@@ -1273,3 +1273,32 @@ fn reserve_tracks_verified_base_across_runs_fold_reopen_and_overlay() {
         merged.add(LiveSize::put(6, 3))
     );
 }
+
+#[test]
+fn buffered_reserve_rechecks_the_last_base_block_before_reusing_totals() {
+    use std::os::unix::fs::FileExt;
+
+    let root = tempfile::tempdir().unwrap();
+    let path = managed(root.path());
+    let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+    let state = store.read().unwrap();
+    assert!(state.view.deltas.is_empty());
+    let expected = state.view.base.verified_live_size();
+    assert_eq!(store.live_bound_locked(&state, false).unwrap(), expected);
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(path.join("managed.emda-cp"))
+        .unwrap();
+    // Last payload byte, immediately before the 32-byte file digest.
+    let at = file.metadata().unwrap().len() - 33;
+    let mut original = [0];
+    file.read_exact_at(&mut original, at).unwrap();
+    file.write_all_at(&[original[0] ^ 1], at).unwrap();
+    assert_eq!(
+        store.live_bound_locked(&state, false).unwrap_err().kind(),
+        io::ErrorKind::InvalidData
+    );
+    file.write_all_at(&original, at).unwrap();
+    assert_eq!(store.live_bound_locked(&state, false).unwrap(), expected);
+}

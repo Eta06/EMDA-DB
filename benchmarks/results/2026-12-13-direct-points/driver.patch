@@ -1,0 +1,16 @@
+--- a/pages.py
++++ b/pages.py
+@@ -43,8 +43,2 @@
+-    flags = []
+-    if arm in ("B", "C", "R"):
+-        flags = ["-e", "EMDA_PROBE_CHECKPOINT_BLOCK_BYTES=4096",
+-                 "-e", "EMDA_BENCH_BLOCK_CACHE_BYTES=0"]
+-        if arm in ("C", "R"):
+-            flags += ["-e", "EMDA_PROBE_PAGE_BLOCKS=1"]
+-    if arm == "R":
+-        flags += ["-e", "EMDA_PROBE_RANDOM_INDEX=1"]
++    flags = ["-e", "EMDA_PROBE_VERIFY_DIRECT=1"] if arm == "D" else []
++    warm = "cat /data/store/records.log /data/store/index.checkpoint >/dev/null; " if limit == 384 else ""
+@@ -56 +50 @@
+-               '"$@"; cat /sys/fs/cgroup/memory.peak /sys/fs/cgroup/memory.events; '
++               warm + '"$@"; cat /sys/fs/cgroup/memory.peak /sys/fs/cgroup/memory.events; '

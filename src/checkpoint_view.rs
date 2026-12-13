@@ -1062,6 +1062,17 @@ impl CheckpointView {
         self.index.live_size
     }
 
+    // Warm the file cache after buffered log verification, preserving the
+    // per-block read charge and digest check. The directory's live totals
+    // were derived from these exact bytes during authenticated open.
+    pub(crate) fn recheck_base_blocks(&self) -> io::Result<()> {
+        let mut bytes = Vec::new();
+        for block in &self.index.blocks {
+            self.read_block(&self.index.file, block, &mut bytes)?;
+        }
+        Ok(())
+    }
+
     pub(crate) fn for_snapshot(&self) -> Self {
         Self {
             log: Arc::clone(&self.log),

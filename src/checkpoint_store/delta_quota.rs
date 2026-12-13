@@ -665,7 +665,10 @@ impl CheckpointStore {
     ) -> io::Result<LiveSize> {
         // Buffered prefix verification can evict the index. Keep warming it
         // during reserve initialization unless direct reads preserved it.
-        if direct && state.view.deltas.is_empty() {
+        if state.view.deltas.is_empty() {
+            if !direct {
+                state.view.base.recheck_base_blocks()?;
+            }
             return Ok(state
                 .view
                 .base
