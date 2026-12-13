@@ -70,3 +70,11 @@ jobs:
           test -x "$CHROME_BIN"
           HARBOR_A11Y=1 uv run --managed-python --no-project --python 3.15 --with playwright==1.66.0 python apps/harbor/tests/browser.py
           HARBOR_BROWSER=1 uv run --managed-python --no-project --python 3.15 --with playwright==1.66.0 python -m unittest -v scripts.tests.test_harbor_live
+      - name: Verify Harbor maintenance recovery in Firefox and WebKit
+        if: runner.os == 'Linux'
+        run: |
+          uv run --managed-python --no-project --python 3.15 --with playwright==1.66.0 playwright install --with-deps firefox webkit
+          for engine in firefox webkit; do
+            echo "Testing Harbor in $engine"
+            HARBOR_ENGINE="$engine" HARBOR_BROWSER=1 uv run --managed-python --no-project --python 3.15 --with playwright==1.66.0 python -m unittest -v scripts.tests.test_harbor_live.Controls.test_tls
+          done

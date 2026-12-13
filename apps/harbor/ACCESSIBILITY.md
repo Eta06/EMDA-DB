@@ -22,7 +22,7 @@ Shipped asset digests (SHA-256):
 | --- | --- |
 | `deno run --allow-read apps/harbor/tests/schema.test.mjs` | 13 passed |
 | `HARBOR_A11Y=1` `apps/harbor/tests/browser.py` | 23 scenarios passed in each engine, 69 total, including simulated zoom, text spacing and reduced motion |
-| `EMDA_SERVER=... HARBOR_BROWSER=1 python -m unittest scripts.tests.test_harbor_live` | 8 passed, including the real TLS browser drill |
+| `EMDA_SERVER=... HARBOR_BROWSER=1 python -m unittest scripts.tests.test_harbor_live` | 8 passed in each engine, including live TLS and lost maintenance replies |
 
 The live drill needs a server built from the current sources. An older
 `target/debug/emda-server` without `project_wake` fails it at the wake step.
@@ -85,7 +85,10 @@ or an unfocused page. The key hint in the search field is unchanged.
   and the zoom/reflow and text-spacing states above.
 
 Live scenarios in `browser.py` use a mocked transport. Only the TLS drill uses a
-real server.
+real server. The TLS drill also drops the HTTP reply after a successful
+reclaim and the next refresh. It checks focus on the recovery button,
+the stale warning after the failed refresh and the absence of automatic
+retries through a successful second manual refresh.
 
 ## Limitations and manual gaps before 1.0
 
@@ -97,7 +100,7 @@ real server.
   page zoom.
 - The three engines used viewport and device scale emulation
   (`640×400 @2x` and `320×256 @4x`). Browser zoom controls and Safari
-  itself remain untested. The live TLS browser drill used Chrome only.
+  itself remain untested. The live TLS browser drill ran in Chrome, Firefox and WebKit.
 - Firefox sometimes left the same grid row focused after Tab. The test
   allows a second Tab on that row before checking the blurred appearance.
   Verify keyboard traversal with the user's actual platform preferences.

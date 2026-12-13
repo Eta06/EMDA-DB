@@ -14,7 +14,7 @@ from unittest.mock import Mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
-from harbor_live import Console, Operator, Client, open_audit
+from harbor_live import Console, Handler, Operator, Client, open_audit
 from emda_db import ResponseUnknownError, ServerError
 from test_emda_db import ready_port
 
@@ -219,7 +219,10 @@ class Controls(unittest.TestCase):
         url = "http://" + self.server.authority + "/"
         failures = []
         with sync_playwright() as driver:
-            browser = driver.chromium.launch(executable_path=os.environ.get("CHROME_BIN"))
+            engine = os.environ.get("HARBOR_ENGINE", "chromium")
+            self.assertIn(engine, ("chromium", "firefox", "webkit"))
+            executable = os.environ.get("CHROME_BIN") if engine == "chromium" else None
+            browser = getattr(driver, engine).launch(executable_path=executable)
             try:
                 page = browser.new_page(viewport={"width": 1280, "height": 900})
                 page.set_default_timeout(6000)
@@ -246,10 +249,68 @@ class Controls(unittest.TestCase):
                 self.assertLess(client.project_usage()["economy_data"]["used_bytes"], before)
                 self.assertEqual(client.kv_get("key"), bytes([23]) * 2048)
                 self.assertEqual(other.project_status()["storage"], "closed")
+                self.check_lost_reclaim(page, client)
+                self.assertEqual(other.project_status()["storage"], "closed")
                 self.assertEqual(page.evaluate("sessionStorage.length"), 0)
                 self.assertNotIn(self.server.capability, page.evaluate("JSON.stringify(localStorage)"))
                 self.assertEqual(failures, [])
                 self.assertEqual([json.loads(line)["action"] for line in self.path.read_text().splitlines()],
-                                 ["wake", "wake", "reclaim", "reclaim"] * 2)
+                                 ["wake", "wake", "reclaim", "reclaim"] * 2 + ["reclaim", "reclaim"])
             finally:
                 browser.close()
+
+    def check_lost_reclaim(self, page, client):
+        """Lose a completed reclaim reply between the loopback console and browser."""
+        for n in range(12):
+            client.kv_put("key", bytes([n]) * 1024)
+        before = client.project_usage()["economy_data"]["used_bytes"]
+        dropped = []
+        actions = []
+        page.on("request", lambda req: actions.append(req.post_data_json["action"])
+                if req.method == "POST" and req.url.endswith("/control") else None)
+
+        class LoseReply(Handler):
+            def reply(self, code, data, mime="application/json"):
+                if self.path == "/control" and code == 200:
+                    result = json.loads(data)["result"]
+                    if ((not dropped and "new_bytes" in result)
+                            or (len(dropped) == 1 and "usage" in result)):
+                        # The real TLS operation and its audit fsync already succeeded.
+                        dropped.append(result)
+                        self.close_connection = True
+                        return
+                return super().reply(code, data, mime)
+
+        self.server.RequestHandlerClass = LoseReply
+        page.locator("#live-reclaim-btn").click()
+        page.locator("#reclaim-confirm-input").fill("alpha")
+        page.locator("#reclaim-confirm-btn").click()
+        page.locator("#live-caution-refresh-btn:focus").wait_for()
+        self.assertEqual(page.locator("#live-outcome-unknown-code").inner_text(), "outcome_unknown")
+        self.assertTrue(page.locator("#live-wake-btn").is_disabled())
+        self.assertTrue(page.locator("#live-reclaim-btn").is_disabled())
+        self.assertEqual(len(dropped), 1)
+        self.assertLess(dropped[0]["new_bytes"], before)
+        self.assertEqual(actions, ["reclaim"])
+
+        # Also lose the first manual refresh reply. A failed read must
+        # leave the warning and both mutation locks in place.
+        page.locator("#live-caution-refresh-btn").click()
+        page.locator('#live-workspace[data-stale="true"]').wait_for()
+        page.locator('#live-feedback[role="alert"]').wait_for()
+        self.assertTrue(page.locator("#live-outcome-unknown").is_visible())
+        self.assertTrue(page.locator("#live-wake-btn").is_disabled())
+        self.assertTrue(page.locator("#live-reclaim-btn").is_disabled())
+        self.assertEqual(len(dropped), 2)
+        self.assertEqual(actions, ["reclaim", "refresh"])
+
+        page.locator("#live-caution-refresh-btn").click()
+        page.locator("#live-outcome-unknown").wait_for(state="hidden")
+        page.locator('#live-workspace[data-stale="false"]').wait_for()
+        self.assertEqual(actions, ["reclaim", "refresh", "refresh"])
+        page.locator("#live-reclaim-btn:enabled").wait_for()
+        self.assertEqual(client.project_usage()["economy_data"]["used_bytes"], dropped[0]["new_bytes"])
+        self.assertEqual(client.kv_get("key"), bytes([11]) * 1024)
+        rows = [json.loads(line) for line in self.path.read_text().splitlines()[-2:]]
+        self.assertEqual([r["outcome"] for r in rows], ["started", "completed"])
+        self.assertEqual(rows[0]["request_id"], rows[1]["request_id"])

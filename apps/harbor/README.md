@@ -50,8 +50,22 @@ EMDA_SERVER="$PWD/target/debug/emda-server" python3.15 -m unittest scripts/tests
 # Include the live browser drill with local Chrome installed.
 EMDA_SERVER="$PWD/target/debug/emda-server" HARBOR_BROWSER=1 \
   CHROME_BIN='/Applications/Google Chrome.app/Contents/MacOS/Google Chrome' \
-  uv run --no-project --python 3.15 --with playwright python -m unittest scripts.tests.test_harbor_live
+  uv run --no-project --python 3.15 --with playwright==1.66.0 python -m unittest scripts.tests.test_harbor_live
+
+# Use Playwright's own Firefox and WebKit binaries.
+uv run --no-project --python 3.15 --with playwright==1.66.0 playwright install firefox webkit
+for engine in firefox webkit; do
+  EMDA_SERVER="$PWD/target/debug/emda-server" HARBOR_BROWSER=1 HARBOR_ENGINE="$engine" \
+    uv run --no-project --python 3.15 --with playwright==1.66.0 \
+    python -m unittest scripts.tests.test_harbor_live.Controls.test_tls
+done
 ```
+
+The browser drill uses disposable projects. It also closes the local HTTP
+connection after a real reclaim has completed and again on the first manual
+refresh. The browser must keep Wake and Reclaim locked until the next
+successful refresh. The test checks the request sequence, audit entries,
+stored bytes and the other project's idle state.
 
 
 ## Offline quickstart
