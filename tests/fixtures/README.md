@@ -52,3 +52,8 @@ subsequent writes. Its synthetic key is public and only for tests.
 The [0.9.0 mixed stores](mixed-v09/README.md) hold documents, SQL and KV
 in ordinary, economy and native encrypted layouts. The test also repeats
 the workload and compares the current plaintext bytes with the release.
+
+The [Linux 0.9.0 mixed V3 stores](mixed-v3/README.md) include separate
+witness bytes for the extended attributes. The digest check runs on all
+supported hosts. Linux also checks recovery, edits, reclaim and damage
+refusal with `cargo test --locked --test mixed_v3_fixture`.
