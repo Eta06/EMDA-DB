@@ -149,6 +149,7 @@ jobs:
               "$phase" "$EMDA_SERVER" "$restore/archives" "$restore/key"
           done
 
+          (cd sdk/node && npm test)
           candidate_version="${GITHUB_REF_NAME#v}"
           candidate_core="${candidate_version%%-*}"
           for baseline in \

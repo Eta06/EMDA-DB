@@ -4,6 +4,18 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 ## [Unreleased]
 
+### Added
+
+- Node `PartitionedProject.sqlReadAll` accepts an optional `concurrency` of
+  1–4. The default stays sequential. See the [loopback results](benchmarks/results/2026-12-13-node-fanout).
+
+### Fixed
+
+- Node single requests no longer send after a failed or expired TLS handshake.
+  A synchronous socket write failure reports an unknown outcome without retry.
+
+### Changed
+
 - Reduced checkpoint directory memory for [fixed-width blocks](benchmarks/results/2026-12-13-fixed-stride).
   Readers derive the stride at open without rewriting existing files.
 - Added [economy queue diagnostics](deploy/harbor/README.md#economy-admission)

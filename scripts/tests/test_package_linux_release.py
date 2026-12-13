@@ -364,6 +364,7 @@ gh() {
                  'cmp target/release/emda-server "$EMDA_SERVER"',
                  "for phase in create verify",
                  '"$phase" "$EMDA_SERVER" "$restore/archives" "$restore/key"',
+                 "(cd sdk/node && npm test)",
                  "for baseline in",
                  "0.8.0=625c1c184c4b18e1a4b49784ede1964fdbbb4ef43c4e007c322a53c2bfdcd094",
                  "0.9.0=c21be91bf1ee379a6e5c6b906cccbeeb3dbd4ee42ee14010ca44e32370f09a53",

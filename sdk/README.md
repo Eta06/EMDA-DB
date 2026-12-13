@@ -65,6 +65,8 @@ Multi-partition reads use one cumulative deadline and response byte cap.
 A failed partition, mismatched query shape or exhausted budget fails the
 whole request. The Python SQL client can have up to four partition reads
 in flight per call and admits their results in partition order.
+Node defaults to sequential SQL reads. Its [concurrency option](node/README.md#read-several-sql-partitions-concurrently)
+allows batches of up to four reads per call.
 Keep the partition order stable and explicitly migrate
 data before changing the partition count.
 

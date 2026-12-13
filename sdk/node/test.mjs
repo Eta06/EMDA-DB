@@ -137,6 +137,11 @@ extendedKeyUsage=serverAuth
   assert.deepEqual((await partitioned.sqlReadAll('SELECT reading FROM measurements ORDER BY id'))
     .map((result) => result.rows), [[[9223372036854775807n], [-9223372036854775808n]], [[42]]]);
   await assert.rejects(partitioned.sqlReadAll('SELECT reading FROM measurements', [], { maxResponseBytes: 2 }), RangeError);
+  assert.deepEqual((await partitioned.sqlReadAll(
+    'SELECT reading FROM measurements WHERE id >= ? ORDER BY id', [1], { concurrency: 2 },
+  )).map((result) => result.rows), [[[9223372036854775807n], [-9223372036854775808n]], [[42]]]);
+  await assert.rejects(partitioned.sqlReadAll('DELETE FROM measurements', [], { concurrency: 2 }),
+    (error) => error instanceof ServerError && error.code === 'invalid_operation');
   assert.throws(() => client.sql('SELECT ?', [Number.MAX_SAFE_INTEGER + 1]), RangeError);
   await assert.rejects(new Client({ ...options, token: '02'.repeat(32) }).projectStatus(),
     (error) => error instanceof ServerError && error.code === 'unauthorized');

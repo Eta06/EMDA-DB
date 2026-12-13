@@ -102,3 +102,25 @@ returns a boolean. A malformed success raises `ResponseUnknownError`
 and closes the session. The write may have committed. Read the current
 state before deciding what to do next. These checks apply to the typed
 methods. Callers of raw `request` validate the operation result themselves.
+
+## Read several SQL partitions concurrently
+
+Pass clients in stable partition order. Each client must address a distinct project.
+
+```js
+import { PartitionedProject } from 'emda-db-client';
+
+const db = new PartitionedProject(clients);
+const results = await db.sqlReadAll('SELECT id FROM items WHERE id >= ?', [1], {
+  concurrency: 4, timeoutMs: 3000, maxResponseBytes: 1048576,
+});
+```
+
+The default is one request at a time. Set an integer from 1 to 4 to control
+the maximum simultaneous TLS connections per call. Larger batches can wake
+several workers at once. Each partition reads its own snapshot. The client
+waits for the whole batch, then checks results in partition order under one
+deadline and one aggregate UTF-8 JSON byte cap. The cap applies to returned
+results. In-flight replies can use additional memory. If a partition fails,
+columns disagree or a limit is exceeded, the call rejects without partial
+results, retries or further batches. Writes and document reads are unchanged.

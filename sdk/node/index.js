@@ -343,8 +343,15 @@ export class Client extends OperationMethods {
       socket.on('error', transportFailure);
       socket.on('close', () => transportFailure(new Error('Connection closed')));
       socket.once('secureConnect', () => {
+        if (settled) return;
+        // A delayed TLS handshake can complete before the overdue timer runs.
+        if (performance.now() >= deadline) return transportFailure(new Error('Deadline expired'));
         sent = true;
-        socket.write(frame);
+        try {
+          socket.write(frame);
+        } catch (cause) {
+          transportFailure(cause);
+        }
       });
       socket.on('data', (chunk) => {
         if (settled) return;
@@ -602,7 +609,10 @@ class PartitionReadBudget {
   }
 
   async request(shard, operation) {
-    const result = await shard[requestBefore](operation, undefined, this.deadline);
+    return this.admit(await shard[requestBefore](operation, undefined, this.deadline));
+  }
+
+  admit(result) {
     this.left -= Buffer.byteLength(JSON.stringify(result, (_key, value) => (
       typeof value === 'bigint' ? JSON.rawJSON(value.toString()) : value
     ))) + Number(!this.first);
@@ -666,14 +676,26 @@ export class PartitionedProject {
   async sqlReadAll(statement, params = [], limits) {
     const operation = sqlOperation('sql_read', statement, params);
     const budget = new PartitionReadBudget(limits);
+    const { concurrency = 1 } = limits ?? {};
+    if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 4) {
+      throw new RangeError('Expected SQL read concurrency between 1 and 4');
+    }
     const results = [];
-    for (const shard of this.#shards) {
-      const result = await budget.request(shard, operation);
-      if (!Array.isArray(result?.columns)
-          || (results.length && JSON.stringify(result.columns) !== JSON.stringify(results[0].columns))) {
-        throw new ResponseUnknownError('Invalid or inconsistent partition query columns');
+    for (let start = 0; start < this.#shards.length; start += concurrency) {
+      // Bound speculative work. Drain this batch before admitting any later partitions.
+      const batch = this.#shards.slice(start, start + concurrency);
+      const replies = await Promise.allSettled(batch.map(
+        (shard) => shard[requestBefore](operation, undefined, budget.deadline),
+      ));
+      for (const reply of replies) {
+        if (reply.status === 'rejected') throw reply.reason;
+        const result = budget.admit(reply.value);
+        if (!Array.isArray(result?.columns)
+            || (results.length && JSON.stringify(result.columns) !== JSON.stringify(results[0].columns))) {
+          throw new ResponseUnknownError('Invalid or inconsistent partition query columns');
+        }
+        results.push(result);
       }
-      results.push(result);
     }
     return results;
   }

@@ -89,7 +89,8 @@ and compound range checks. Verify those runs before pushing the tag.
 
 The release workflow's stable job runs the release checks, builds the server,
 and calls `scripts/package_linux_release.py build`. Before upload, it unpacks
-the server and tests it over TLS, including eight Harbor projects with
+the server and runs the Node SDK suite against that exact executable.
+TLS checks also cover eight Harbor projects with
 separate workers in a loopback-only container. In the same container,
 the packaged binary must pass direct, Harbor and mutual TLS management
 checks with both ECDSA P-256 and ML-DSA-65 test identities. The probe
