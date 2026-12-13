@@ -1,0 +1,62 @@
+--- a/src/checkpoint_view.rs
++++ b/src/checkpoint_view.rs
+@@ -250,2 +250,3 @@
+     file: File,
++    point_file: Option<File>,
+     blocks: Vec<Block>,
+@@ -826,2 +827,16 @@
+                 live_size,
++                point_file: if aligned && std::env::var_os("EMDA_PROBE_RANDOM_INDEX").is_some() {
++                    use std::os::fd::AsRawFd;
++                    use std::os::unix::fs::MetadataExt;
++                    let file = File::open(format!("/proc/self/fd/{}", checkpoint.as_raw_fd()))?;
++                    let (a, b) = (checkpoint.metadata()?, file.metadata()?);
++                    if (a.dev(), a.ino()) != (b.dev(), b.ino()) {
++                        return Err(record::invalid_data("wrong point file"));
++                    }
++                    rustix::fs::fadvise(&file, 0, None, rustix::fs::Advice::Random)?;
++                    eprintln!("random-index");
++                    Some(file)
++                } else {
++                    None
++                },
+                 file: checkpoint,
+@@ -1033,8 +1048,8 @@
+         bytes.resize(usize::from(block.length), 0);
+-        self.fill_verified_block(block, bytes)
++        self.fill_verified_block(&self.index.file, block, bytes)
+     }
+
+-    fn fill_verified_block(&self, block: &Block, bytes: &mut [u8]) -> io::Result<()> {
++    fn fill_verified_block(&self, file: &File, block: &Block, bytes: &mut [u8]) -> io::Result<()> {
+         debug_assert_eq!(bytes.len(), usize::from(block.length));
+-        self.index.file.read_exact_at(bytes, block.offset)?;
++        file.read_exact_at(bytes, block.offset)?;
+         if Sha256::digest(&*bytes).as_slice() != block.digest {
+@@ -1281,2 +1296,6 @@
+     fn block(&mut self, position: usize) -> io::Result<&[u8]> {
++        self.block_from(position, &self.view.index.file)
++    }
++
++    fn block_from(&mut self, position: usize, file: &File) -> io::Result<&[u8]> {
+         if self.position != Some(position) {
+@@ -1302,3 +1321,3 @@
+                 self.view
+-                    .fill_verified_block(block, Arc::get_mut(&mut bytes).expect("fresh block"))?;
++                    .fill_verified_block(file, block, Arc::get_mut(&mut bytes).expect("fresh block"))?;
+                 cache.insert(position, Arc::clone(&bytes))?;
+@@ -1306,3 +1325,7 @@
+             } else {
+-                self.view.read_block(block, &mut self.bytes)?;
++                if let Some(budget) = &self.view.index.read_budget {
++                    budget.charge(u64::from(block.length))?;
++                }
++                self.bytes.resize(usize::from(block.length), 0);
++                self.view.fill_verified_block(file, block, &mut self.bytes)?;
+             }
+@@ -1353,3 +1376,4 @@
+         let landmarks = view.index.landmarks(position);
+-        let cursor = BlockCursor::at_key(self.block(position)?, view.prefix, landmarks, key)?;
++        let file = view.index.point_file.as_ref().unwrap_or(&view.index.file);
++        let cursor = BlockCursor::at_key(self.block_from(position, file)?, view.prefix, landmarks, key)?;
+         Ok(match cursor.find(key)? {

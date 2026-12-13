@@ -1,0 +1,25 @@
+--- a/src/checkpoint_view.rs
++++ b/src/checkpoint_view.rs
+@@ -707,6 +707,10 @@
+         let checkpoint = checkpoint::open_index_file(checkpoint)?;
+         let file_bytes = checkpoint.metadata()?.len();
+         let target = block_target(requested_block_bytes(), limits, file_bytes);
++        // At most one group contained in each page, plus one crossing its end.
++        let aligned = target == 4096
++            && file_bytes.div_ceil(4096) <= (limits.max_blocks / 2) as u64
++            && std::env::var_os("EMDA_PROBE_PAGE_BLOCKS").is_some();
+         let read_budget = max_checkpoint_read_bytes.map(checkpoint::CheckpointReadBudget::new);
+         let mut blocks = Vec::new();
+         let mut first_keys = Vec::new();
+@@ -733,7 +737,10 @@
+                 let size = key_len.len() + key.len() + tail.len() + inline.len();
+                 if current
+                     .as_ref()
+-                    .is_some_and(|block| block.length + size > target)
++                    .is_some_and(|block| {
++                        block.length + size > target
++                            || (aligned && block.offset / 4096 != (offset + size as u64 - 1) / 4096)
++                    })
+                 {
+                     blocks.push(
+                         current

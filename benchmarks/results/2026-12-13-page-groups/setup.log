@@ -1,0 +1,4 @@
+phase=prepare engine=economy keys=1000000 seconds=7.35 rss_mib=121.4 peak_mib=121.4
+phase=prepare engine=economy-inline keys=1000000 seconds=6.72 rss_mib=121.4 peak_mib=121.4
+phase=reclaim engine=economy-inline seconds=5.88 old_bytes=101026164 new_bytes=199000268 live_keys=1000000 disk_read_mib=0.0 disk_write_mib=189.8 rss_mib=4.8 peak_mib=12.6
+phase=prepare engine=sqlite keys=1000000 seconds=40.71 rss_mib=4.8 peak_mib=6.6

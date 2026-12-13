@@ -1,0 +1,13 @@
+--- a/src/checkpoint_view.rs
++++ b/src/checkpoint_view.rs
+@@ -809,6 +809,10 @@
+         )?;
+         if let Some(block) = current {
+             blocks.push(block.finish(landmarks.len())?);
++        }
++        if aligned && std::env::var_os("EMDA_PROBE_RANDOM_INDEX").is_some() {
++            rustix::fs::fadvise(&checkpoint, 0, None, rustix::fs::Advice::Random)?;
++            eprintln!("random-index");
+         }
+         let length = Self::check_log_limit(&log, max_log_bytes)?;
+         if let Some(limit) = max_tail_bytes {

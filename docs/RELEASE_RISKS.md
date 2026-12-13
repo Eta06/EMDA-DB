@@ -36,6 +36,10 @@ before making another change.
   A [continuing random stream](../benchmarks/results/2026-12-13-residency)
   also trailed SQLite. Kernel random advice reduced bytes but showed
   inconsistent throughput across three paired cycles.
+  [Page grouping with a separate point reader](../benchmarks/results/2026-12-13-page-groups)
+  cut read volume on an inline fixture. It required a larger directory,
+  an extra file descriptor and more disk than compacted SQLite. Its
+  throughput still trailed that control.
   The [wide mixed workload](../benchmarks/results/2026-12-12-kv-wide)
   measured a single timed round. Repeat with pinned builds, equal
   durability, matched data and client resource accounting before making
