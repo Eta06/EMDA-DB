@@ -42,8 +42,10 @@ box. Repeat affected checks after any candidate change.
   Record durability, transport, correctness, CPU, RAM, I/O and tail latency
   per workload. Compare both profiles and include startup and idle costs.
   [Unsigned c07758c6 rehearsal](../benchmarks/results/2026-12-13-installed-kv/)
-  covers two payload sizes and fresh starts. Repeat on the pinned candidate
-  with rotated runs to quantify the observed single-client variation.
+  covers two payload sizes and fresh starts. The [balanced launch order
+  replay](../benchmarks/results/2026-12-13-kv-order/) measured single-client
+  variation at 64 B on that package. Repeat on the pinned candidate across
+  both payload sizes and client counts.
 - [ ] **Durability · engine owner.** Repeat the mixed soak, failure matrix,
   independent restore and verified ACK replay on both profiles. Archive
   the complete outputs, including any busy or uncertain outcomes.
