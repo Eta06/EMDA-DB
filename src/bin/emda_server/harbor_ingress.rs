@@ -8,7 +8,7 @@ use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::io::Errno;
 use rustix::net::{self, AddressFamily, SocketAddrUnix, SocketFlags, SocketType};
 use rustls::pki_types::{CertificateDer, CertificateRevocationListDer, ServerName, pem::PemObject};
-use rustls::{ClientConfig, ClientConnection, RootCertStore, StreamOwned};
+use rustls::{ClientConfig, ClientConnection, StreamOwned};
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
 use std::io;
@@ -219,17 +219,13 @@ impl Route {
         if !info.is_dir() || info.uid() != uid || info.permissions().mode() & 0o7777 != mode {
             return Err("router socket directory ownership or permissions are invalid".into());
         }
-        let mut roots = RootCertStore::empty();
-        for certificate in CertificateDer::pem_file_iter(&config.ca_file)? {
-            roots.add(certificate?)?;
-        }
-        if roots.is_empty() {
-            return Err("worker CA file has no certificates".into());
-        }
+        let (roots, window) = crate::trust_window::TrustWindow::load(
+            CertificateDer::pem_reader_iter(crate::open_config_file(&config.ca_file)?),
+        )?;
         let provider = Arc::new(crate::tls_provider(true));
         let builder = ClientConfig::builder_with_provider(Arc::clone(&provider))
             .with_protocol_versions(&[&rustls::version::TLS13])?;
-        let tls = if let Some(path) = &config.worker_crl {
+        let mut tls = if let Some(path) = &config.worker_crl {
             let bytes = crate::read_config_bytes(crate::open_config_file(path)?)?;
             let verifier = rustls::client::WebPkiServerVerifier::builder_with_provider(
                 Arc::new(roots),
@@ -239,12 +235,12 @@ impl Route {
             .only_check_end_entity_revocation()
             .enforce_revocation_expiration()
             .build()?;
-            let mut tls = builder.with_webpki_verifier(verifier).with_no_client_auth();
-            tls.resumption = rustls::client::Resumption::disabled();
-            tls
+            builder.with_webpki_verifier(verifier).with_no_client_auth()
         } else {
             builder.with_root_certificates(roots).with_no_client_auth()
         };
+        tls.time_provider = Arc::new(window);
+        tls.resumption = rustls::client::Resumption::disabled();
         Ok(Self {
             socket: SocketAddrUnix::new(&config.socket)?,
             server_name: ServerName::try_from(config.server_name.clone())?,

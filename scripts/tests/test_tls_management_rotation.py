@@ -7,6 +7,7 @@ import ssl
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "benchmarks"))
@@ -144,12 +145,50 @@ class ChainTest(unittest.TestCase):
             self.assertEqual(caught.exception.verify_code, code)
 
     @unittest.skipUnless("EMDA_SERVER" in os.environ, "EMDA_SERVER is not set")
+    def test_running_gateway_stops_at_unused_overlap_expiry(self):
+        binary = Path(os.environ["EMDA_SERVER"]).resolve(strict=True)
+        issuer = self.other.root.parent
+        short = self.root / "short.pem"
+        end = int(time.time()) + 5
+        rotation.pilot.run(self.openssl, "x509", "-req", "-in", issuer / "root.csr",
+                           "-signkey", self.other.root.with_suffix(".key"), "-out", short,
+                           "-extfile", issuer / "chain.cnf", "-extensions", "ca",
+                           "-not_before", "200101000000Z", "-not_after",
+                           time.strftime("%Y%m%d%H%M%SZ", time.gmtime(end)))
+        gateway = management.Gateway(binary, self.root / "timed", self.server,
+                                     rotation.bundle(self.client.root, short))
+        manager = management.Manager(0, gateway.issue_account(), self.root)
+
+        def read():
+            response, _ = manager.call(self.server.root, self.server, self.client, {"op": "list"})
+            management.check_list(response, [])
+
+        with ExitStack() as stack:
+            manager.port = gateway.start(stack)
+            read()
+            time.sleep(max(0, end + 0.1 - time.time()))
+            # TLS 1.3 can finish client-side before the server rejects the
+            # certificate. Require prompt closure without sending a request.
+            try:
+                with manager.connect(self.server.root, self.client) as stream:
+                    stream.settimeout(2)
+                    self.assertEqual(stream.recv(1), b"")
+            except (ssl.SSLEOFError, ConnectionResetError, BrokenPipeError):
+                pass
+            self.assertIsNone(gateway.proc.poll())
+            rotation.publish(gateway.client_ca, self.client.root.read_bytes())
+            gateway.reload()
+            read()
+
+    @unittest.skipUnless("EMDA_SERVER" in os.environ, "EMDA_SERVER is not set")
     def test_unusable_files_stop_gateway_startup(self):
         binary = Path(os.environ["EMDA_SERVER"]).resolve(strict=True)
         root = self.client.root.read_bytes()
         for name, client_ca, key in (
             ("good", root, self.server.key),
             ("mismatched key", root, self.client.key),
+            ("expired", self.client.expired_root.read_bytes(), self.server.key),
+            ("expired overlap", root + self.other.expired_root.read_bytes(), self.server.key),
             ("empty client CA", b"", self.server.key),
             ("truncated client CA", root + self.other.root.read_bytes()[:-200], self.server.key),
             ("missing client CA", None, self.server.key),

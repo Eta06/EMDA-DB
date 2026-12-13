@@ -289,9 +289,8 @@ def rotate(sdk, listener, token, old, new, trust, clients=()):
     expect_refusal(sdk, drill.make_client(sdk, port=listener.port, project=PROJECT, token=token,
                                           ca_file=old.expired_root), EXPIRED)
     for name, command in clients:
-        # rustls keeps only the name and key of a trust anchor, never its dates.
         check_clients([(name, command)], listener, token, old.expired_root, marker, "expired root",
-                      "read" if name == "Rust client" else "expired")
+                      "expired-root" if name == "Rust client" else "expired")
     accept("old", old)
     print(f"REJECTED {label} expired trust anchor by Python (expected): {EXPIRED}; valid root of the same key reads")
 
@@ -474,13 +473,20 @@ def rotate_worker(binary, sdk, root, worker, token, spec, front, old, new, trust
         refuse_broken(route, "new", new, old)
         print(f"PASSED Harbor worker retirement: new-only trust read, retired worker refused ({UNKNOWN_ISSUER})")
 
-    # Known gap, pinned so that a change is noticed: ingress uses rustls, which
-    # ignores the dates of a configured root. OpenSSL refuses the same files.
     expect_refusal(sdk, direct("expired"), EXPIRED)
+    try:
+        with ExitStack() as stack:
+            restart(stack, "w4", "expired")
+    except RuntimeError as error:
+        # The cleanup callback reports exit status over the readiness diagnostic.
+        if ("exited with status 1" not in str(error)
+                or "trust bundle is outside its validity window" not in str(error.__context__)):
+            raise
+    else:
+        raise RuntimeError("Ingress started with an expired worker CA")
     with ExitStack() as stack:
-        accept(restart(stack, "w4", "expired"), new)
-        print(f"ACCEPTED Harbor worker expired trust anchor (known gap): direct OpenSSL client {EXPIRED}, "
-              "ingress still reads and writes")
+        accept(restart(stack, "w5", "new"), new)
+    print("REJECTED expired Harbor worker CA at startup, current CA restored reads and writes")
     if worker.proc.poll() is not None:
         raise RuntimeError("Harbor worker exited during rotation")
 

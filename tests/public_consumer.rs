@@ -129,6 +129,8 @@ fn remote_client_constructs_typed_operations() -> Result<(), Box<dyn std::error:
     let _: fn(&mut Session<'_>, &[&str]) -> Batch = |session, keys| session.kv_get_many(keys);
     let _: fn(ClientOptions, rustls::RootCertStore, Vec<u8>) -> Result<Client, Error> =
         Client::with_server_crl;
+    let _: fn(ClientOptions, std::path::PathBuf, Vec<u8>) -> Result<Client, Error> =
+        Client::with_ca_pem_and_server_crl;
     assert_eq!(
         serde_json::to_value(Operation::kv_put("order/42", &[0, 15, 255])?)?,
         json!({"op": "kv_put", "key": "order/42", "value_hex": "000fff"})

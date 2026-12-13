@@ -427,6 +427,9 @@ default_crl_days = 1
         # A short path keeps the route socket within macOS sockaddr_un.
         with tempfile.TemporaryDirectory(dir="/tmp") as scratch:
             for name, data in (("good", root), ("empty", b""), ("cut", root[:len(root) // 2]),
+                               ("expired", self.old.expired_root.read_bytes()),
+                               ("overlap", root + self.new.expired_root.read_bytes()),
+                               ("reverse", self.new.expired_root.read_bytes() + root),
                                ("half", root + self.new.root.read_bytes()[:-200]), ("missing", None)):
                 with self.subTest(name):
                     home = rotation.drill.make_private_dir(Path(scratch).resolve() / name)

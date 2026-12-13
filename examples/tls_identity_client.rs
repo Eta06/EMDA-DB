@@ -1,7 +1,6 @@
 //! Loopback-only Rust client for scripts/benchmarks/tls_identity_pilot.py.
 use database_engine::remote::{Client, ClientOptions, Error, Operation};
-use rustls::pki_types::{CertificateDer, pem::PemObject};
-use rustls::{CertificateError, RootCertStore};
+use rustls::CertificateError;
 use serde_json::Value;
 use std::net::Ipv4Addr;
 use std::path::Path;
@@ -19,12 +18,21 @@ fn main() {
         token: input["token"].as_str().unwrap().into(),
         timeout: Duration::from_secs(5),
     };
-    if let Some(directory) = input["crlDirectory"].as_str() {
-        let mut roots = RootCertStore::empty();
-        for cert in CertificateDer::pem_file_iter(input["ca"].as_str().unwrap()).unwrap() {
-            roots.add(cert.unwrap()).unwrap();
+    let ca = input["ca"].as_str().unwrap();
+    let make = |bytes| Client::with_ca_pem_and_server_crl(options("localhost"), ca, bytes);
+    if input["rotation"] == "expired-root" {
+        for result in [Client::with_ca_pem(options("localhost"), ca), make(vec![])] {
+            assert!(matches!(
+                result,
+                Err(Error::InvalidInput(
+                    "trust bundle is outside its validity window"
+                ))
+            ));
         }
-        let make = |bytes| Client::with_server_crl(options("localhost"), roots.clone(), bytes);
+        println!("REJECTED {label} Rust client expired-root (expected)");
+        return;
+    }
+    if let Some(directory) = input["crlDirectory"].as_str() {
         for invalid in [vec![], vec![0xff]] {
             assert!(matches!(make(invalid), Err(Error::InvalidInput(_))));
         }

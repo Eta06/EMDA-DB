@@ -15,6 +15,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 mod partitioned;
+mod trust_window;
 mod wire_hex;
 pub use partitioned::{PartitionReadLimits, PartitionedProject, document_partition_index};
 
@@ -216,12 +217,14 @@ impl std::error::Error for Error {}
 
 impl Client {
     /// Requires the same hybrid key agreement and cipher as the default server.
-    /// `roots` contains the trusted issuer certificates for this service.
+    /// Prebuilt roots lack validity dates. Use [`Self::with_ca_pem`] for date enforcement.
     pub fn new(options: ClientOptions, roots: RootCertStore) -> Result<Self, Error> {
-        Self::configure(options, roots, None)
+        Self::configure(options, roots, None, None)
     }
 
     /// Check the server leaf against one complete DER-encoded issuer CRL.
+    /// Prebuilt roots lack validity dates. Use [`Self::with_ca_pem_and_server_crl`]
+    /// to enforce both checks.
     /// Unknown status and expired lists fail the handshake. Supply a fresh
     /// list and rebuild the client on rotation. Existing sessions must be
     /// closed separately. Intermediate certificates are not checked for revocation.
@@ -230,13 +233,14 @@ impl Client {
         roots: RootCertStore,
         crl_der: Vec<u8>,
     ) -> Result<Self, Error> {
-        Self::configure(options, roots, Some(crl_der))
+        Self::configure(options, roots, Some(crl_der), None)
     }
 
     fn configure(
         options: ClientOptions,
         roots: RootCertStore,
         crl: Option<Vec<u8>>,
+        window: Option<trust_window::TrustWindow>,
     ) -> Result<Self, Error> {
         let server_name = ServerName::try_from(options.server_name.clone())
             .map_err(|_| Error::InvalidInput("invalid server DNS name or IP"))?;
@@ -271,7 +275,7 @@ impl Client {
         let builder = ClientConfig::builder_with_provider(Arc::clone(&provider))
             .with_protocol_versions(&[&rustls::version::TLS13])
             .map_err(|error| Error::Connect(io::Error::other(error)))?;
-        let tls = if let Some(bytes) = crl {
+        let mut tls = if let Some(bytes) = crl {
             let verifier = rustls::client::WebPkiServerVerifier::builder_with_provider(
                 Arc::new(roots),
                 provider,
@@ -287,6 +291,10 @@ impl Client {
         } else {
             builder.with_root_certificates(roots).with_no_client_auth()
         };
+        if let Some(window) = window {
+            tls.time_provider = Arc::new(window);
+            tls.resumption = rustls::client::Resumption::disabled();
+        }
         Ok(Self {
             options,
             server_name,
@@ -294,21 +302,32 @@ impl Client {
         })
     }
 
-    /// Builds a client from a PEM bundle of trusted issuers.
+    /// Require every certificate in this PEM trust bundle to be current
+    /// at load and on each new TLS handshake. Rotate before the earliest expiry.
     pub fn with_ca_pem(options: ClientOptions, path: impl AsRef<Path>) -> Result<Self, Error> {
+        Self::configure_pem(options, path.as_ref(), None)
+    }
+
+    /// Combine the PEM date policy of [`Self::with_ca_pem`] with the server
+    /// leaf revocation checks of [`Self::with_server_crl`].
+    pub fn with_ca_pem_and_server_crl(
+        options: ClientOptions,
+        path: impl AsRef<Path>,
+        crl_der: Vec<u8>,
+    ) -> Result<Self, Error> {
+        Self::configure_pem(options, path.as_ref(), Some(crl_der))
+    }
+
+    fn configure_pem(
+        options: ClientOptions,
+        path: &Path,
+        crl: Option<Vec<u8>>,
+    ) -> Result<Self, Error> {
         let certificates = CertificateDer::pem_file_iter(path)
             .map_err(|err| Error::Connect(io::Error::other(err)))?;
-        let mut roots = RootCertStore::empty();
-        for certificate in certificates {
-            let certificate = certificate.map_err(|err| Error::Connect(io::Error::other(err)))?;
-            roots
-                .add(certificate)
-                .map_err(|err| Error::Connect(io::Error::other(err)))?;
-        }
-        if roots.is_empty() {
-            return Err(Error::InvalidInput("trusted issuer bundle is empty"));
-        }
-        Self::new(options, roots)
+        let (roots, window) =
+            trust_window::TrustWindow::load(certificates).map_err(Error::InvalidInput)?;
+        Self::configure(options, roots, crl, Some(window))
     }
 
     /// Sends one operation, returning its JSON result. No failures are retried.

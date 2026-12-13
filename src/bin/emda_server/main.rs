@@ -9,6 +9,8 @@ mod project;
 mod protocol;
 mod replication;
 mod reshard;
+#[path = "../../remote/trust_window.rs"]
+mod trust_window;
 
 use connections::{Connection, Handlers};
 use database_engine::remote::{MAX_SESSION_REQUESTS, SESSION_ALPN};
@@ -157,11 +159,12 @@ fn load_server_tls(
     let provider = Arc::new(tls_provider(require_hybrid));
     let builder = ServerConfig::builder_with_provider(Arc::clone(&provider))
         .with_protocol_versions(&[&rustls::version::TLS13])?;
+    let mut trust_window = None;
     let builder = if let Some((path, crl)) = client_auth {
-        let mut roots = rustls::RootCertStore::empty();
-        for certificate in CertificateDer::pem_reader_iter(open_config_file(path)?) {
-            roots.add(certificate?)?;
-        }
+        let (roots, window) = trust_window::TrustWindow::load(CertificateDer::pem_reader_iter(
+            open_config_file(path)?,
+        ))?;
+        trust_window = Some(window);
         let mut verifier =
             rustls::server::WebPkiClientVerifier::builder_with_provider(Arc::new(roots), provider);
         if let Some(crl) = crl {
@@ -177,6 +180,9 @@ fn load_server_tls(
         builder.with_no_client_auth()
     };
     let mut tls = builder.with_single_cert(certificates, key)?;
+    if let Some(window) = trust_window {
+        tls.time_provider = Arc::new(window);
+    }
     tls.session_storage = Arc::new(rustls::server::NoServerSessionStorage {});
     tls.send_tls13_tickets = 0;
     Ok(tls)
