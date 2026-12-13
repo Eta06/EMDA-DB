@@ -850,7 +850,21 @@ it also checks the role and dataset scope before taking a route permit.
 A denied key anywhere in a batch rejects the whole read with `forbidden`
 without connecting to the worker. A conditional KV mutation requires read
 and write access. Fixed KV groups still accept only get, put and delete.
-SQL and project administration permissions are checked at the worker.
+Project status, usage, explicit wake and economy reclaim require an
+unscoped admin at both layers. An authenticated ping still reaches the
+worker so it can verify the credential there.
+
+For scoped SQL, ingress parses the statement with the ordinary parser
+limits and checks the role, permitted tables, query shape and whether
+writes are allowed by the filter policy. It also checks statement roles
+for unscoped non-admin callers using `sql`. Unscoped `sql_read` and
+unscoped admin SQL go straight to the worker after authentication.
+The worker always checks its own policy and parser limits, including the
+stricter economy limits. Only the worker applies row predicates to data.
+Do not rely on an ingress-only row filter. To change a tenant predicate,
+disable the credential and drain existing requests before replacing
+both copies of the policy. A successful role check does not guarantee
+that a query will run or avoid a worker wake.
 
 For admitted requests the ingress verifies the worker's certificate and
 name through the router and sends the original request.
@@ -859,8 +873,8 @@ original credential and enforces its role and dataset grants on every
 operation. Configure the same project credentials at the ingress and
 workers. The routing probe credential may stay worker-only.
 When upgrading from 0.9.0, check both policy copies before switching
-ingress. A narrower ingress grant can now reject project KV or document
-requests that an older ingress forwarded. A narrower worker grant can
+ingress. A narrower ingress grant can now reject requests that an older
+ingress forwarded. A narrower worker grant can
 still reject a forwarded request after wake. For a grant, update workers
 first. For a revocation, remove ingress access first and update workers
 too, including those reachable directly.

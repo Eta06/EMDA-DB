@@ -1,6 +1,8 @@
 use super::protocol::{self, Failure, Operation, ProjectReply, Request};
 use database_engine::kv_shard::{self, KvShard};
-use database_engine::sql::{IsolatedSqlReader, SqlQueryAccess, SqlStatementKind, SqlStore};
+use database_engine::sql::{
+    IsolatedSqlReader, ScopedSqlQuery, SqlQueryAccess, SqlStatementKind, SqlStore,
+};
 use database_engine::{
     BatchOperation, CheckpointStore, DEFAULT_CHECKPOINT_BLOCK_CACHE_BYTES, DeltaMaintenanceWorker,
     DocumentDatabase, DocumentTransaction, DocumentTransactionMode, MutationFailure, SqlDatabase,
@@ -390,6 +392,12 @@ pub(crate) struct Credential {
     scope: Option<CredentialScope>,
 }
 
+enum SqlGrant<'stmt, 'scope> {
+    Unscoped,
+    Query(ScopedSqlQuery<'stmt, 'scope>),
+    Mutation(&'stmt str, Option<&'scope SqlRowFilter>),
+}
+
 impl Credential {
     pub(crate) fn authorize_route(
         &self,
@@ -404,11 +412,71 @@ impl Credential {
         {
             return Err(Failure::InvalidOperation);
         }
+        self.authorize_admin(operation)?;
+        if let Operation::Sql { statement, .. } | Operation::SqlRead { statement, .. } = operation {
+            let read_only = matches!(operation, Operation::SqlRead { .. });
+            // The worker enforces sql_read and its own (possibly tighter)
+            // parser limits. Avoid parsing when no role or table can be denied.
+            if self.scope.is_some() || (!read_only && self.role != Role::Admin) {
+                let parsed = SqlStatement::parse_with_limits(statement, &sql_limits())
+                    .map_err(sql_failure)?;
+                self.authorize_sql(&parsed, read_only)?;
+            }
+            return Ok(());
+        }
         self.authorize_data(operation).map(|_| ())
     }
 
-    // Harbor and the worker each check their own policy. SQL and project
-    // operations have separate authorization in the worker.
+    fn authorize_admin(&self, operation: &Operation) -> Result<(), Failure> {
+        if matches!(
+            operation,
+            Operation::ProjectWake
+                | Operation::ProjectStatus
+                | Operation::ProjectUsage
+                | Operation::EconomyReclaim { .. }
+        ) && (self.role != Role::Admin || self.scope.is_some())
+        {
+            return Err(Failure::Forbidden);
+        }
+        Ok(())
+    }
+
+    fn authorize_sql<'stmt, 'scope>(
+        &'scope self,
+        statement: &'stmt SqlStatement,
+        read_only: bool,
+    ) -> Result<SqlGrant<'stmt, 'scope>, Failure> {
+        let required = match statement.kind() {
+            SqlStatementKind::Query => Role::Read,
+            SqlStatementKind::DataMutation => Role::Write,
+            SqlStatementKind::Schema => Role::Admin,
+        };
+        if read_only && required != Role::Read {
+            return Err(Failure::InvalidOperation);
+        }
+        if self.role < required {
+            return Err(Failure::Forbidden);
+        }
+        let Some(scope) = &self.scope else {
+            return Ok(SqlGrant::Unscoped);
+        };
+        if required == Role::Read {
+            return statement
+                .authorize_query(|table| scope.query_access(table))
+                .map(SqlGrant::Query)
+                .map_err(sql_failure);
+        }
+        let table = statement.isolated_table().ok_or(Failure::Forbidden)?;
+        let filter = scope.sql_row_filters.get(table);
+        if filter.is_some_and(|filter| !filter.allow_writes)
+            || !CredentialScope::permits(scope.sql_tables.get(table), required)
+        {
+            return Err(Failure::Forbidden);
+        }
+        Ok(SqlGrant::Mutation(table, filter))
+    }
+
+    // Harbor and the worker each check their own policy.
     fn authorize_data(&self, operation: &Operation) -> Result<Option<Role>, Failure> {
         if let Operation::KvGetMany { keys } = operation {
             // Bound the number of prefix lookups before evaluating scopes.
@@ -2352,23 +2420,15 @@ impl Project {
         if Instant::now() >= deadline {
             return Err(Failure::Timeout);
         }
-        let role = credential.role;
+        credential.authorize_admin(&request.operation)?;
         let is_ping = matches!(request.operation, Operation::ProjectPing);
         let is_status = matches!(request.operation, Operation::ProjectStatus);
         let is_wake = matches!(request.operation, Operation::ProjectWake);
         let is_usage = matches!(request.operation, Operation::ProjectUsage);
-        if (is_status || is_usage || is_wake) && (role != Role::Admin || credential.scope.is_some())
-        {
-            return Err(Failure::Forbidden);
-        }
         if is_status {
             return Ok(ProjectReply::Json(self.status()));
         }
         if let Operation::EconomyReclaim { grant_bytes } = request.operation {
-            // Existing admin authentication; dataset-scoped keys are refused.
-            if role != Role::Admin || credential.scope.is_some() {
-                return Err(Failure::Forbidden);
-            }
             if request.kv_layout.is_some() {
                 return Err(Failure::InvalidRequest);
             }
@@ -2708,37 +2768,7 @@ impl Project {
             .map(|entry| &entry.parsed)
             .or(parsed.as_ref())
             .expect("a SQL statement was cached or parsed");
-        let required = match statement.kind() {
-            SqlStatementKind::Query => Role::Read,
-            SqlStatementKind::DataMutation => Role::Write,
-            SqlStatementKind::Schema => Role::Admin,
-        };
-        if read_only && required != Role::Read {
-            return Err(Failure::InvalidOperation);
-        }
-        if credential.role < required {
-            return Err(Failure::Forbidden);
-        }
-        let isolated_mutation =
-            if let Some(scope) = credential.scope.as_ref().filter(|_| required != Role::Read) {
-                let table = statement.isolated_table().ok_or(Failure::Forbidden)?;
-                let filter = scope.sql_row_filters.get(table);
-                if filter.is_some_and(|filter| !filter.allow_writes)
-                    || !CredentialScope::permits(scope.sql_tables.get(table), required)
-                {
-                    return Err(Failure::Forbidden);
-                }
-                Some((table, filter))
-            } else {
-                None
-            };
-        let scoped_query = credential
-            .scope
-            .as_ref()
-            .filter(|_| required == Role::Read)
-            .map(|scope| statement.authorize_query(|table| scope.query_access(table)))
-            .transpose()
-            .map_err(sql_failure)?;
+        let grant = credential.authorize_sql(statement, read_only)?;
         let params = params
             .into_iter()
             .map(protocol::sql_value)
@@ -2788,8 +2818,8 @@ impl Project {
             }
             StoreKind::Economy(_) => return Err(Failure::InvalidOperation),
         };
-        let result = match (isolated_mutation, scoped_query) {
-            (Some((table, Some(filter))), _) => db.execute_filtered_mutation_until(
+        let result = match grant {
+            SqlGrant::Mutation(table, Some(filter)) => db.execute_filtered_mutation_until(
                 table,
                 statement,
                 &params,
@@ -2797,12 +2827,12 @@ impl Project {
                 &filter.column,
                 &filter.equals,
             ),
-            (Some((table, None)), _) => {
+            SqlGrant::Mutation(table, None) => {
                 db.execute_isolated_until(table, statement, &params, deadline)
             }
-            (_, Some(query)) => db.execute_scoped_query_until(query, &params, deadline),
-            (None, None) if read_only => db.execute_read_until(statement, &params, deadline),
-            (None, None) => {
+            SqlGrant::Query(query) => db.execute_scoped_query_until(query, &params, deadline),
+            SqlGrant::Unscoped if read_only => db.execute_read_until(statement, &params, deadline),
+            SqlGrant::Unscoped => {
                 db.transaction_until(deadline, |tx| tx.execute_prepared(statement, &params))
             }
         }

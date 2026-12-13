@@ -30,10 +30,11 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 ### Fixed
 
-- Harbor checks project KV and document roles and scopes before contacting
-  a worker. Align ingress and worker grants before upgrading. A narrower
-  ingress policy now rejects those requests even if the worker allows them.
-  Worker-side authorization remains in force.
+- Harbor checks project KV, document, administrative and scoped SQL
+  grants before contacting a worker. Align ingress and worker grants
+  before upgrading. A narrower ingress policy can reject requests even
+  if the worker allows them. Workers still authorize every operation
+  and remain responsible for applying SQL row predicates.
 
 - Harbor rejects late worker readiness and local service confirmations.
   A route that finishes draining after its deadline no longer starts a
