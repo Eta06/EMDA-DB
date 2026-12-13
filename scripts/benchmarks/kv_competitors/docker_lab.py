@@ -235,6 +235,8 @@ def run(args, name, folder):
         client += ["-e", "BENCH_TOKEN", "-v", f"{folder}/cert:/ca:ro"]
         env["BENCH_TOKEN"] = token
     resource_client = list(client)
+    if args.atomic_width:
+        client += ["-e", f"ATOMIC_WIDTH={args.atomic_width}"]
     report = dict(name=name, clients=args.clients, client_image=PY, load=os.getloadavg(),
                   budget="equal-total" if args.equal_total else "per-container",
                   container_limits=limits)
@@ -255,8 +257,11 @@ def run(args, name, folder):
                        "-v", f"{folder}:/kvbench_disposable_trial"]
         result = docker("run", *client, PY, "python", "-c", """
 from pathlib import Path
-import contextlib, io, json
-from scripts.benchmarks.kv_competitors.cli import main
+import contextlib, io, json, os
+if "ATOMIC_WIDTH" in os.environ:
+    from scripts.benchmarks.kv_competitors.atomic import main
+else:
+    from scripts.benchmarks.kv_competitors.cli import main
 def read_group():
     return {n: (Path("/sys/fs/cgroup") / n).read_text().strip() for n in
             ("cpu.stat", "memory.peak", "memory.stat", "memory.events", "io.stat")}
@@ -304,6 +309,8 @@ def parse_args(argv=None):
     parser.add_argument("--ops", type=int, default=200)
     parser.add_argument("--preload", type=int, default=50)
     parser.add_argument("--value-bytes", type=int, default=64)
+    parser.add_argument("--atomic-width", type=int, choices=(1, 4, 16, 64),
+                        help="single-client atomic inserts. --ops counts keys, excluding warmup")
     parser.add_argument("--hot-set", action="store_true")
     parser.add_argument("--large-fixture", action="store_true",
                         help="raise EMDA project storage and key caps for large fixtures")
@@ -318,6 +325,13 @@ def parse_args(argv=None):
         parser.error("--resource-samples must be at least 0")
     if not math.isfinite(opts.idle_seconds) or opts.idle_seconds <= 0:
         parser.error("--idle-seconds must be greater than 0")
+    if opts.atomic_width and (
+        opts.engine == "mongodb" or opts.clients != 1 or opts.rounds != 1 or opts.hot_set
+        or opts.large_fixture or opts.preload != 0 or not 1 <= opts.ops <= 4096
+        or opts.ops % opts.atomic_width or opts.value_bytes > 4096
+    ):
+        parser.error("atomic mode needs --preload 0, one client and round, 1..4096 keys divisible "
+                     "by width, values <=4096 B, no hot set, large fixture or standalone MongoDB")
     opts.binary = opts.binary.resolve(strict=True)
     opts.drivers = opts.drivers.resolve(strict=True)
     return opts

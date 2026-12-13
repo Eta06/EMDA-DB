@@ -184,6 +184,15 @@ class _SqliteWorker(KvWorker):
             (key, sqlite3.Binary(value)),
         )
 
+    def put_many(self, entries) -> None:
+        values = ", ".join(["(?, ?)"] * len(entries))
+        cursor = self._conn.execute(
+            f"INSERT INTO kv (k, v) VALUES {values} ON CONFLICT(k) DO UPDATE SET v = excluded.v",
+            [item for pair in entries for item in pair],
+        )
+        if cursor.rowcount != len(entries):
+            raise ExecutionError("sqlite: incomplete upsert")
+
     def delete(self, key: str) -> None:
         self._conn.execute("DELETE FROM kv WHERE k = ?", (key,))
 
@@ -430,6 +439,11 @@ class _EmdaWorker(KvWorker):
     def put(self, key: str, value: bytes) -> None:
         self._target().kv_put(self._prefix + key, value, kv_layout=self._kv_layout)
 
+    def put_many(self, entries) -> None:
+        if self._kv_layout is not None:
+            raise ExecutionError("emda: atomic writes require an unsharded store")
+        self._target().kv_put_many([(self._prefix + key, value) for key, value in entries])
+
     def delete(self, key: str) -> None:
         self._target().kv_delete(self._prefix + key, kv_layout=self._kv_layout)
 
@@ -673,6 +687,11 @@ class _RedisWorker(KvWorker):
         ok = self._client.set(self._prefix + key.encode("utf-8"), value)
         if ok is not True:
             raise ExecutionError(f"redis: SET returned non-True acknowledgement: {ok!r}")
+
+    def put_many(self, entries) -> None:
+        mapping = {self._prefix + k.encode("utf-8"): v for k, v in entries}
+        if self._client.mset(mapping) is not True:
+            raise ExecutionError("redis: missing MSET acknowledgement")
 
     def delete(self, key: str) -> None:
         self._client.delete(self._prefix + key.encode("utf-8"))
@@ -929,6 +948,15 @@ class _PostgresWorker(KvWorker):
 
     def put(self, key: str, value: bytes) -> None:
         self._conn.execute(self._upsert_sql, (key, value))
+
+    def put_many(self, entries) -> None:
+        values = ", ".join(["(%s, %s)"] * len(entries))
+        cursor = self._conn.execute(
+            self._upsert_sql.replace("(%s, %s)", values),
+            [item for pair in entries for item in pair],
+        )
+        if cursor.rowcount != len(entries):
+            raise ExecutionError("postgres: incomplete upsert")
 
     def delete(self, key: str) -> None:
         self._conn.execute(self._delete_sql, (key,))

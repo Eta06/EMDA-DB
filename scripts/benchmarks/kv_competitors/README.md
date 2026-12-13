@@ -380,3 +380,32 @@ throughput includes client result checks. Peak memory covers the server
 cgroup through the last cell, including file cache. No process RSS or
 physical footprint is inferred from this peak. Repeated use of a small
 hot table does not qualify large working sets or production concurrency.
+
+## Atomic inserts in Docker
+
+Run one fresh disposable deployment per sample. For example, after
+preparing the binary and driver directory as above, run from the repo root
+
+```sh
+python3 scripts/benchmarks/kv_competitors/docker_lab.py ordinary \
+  --binary "$SERVER" --drivers "$DRIVERS" --equal-total \
+  --atomic-width 16 --ops 2048 --preload 0 --value-bytes 64
+```
+
+Use ordinary, economy, redis, postgres or sqlite. Standalone MongoDB
+cannot commit multiple documents in a single transaction in this lab.
+Choose widths 1, 4, 16 or 64. This mode always uses the grouped API
+(including width 1), with one client and one round per invocation.
+The key count must be divisible by the width, up to 4096 keys of up
+to 4096 value bytes each. All keys are new. The driver submits one
+untimed warmup group on distinct keys, then one request per group
+using EMDA kv_put_many, Redis MSET or a multi-row SQL upsert in
+autocommit mode. There is no client-side accumulation delay.
+
+The separate atomic-insert schema records raw commit duration samples,
+elapsed time, keys/s and nearest-rank p50 and p99 per request. Compare
+digest_sha256 across engines for matching key count, size and width.
+A fresh connection reads every value after the timed loop. SQLite also
+reopens its file and runs integrity_check. Servers stay running throughout.
+The cgroup counters include setup and verification. Keep atomic reports
+separate from mixed-workload report.py inputs.
