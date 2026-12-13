@@ -1,0 +1,29 @@
+--- a/src/bin/emda_server/project.rs
++++ b/src/bin/emda_server/project.rs
+@@ -898,3 +898,3 @@
+ impl ProjectStores {
+-    fn remember_statement(&self, text: String, parsed: SqlStatement) {
++    fn remember_statement(&self, text: String, parsed: SqlStatement, concurrent: bool) {
+         if text.len() > MAX_CACHED_STATEMENT_BYTES {
+@@ -911,3 +911,5 @@
+         // can displace either entry that has not been looked up again.
+-        if recent.len() == 2 {
++        if recent.len() == 2 && concurrent {
++            recent.remove(0);
++        } else if recent.len() == 2 {
+             let Some(victim) = recent
+@@ -2756,3 +2758,3 @@
+         {
+-            lease.stores.remember_statement(text, parsed);
++            lease.stores.remember_statement(text, parsed, self.admission.in_flight.load(Ordering::Relaxed) > 1);
+         }
+@@ -4309,3 +4311,3 @@
+         let parsed = SqlStatement::parse_with_limits(sql, &SqlLimits::default()).unwrap();
+-        lease.stores.remember_statement(sql.to_owned(), parsed);
++        lease.stores.remember_statement(sql.to_owned(), parsed, false);
+         let statement = storage.cached_statement(sql).unwrap();
+@@ -4316,3 +4318,3 @@
+             let fresh = SqlStatement::parse_with_limits(text, &SqlLimits::default()).unwrap();
+-            lease.stores.remember_statement(text.to_owned(), fresh);
++            lease.stores.remember_statement(text.to_owned(), fresh, false);
+         }

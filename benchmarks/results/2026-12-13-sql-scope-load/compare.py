@@ -9,6 +9,7 @@ OLD = "b58b2c5839adad0f97d2785512d8bcc87818180d904ebda26dce8dcc08f7ac57"
 NEW = "4501e9f7a9c1d74a104f858d9d8abfce3c90d88435e0edfc26c89991661742f2"
 DEFERRED = "0521ea27463379cc89180d163c2d4cfcaa446e86c7553348500ea6dd1f712705"
 SUCCESS = "54f0849ccc6bda011fd190fe1d47edba8b9f444f7e466a917ac6c3302763c201"
+ADAPTIVE = "df160633d68a7ddb8875e6143ef8593625f4d9de73288abd0c74cecb22db8dba"
 N = 3072
 SCOPES = {
     "operator": (N, 0, 0), "red": (N//2, N//2, 0),
@@ -68,7 +69,8 @@ def report(old, new, *sources):
 
 if __name__ == "__main__":
     for prefix, old, new in (("", OLD, NEW), ("deferred/", NEW, DEFERRED),
-                             ("success/", DEFERRED, SUCCESS)):
+                             ("success/", DEFERRED, SUCCESS),
+                             ("success/probe/timing/", SUCCESS, ADAPTIVE)):
         forward = collect(prefix + "forward.json", old, new)
         reverse = collect(prefix + "reverse.json", new, old)
         report(old, new, forward)
