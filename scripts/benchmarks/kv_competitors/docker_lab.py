@@ -99,15 +99,24 @@ def usage_usec(snapshot):
     return int(dict(line.split() for line in snapshot["cpu.stat"].splitlines())["usage_usec"])
 
 
-def startup_idle(args, name, limits, server, client, flags, env, port):
+def startup_idle(args, name, limits, server, client, flags, env, port, folder):
     result = dict(status="ok", requested_samples=args.resource_samples,
                   requested_idle_seconds=args.idle_seconds, samples=[])
     if name == "sqlite":
         result.update(status="not_applicable",
                       reason="embedded SQLite has no standalone server process or idle service")
         return result
-    for _ in range(args.resource_samples):
-        cid = docker("create", "--network=none", *limits, *server)
+    result["initial_storage"] = "fresh"
+    for index in range(args.resource_samples):
+        # Other services get fresh Docker storage from each create. Mask
+        # EMDA's workload directory while retaining the same TLS identity.
+        fresh = None
+        mounts = []
+        if name in ("ordinary", "economy"):
+            fresh = folder / f"startup-{index}"
+            fresh.mkdir(mode=0o700)
+            mounts = ["-v", f"{fresh}:/lab/projects"]
+        cid = docker("create", "--network=none", *limits, *mounts, *server)
         try:
             started = time.monotonic_ns()
             docker("start", cid)
@@ -122,6 +131,8 @@ def startup_idle(args, name, limits, server, client, flags, env, port):
             time.sleep(args.idle_seconds)
             after = resource_sample(cid)
             idle_finished = time.monotonic_ns()
+            if fresh is not None and not (fresh / "kvbench-disposable-test/data/records.log").is_file():
+                raise RuntimeError(f"{name} startup did not initialize fresh storage")
             cpu_delta = usage_usec(after) - usage_usec(before)
             if cpu_delta < 0:
                 raise RuntimeError(f"{name} cgroup CPU usage decreased during idle sampling")
@@ -275,7 +286,7 @@ print(json.dumps(dict(benchmark=json.loads(buf.getvalue()), client_before=before
         if cid:
             docker("rm", "-fv", cid)
     if args.resource_samples:
-        report["startup_idle"] = startup_idle(args, name, limits, server, resource_client, flags, env, port)
+        report["startup_idle"] = startup_idle(args, name, limits, server, resource_client, flags, env, port, folder)
     return report
 
 

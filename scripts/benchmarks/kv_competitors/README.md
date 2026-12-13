@@ -215,8 +215,11 @@ They end when the TCP probe container exits and when the query container exits a
 respectively. The latter includes connection setup and authentication where
 configured.
 
-EMDA reopens the workload directory with storage already open by default.
-The other servers start with fresh container storage. These times include
+Service reports mark `initial_storage: fresh`. Each EMDA sample gets a new
+empty project directory and must initialize its own data log. Storage opens
+eagerly by default. Other services use fresh container storage. Older reports
+without this marker may reopen EMDA workload data. Keep those startup and
+idle results separate from fresh starts. These times include
 Docker overhead. The TCP probe polls at 100 ms intervals. Server OOM
 events at either idle sample invalidate the trial.
 See the [startup and closed-store controls](../../../benchmarks/results/2026-12-13-service-startup/).

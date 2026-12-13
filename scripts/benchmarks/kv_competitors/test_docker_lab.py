@@ -80,7 +80,7 @@ class DockerLabTest(unittest.TestCase):
                     patch.object(lab, "read_group", side_effect=[clean, {**clean, "memory.events": events}]), \
                     patch.object(lab.time, "sleep"), self.assertRaisesRegex(RuntimeError, "OOM"):
                 lab.startup_idle(options("redis", "--resource-samples", "1"), "redis",
-                                 [], ["image"], ["--rm"], [], {}, 6379)
+                                 [], ["image"], ["--rm"], [], {}, 6379, Path("."))
             self.assertEqual(docker.call_args_list[-1], call("rm", "-fv", "cid"))
 
     def test_repeatable_startup_and_idle_sampling(self):
@@ -109,7 +109,7 @@ class DockerLabTest(unittest.TestCase):
         self.assertTrue(all(item.args[item.args.index("--engine") + 1] == "redis" for item in queries))
         sleep.assert_has_calls([call(2.5), call(2.5)])
         self.assertEqual(record["startup_idle"], {
-            "status": "ok", "requested_samples": 2, "requested_idle_seconds": 2.5,
+            "status": "ok", "initial_storage": "fresh", "requested_samples": 2, "requested_idle_seconds": 2.5,
             "samples": [
                 {"process_ready_ns": 10_000, "first_query_ns": 30_000,
                  "idle": {"duration_ns": 10_000, "cpu_usage_delta_usec": 500,
@@ -127,19 +127,74 @@ class DockerLabTest(unittest.TestCase):
         after = {"cpu.stat": "usage_usec 15", "memory.current": "105"}
         for name, engine in (("ordinary", "emda"), ("economy", "emda"),
                              ("postgres", "postgres"), ("mongodb", "mongodb")):
-            with self.subTest(name=name), \
-                    patch.object(lab, "docker", side_effect=["cid", "", "", "", ""]) as docker, \
+            def start(*cmd, **kwargs):
+                if cmd[0] == "create" and engine == "emda":
+                    self.assertIn(f"{tmp}/startup-0:/lab/projects", cmd)
+                    log = Path(tmp) / "startup-0/kvbench-disposable-test/data/records.log"
+                    log.parent.mkdir(parents=True)
+                    log.touch()
+                return "cid"
+
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as tmp, \
+                    patch.object(lab, "docker", side_effect=start) as docker, \
                     patch.object(lab, "resource_sample", side_effect=[before, after]), \
                     patch.object(lab.time, "monotonic_ns", side_effect=[0, 20, 50, 60, 90]), \
                     patch.object(lab.time, "sleep") as sleep:
                 result = lab.startup_idle(options(name, "--resource-samples", "1", "--idle-seconds", "0.25"),
-                                          name, ["--cpus=2"], ["image"], ["--rm"], ["--host", "127.0.0.1"], {}, 1234)
+                                          name, ["--cpus=2"], ["image"], ["--rm"], ["--host", "127.0.0.1"], {}, 1234, Path(tmp))
             query = next(item for item in docker.call_args_list if lab.FIRST_QUERY in item.args)
             self.assertEqual(query.args[query.args.index("--engine") + 1], engine)
             self.assertEqual(result["samples"][0]["process_ready_ns"], 20)
             self.assertEqual(result["samples"][0]["first_query_ns"], 50)
             self.assertEqual(result["samples"][0]["idle"]["duration_ns"], 30)
             sleep.assert_called_once_with(0.25)
+
+    def test_emda_samples_initialize_distinct_empty_project_roots(self):
+        stats = {"cpu.stat": "usage_usec 10", "memory.current": "100"}
+        for name in ("ordinary", "economy"):
+            roots = []
+
+            def docker(*cmd, **kwargs):
+                if cmd[0] == "create":
+                    mount, = [part for part in cmd if part.endswith(":/lab/projects")]
+                    root = Path(mount.split(":")[0])
+                    self.assertEqual(root, Path(tmp) / f"startup-{len(roots)}")
+                    self.assertEqual(list(root.iterdir()), [])
+                    roots.append(root)
+                    log = root / "kvbench-disposable-test/data/records.log"
+                    log.parent.mkdir(parents=True)
+                    log.touch()
+                return "cid"
+
+            with self.subTest(name=name), tempfile.TemporaryDirectory() as tmp, \
+                    patch.object(lab, "docker", side_effect=docker), \
+                    patch.object(lab, "resource_sample", return_value=stats), patch.object(lab.time, "sleep"):
+                result = lab.startup_idle(options(name, "--resource-samples", "2"), name,
+                                          [], ["image"], [], [], {}, 7443, Path(tmp))
+                self.assertEqual(result["initial_storage"], "fresh")
+                self.assertEqual(len(roots), 2)
+
+    def test_fresh_startup_refuses_reused_or_unmounted_storage(self):
+        stats = {"cpu.stat": "usage_usec 10", "memory.current": "100"}
+        with tempfile.TemporaryDirectory() as tmp, patch.object(lab, "docker", return_value="cid") as docker, \
+                patch.object(lab, "resource_sample", return_value=stats), patch.object(lab.time, "sleep"):
+            folder = Path(tmp)
+            original = folder / "projects/kvbench-disposable-test/data/records.log"
+            original.parent.mkdir(parents=True)
+            original.write_bytes(b"old")
+
+            def sample():
+                lab.startup_idle(options("ordinary", "--resource-samples", "1"), "ordinary",
+                                 [], ["image"], [], [], {}, 7443, folder)
+
+            with self.assertRaisesRegex(RuntimeError, "initialize fresh storage"):
+                sample()
+            docker.assert_called_with("rm", "-fv", "cid")
+            docker.reset_mock()
+            with self.assertRaises(FileExistsError):
+                sample()
+            docker.assert_not_called()
+            self.assertEqual(original.read_bytes(), b"old")
 
     def test_sqlite_has_no_standalone_idle_service(self):
         with patch.object(lab, "docker", return_value=json.dumps({"client_after": CLEAN})) as docker, \
