@@ -722,6 +722,10 @@ main {
   font-size: 0.78125rem;
   line-height: 1.25rem;
   color: var(--foreground);
+}
+
+.command-code:focus-visible {
+  outline: 2px solid var(--focus);
   outline-offset: -2px;
 }
 
@@ -899,10 +903,14 @@ main {
   width: auto;
   min-height: 40px;
   height: auto;
-  padding: 6px 0;
+  padding: 8px;
 }
 
+/* The tab list clips external rings along its top, bottom and first edge. */
 .detail-tabs .tabs__tab[data-focus-visible="true"] {
+  outline: 2px solid var(--focus);
+  outline-offset: -6px;
+  box-shadow: none;
   border-radius: 4px;
 }
 
@@ -1312,6 +1320,8 @@ html {
 /* This mode drops the box shadows and fills that show focus and tab selection. */
 @media (forced-colors: active) {
   :focus-visible,
+  .command-code:focus-visible,
+  .detail-tabs .tabs__tab[data-focus-visible="true"],
   [data-focus-visible="true"] {
     outline: 2px solid Highlight;
     outline-offset: -2px;

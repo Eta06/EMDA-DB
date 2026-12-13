@@ -301,7 +301,9 @@ an uncertain operation. A delayed reply must preserve focus if the operator
 has already moved to another control.
 
 The keyboard scenarios also run with forced colors and require a visible change
-at each sampled tab stop. The alert scenarios check that repeated failures,
+at each sampled tab stop. In normal colors, [edge sampling](ACCESSIBILITY.md)
+checks rendered keyboard indicators for at least 3:1 contrast against
+adjacent surfaces and the unfocused state. The alert scenarios check that repeated failures,
 progress and results reach a live region. Additional scenarios verify 200%–400%
 zoom/reflow (`640×400 @2x`, `320×256 @4x`), 200% root font size at desktop and phone widths,
 WCAG 1.4.12 text spacing, and

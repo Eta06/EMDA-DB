@@ -14,7 +14,7 @@ The live TLS rerun used a local debug server (SHA-256
 Repeat against the packaged candidate.
 
 Shipped asset digests (SHA-256):
-- `assets/harbor.css`: `95e93cf4dd4bb80c63e80c8afe4d172a81e550b8ec8d0069e9a3ab7b7b5f4d76`
+- `assets/harbor.css`: `5c7ec6298cfdace9149fbb805ee6805dfb404b96c94e261f0d4bc19a1a96f638`
 - `assets/harbor.js`: `d36d52c2b16c9e43e2e67dc0e03eea942d10f3607360d55d2781ac9673d19699`
 - `assets/LICENSES.txt`: `ed751400aeb6325db71bc2feef6d695d8eab0422cde8dd3bc1ebeb19cf1e8616` (unchanged)
 
@@ -32,6 +32,7 @@ Build the CSS and JavaScript with `deno run -A build.mjs` in `apps/harbor`.
 
 | Problem | Change | Criterion |
 | --- | --- | --- |
+| Only the right edge of the first selected tab showed a distinct focus ring. The command block’s default ring measured below 3:1 in WebKit. | Inset the tab outline clear of the selection bar. Give the command block an explicit outline in both themes. | 1.4.11, 2.4.7 |
 | Larger default fonts left headings and body text unchanged. Enlarged controls could extend beyond the reclaim dialog. | Use root-relative typography and sheet width. Stack exact values in narrow containers, wrap dialog actions and allow whole-sheet scrolling on narrow screens. | 1.4.4 |
 | After an uncertain keyboard Wake, Firefox and WebKit could leave focus on the page body. The disabled trigger briefly remained active while React ran the recovery effect. | Recover to the warning’s refresh button from a disabled control as well as the body. Preserve focus on any usable control selected meanwhile. | 2.4.3 |
 | A repeated identical error left the old alert in place, so nothing was announced | Each report mounts a new alert | 4.1.3 |
@@ -58,8 +59,21 @@ or an unfocused page. The key hint in the search field is unchanged.
   and reclaim dialog, Cancel returning focus, and focus after import, Clear,
   reset, refresh and reclaim.
 - Visible focus at each sampled tab stop, light and dark, with and without
-  forced colors. The test only detects a pixel change. It does not measure the
-  ring's contrast or thickness.
+  forced colors. Forced colors use a screenshot change check. In normal
+  colors, each fully sampled edge must reach 3:1, with at least three
+  edges per control. A crop near the viewport boundary can lack the
+  outer pixels needed for the fourth edge.
+- The contrast test decodes focused and blurred screenshots as sRGB.
+  Across the middle half of each edge it scans six pixels either side
+  of the boundary. Each candidate pixel must contrast with both its
+  blurred counterpart and the focused surface three pixels farther out.
+  The score is the median of the best ratios along that edge, using
+  the lower of those two comparisons. This catches clipped rings and
+  ignores unchanged borders. It does not establish indicator thickness,
+  complete perimeter coverage or contrast for unvisited controls.
+  The minimum edge score was 3.60:1 in each engine across 286 Chrome,
+  278 Firefox and 286 WebKit samples, including repeat visits. A separate
+  Chrome run with a deliberately faint tab outline failed at 1.20:1.
 - File drops with the project sheet open. Synthetic file drags over the
   sheet and backdrop show a close-first alert inside the dialog. Neither a
   credential file nor a valid snapshot reaches FileReader. The project stays
@@ -98,6 +112,12 @@ retries through a successful second manual refresh.
 
 ## Limitations and manual gaps before 1.0
 
+- [ ] At 390×844 with 200% root fonts, all three engines returned
+  incomplete axe color-contrast results for the first inline code sample
+  in `.guide-footnote` and the live stale warning
+  `#live-outcome-unknown-detail`. Check text contrast on both surfaces.
+  The focus checks measure separate indicators.
+
 - Changing the CSS root size simulates larger default fonts. Browser-specific
   minimum sizes and Firefox's Zoom Text Only still need interactive checks.
 - The three engines used viewport and device scale emulation
@@ -116,7 +136,7 @@ retries through a successful second manual refresh.
       them still gives each value, but check that the result is readable.
 - [ ] Interactive browser zoom at 200% and 400% (plus Firefox Zoom Text Only)
       and custom text spacing in Firefox and Safari.
-- [ ] Focus ring contrast against each surface (1.4.11).
+- [ ] Inspect focus ring contrast on remaining controls, corners and forced-color surfaces (1.4.11).
 - [ ] Drag a file from the desktop with a project sheet open. Check the
       refusal cursor and spoken alert, then close the sheet and retry.
 - [ ] Voice control names for the icon buttons.

@@ -1,6 +1,7 @@
 """Exercise the shipped real-only file:// application in an isolated, offline browser."""
 
 import argparse
+import base64
 import json
 import os
 from pathlib import Path
@@ -125,13 +126,74 @@ def assert_announced(page, text):
     page.locator("#announcer").filter(has_text=text).wait_for(state="attached")
 
 
+def focus_contrast(page, focused, blurred):
+    """Sample the rendered indicator along the middle half of each edge."""
+    return page.evaluate("""async images => {
+        async function decode(encoded) {
+            const bytes = Uint8Array.from(atob(encoded), c => c.charCodeAt(0));
+            const image = await createImageBitmap(new Blob([bytes], {type: "image/png"}));
+            const {width: w, height: h} = image;
+            const canvas = document.createElement("canvas");
+            canvas.width = w;
+            canvas.height = h;
+            const ctx = canvas.getContext("2d");
+            ctx.drawImage(image, 0, 0);
+            image.close();
+            return {w, h, pixels: ctx.getImageData(0, 0, w, h).data};
+        }
+        const [on, off] = await Promise.all(images.map(decode));
+        if (on.w !== off.w || on.h !== off.h) throw Error("Focus target moved");
+        function channel(v) {
+            v /= 255;
+            return v <= .04045 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4;
+        }
+        // Add the contrast formula's offset once to each relative luminance.
+        function light(image, i) {
+            const p = image.pixels;
+            return .05 + .2126 * channel(p[i]) + .7152 * channel(p[i+1]) + .0722 * channel(p[i+2]);
+        }
+        const ratio = (a, b) => Math.max(a, b) / Math.min(a, b);
+        function edge(length, index) {
+            const scores = [];
+            for (let t = Math.ceil(length / 4); t < length * .75; t++) {
+                let best = 1;
+                // The crop has 9px padding. Search from 6px outside to
+                // 6px inside. A persistent border must not count as focus.
+                for (let d = 3; d < 16; d++) {
+                    const i = index(t, d);
+                    const ring = light(on, i);
+                    best = Math.max(best, Math.min(ratio(ring, light(off, i)),
+                                                   ratio(ring, light(on, index(t, d-3)))));
+                }
+                scores.push(best);
+            }
+            scores.sort((a, b) => a - b);
+            return scores[Math.floor(scores.length / 2)];
+        }
+        const {w, h} = on;
+        return [
+            edge(w, (x,d) => 4*(d*w+x)),
+            edge(w, (x,d) => 4*((h-1-d)*w+x)),
+            edge(h, (y,d) => 4*(y*w+d)),
+            edge(h, (y,d) => 4*(y*w+w-1-d)),
+        ];
+    }""", [base64.b64encode(image).decode("ascii") for image in (focused, blurred)])
+
+
 def screenshot_around(page, element):
+    # The search field paints its ring around the group, including the icon.
+    if element.get_attribute("id") == "project-search":
+        element = page.locator(".search-field__group")
     box, view = element.bounding_box(), page.viewport_size
-    x, y = max(box["x"] - 3, 0), max(box["y"] - 3, 0)
-    return page.screenshot(animations="disabled", clip={
+    x, y = max(box["x"] - 9, 0), max(box["y"] - 9, 0)
+    # The comparison samples three pixels outside the ring. A control
+    # touching the viewport edge may lack that background on one side.
+    edges = (box["y"] >= 9, box["y"] + box["height"] <= view["height"] - 9,
+             box["x"] >= 9, box["x"] + box["width"] <= view["width"] - 9)
+    return edges, page.screenshot(animations="disabled", clip={
         "x": x, "y": y,
-        "width": min(box["x"] + box["width"] + 3, view["width"]) - x,
-        "height": min(box["y"] + box["height"] + 3, view["height"]) - y,
+        "width": min(box["x"] + box["width"] + 9, view["width"]) - x,
+        "height": min(box["y"] + box["height"] + 9, view["height"]) - y,
     })
 
 
@@ -139,12 +201,14 @@ def assert_visible_focus(page, state, stops):
     """Each tab stop must look different while focused, however the ring is drawn."""
     page.mouse.move(0, 0)
     previous, seen = None, set()
+    contrast = []
+    forced = page.evaluate("matchMedia('(forced-colors: active)').matches")
     # Compare each stop after Tab has left it. Blurring in place would be undone
     # by modal focus containment.
     for _ in range(stops + 1):
         page.keyboard.press("Tab")
         if previous:
-            element, name, focused = previous
+            element, name, (edges, focused) = previous
             # A grid can redirect Tab back to the current row. Only compare
             # the focused and blurred screenshots after an actual focus move.
             if element.evaluate("e => e === document.activeElement"):
@@ -152,8 +216,14 @@ def assert_visible_focus(page, state, stops):
                         and element.evaluate("e => e.matches('tr.table__row')")), (state, "Focus stuck", name)
                 page.keyboard.press("Tab")
                 assert element.evaluate("e => e !== document.activeElement"), (state, "Focus stuck", name)
-            assert focused != screenshot_around(page, element), (
-                state, "No visible focus indicator", name)
+            _, blurred = screenshot_around(page, element)
+            assert focused != blurred, (state, "No visible focus indicator", name)
+            if not forced:
+                scores = focus_contrast(page, focused, blurred)
+                visible = [score for score, complete in zip(scores, edges) if complete]
+                assert len(visible) >= 3 and min(visible) >= 3, (
+                    state, name, "Insufficient focus contrast", scores, edges)
+                contrast.extend(visible)
             seen.add(name)
             previous = None
         if page.evaluate("document.activeElement === document.body"):
@@ -163,6 +233,8 @@ def assert_visible_focus(page, state, stops):
             "e => e.id || e.getAttribute('aria-label') || e.textContent.trim().slice(0, 40)")
         previous = element, name, screenshot_around(page, element)
     assert len(seen) >= 2, (state, "Tab did not move between controls", seen)
+    if contrast:
+        print(f"Focus {state}: {len(contrast)} edges, minimum {min(contrast):.2f}:1")
 
 
 def dispatch_file_drop(page, target_selector, files, *, check_overlay=False):
