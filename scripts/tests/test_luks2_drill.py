@@ -1,7 +1,8 @@
 """Offline checks for luks2_project_volume.sh. No privileges, devices or mounts.
 
 These do not exercise LUKS2 or project-maintenance. Set EMDA_SERVER to a built
-emda-server to also run the drill's data client against a plain local project.
+emda-server to also run the drill's data client against a plain local project,
+and its economy sequence with the volume and its boundary checks emulated.
 """
 import json
 import os
@@ -56,7 +57,7 @@ class Scratch(unittest.TestCase):
 class SyntaxAndConfigTest(Scratch):
     def test_shell_and_embedded_python_parse(self):
         subprocess.run(["bash", "-n", str(SCRIPT)], check=True)
-        for tag in ("CONFIG", "CLIENT", "PLACEMENT", "KEYS"):
+        for tag in ("CONFIG", "FINGERPRINT", "CLIENT", "PLACEMENT", "KEYS"):
             compile(heredoc(tag), tag, "exec")
 
     def test_jobs_cover_both_stores_on_one_bound_project(self):
@@ -69,6 +70,19 @@ class SyntaxAndConfigTest(Scratch):
             for operation in ("backup", "restore"):
                 job = json.loads((self.root / f"{operation}-{store}.json").read_text())
                 self.assertEqual((job["store"], job["job"]["operation"]), (store, operation))
+
+    def test_economy_adds_only_its_settings_to_the_same_bound_project(self):
+        self.assertEqual(python("CONFIG", self.root, "uuid-under-test").returncode, 0)
+        ordinary = json.loads((self.root / "server.json").read_text())
+        economy = json.loads((self.root / "economy.json").read_text())
+        for name in ("economy_data_bytes", "economy_documents", "economy_sql"):
+            self.assertNotIn(name, ordinary["projects"][0])
+            self.assertTrue(economy["projects"][0].pop(name))
+        self.assertEqual(economy, ordinary)
+        for operation in ("backup", "restore"):
+            job = json.loads((self.root / f"{operation}-economy.json").read_text())
+            self.assertEqual((job["store"], job["name"], job["job"]["operation"]),
+                             ("data", "economy", operation))
 
 
 class CleanupTest(Scratch):
@@ -128,6 +142,32 @@ refuse "authentication failed" project-maintenance
                 result = bash(program, ROOT=str(self.root), CODE=code, MESSAGE=message)
                 self.assertEqual(result.returncode == 0, accepted, result.stderr)
 
+    def test_refusal_that_changes_the_volume_is_rejected(self):
+        volume = self.root / "volume"
+        volume.mkdir()
+        (volume / "records.log").write_bytes(b"record")
+        fake = self.root / "server"
+        program = functions("fail", "refuse", "fingerprint", "refuse_unchanged") + """
+timeout() { shift; "$@"; }
+python3() { "$PYTHON" "$@"; }
+binary=$ROOT/server scratch=$ROOT volume=$ROOT/volume
+refuse_unchanged "refused" "$volume"
+"""
+        for change, accepted in ((":", True),
+                                 ('printf x >>"$1/records.log"', False),
+                                 ('chmod 0640 "$1/records.log"', False),
+                                 ('ln "$1/records.log" "$1/linked"', False),
+                                 ('mkdir "$1/recovery"', False),
+                                 ('cp "$1/records.log" "$1/n" && mv "$1/n" "$1/records.log"',
+                                  False)):
+            with self.subTest(change=change):
+                fake.write_text(f"#!/bin/sh\n{change}\necho refused >&2\nexit 1\n")
+                fake.chmod(0o700)
+                result = bash(program, ROOT=str(self.root), PYTHON=sys.executable)
+                self.assertEqual(result.returncode == 0, accepted, result.stderr)
+                if not accepted:
+                    self.assertIn("a refusal changed the project volume", result.stderr)
+
     def test_plaintext_scan_fails_on_a_marker_or_a_scan_error(self):
         program = functions("fail", "assert_no_plaintext_outside_volume") + """
 scratch=$ROOT marker=$KV sql_marker=$SQL
@@ -184,7 +224,8 @@ class DataClientTest(Scratch):
             volume_check = 'assert send("project_status")["luks2_volume_required"]\n'
             self.assertEqual(source.count(volume_check), 1)
             result = subprocess.run(
-                [sys.executable, "-I", "-", str(self.root), port, phase, *MARKERS],
+                [sys.executable, "-I", "-", str(self.root), port, phase, *MARKERS,
+                 "server"],
                 input=source.replace(volume_check, ""), capture_output=True,
                 text=True, encoding="utf-8", timeout=60)
             self.assertEqual(result.returncode, 0, f"{phase}: {result.stderr}")
@@ -238,6 +279,124 @@ class DataClientTest(Scratch):
             (recovery / store).rename(project / store)
         self.client("restored")
         self.client("reopen")
+
+
+# Stands in for emda-server where macOS or a plain directory cannot satisfy the
+# volume guard. Everything else, including backup, restore and rebuild, is real.
+EMULATED_VOLUME = r"""
+import json, os, pathlib, sys
+binary, root, *args = sys.argv[1:]
+volume = pathlib.Path(root, "scratch/projects/app")
+mounted = pathlib.Path(root, "mounted").exists()
+
+def refuse(message):
+    sys.exit(f"emulated: {message}")
+
+if args[0] == "project-maintenance":
+    if not mounted:
+        refuse("maintenance requires a dedicated project filesystem")
+    job = json.loads(pathlib.Path(args[2]).read_text())
+    archive = volume / f"archives/{job['store']}-{job['name']}.emda"
+    if job["job"]["operation"] == "backup":
+        archive.parent.mkdir(mode=0o700, exist_ok=True)
+        args = ["encrypted-backup", str(volume / job["store"]), str(archive), args[3]]
+    else:
+        if archive.is_symlink():
+            refuse("archive is outside the project boundary")
+        recovery = volume / "recovery"
+        if recovery.is_symlink():
+            refuse("maintenance directory is outside the project boundary")
+        recovery.mkdir(mode=0o700, exist_ok=True)
+        args = ["encrypted-restore", str(archive),
+                str(recovery / f"{job['store']}-{job['name']}"), args[3]]
+elif args[0].endswith(".json") and not mounted:
+    refuse("bounded projects require a dedicated filesystem")
+os.execv(binary, [binary, *args])
+"""
+
+
+@unittest.skipUnless(os.environ.get("EMDA_SERVER") and ssl.HAS_TLSv1_3
+                     and shutil.which("openssl"),
+                     "needs EMDA_SERVER, openssl and a Python with TLS 1.3")
+class EconomyDrillTest(Scratch):
+    """The script's own economy_drill on a plain directory, not LUKS2."""
+
+    def run_drill(self, body):
+        root = self.root.resolve()
+        scratch = root / "scratch"
+        volume = scratch / "projects/app"
+        for folder in (scratch, volume.parent, volume):
+            folder.mkdir(mode=0o700)
+        (root / "mounted").touch()
+        self.assertEqual(python("CONFIG", scratch, "unused").returncode, 0)
+        for name in ("server.json", "economy.json"):
+            config = json.loads((scratch / name).read_text())
+            for field in ("max_volume_bytes", "luks2_volume_uuid"):
+                del config["projects"][0][field]
+            (scratch / name).write_text(json.dumps(config))
+        subprocess.run(
+            ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
+             "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost",
+             "-keyout", str(scratch / "tls-key.pem"), "-out", str(scratch / "tls-cert.pem")],
+            check=True, capture_output=True, timeout=60)
+        for name, byte in (("archive.key", b"a"), ("wrong-archive.key", b"w")):
+            (scratch / name).write_bytes(byte * 32)
+            (scratch / name).chmod(0o600)
+        (root / "emulated.py").write_text(EMULATED_VOLUME)
+        server = root / "emda-server"
+        server.write_text('#!/bin/sh\nexec "$PYTHON" -I "$ROOT/emulated.py" '
+                          '"$SERVER" "$ROOT" "$@"\n')
+        server.chmod(0o700)
+        names = ("fail", "stop_server", "refuse", "fingerprint", "refuse_unchanged",
+                 "maintain", "exercise_store", "assert_no_plaintext_outside_volume",
+                 "economy_drill")
+        source = functions(*names)
+        volume_check = 'assert send("project_status")["luks2_volume_required"]\n'
+        self.assertEqual(source.count(volume_check), 1)
+        return volume, subprocess.run(
+            ["bash", "-c", "set -euo pipefail\numask 077\n"
+             + source.replace(volume_check, "") + r"""
+timeout() { shift; "$@"; }
+python3() { "$PYTHON" "$@"; }
+lock_volume() { rm "$ROOT/mounted"; mv "$volume" "$ROOT/locked"; mkdir "$volume"; }
+open_volume() { rmdir "$volume"; }
+mount_volume() { mv "$ROOT/locked" "$volume"; : >"$ROOT/mounted"; }
+# Only the device comparison needs a mount.
+assert_on_volume() {
+    local path
+    for path in "$@"; do
+        [[ -e "$path" && ! -L "$path" && -O "$path" ]] || fail "not placed: $path"
+        [[ "$(ls -ld "$path")" == ?rw?------* ]] || fail "not private: $path"
+    done
+}
+binary=$ROOT/emda-server scratch=$ROOT/scratch server_pid=''
+volume=$scratch/projects/app marker=$KV sql_marker=$SQL
+trap stop_server EXIT
+# The ordinary drill leaves these behind.
+mkdir "$volume/recovery"
+""" + body],
+            capture_output=True, text=True, timeout=300,
+            env=dict(os.environ, ROOT=str(root), PYTHON=sys.executable, KV=MARKERS[0],
+                     SQL=MARKERS[1],
+                     SERVER=str(Path(os.environ["EMDA_SERVER"]).resolve(strict=True))))
+
+    def test_backup_refusals_restore_rebuild_and_reopen(self):
+        volume, result = self.run_drill(
+            "exercise_store write\neconomy_drill\necho drill complete\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("drill complete", result.stdout)
+        self.assertEqual({path.name for path in volume.iterdir()},
+                         {"data", "sql", "archives", "recovery", "retired-economy",
+                          "ordinary-data", "ordinary-sql"})
+
+    def test_skipping_the_rebuild_is_caught(self):
+        _, result = self.run_drill(
+            'timeout() { local limit=$1; shift; '
+            '[[ "$limit $2" == "60 rebuild-economy-data" ]] || "$@"; }\n'
+            "exercise_store write\neconomy_drill\necho drill complete\n")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn("drill complete", result.stdout)
+        self.assertIn("the rebuild left unexpected files", result.stderr)
 
 
 if __name__ == "__main__":

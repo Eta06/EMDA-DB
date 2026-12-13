@@ -1,0 +1,13 @@
+rustc 1.100.0 (0ef1bc386 2026-11-09)
+OpenSSL 4.0.3 29 Sep 2026 (Library: OpenSSL 4.0.3 29 Sep 2026)
+Python 3.14.8
+a7903dd162cf50111392f31d8e8ab363653b7214659bda63e7dbc5496c7818d1  drill.sh
+2ffb61e111c4794a7addda1cbc8266e00e15985d52e1aed5b0f26da128b14308  /var/tmp/emda-luks-rc.0saOOwt3/target/release/emda-server
+emda-server 0.9.0
+Linux 7.3.0-10-generic aarch64
+cryptsetup 2.8.7 flags: UDEV BLKID KEYRING FIPS KERNEL_CAPI HW_OPAL
+/dev/mapper/emda-luks2-YiCQxcNu ext4 rw,nosuid,nodev,noexec,relatime
+No key available with this passphrase.
+ordinary backup, restore and reopen passed
+economy backup, restore, rebuild and reopen passed
+LUKS2 project volume verification passed

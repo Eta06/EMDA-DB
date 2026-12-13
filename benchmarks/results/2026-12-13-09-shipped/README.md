@@ -39,3 +39,28 @@ This was same-host recovery with process kills. Physical power loss,
 cross-host transfer and deployment on a clean machine remain separate checks.
 
 [One-hour simultaneous ordinary and economy endurance runs](endurance/)
+
+## Signer inventory
+
+[signers.json](signers.json) records both downloaded assets after a second
+verification against the release workflow, tag and exact source and signer
+digest. The leaf uses P-256. The intermediate and root use P-384. Rekor
+uses a P-256 log key. The certificates use ECDSA with SHA-384. This
+distribution chain still relies on classical signatures.
+
+Run from the repository root with GitHub CLI and OpenSSL 3 or newer
+(set `OPENSSL` to the executable if needed). For later releases supply the
+new version and the independently trusted full commit ID.
+
+```sh
+python3 scripts/release_signers.py "$download_directory" 0.9.0 \
+  dc6ed8e403da002dd173d1ae54f40aa174f5e7d4
+```
+
+The script uses the same GitHub CLI trusted roots for verification and
+inventory. It matches the log key ID and URI, then checks the certificate
+path at integration time. It expects one public log entry and a two-cert
+CA chain. A change of timestamp mechanism or chain shape needs review.
+In a separate offline replay, the original checksum file passed against
+its saved bundle and roots. Appending one newline caused verification to
+fail with the same inputs. The inventory is a report, not a trust anchor.

@@ -108,6 +108,9 @@ config = {
     "projects": [project],
 }
 (root / "server.json").write_text(json.dumps(config))
+economy = {**project, "economy_data_bytes": 4 << 20, "economy_documents": True,
+           "economy_sql": True}
+(root / "economy.json").write_text(json.dumps({**config, "projects": [economy]}))
 project["luks2_volume_uuid"] = "00000000-0000-0000-0000-000000000000"
 (root / "wrong-uuid.json").write_text(json.dumps(config))
 
@@ -119,6 +122,11 @@ for store in ("data", "sql"):
     for operation, limits in jobs.items():
         job = {"store": store, "name": "drill", "job": {"operation": operation, **limits}}
         (root / f"{operation}-{store}.json").write_text(json.dumps(job))
+# Economy keeps KV, documents and SQL in the data store's single log.
+jobs["restore"]["max_log_bytes"] = 1 << 20
+for operation, limits in jobs.items():
+    job = {"store": "data", "name": "economy", "job": {"operation": operation, **limits}}
+    (root / f"{operation}-economy.json").write_text(json.dumps(job))
 CONFIG
 
 # refuse <expected message> <emda-server arguments...>
@@ -132,17 +140,66 @@ refuse() {
         return 1
     fi
 }
-# maintain <backup|restore>-<data|sql>
+# maintain <backup|restore>-<data|sql|economy> [server|economy]
 maintain() {
     timeout 60 "$binary" project-maintenance \
-        "$scratch/server.json" "$scratch/$1.json" "$scratch/archive.key"
+        "$scratch/${2:-server}.json" "$scratch/$1.json" "$scratch/archive.key"
+}
+# fingerprint <path...>: every entry's identity, mode, content and attributes.
+fingerprint() {
+    python3 - "$@" <<'FINGERPRINT'
+import hashlib
+import os
+import stat
+import sys
+
+def unreadable(error):
+    raise error
+
+def describe(path):
+    info = os.lstat(path)
+    content = ""
+    if stat.S_ISLNK(info.st_mode):
+        content = os.readlink(path)
+    elif stat.S_ISREG(info.st_mode):
+        with open(path, "rb") as file:
+            content = hashlib.sha256(file.read()).hexdigest()
+    # The Linux commit witness can live in an extended attribute.
+    attributes = []
+    if hasattr(os, "listxattr"):
+        attributes = [(name, os.getxattr(path, name, follow_symlinks=False).hex())
+                      for name in sorted(os.listxattr(path, follow_symlinks=False))]
+    print([path, info.st_ino, oct(info.st_mode), info.st_uid, info.st_nlink,
+           content, attributes])
+
+for root in sys.argv[1:]:
+    describe(root)
+    if not stat.S_ISDIR(os.lstat(root).st_mode):
+        continue
+    for folder, folders, files in os.walk(root, onerror=unreadable):
+        # mkfs leaves this root-owned; the operator and server cannot read it.
+        if "lost+found" in folders:
+            folders.remove("lost+found")
+        folders.sort()
+        for name in sorted(folders + files):
+            describe(os.path.join(folder, name))
+FINGERPRINT
+}
+# refuse_unchanged <expected message> <emda-server arguments...>
+refuse_unchanged() {
+    local before after
+    before=$(fingerprint "$volume")
+    refuse "$@"
+    after=$(fingerprint "$volume")
+    [[ -n "$before" && "$before" == "$after" ]] || fail "a refusal changed the project volume: $1"
 }
 refuse "does not match its LUKS2 UUID" "$scratch/wrong-uuid.json"
 [[ ! -e "$volume/data/records.log" ]] || fail "a refused startup created a log"
 
+# exercise_store <phase> [server|economy]
 exercise_store() {
-    local phase=$1 port=''
-    "$binary" "$scratch/server.json" >"$scratch/server.out" 2>"$scratch/server.err" &
+    local phase=$1 profile=${2:-server} port=''
+    "$binary" "$scratch/$profile.json" >"$scratch/server.out" 2>"$scratch/server.err" &
     server_pid=$!
     for ((attempt=0; attempt<100; attempt++)); do
         port=$(sed -n 's/^READY 127\.0\.0\.1:\([0-9]*\)$/\1/p' "$scratch/server.out")
@@ -151,7 +208,8 @@ exercise_store() {
         sleep 0.05
     done
     if [[ -z "$port" ]]; then cat "$scratch/server.err" >&2; return 1; fi
-    python3 - "$scratch" "$port" "$phase" "$marker" "$sql_marker" <<'CLIENT'
+    python3 - "$scratch" "$port" "$phase" "$marker" "$sql_marker" \
+        "$profile" <<'CLIENT'
 import json
 import pathlib
 import socket
@@ -159,7 +217,7 @@ import ssl
 import struct
 import sys
 
-root, port, phase, marker, sql_marker = sys.argv[1:]
+root, port, phase, marker, sql_marker, profile = sys.argv[1:]
 root = pathlib.Path(root)
 context = ssl.create_default_context(cafile=str(root / "tls-cert.pem"))
 context.minimum_version = ssl.TLSVersion.TLSv1_3
@@ -199,6 +257,7 @@ documents = {"1": {"name": "İstanbul"}}
 rows = [[1, sql_marker], [2, "İstanbul"]]
 
 assert send("project_status")["luks2_volume_required"]
+assert ("economy_admission" in send("project_status")) == (profile == "economy")
 if phase == "write":
     for key, value in kv.items():
         send("kv_put", key=key, value_hex=value)
@@ -210,7 +269,10 @@ if phase == "write":
     for row in rows:
         insert_row(*row)
     assert marker.encode() in (root / "projects/app/data/records.log").read_bytes()
-    assert sql_marker.encode() in (root / "projects/app/sql/records.log").read_bytes()
+    sql_store = "data" if profile == "economy" else "sql"
+    assert sql_marker.encode() in (root / f"projects/app/{sql_store}/records.log").read_bytes()
+    if profile == "economy":
+        assert not list((root / "projects/app/sql").iterdir()), "economy wrote a SQL store"
     check(kv, documents, rows)
 elif phase in ("mutate", "mutated"):
     # Later writes that a restore of the earlier backup must not contain.
@@ -328,6 +390,110 @@ assert_no_plaintext_outside_volume
 open_volume
 mount_volume
 exercise_store reopen
+echo "ordinary backup, restore and reopen passed"
+
+# Same volume and project, with the economy profile and fresh stores.
+economy_drill() {
+    local archive="$volume/archives/data-economy.emda" data="$volume/data" status=0
+    local restored="$volume/recovery/data-economy" kept="$volume/archives/kept.emda"
+    local before after
+    # rebuild_refused <expected message> <directory>
+    rebuild_refused() { refuse_unchanged "$1" rebuild-economy-data "$2"; }
+    restore_refused() {
+        refuse_unchanged "$1" project-maintenance \
+            "$scratch/economy.json" "$scratch/restore-economy.json" "$scratch/${2:-archive.key}"
+    }
+
+    # Ordinary stores are never converted.
+    refuse_unchanged "economy data must be prepared" "$scratch/economy.json"
+    for store in data sql; do
+        [[ ! -e "$volume/ordinary-$store" ]] || fail "ordinary-$store already exists"
+        mv -- "$volume/$store" "$volume/ordinary-$store"
+    done
+
+    exercise_store write economy
+    maintain backup-economy economy
+    assert_on_volume "$volume/archives" "$archive"
+    grep -aFq -e "$marker" -e "$sql_marker" -- "$archive" || status=$?
+    [[ "$status" == 1 ]] || fail "economy archive holds plaintext or cannot be scanned"
+    exercise_store mutate economy
+
+    lock_volume
+    refuse "bounded projects require a dedicated filesystem" "$scratch/economy.json"
+    refuse "maintenance requires a dedicated project filesystem" project-maintenance \
+        "$scratch/economy.json" "$scratch/restore-economy.json" "$scratch/archive.key"
+    refuse "No such file or directory" rebuild-economy-data "$data"
+    [[ -z "$(ls -A "$volume")" ]] || fail "the locked volume's mount point is no longer empty"
+    assert_no_plaintext_outside_volume
+    open_volume
+    mount_volume
+    exercise_store mutated economy
+
+    restore_refused "encrypted backup authentication or cryptography failed" wrong-archive.key
+    restore_refused "No such file or directory" absent-archive.key
+    mv -- "$archive" "$kept"
+    ln -s kept.emda "$archive"
+    restore_refused "archive is outside the project boundary"
+    rm -- "$archive"
+    mv -- "$kept" "$archive"
+    mkdir "$scratch/outside"
+    mv -- "$volume/recovery" "$volume/recovery-kept"
+    ln -s "$scratch/outside" "$volume/recovery"
+    restore_refused "maintenance directory is outside the project boundary"
+    [[ -z "$(ls -A "$scratch/outside")" ]] || fail "a refused restore wrote outside the volume"
+    rm -- "$volume/recovery"
+    mv -- "$volume/recovery-kept" "$volume/recovery"
+    [[ -z "$(ls -A "$volume/recovery")" ]] || fail "a rejected restore published files"
+
+    before=$(fingerprint "$data" "$archive")
+    maintain restore-economy economy
+    after=$(fingerprint "$data" "$archive")
+    [[ "$before" == "$after" ]] || fail "the economy restore changed the live store or archive"
+    assert_on_volume "$volume/recovery" "$restored" "$restored/records.log"
+
+    # The selection records an absolute path, so rebuild only after activation.
+    [[ ! -e "$volume/retired-economy" ]] || fail "retired-economy already exists"
+    mv -- "$data" "$volume/retired-economy"
+    mv -- "$restored" "$data"
+    refuse_unchanged "economy data must be prepared" "$scratch/economy.json"
+    local unsafe="directories must be real, private directories"
+    local unexpected="directory must hold only the private, unlinked"
+    ln -s data "$volume/data-link"
+    rebuild_refused "$unsafe" "$volume/data-link"
+    rebuild_refused "$unsafe" "$volume/data-link/"
+    rm -- "$volume/data-link"
+    chmod 0750 "$data"
+    rebuild_refused "$unsafe" "$data"
+    chmod 0700 "$data"
+    ln "$data/records.log" "$volume/linked-log"
+    rebuild_refused "$unexpected" "$data"
+    rm -- "$volume/linked-log"
+    : >"$data/unexpected"
+    rebuild_refused "$unexpected" "$data"
+    rm -- "$data/unexpected"
+    rebuild_refused "$unexpected" "$volume/retired-economy"
+
+    # The command is not bound to the project volume, so check placement first.
+    assert_on_volume "$data" "$data/records.log" "$data/commit.state" "$data/store.lock"
+    before=$(fingerprint "$data/records.log" "$data/commit.state" "$data/store.lock")
+    timeout 60 "$binary" rebuild-economy-data "$data"
+    after=$(fingerprint "$data/records.log" "$data/commit.state" "$data/store.lock")
+    [[ "$before" == "$after" ]] || fail "the rebuild changed the restored files"
+    [[ "$(LC_ALL=C ls -A "$data" | tr '\n' ' ')" == \
+        "base.emda-cp checkpoint.selection commit.state records.log store.lock " ]] ||
+        fail "the rebuild left unexpected files"
+    assert_on_volume "$data/base.emda-cp" "$data/checkpoint.selection"
+    rebuild_refused "$unexpected" "$data"
+
+    exercise_store restored economy
+    lock_volume
+    assert_no_plaintext_outside_volume
+    open_volume
+    mount_volume
+    exercise_store reopen economy
+}
+economy_drill
+echo "economy backup, restore, rebuild and reopen passed"
 
 python3 - "$scratch" "$volume" <<'KEYS'
 import os
