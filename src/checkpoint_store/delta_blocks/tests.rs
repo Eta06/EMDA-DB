@@ -109,10 +109,11 @@ fn layout_damage_fails_the_open_and_data_damage_fails_the_block() {
     );
     let original = std::fs::read(&path).unwrap();
     let data = u64_at(&original, 96) as usize;
-    for index in 0..original.len() {
-        let mut damaged = original.clone();
-        damaged[index] ^= 0x10;
-        std::fs::write(&path, &damaged).unwrap();
+    // Keep every single-byte fault and reopen, without truncating and
+    // rewriting the entire run for each byte under concurrent sync load.
+    let file = std::fs::OpenOptions::new().write(true).open(&path).unwrap();
+    for (index, &byte) in original.iter().enumerate() {
+        file.write_all_at(&[byte ^ 0x10], index as u64).unwrap();
         let opened = BlockRun::open(&path, written, LIMITS);
         if (HEADER_BYTES..HEADER_BYTES + data).contains(&index) {
             // Data bytes are checked when their block is read.
@@ -124,7 +125,10 @@ fn layout_damage_fails_the_open_and_data_damage_fails_the_block() {
         } else {
             assert!(opened.is_err(), "layout byte {index} was accepted");
         }
+        file.write_all_at(&[byte], index as u64).unwrap();
     }
+    drop(file);
+    assert_eq!(std::fs::read(&path).unwrap(), original);
     std::fs::write(&path, &original[..original.len() - 1]).unwrap();
     assert!(BlockRun::open(&path, written, LIMITS).is_err());
     let mut longer = original.clone();
