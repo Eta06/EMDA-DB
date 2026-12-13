@@ -9,7 +9,11 @@ import {
   STORAGE_STATE_DESCRIPTIONS, STORAGE_STATES,
 } from "./live-model.js";
 import { formatBytes, formatCaptured } from "./model.js";
-import { AppearanceMenu, HarborMark, Icon, Status, useFocusRecovery } from "./parts.jsx";
+import {
+  Announcer, AppearanceMenu, HarborMark, Icon, Status, useFeedback, useFocusRecovery,
+} from "./parts.jsx";
+
+const spoken = ({ title, details }) => [`${title}.`, ...details].join(" ");
 
 function StorageStatusBadge({ storage }) {
   const label = STORAGE_STATES[storage] ?? "Unknown";
@@ -41,9 +45,9 @@ function OutcomeUnknownBanner({ caution, busy, onRefresh }) {
     >
       <Alert.Indicator />
       <Alert.Content>
-        <Alert.Title>Action outcome unknown — manual refresh required</Alert.Title>
+        <Alert.Title id="live-outcome-unknown-title">Action outcome unknown — manual refresh required</Alert.Title>
         <Alert.Description render={(props) => <div {...props} />}>
-          <p>
+          <p id="live-outcome-unknown-detail">
             The previous {actionLabel} request ended without a confirmed server result ({caution.message}).
             Harbor never retries automatically and has paused Wake and Reclaim until you manually refresh
             to verify current storage state.
@@ -54,6 +58,8 @@ function OutcomeUnknownBanner({ caution, busy, onRefresh }) {
             </span>
             <Button
               id="live-caution-refresh-btn"
+              // Focus lands here, so the warning is read with the button.
+              aria-describedby="live-outcome-unknown-title live-outcome-unknown-detail"
               size="sm"
               variant="outline"
               isDisabled={busy}
@@ -76,7 +82,7 @@ function LiveFeedback({ feedback, onDismiss }) {
       id="live-feedback"
       className="feedback"
       status={feedback.status}
-      role={isAlert ? "alert" : "status"}
+      role={isAlert ? "alert" : undefined}
       data-error-code={feedback.code || undefined}
     >
       <Alert.Indicator />
@@ -226,12 +232,11 @@ export function LiveApp({ transport }) {
   const [activeOp, setActiveOp] = useState(null);
   const [stale, setStale] = useState(false);
   const [outcomeUnknown, setOutcomeUnknown] = useState(null);
-  const [feedback, setFeedback] = useState(null);
+  const { feedback, message: announcement, report, announce } = useFeedback();
   // The modal traps focus until its exit animation finishes and the form unmounts.
   const [reclaimForm, setReclaimForm] = useState(null);
   const [reclaimOpen, setReclaimOpen] = useState(false);
   const [reclaimInput, setReclaimInput] = useState("");
-  const [liveAnnouncement, setLiveAnnouncement] = useState("");
 
   const inFlightRef = useRef(false);
   const mountedRef = useRef(false);
@@ -255,13 +260,16 @@ export function LiveApp({ transport }) {
 
   function dismissFeedback() {
     recoverFocus();
-    setFeedback(null);
+    report(null);
   }
 
   async function executeRefresh({ isMount = false } = {}) {
     if (inFlightRef.current) return;
     inFlightRef.current = true;
-    if (!isMount) recoverFocus();
+    if (!isMount) {
+      recoverFocus();
+      announce("Refreshing project status…");
+    }
     setActiveOp("refresh");
     const wasRecovering = Boolean(staleRef.current || outcomeUnknownRef.current);
     try {
@@ -269,7 +277,7 @@ export function LiveApp({ transport }) {
       const parsed = parseLiveRefresh(raw);
       if (!parsed.ok) {
         if (snapshotRef.current) setStale(true);
-        setFeedback({
+        report({
           status: "danger",
           title: "Refresh returned invalid data",
           details: [parsed.error],
@@ -282,24 +290,24 @@ export function LiveApp({ transport }) {
       setOutcomeUnknown(null);
       if (!isMount) {
         if (wasRecovering) {
-          setFeedback({
+          const recovered = {
             status: "success",
             title: "Project state refreshed",
             details: ["Live storage status and usage are up to date."],
-          });
+          };
+          report(recovered, spoken(recovered));
         } else {
-          setFeedback(null);
+          report(null, "Project status and usage refreshed.");
         }
-        setLiveAnnouncement("Project status and usage refreshed.");
       }
     } catch (error) {
       const { code, message } = normalizeLiveError(error, "Could not refresh project usage.");
       if (snapshotRef.current) setStale(true);
       if (code === "outcome_unknown") {
         setOutcomeUnknown({ action: "refresh", code, message });
-        setFeedback(null);
+        report(null);
       } else {
-        setFeedback({
+        report({
           status: "danger",
           title: "Refresh failed",
           details: [message],
@@ -316,6 +324,7 @@ export function LiveApp({ transport }) {
     if (inFlightRef.current || !canWake) return;
     inFlightRef.current = true;
     recoverFocus();
+    announce("Waking storage…");
     setActiveOp("wake");
     try {
       validateWakeOutcome(await transport.request("wake"));
@@ -323,9 +332,9 @@ export function LiveApp({ transport }) {
       const { code, message } = normalizeLiveError(error, "Could not wake project storage.");
       if (code === "outcome_unknown") {
         setOutcomeUnknown({ action: "wake", code, message });
-        setFeedback(null);
+        report(null);
       } else {
-        setFeedback({
+        report({
           status: "danger",
           title: "Wake failed",
           details: [message],
@@ -344,7 +353,7 @@ export function LiveApp({ transport }) {
       const parsed = parseLiveRefresh(raw);
       if (!parsed.ok) {
         if (snapshotRef.current) setStale(true);
-        setFeedback({
+        report({
           status: "warning",
           title: "Storage woken, but follow-up refresh returned invalid data",
           details: [parsed.error],
@@ -355,11 +364,12 @@ export function LiveApp({ transport }) {
       setSnapshot(parsed.snapshot);
       setStale(false);
       setOutcomeUnknown(null);
-      setFeedback({
+      const woken = {
         status: "success",
         title: "Storage woken",
         details: ["Project status and usage refreshed."],
-      });
+      };
+      report(woken, spoken(woken));
     } catch (error) {
       const { code, message } = normalizeLiveError(
         error,
@@ -368,9 +378,9 @@ export function LiveApp({ transport }) {
       if (snapshotRef.current) setStale(true);
       if (code === "outcome_unknown") {
         setOutcomeUnknown({ action: "refresh", code, message });
-        setFeedback(null);
+        report(null);
       } else {
-        setFeedback({
+        report({
           status: "warning",
           title: "Storage woken, but follow-up refresh failed",
           details: [message],
@@ -401,9 +411,9 @@ export function LiveApp({ transport }) {
       setReclaimInput("");
       if (code === "outcome_unknown") {
         setOutcomeUnknown({ action: "reclaim", code, message });
-        setFeedback(null);
+        report(null);
       } else {
-        setFeedback({
+        report({
           status: "danger",
           title: "Reclaim failed",
           details: [message],
@@ -425,7 +435,7 @@ export function LiveApp({ transport }) {
       const parsed = parseLiveRefresh(raw);
       if (!parsed.ok) {
         if (snapshotRef.current) setStale(true);
-        setFeedback({
+        report({
           status: "warning",
           title: "Economy storage reclaimed, but follow-up refresh returned invalid data",
           details: [reclaimSummary, parsed.error],
@@ -436,11 +446,12 @@ export function LiveApp({ transport }) {
       setSnapshot(parsed.snapshot);
       setStale(false);
       setOutcomeUnknown(null);
-      setFeedback({
+      const reclaimed = {
         status: "success",
         title: "Economy storage reclaimed",
         details: [reclaimSummary, "Project status and usage refreshed."],
-      });
+      };
+      report(reclaimed, spoken(reclaimed));
     } catch (error) {
       const { code, message } = normalizeLiveError(
         error,
@@ -449,9 +460,9 @@ export function LiveApp({ transport }) {
       if (snapshotRef.current) setStale(true);
       if (code === "outcome_unknown") {
         setOutcomeUnknown({ action: "refresh", code, message });
-        setFeedback(null);
+        report(null);
       } else {
-        setFeedback({
+        report({
           status: "warning",
           title: "Economy storage reclaimed, but follow-up refresh failed",
           details: [reclaimSummary, message],
@@ -540,9 +551,7 @@ export function LiveApp({ transport }) {
       </header>
 
       <main id="main-content">
-        <span className="sr-only" role="status" aria-live="polite">
-          {liveAnnouncement}
-        </span>
+        <Announcer message={announcement} />
 
         <div className="page-title live-page-title">
           <Coast />
@@ -602,7 +611,7 @@ export function LiveApp({ transport }) {
           />
         )}
 
-        {feedback && <LiveFeedback feedback={feedback} onDismiss={dismissFeedback} />}
+        {feedback && <LiveFeedback key={feedback.id} feedback={feedback} onDismiss={dismissFeedback} />}
 
         {!snapshot ? (
           activeOp === "refresh" ? (

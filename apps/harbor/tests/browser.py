@@ -121,6 +121,43 @@ def check_viewport(page, width):
     )
 
 
+def assert_announced(page, text):
+    page.locator("#announcer").filter(has_text=text).wait_for(state="attached")
+
+
+def screenshot_around(page, element):
+    box, view = element.bounding_box(), page.viewport_size
+    x, y = max(box["x"] - 3, 0), max(box["y"] - 3, 0)
+    return page.screenshot(animations="disabled", clip={
+        "x": x, "y": y,
+        "width": min(box["x"] + box["width"] + 3, view["width"]) - x,
+        "height": min(box["y"] + box["height"] + 3, view["height"]) - y,
+    })
+
+
+def assert_visible_focus(page, state, stops):
+    """Each tab stop must look different while focused, however the ring is drawn."""
+    page.mouse.move(0, 0)
+    previous, seen = None, set()
+    # Compare each stop after Tab has left it. Blurring in place would be undone
+    # by modal focus containment.
+    for _ in range(stops + 1):
+        page.keyboard.press("Tab")
+        if previous:
+            element, name, focused = previous
+            assert focused != screenshot_around(page, element), (
+                state, "No visible focus indicator", name)
+            seen.add(name)
+            previous = None
+        if page.evaluate("document.activeElement === document.body"):
+            continue
+        element = page.evaluate_handle("document.activeElement").as_element()
+        name = element.evaluate(
+            "e => e.id || e.getAttribute('aria-label') || e.textContent.trim().slice(0, 40)")
+        previous = element, name, screenshot_around(page, element)
+    assert len(seen) >= 2, (state, "Tab did not move between controls", seen)
+
+
 def dispatch_file_drop(page, target_selector, files, *, check_overlay=False):
     """Simulate a native browser drag-and-drop sequence with real File objects."""
     payload = [
@@ -228,7 +265,8 @@ def exercise(browser, width, scheme, screenshots):
         [("sample-bundle.json", "application/json", sample_bundle_text)],
     )
     page.locator('[data-project-id="free-catalog-kv"]').wait_for()
-    assert page.locator('#import-feedback[role="status"]').is_visible()
+    assert page.locator("#import-feedback").is_visible()
+    assert_announced(page, "Imported 5 projects")
     check_viewport(page, width)
     if screenshots:
         page.wait_for_timeout(600)
@@ -244,8 +282,12 @@ def exercise(browser, width, scheme, screenshots):
     page.locator("#status-filter").focus()
 
     # Search, filter, sort, keyboard navigation, and detail drawer.
-    page.keyboard.press("/")
+    # The single-character shortcut belongs to the list, not the whole page.
     search = page.locator("#project-search")
+    page.keyboard.press("/")
+    assert page.locator("#status-filter:focus").count() == 1
+    rows.first.focus()
+    page.keyboard.press("/")
     assert search.evaluate("e => e === document.activeElement")
     search.fill("no-such-project")
     page.locator(".empty-art").wait_for()
@@ -617,7 +659,8 @@ def exercise_live(browser, width, scheme, screenshots):
     assert [c["op"] for c in calls] == ["wake", "refresh"], calls
     page.locator("#appearance:focus").wait_for()
     assert page.locator("#live-wake-btn").is_disabled()
-    assert page.locator('#live-feedback[role="status"]').is_visible()
+    assert page.locator("#live-feedback").is_visible()
+    assert_announced(page, "Storage woken.")
 
     # Reclaim confirmation requires exact typed project name, blocks double submit, and refreshes.
     page.locator("#live-reclaim-btn").click()
@@ -694,7 +737,9 @@ def exercise_live(browser, width, scheme, screenshots):
     calls = page.evaluate("window.__harborMock.calls")
     assert calls[0]["op"] == "reclaim" and calls[0]["confirmation"] == "live-eco-01", calls
     assert calls[1]["op"] == "refresh", calls
-    assert "Reclaimed" in page.locator('#live-feedback[role="status"]').inner_text()
+    assert "Reclaimed" in page.locator("#live-feedback").inner_text()
+    assert_announced(page, "Economy storage reclaimed.")
+    page.locator("#live-refresh-btn:focus").wait_for()
     assert "128 MiB" in usage_panel.inner_text()
 
     # Refresh failure preserves prior snapshot labeled as stale and never auto-retries.
@@ -927,6 +972,168 @@ def exercise_live_initial_failure(browser, scheme):
     print("PASS live initial-failure and reclaim-error recovery")
 
 
+def exercise_keyboard(browser, scheme, forced_colors):
+    """Keyboard-only paths and focus visibility, including Windows-style forced colors."""
+    options = dict(viewport={"width": 1280, "height": 844}, color_scheme=scheme,
+                   forced_colors=forced_colors, reduced_motion="reduce", offline=True)
+    context = browser.new_context(**options)
+    page = context.new_page()
+    page.set_default_timeout(4000)
+    failures = []
+    page.on("pageerror", lambda e: failures.append(str(e)))
+    page.goto((APP / "index.html").as_uri())
+    page.locator("#import-dropzone").wait_for()
+    assert_visible_focus(page, "onboarding", 6)
+
+    page.locator("#empty-import-btn").focus()
+    page.locator("#usage-file-input").set_input_files(FIXTURES / "sample-bundle.json")
+    page.locator("#project-search:focus").wait_for()
+    assert_visible_focus(page, "list", 12)
+
+    # Menus and column sorting work without a pointer and give focus back.
+    for trigger in ("#appearance", "#status-filter"):
+        page.locator(trigger).focus()
+        page.keyboard.press("Enter")
+        page.get_by_role("menu").wait_for()
+        page.keyboard.press("Escape")
+        page.get_by_role("menu").wait_for(state="hidden")
+        page.locator(f"{trigger}:focus").wait_for()
+    rows = page.locator("[data-project-id]")
+    rows.first.focus()
+    page.keyboard.press("ArrowUp")
+    header = page.locator("th:focus")
+    header.wait_for()
+    before = header.get_attribute("aria-sort")
+    page.keyboard.press("Enter")
+    page.wait_for_function(
+        "before => document.activeElement.getAttribute('aria-sort') !== before", arg=before)
+
+    rows.first.focus()
+    page.keyboard.press("Enter")
+    sheet = page.locator("#detail-pane")
+    sheet.wait_for()
+    assert_visible_focus(page, "detail", 8)
+    assert page.locator("#detail-pane :focus").count() == 1, "Focus left the open sheet"
+    sheet.get_by_role("tab", name="Overview").focus()
+    page.keyboard.press("ArrowRight")
+    page.locator('[role="tab"][aria-selected="true"]:focus').filter(has_text="Storage").wait_for()
+    if forced_colors == "active":
+        assert page.locator('[role="tab"][aria-selected="true"]').evaluate(
+            "e => getComputedStyle(e).textDecorationLine") == "underline"
+    page.keyboard.press("Escape")
+    sheet.wait_for(state="hidden")
+    context.close()
+
+    context = browser.new_context(**options)
+    page = context.new_page()
+    page.set_default_timeout(4000)
+    page.on("pageerror", lambda e: failures.append(str(e)))
+    install_mock_harbor_live(page)
+    payload = make_live_refresh_payload()
+    page.add_init_script(f"window.__harborMock.enqueueResolve({json.dumps(payload)});")
+    page.goto((APP / "index.html").as_uri())
+    page.locator("#live-workspace").wait_for()
+    assert_visible_focus(page, "live", 8)
+    page.locator("#live-reclaim-btn").focus()
+    page.keyboard.press("Enter")
+    page.locator("#reclaim-confirm-input:focus").wait_for()
+    page.locator("#reclaim-confirm-input").fill(payload["project"])
+    assert_visible_focus(page, "reclaim dialog", 6)
+    assert page.locator("#reclaim-dialog :focus").count() == 1, "Focus left the dialog"
+    page.locator("#reclaim-cancel-btn").focus()
+    page.keyboard.press("Enter")
+    page.locator("#reclaim-dialog").wait_for(state="hidden")
+    page.locator("#live-reclaim-btn:focus").wait_for()
+    context.close()
+    assert not failures, failures
+    print(f"PASS keyboard {scheme} forced-colors={forced_colors}")
+
+
+def exercise_alerts(browser):
+    """What a screen reader is given: repeated errors, progress and results."""
+    context = browser.new_context(viewport={"width": 1280, "height": 400}, offline=True)
+    page = context.new_page()
+    page.set_default_timeout(4000)
+    failures = []
+    page.on("pageerror", lambda e: failures.append(str(e)))
+    install_mock_harbor_live(page)
+    payload = make_live_refresh_payload()
+    page.add_init_script(f"window.__harborMock.enqueueResolve({json.dumps(payload)});")
+    page.goto((APP / "index.html").as_uri())
+    page.locator("#live-workspace").wait_for()
+    # The region must exist before it is written to, or its first message is lost.
+    assert page.locator('#announcer[role="status"]').count() == 1
+
+    def reinserted(selector, action):
+        page.evaluate("s => { window.__old = document.querySelector(s); }", selector)
+        action()
+        page.wait_for_function(
+            "s => !window.__old.isConnected && document.querySelector(s)", arg=selector)
+
+    def refresh(kind, *args):
+        method = {"resolve": "enqueueResolve", "reject": "enqueueReject"}[kind]
+        page.evaluate("([m, a]) => window.__harborMock[m](...a)", [method, list(args)])
+        page.locator("#live-refresh-btn").press("Enter")
+
+    refresh("resolve", payload)
+    assert_announced(page, "Project status and usage refreshed.")
+    reinserted("#announcer > span", lambda: refresh("resolve", payload))
+    assert_announced(page, "Project status and usage refreshed.")
+
+    refresh("reject", "Down.", "unavailable")
+    page.locator('#live-feedback[role="alert"]').wait_for()
+    assert page.locator("#announcer").text_content() == "", "Stale success left behind"
+    reinserted("#live-feedback", lambda: refresh("reject", "Down.", "unavailable"))
+    refresh("resolve", payload)
+    assert_announced(page, "Project state refreshed.")
+
+    page.evaluate("() => window.__harborMock.enqueueDeferred('wake')")
+    page.locator("#live-wake-btn").press("Enter")
+    assert_announced(page, "Waking storage…")
+    page.evaluate("""() => window.__harborMock.rejectDeferred(
+        'wake', 'Connection lost.', 'outcome_unknown')""")
+    retry = page.locator("#live-caution-refresh-btn:focus")
+    retry.wait_for()
+    description = retry.evaluate("""e => e.getAttribute("aria-describedby").split(/ +/)
+        .map(id => document.getElementById(id).textContent).join(" ")""")
+    assert "outcome unknown" in description and "never retries" in description, description
+    context.close()
+
+    context = browser.new_context(viewport={"width": 1280, "height": 400}, offline=True)
+    page = context.new_page()
+    page.set_default_timeout(4000)
+    page.on("pageerror", lambda e: failures.append(str(e)))
+    page.goto((APP / "index.html").as_uri())
+    page.locator("#import-dropzone").wait_for()
+    assert page.locator('#announcer[role="status"]').count() == 1
+    bad = [("bad.json", "application/json", "{")]
+    dispatch_file_drop(page, "#import-dropzone", bad)
+    page.locator('#import-feedback[role="alert"]').wait_for()
+    page.get_by_role("button", name="Dismiss").focus()
+    reinserted("#import-feedback", lambda: dispatch_file_drop(page, "#import-dropzone", bad))
+    # Replacing the focused alert must not strand keyboard focus.
+    page.locator("#empty-import-btn:focus").wait_for()
+
+    # A row reached from the keyboard stays clear of the sticky header.
+    base = json.loads((FIXTURES / "sample-bundle.json").read_text())["projects"]
+    many = {"projects": [dict(base[i % 5], project=f"p-{i:02d}") for i in range(30)]}
+    page.locator("#usage-file-input").set_input_files({
+        "name": "many.json", "mimeType": "application/json",
+        "buffer": json.dumps(many).encode(),
+    })
+    page.locator("#project-search:focus").wait_for()
+    page.locator("[data-project-id]").first.focus()
+    for key in ("End", "Home"):
+        page.keyboard.press(key)
+    page.wait_for_function("""() => document.activeElement.getBoundingClientRect().top
+        >= document.querySelector('.app-header').getBoundingClientRect().bottom""")
+    page.locator("#clear-imported-btn").press("Enter")
+    assert_announced(page, "Cleared 30 imported projects")
+    context.close()
+    assert not failures, failures
+    print("PASS alerts, announcements and unobscured focus")
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--screenshots", type=Path)
@@ -939,6 +1146,10 @@ def main():
             exercise_live(browser, width, scheme, args.screenshots)
         for scheme in ("light", "dark"):
             exercise_live_initial_failure(browser, scheme)
+        for scheme in ("light", "dark"):
+            for forced_colors in ("none", "active"):
+                exercise_keyboard(browser, scheme, forced_colors)
+        exercise_alerts(browser)
         browser.close()
 
 

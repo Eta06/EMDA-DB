@@ -1,5 +1,5 @@
 import { Button, Dropdown, Label, Meter } from "@heroui/react";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { formatPercent, tone } from "./model.js";
 
 const THEMES = { system: "System", light: "Light", dark: "Dark" };
@@ -16,6 +16,32 @@ export function useFocusRecovery(targetId, ready = true) {
     }
   });
   return () => { pending.current = document.activeElement !== document.body; };
+}
+
+/**
+ * A feedback banner and the text for the persistent live region. Error alerts
+ * announce themselves; a status inserted together with its text is often missed,
+ * so progress and results are spoken through the region instead.
+ */
+export function useFeedback() {
+  const [feedback, setFeedback] = useState(null);
+  const [message, setMessage] = useState({ id: 0, text: "" });
+  const lastId = useRef(0);
+  const announce = useCallback((text) => setMessage({ id: ++lastId.current, text }), []);
+  // A new id remounts the banner, so a repeated failure is announced again.
+  const report = (next, spoken = "") => {
+    setFeedback(next && { ...next, id: ++lastId.current });
+    announce(spoken);
+  };
+  return { feedback, message, report, announce };
+}
+
+export function Announcer({ message }) {
+  return (
+    <div id="announcer" className="sr-only" role="status" aria-atomic="true">
+      <span key={message.id}>{message.text}</span>
+    </div>
+  );
 }
 
 /** Two piers with a berth between them, drawn as an H. */

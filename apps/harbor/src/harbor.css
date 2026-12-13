@@ -1264,6 +1264,31 @@ main {
   .comparison-row rect { animation: fill 400ms var(--ease); transform-origin: left; }
 }
 
+/* A tab panel is a tab stop when its content has none. */
+.detail-tabs [role="tabpanel"]:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: -2px;
+}
+
+/* Keep keyboard scrolling from leaving a row under the sticky header. */
+html {
+  scroll-padding-top: 72px;
+}
+
+/* This mode drops the box shadows and fills that show focus and tab selection. */
+@media (forced-colors: active) {
+  :focus-visible,
+  [data-focus-visible="true"] {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
+  }
+
+  .detail-tabs .tabs__tab[aria-selected="true"] {
+    text-decoration: underline 2px;
+    text-underline-offset: 6px;
+  }
+}
+
 /* Live single-project control workspace */
 .sr-only {
   position: absolute;

@@ -116,7 +116,7 @@ sort. Space left refers to the resource shown under Highest usage.
 
 ### Keyboard navigation
 
-- `/` — Focus the project search field
+- `/` — From the project list, focus the project search field
 - `↑` / `↓` / `Home` / `End` — Move focus in the project list
 - `Enter` — Open the focused project
 - `Esc` — Close a panel or menu, clear the search field, dismiss notifications or reset filters
@@ -273,6 +273,10 @@ and focus on manual refresh after
 an uncertain operation. A delayed reply must preserve focus if the operator
 has already moved to another control.
 
+The keyboard scenarios also run with forced colors and require a visible change
+at each sampled tab stop. The alert scenarios check that repeated failures,
+progress and results reach a live region.
+
 Automation fails on reported violations in the WCAG 2.0 and 2.1 A/AA
 and 2.2 AA rule groups. If the scroll position obscures text, the test
 centers the affected node and reruns inconclusive contrast checks, then
@@ -283,3 +287,6 @@ still need human review.
 Before release, check reading order, focus visibility and announcements
 with a screen reader. In particular, verify the operator hears that a
 write result is unknown before attempting another action.
+
+Current results and the remaining manual checks are in
+[ACCESSIBILITY.md](ACCESSIBILITY.md).

@@ -70,7 +70,10 @@ function CellContent({ column, layout, record }) {
       return usage.worker ? (
         formatBytes(usage.worker.peak_resident_bytes)
       ) : (
-        <span className="cell-muted" aria-label="Not reported">—</span>
+        <span className="cell-muted">
+          <span aria-hidden="true">—</span>
+          <span className="sr-only">Not reported</span>
+        </span>
       );
   }
 }

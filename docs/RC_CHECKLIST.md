@@ -24,7 +24,7 @@ box. Repeat affected checks after any candidate change.
   rotation, encrypted volumes and restore. Identify external reviewers.
 - [ ] **Distribution · Lens owner.** The [packaged checks](../apps/lens/README.md) passed on arm64 at
   `f71af4fb` with ad-hoc signing. Repeat on the distribution build. Record keyboard, VoiceOver, permissions and clean-machine results.
-- [ ] **Distribution · Harbor web owner.** Exercise shipped offline and live
+- [ ] **Distribution · Harbor web owner.** Repeat the [automated and manual checks](../apps/harbor/ACCESSIBILITY.md) on shipped offline and live
   assets with keyboard, zoom, contrast, reduced motion and assistive technology.
   Verify safe recovery after failed or ambiguous maintenance operations.
 

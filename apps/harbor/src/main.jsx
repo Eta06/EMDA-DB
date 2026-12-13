@@ -9,7 +9,9 @@ import {
   sortRecords, STATUS_LABELS, STATUSES,
 } from "./model.js";
 import { Onboarding } from "./onboarding.jsx";
-import { AppearanceMenu, HarborMark, Icon, Status, useFocusRecovery } from "./parts.jsx";
+import {
+  Announcer, AppearanceMenu, HarborMark, Icon, Status, useFeedback, useFocusRecovery,
+} from "./parts.jsx";
 import { ProjectTable } from "./table.jsx";
 
 const MAX_LISTED_ERRORS = 10;
@@ -54,7 +56,7 @@ function Feedback({ feedback, onDismiss }) {
   const hidden = details.length - MAX_LISTED_ERRORS;
   return (
     <Alert id="import-feedback" className="feedback" status={status}
-      role={status === "danger" ? "alert" : "status"}>
+      role={status === "danger" ? "alert" : undefined}>
       <Alert.Indicator />
       <Alert.Content>
         <Alert.Title>{title}</Alert.Title>
@@ -102,7 +104,7 @@ function App() {
   const [sort, setSort] = useState({ column: "usage", direction: "descending" });
   const [selected, setSelected] = useState(null);
   const [page, setPage] = useState("Overview");
-  const [feedback, setFeedback] = useState(null);
+  const { feedback, message, report } = useFeedback();
   const [dragging, setDragging] = useState(false);
   const [session, setSession] = useState(0);
   const recoverFocus = useFocusRecovery(records.length ? "project-search" : "empty-import-btn");
@@ -124,7 +126,7 @@ function App() {
 
   function dismissFeedback() {
     recoverFocus();
-    setFeedback(null);
+    report(null);
   }
 
   function resetFilters() {
@@ -140,20 +142,22 @@ function App() {
     // A newer import or a clear replaces this one.
     if (run !== importRun.current) return;
     if (imported.length === 0) {
-      setFeedback({ status: "danger", title: "Nothing was imported", details: errors });
+      recoverFocus();
+      report({ status: "danger", title: "Nothing was imported", details: errors });
       return;
     }
     const count = new Set(imported.map((record) => record.project)).size;
     setRecords((current) => mergeSnapshots(current, imported));
     setSelected(null);
     resetFilters();
-    setFeedback(errors.length > 0
+    const result = errors.length > 0
       ? {
           status: "warning",
           title: `Imported ${plural(count, "project")}. ${plural(errors.length, "problem")} found in the other files.`,
           details: errors,
         }
-      : { status: "success", title: `Imported ${plural(count, "project")}` });
+      : { status: "success", title: `Imported ${plural(count, "project")}` };
+    report(result, result.title);
   }
   importRef.current = importFiles;
 
@@ -164,7 +168,7 @@ function App() {
     if (files.length > 0) {
       importRef.current(files);
     } else {
-      setFeedback({
+      report({
         status: "danger",
         title: "Nothing was imported",
         details: ["Drop one or more local JSON snapshot files from your computer."],
@@ -174,7 +178,8 @@ function App() {
 
   function clearImported() {
     importRun.current += 1;
-    setFeedback({ status: "success", title: `Cleared ${plural(records.length, "imported project")}` });
+    const cleared = `Cleared ${plural(records.length, "imported project")}`;
+    report({ status: "success", title: cleared }, cleared);
     setRecords([]);
     setSelected(null);
     setSession((value) => value + 1);
@@ -232,7 +237,8 @@ function App() {
       const search = document.getElementById("project-search");
       const typing = event.target.closest?.("input, textarea, select");
       if (event.key === "/" && !typing && !event.metaKey && !event.ctrlKey && !event.altKey) {
-        if (!search) return;
+        // A single-character shortcut acts only while its own list has focus (WCAG 2.1.4).
+        if (!search || !event.target.closest?.(".dataset")) return;
         event.preventDefault();
         event.stopPropagation();
         search.focus();
@@ -277,13 +283,14 @@ function App() {
       </header>
 
       <main id="main-content">
+        <Announcer message={message} />
         <div className="page-title">
           <Coast />
           <h1>Projects</h1>
           <p id="summary">{summarize(records)}</p>
         </div>
 
-        {feedback && <Feedback feedback={feedback} onDismiss={dismissFeedback} />}
+        {feedback && <Feedback key={feedback.id} feedback={feedback} onDismiss={dismissFeedback} />}
 
         {records.length === 0 ? (
           <Onboarding
