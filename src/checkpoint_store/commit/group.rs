@@ -471,11 +471,12 @@ impl CheckpointStore {
             .and_then(|()| {
                 for Admitted { request, .. } in &admitted {
                     let offset = start + encoded.len() as u64;
-                    encoded.extend_from_slice(&record::encode(
+                    let header = record::encode_header(
                         request.operation,
                         &request.key,
-                        &request.value,
-                    )?);
+                        request.value.len(),
+                    )?;
+                    record::append_record(&mut encoded, &header, &request.key, &request.value);
                     locations.push((request.operation == Operation::Put).then(|| {
                         ValueLocation::new(
                             offset + (HEADER_SIZE + request.key.len()) as u64,

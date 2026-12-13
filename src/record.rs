@@ -183,7 +183,12 @@ pub(crate) fn encode(operation: Operation, key: &[u8], value: &[u8]) -> io::Resu
     Ok(record)
 }
 
-fn append_record(output: &mut Vec<u8>, header: &[u8; HEADER_SIZE], key: &[u8], value: &[u8]) {
+pub(crate) fn append_record(
+    output: &mut Vec<u8>,
+    header: &[u8; HEADER_SIZE],
+    key: &[u8],
+    value: &[u8],
+) {
     let start = output.len();
     output.extend_from_slice(header);
     output.extend_from_slice(key);
