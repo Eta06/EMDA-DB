@@ -4,6 +4,7 @@ import json
 import math
 import re
 from pathlib import Path
+from statistics import median
 
 from .docker_lab import ENGINES
 from .stats import aggregate_rounds, compute_wall_throughput
@@ -62,7 +63,9 @@ def validate_timings(run, name):
             raise ValueError(f"{name} has inconsistent wall timing")
         for category, n in counts.items():
             sample = result["latency_us"][category]
-            if not n and sample is None:
+            if not n:
+                if sample is not None:
+                    raise ValueError(f"{name} has unexpected {category} samples")
                 continue
             if not sample or sample["count"] != n:
                 raise ValueError(f"{name} has missing {category} samples")
@@ -78,6 +81,21 @@ def validate_timings(run, name):
         mean_ns = round(result["latency_us"]["overall"]["mean_us"] * 1000)
         if (2 * mean_ns - 1) * counts["overall"] > 2 * plan["clients"] * rate["wall_ns"]:
             raise ValueError(f"{name} has insufficient wall time for recorded latencies")
+        # Every request contributes the same duration to its category and
+        # parent. Rounded means allow up to one ns per request in the sum.
+        latency = result["latency_us"]
+        for parent, keys in (("overall", ("get", "insert", "overwrite", "delete")),
+                             ("get", ("get_hit", "get_miss"))):
+            total = latency[parent]
+            if total is None:
+                continue
+            parts = [latency[key] for key in keys if latency[key] is not None]
+            subtotal = sum(round(p["mean_us"] * 1000) * p["count"] for p in parts)
+            duration = round(total["mean_us"] * 1000) * total["count"]
+            if (not parts or total["min_us"] != min(p["min_us"] for p in parts)
+                    or total["max_us"] != max(p["max_us"] for p in parts)
+                    or abs(subtotal - duration) > total["count"]):
+                raise ValueError(f"{name} has inconsistent {parent} breakdown")
     # Per-operation timestamps are not archived, so pooled quantiles cannot
     # be reconstructed. Verify all round aggregates used in the table.
     expected = aggregate_rounds(run["rounds"], {})
@@ -86,7 +104,21 @@ def validate_timings(run, name):
         raise ValueError(f"{name} summary does not match round timings")
 
 
-def summarize(directory, *, include_driver=False):
+def operation_rows(name, rounds):
+    """Use validated round statistics without estimating pooled quantiles."""
+    for kind in ("get", "get_hit", "get_miss", "insert", "overwrite", "delete"):
+        samples = [r["latency_us"][kind] for r in rounds]
+        if samples[0] is None:
+            continue  # validate_timings enforces the same workload in each round.
+        count = samples[0]["count"]
+        p50 = median(s["p50_us"] for s in samples)
+        p99 = median(s["p99_us"] for s in samples)
+        worst = max(s["max_us"] for s in samples)
+        yield f"| {name} | {kind} | {count} | {p50:.2f} | {p99:.2f} | {worst:.2f} |"
+
+
+def summarize(directory, *, include_driver=False, operations=False):
+    details = []
     lines = [
         "| Profile | ops/s | p50 ms | p99 ms | Max ms | CPU s | Peak MiB | Read MiB | Written MiB |",
         "|---|---:|---:|---:|---:|---:|---:|---:|---:|",
@@ -145,6 +177,8 @@ def summarize(directory, *, include_driver=False):
                     check["final_deleted_keys_verified"] != plan["expected_final_deleted_keys"] or
                     (name == "sqlite" and check["reopen_storage_verified"] is not True)):
                 raise ValueError(f"{name} has incomplete validation")
+        if operations:
+            details.extend(operation_rows(name, run["rounds"]))
         client = resources(record, name, "client_")
         cpu, read, written, peak = (client if name == "sqlite" else resources(record, name, ""))
         peak_label = f"{peak/2**20:.2f}"
@@ -162,6 +196,13 @@ def summarize(directory, *, include_driver=False):
             f"{latency['max_us']/1000:.2f} | {cpu/1e6:.2f} | {peak_label} | "
             f"{read/2**20:.2f} | {written/2**20:.2f} |"
         )
+    if operations:
+        lines.extend([
+            "",
+            "| Profile | Operation | Count/round | Median p50 µs | Median p99 µs | Worst µs |",
+            "|---|---|---:|---:|---:|---:|",
+            *details,
+        ])
     return "\n".join(lines)
 
 
@@ -170,5 +211,7 @@ if __name__ == "__main__":
     parser.add_argument("directory", type=Path)
     parser.add_argument("--include-driver", action="store_true",
                         help="combine CPU and block I/O, bound simultaneous peak memory")
+    parser.add_argument("--operations", action="store_true",
+                        help="append per-operation round medians and worst observed latency")
     args = parser.parse_args()
-    print(summarize(args.directory, include_driver=args.include_driver))
+    print(summarize(args.directory, include_driver=args.include_driver, operations=args.operations))

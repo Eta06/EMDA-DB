@@ -154,6 +154,11 @@ the driver and workload generator. Other rows cover the server only.
 Reported device totals sum cgroup device rows. On layered devices check
 for double accounting before interpreting them as physical traffic.
 
+Add `--operations` to show median round p50 and p99 by operation plus
+the largest single latency across all rounds. GET includes the hit and
+miss subsets listed below it. Counts are per round. Categories with no
+requests are omitted. Small counts can put the p99 at the maximum.
+
 Apple's system SQLite can leave WAL and shared-memory sidecars on clean
 close. Run WAL trials with `--keep-fixture` in an empty, exclusively owned
 temporary directory on such systems. Cleanup refuses unexpected sidecars

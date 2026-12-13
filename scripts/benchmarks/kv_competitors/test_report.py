@@ -4,16 +4,41 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 import unittest
 
-from scripts.benchmarks.kv_competitors.report import ENGINES, resources, summarize, validate_timings
+from scripts.benchmarks.kv_competitors.report import (
+    ENGINES, operation_rows, resources, summarize, validate_timings,
+)
 from scripts.benchmarks.kv_competitors.stats import aggregate_rounds, compute_wall_throughput
 
 
 class ComparisonTest(unittest.TestCase):
+    def test_operations_use_round_medians_and_true_maximum(self):
+        rounds = []
+        for mid, tail, worst in ((10, 30, 900), (20, 25, 50), (15, 40, 60)):
+            sample = dict(count=100, p50_us=mid, p99_us=tail, max_us=worst)
+            rounds.append(dict(latency_us=dict(get=sample, get_hit=sample, get_miss=None,
+                                               insert=None, overwrite=None, delete=None)))
+        self.assertEqual(list(operation_rows("profile", rounds)), [
+            "| profile | get | 100 | 15.00 | 30.00 | 900.00 |",
+            "| profile | get_hit | 100 | 15.00 | 30.00 | 900.00 |",
+        ])
+
+    def test_reject_inconsistent_breakdown(self):
+        source = Path(__file__).resolve().parents[3] / "benchmarks/results/2026-12-12-kv-hot"
+        for kind, field, parent in (("get_hit", "mean_us", "get"), ("insert", "max_us", "overall")):
+            run = json.loads((source / "ordinary.json").read_text())["benchmark"]
+            sample = run["rounds"][0]["latency_us"][kind]
+            sample[field] += 1 if field == "mean_us" else 100000
+            with self.assertRaisesRegex(ValueError, f"inconsistent {parent} breakdown"):
+                validate_timings(run, "ordinary")
+
     def test_reference_and_rejections(self):
         source = Path(__file__).resolve().parents[3] / "benchmarks/results/2026-12-12-kv-hot"
         table = summarize(source)
         self.assertEqual(len(table.splitlines()), 2 + len(ENGINES))
         self.assertIn("| sqlite | 3758 |", table)
+        details = summarize(source, operations=True)
+        self.assertTrue(details.startswith(table + "\n\n"))
+        self.assertIn("| ordinary | get_hit | 15176 | 365.92 | 1386.41 | 3472.60 |", details)
         with TemporaryDirectory() as tmp:
             target = Path(tmp)
             for name in ENGINES:
