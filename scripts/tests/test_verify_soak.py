@@ -44,6 +44,55 @@ class VerifySoakTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, pattern):
                 verify_pair(ordinary, economy, digest)
 
+    def test_memory_history_must_cover_the_load_and_reclaims_must_fit(self):
+        ordinary, economy = self.pair()
+        del economy["load"]["history"][0]
+        verify_pair(ordinary, economy, SHIPPED_SHA256)
+        for window in (slice(1, None), slice(-10, None)):
+            ordinary, economy = self.pair()
+            del economy["load"]["history"][window]
+            self.assert_rejected(ordinary, economy, pattern="history ends too early")
+        for window in (slice(0, 5), slice(100, 105)):
+            ordinary, economy = self.pair()
+            del ordinary["load"]["history"][window]
+            self.assert_rejected(ordinary, economy, pattern="gap in load history")
+        ordinary, economy = self.pair()
+        economy["load"]["result"]["reclaims"][0]["seconds"] = 60
+        self.assert_rejected(ordinary, economy, pattern="excludes scheduled time")
+
+    def test_missing_positions_reconcile_with_each_kind_and_lane(self):
+        ordinary, economy = self.pair()
+        for phase in ("load", "restart"):
+            missing = economy[phase]["result"]["missing"]
+            missing["sql"] += 1
+            missing["kv"] -= 1
+        self.assert_rejected(ordinary, economy, pattern="net deletes disagree")
+        ordinary, economy = self.pair()
+        workers = ordinary["load"]["result"]["workers"]
+        for lane, delta in (("document_0", 5000), ("document_1", -5000)):
+            workers[lane]["delete"]["count"] += delta
+        self.assert_rejected(ordinary, economy, pattern="impossible net deletes")
+
+    def test_load_cost_and_completion_denominators(self):
+        ordinary, economy = self.pair()
+        result = verify_pair(ordinary, economy, SHIPPED_SHA256)["economy"]
+        stats = result["by_kind"]
+        self.assertEqual(sum(v["completed"] for v in stats.values()), 1699423 + 2553255)
+        self.assertEqual(sum(v["busy"] for v in stats.values()), 11812)
+        self.assertEqual(stats["kv"]["busy_percent"], 0.35634)
+        self.assertEqual(stats["sql"]["worst_success_bucket_p99_us"], 20269)
+        cost = result["load_cost"]
+        self.assertEqual(cost["cpu_usec_per_completion"], 201.68)
+        self.assertEqual(cost["io_by_device"]["254:0"]["written_bytes_per_acknowledged_write"], 4306.6)
+        for raw in ("", "8:0 rbytes=10 wbytes=20\n8:1 wbytes=20 rbytes=10"):
+            ordinary["load"]["cgroup"]["io.stat"] = raw
+            devices = verify_pair(ordinary, economy, SHIPPED_SHA256)["ordinary"]["load_cost"]["io_by_device"]
+            self.assertEqual(set(devices), {"8:0", "8:1"} if raw else set())
+        for raw in ("8:1 rbytes=1", "8:1 rbytes=1 wbytes=-1", "8:1 rbytes=1 wbytes=3 wbytes=4",
+                    "8:0 rbytes=1 wbytes=2\n8:0 rbytes=3 wbytes=4"):
+            ordinary["load"]["cgroup"]["io.stat"] = raw
+            self.assert_rejected(ordinary, economy, pattern="io.stat")
+
     def test_admission_budget_matches_status_and_worker_refusals(self):
         ordinary, economy = self.pair()
         load = economy["load"]["result"]

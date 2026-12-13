@@ -282,3 +282,26 @@ The verifier requires at least one scheduled hour, complete operation
 counts per client, model agreement across restart, one economy reclaim per
 cycle and no OOM events. It checks consistency of supplied reports. Keep
 the execution logs and verify binary provenance separately.
+
+Each lane starts with every position present. The verifier checks that
+acknowledged deletes minus inserts fit its even or odd partition and
+sum to the missing positions for each data type. It also checks that
+elapsed time includes the sequential sleeps and reclaim calls. Load
+memory sampling starts before seeding and continues through verification.
+For hour-long reports allow at most 30 seconds between observations,
+including the initial gap and any shortfall against timed load duration.
+This allows scheduling delays around a nominal ten-second interval.
+A short restart can finish before its first sample.
+
+- `by_kind` reports completed operations per timed second, busy replies
+  as a percentage of all attempts, and the highest successful p99 among
+  the eight worker/action buckets for that data type.
+- `load_cost` uses the server cgroup through the end of verification.
+  CPU microseconds per completion include startup, seeding, refusals,
+  maintenance and verification. The denominator counts successful timed
+  reads and writes. Device write bytes use acknowledged timed mutations
+  as the denominator. The separate client and restart are excluded.
+- Keep device counters separate. Stacked block devices can report the
+  same work at several levels. An empty `io_by_device` means no device
+  counters were reported. Buffered writes can still be pending at the
+  sample. Compare costs only across matched workloads and environments.

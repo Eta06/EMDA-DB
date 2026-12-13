@@ -10,6 +10,7 @@ import sys
 
 MIB = 1 << 20
 MIN_SECONDS = 3600
+MAX_SAMPLE_GAP_SECONDS = 30  # three nominal sampling periods
 KINDS = ("kv", "document", "sql")
 LANES = tuple(f"{kind}_{worker}" for worker in (0, 1) for kind in KINDS)
 CRUD_ACTIONS = ("read", "insert", "update", "delete")
@@ -189,6 +190,60 @@ def check_workers(workers, label):
     return reads, writes, busy
 
 
+def workload_summary(workers, keys, missing, elapsed):
+    """Each lane starts full and owns disjoint even or odd positions."""
+    result = {}
+    for kind in KINDS:
+        completed = busy = absent = worst_p99 = 0
+        for parity in (0, 1):
+            lane = workers[f"{kind}_{parity}"]
+            removed = lane["delete"]["count"] - lane["insert"]["count"]
+            require(0 <= removed <= (keys + 1 - parity) // 2,
+                    f"{kind}_{parity}: impossible net deletes")
+            absent += removed
+            busy += lane.get("busy", {}).get("count", 0)
+            for action in CRUD_ACTIONS:
+                completed += lane[action]["count"]
+                worst_p99 = max(worst_p99, lane[action]["p99_us"])
+        require(absent == missing[kind], f"{kind}: net deletes disagree with missing positions")
+        result[kind] = {
+            "completed": completed,
+            "completed_per_second": round(completed / elapsed, 2),
+            "busy": busy,
+            "busy_percent": round(100 * busy / (busy + completed), 5),
+            "worst_success_bucket_p99_us": worst_p99,
+        }
+    return result
+
+
+def load_cost(cgroup, completed, writes):
+    """Normalize whole load-container counters, keeping device layers separate."""
+    cpu = parse_kv_ints(cgroup["cpu.stat"], "cpu.stat")["usage_usec"]
+    devices = {}
+    for line in cgroup["io.stat"].splitlines():
+        parts = line.split()
+        require(len(parts) > 1 and re.fullmatch(r"[0-9]+:[0-9]+", parts[0]),
+                "invalid io.stat device")
+        device = parts[0]
+        require(device not in devices, "duplicate io.stat device")
+        fields = {}
+        for pair in parts[1:]:
+            key, _, raw = pair.partition("=")
+            require(key and key not in fields, "invalid or duplicate io.stat counter")
+            fields[key] = parse_uint(raw, "io.stat counter")
+        require({"rbytes", "wbytes"} <= fields.keys(), "missing io.stat byte counters")
+        devices[device] = {
+            "read_bytes": fields["rbytes"],
+            "written_bytes": fields["wbytes"],
+            "written_bytes_per_acknowledged_write": round(fields["wbytes"] / writes, 2),
+        }
+    return {
+        "cpu_usec": cpu,
+        "cpu_usec_per_completion": round(cpu / completed, 2),
+        "io_by_device": devices,
+    }
+
+
 def check_admission(load, profile, wait):
     """Reconcile refusal counters with a fresh, single-project soak server."""
     info = load.get("economy_admission")
@@ -302,6 +357,8 @@ def verify_single(report, profile, binary_sha256):
     reclaim_count, reclaim_median_ms, reclaim_max_ms = check_reclaims(
         load_res.get("reclaims"), profile, cycles, f"{profile}.load")
 
+    require(elapsed >= cycles * interval + math.fsum(r["seconds"] for r in load_res["reclaims"]),
+            f"{profile}: elapsed_seconds excludes scheduled time or reclaims")
     load_peak, load_oom = check_cgroup(load.get("cgroup"), memory_mib, f"{profile}.load")
     restart_peak, restart_oom = check_cgroup(restart.get("cgroup"), memory_mib, f"{profile}.restart")
 
@@ -310,6 +367,16 @@ def verify_single(report, profile, binary_sha256):
     check_history(
         restart.get("history"), restart_peak, require_non_empty=False, label=f"{profile}.restart")
 
+    # Sampling starts before seeding and ends after model verification.
+    # The timed load is therefore a lower bound on the required coverage.
+    previous = 0
+    for sample in load["history"]:
+        require(sample["seconds"] - previous <= MAX_SAMPLE_GAP_SECONDS,
+                f"{profile}: gap in load history")
+        previous = sample["seconds"]
+    require(elapsed - previous <= MAX_SAMPLE_GAP_SECONDS,
+            f"{profile}: load history ends too early")
+
     summary = {
         "elapsed_seconds": round(float(elapsed), 2),
         "memory_mib": memory_mib,
@@ -317,6 +384,8 @@ def verify_single(report, profile, binary_sha256):
         "reads": reads,
         "writes": writes,
         "busy": busy,
+        "by_kind": workload_summary(load_res["workers"], keys, load_verify[2], elapsed),
+        "load_cost": load_cost(load["cgroup"], reads + writes, writes),
         "reclaims": reclaim_count,
         "oom_events": load_oom + restart_oom,
         "memory": {

@@ -57,3 +57,36 @@ r=benchmarks/results/2026-12-13-09-shipped/endurance
 python3 -B scripts/benchmarks/kv_competitors/verify_soak.py "$r/ordinary.json" "$r/economy.json" \
   --binary-sha256 60f1d0c1f1ffc544a6a0d77db87e9e983a7423e8ad91bfd705fba4fcf4f8e9b6
 ```
+
+## Retrospective cost and refusal breakdown
+
+The expanded offline verifier reads the same archived reports. Both
+profiles reconcile per-lane net deletes against final missing positions,
+include maintenance in the measured duration and have no load sampling
+gap above 10.2 seconds.
+
+| Profile | Worker CPU µs per completion | Device write bytes per acknowledged mutation |
+|---|---:|---:|
+| Ordinary | 206.93 | 3,327.96 |
+| Economy | 197.91 | 4,311.44 |
+
+Worker CPU and device 254:0 counters cover server startup, seed,
+maintenance and final verification through the load cgroup sample.
+Divisors include only timed successful operations or timed acknowledged
+mutations. Client work and restart are separate. These ratios depend on
+the operation mix and file cache. They do not measure device wear or
+a price per request.
+
+| Profile | Type | Completed/s | Busy | Busy / attempts | Largest successful bucket p99 (ms) |
+|---|---|---:|---:|---:|---:|
+| Ordinary | KV | 942.33 | 0 | 0% | 8.597 |
+| Ordinary | Document | 652.28 | 0 | 0% | 8.666 |
+| Ordinary | SQL | 1,119.54 | 0 | 0% | 6.394 |
+| Economy | KV | 296.44 | 4,070 | 0.37736% | 19.682 |
+| Economy | Document | 560.88 | 4,118 | 0.20215% | 15.320 |
+| Economy | SQL | 280.49 | 4,211 | 0.41248% | 24.564 |
+
+Each p99 column takes the maximum across two lanes and four CRUD actions.
+The economy document lanes completed more operations than either other
+economy pair. Similar absolute refusal counts therefore correspond to
+different rates. The archived binary did not expose SQL queue counters.
