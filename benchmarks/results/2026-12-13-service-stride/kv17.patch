@@ -1,0 +1,16 @@
+--- a/src/checkpoint_view.rs
++++ b/src/checkpoint_view.rs
+@@ -1678,6 +1678,13 @@
+                     // a single big-endian comparison for 16-byte keys.
+                     let order = match (candidate.try_into(), key.try_into()) {
+                         (Ok(a), Ok(b)) => u128::from_be_bytes(a).cmp(&u128::from_be_bytes(b)),
++                        _ if candidate.len() == 17 && key.len() == 17 => {
++                            candidate[0].cmp(&key[0]).then_with(|| {
++                                let a = u128::from_be_bytes(candidate[1..].try_into().unwrap());
++                                let b = u128::from_be_bytes(key[1..].try_into().unwrap());
++                                a.cmp(&b)
++                            })
++                        }
+                         _ => candidate.cmp(key),
+                     };
+                     match order {

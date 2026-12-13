@@ -1675,9 +1675,21 @@ impl<'a> BlockCursor<'a> {
                     let candidate = Self::key_at(bytes, start)?.0;
                     // Equal encoded strides can hide different key lengths
                     // when values are inline. Check both lengths before using
-                    // a single big-endian comparison for 16-byte keys.
+                    // a big-endian comparison. A 16-byte service key has
+                    // one extra namespace byte, which must sort first.
                     let order = match (candidate.try_into(), key.try_into()) {
                         (Ok(a), Ok(b)) => u128::from_be_bytes(a).cmp(&u128::from_be_bytes(b)),
+                        _ if candidate.len() == 17 && key.len() == 17 => {
+                            candidate[0].cmp(&key[0]).then_with(|| {
+                                let a = u128::from_be_bytes(
+                                    candidate[1..].try_into().expect("checked 17-byte key"),
+                                );
+                                let b = u128::from_be_bytes(
+                                    key[1..].try_into().expect("checked 17-byte key"),
+                                );
+                                a.cmp(&b)
+                            })
+                        }
                         _ => candidate.cmp(key),
                     };
                     match order {
@@ -2207,11 +2219,17 @@ mod tests {
     }
 
     #[test]
-    fn fixed_stride_seeks_match_slice_order_across_all_sixteen_bytes() {
-        let mut keys = vec![[0; 16], [0xff; 16]];
-        for position in 0..16 {
+    fn fixed_stride_seeks_match_slice_order_across_all_bytes() {
+        check_stride_order::<16>();
+        check_stride_order::<17>();
+    }
+
+    fn check_stride_order<const N: usize>() {
+        let stride = (N + 18) as u16;
+        let mut keys = vec![[0; N], [0xff; N]];
+        for position in 0..N {
             for byte in [1, 0x7f, 0x80, 0xff] {
-                let mut key = [0; 16];
+                let mut key = [0; N];
                 key[position] = byte;
                 keys.push(key);
             }
@@ -2219,7 +2237,7 @@ mod tests {
         keys.sort_unstable();
         let mut bytes = Vec::new();
         for key in &keys {
-            bytes.extend_from_slice(&16u16.to_le_bytes());
+            bytes.extend_from_slice(&(N as u16).to_le_bytes());
             bytes.extend_from_slice(key);
             bytes.extend_from_slice(&[0; 16]); // Seek only, no payload decoding.
         }
@@ -2227,11 +2245,12 @@ mod tests {
             let mut longer = key.to_vec();
             longer.push(0);
             let mut neighbor = *key;
-            neighbor[15] ^= 2;
-            for target in [&key[..15], key.as_slice(), &longer, &neighbor] {
+            neighbor[N - 1] ^= 2;
+            for target in [&key[..N - 1], key.as_slice(), &longer, &neighbor] {
                 let pos = keys.partition_point(|k| k.as_slice() < target);
-                let cursor = BlockCursor::at_key(&bytes, 0, &[STRIDE_TAG | 34], target).unwrap();
-                assert_eq!(cursor.offset, pos * 34);
+                let cursor =
+                    BlockCursor::at_key(&bytes, 0, &[STRIDE_TAG | stride], target).unwrap();
+                assert_eq!(cursor.offset, pos * usize::from(stride));
             }
         }
     }
