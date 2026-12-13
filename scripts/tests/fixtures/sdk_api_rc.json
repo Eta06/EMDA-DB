@@ -1,0 +1,36 @@
+{
+  "revision": "e6d9ba1536d86165a46679082a76e72ac02a2543",
+  "python": {
+    "Client": {
+      "keyword_only": [
+        "host",
+        "port",
+        "server_name",
+        "project",
+        "credential",
+        "token",
+        "ca_file",
+        "timeout",
+        "check_server_crl"
+      ],
+      "defaults": {
+        "timeout": "3",
+        "check_server_crl": "False"
+      }
+    },
+    "Client.kv_get_many": {
+      "positional_or_keyword": [
+        "keys"
+      ]
+    },
+    "Session.kv_get_many": {
+      "positional_or_keyword": [
+        "keys"
+      ]
+    }
+  },
+  "node": {
+    "Client.kvGetMany": 1,
+    "Session.kvGetMany": 1
+  }
+}

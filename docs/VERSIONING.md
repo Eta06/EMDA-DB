@@ -9,6 +9,24 @@ The package version in `Cargo.toml` is the source of truth for the software vers
 - Prereleases such as `0.2.0-rc.1` are supported and published as GitHub prereleases. The release workflow does not accept build metadata (`+...`) in tags.
 - Security fixes are identified in the changelog; do not disclose unfixed vulnerabilities in public release notes.
 
+## 1.0 compatibility decisions
+
+Keep exhaustive matching and public struct literals available wherever
+the 1.0 API permits them. Adding a variant to an exhaustive public enum,
+adding a field to a publicly constructible struct or making either type
+non-exhaustive requires a major version. Apply the same rule to optional
+features when enabled. Review the [consumer tests](../tests/public_consumer.rs)
+alongside the public API diff before each release.
+
+For supported 1.x configurations, preserve the ability to reopen existing
+1.x stores and restore their backups, including document schemas, SQL
+catalogs, index state, managed selections and referenced checkpoints.
+A required offline migration is a breaking change. This commitment covers
+engine operations on complete stores, not parsing internal files directly
+or opening newer writes with older engines. The pre-1.0 policies below
+still apply to the current release. The [compatibility matrix](COMPATIBILITY.md)
+tracks qualification gaps before the freeze.
+
 ## Independent compatibility boundaries
 
 The software version is **not** the same as the log format, public API, network protocol, or SDK capabilities. The bundled SDK sources currently share the package version. Changes to those contracts are described separately.
@@ -51,7 +69,9 @@ live store. Keep trusted backups separately.
 ### Client compatibility fixtures
 
 The [SDK signature baseline](../scripts/tests/fixtures/sdk_api_v08.json)
-comes from the 0.8.0 candidate at `86ae79ad`. The
+comes from the 0.8.0 candidate at `86ae79ad` and also matches v0.9.0.
+The [candidate additions](../scripts/tests/fixtures/sdk_api_rc.json)
+at `e6d9ba15` cover bulk reads and the Python CRL option. The
 [wire baseline](../scripts/tests/fixtures/sdk_wire_v07.json) captures
 protocol 1 requests from the 0.7.0 clients. The
 [0.8 supplement](../scripts/tests/fixtures/sdk_wire_v08.json) contains

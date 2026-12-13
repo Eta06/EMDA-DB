@@ -1,4 +1,4 @@
-"""Additive public API checks against the imported SDKs at 86ae79ad.
+"""Additive public API checks against the 0.8 surface and candidate additions.
 
 The checked-in fixture needs no Git history, credentials or network. Node's
 Function.length counts parameters before the first default, not all arguments.
@@ -88,6 +88,16 @@ def compatible(old, new):
         previous = old.get(kind, [])
         if new.get(kind, [])[:len(previous)] != previous:
             return False
+    # Adding a positional-only default shifts all subsequent positional
+    # arguments, even when each parameter group separately retains its prefix.
+    if (old.get("positional_or_keyword") or old.get("var_positional")) and (
+        old.get("positional_only", []) != new.get("positional_only", [])
+    ):
+        return False
+    if old.get("var_positional") and (
+        old.get("positional_or_keyword", []) != new.get("positional_or_keyword", [])
+    ):
+        return False
     for kind in ("var_positional", "var_keyword"):
         if old.get(kind) and not new.get(kind):
             return False
@@ -106,12 +116,13 @@ class ApiContract(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
         cls.baseline = json.loads(FIXTURE.read_text(encoding="utf-8"))
+        cls.additions = json.loads(FIXTURE.with_name("sdk_api_rc.json").read_text(encoding="utf-8"))
 
     def test_python(self):
         old, new = self.baseline["python"], python_api(sdk)
         self.assertLessEqual(old["constants"].items(), new["constants"].items())
         self.assertLessEqual(old["calls"].keys(), new["calls"].keys())
-        for name, previous in old["calls"].items():
+        for name, previous in [*old["calls"].items(), *self.additions["python"].items()]:
             with self.subTest(call=name):
                 current = new["calls"][name]
                 self.assertTrue(compatible(previous, current), f"{previous} changed to {current}")
@@ -125,7 +136,13 @@ class ApiContract(unittest.TestCase):
             self.assertFalse(old[field].items() - new[field].items(),
                              f"missing or changed Node {field}")
 
+        self.assertLessEqual(self.additions["node"].items(), new["calls"].items())
+
     def test_signature_rules(self):
+        self.assertFalse(compatible(signature(lambda key=None: None),
+                                    signature(lambda extra=None, /, key=None: None)))
+        self.assertFalse(compatible(signature(lambda *args: None),
+                                    signature(lambda first=None, *args: None)))
         old = signature(lambda key, value, *, limit=64: None)
         self.assertTrue(compatible(old, signature(lambda key, value, extra=None, *, opt=0, limit=64: None)))
         for changed in (lambda value, key, *, limit=64: None,
