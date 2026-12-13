@@ -106,19 +106,23 @@ profile (`xcrun notarytool store-credentials`). Replace `TEAMID1234`, `NAME` and
    xcrun stapler staple release/Lens.app
    ```
 
-4. Verify the result:
+4. From the matching source checkout, test and export the download. Use the
+   same test server setup as step 1. Keep the stapled app in a directory
+   without an existing `Lens.zip`.
 
    ```sh
-   ./verify_distribution.sh TEAMID1234 release/Lens.app
+   ./test_app.sh --distribution TEAMID1234 release/Lens.app
    ```
 
-5. Make the download from the stapled app. `submit.zip` has no ticket in it.
+   This skips the rebuild. It verifies the supplied app, makes a temporary
+   ZIP, verifies its extracted copy before launch and runs the packaged
+   checks including the minimal Finder environment and TLS bridge tests.
+   Damaged-copy and ad-hoc signing tests run only in step 1. On success it
+   exports the tested ZIP as `release/Lens.zip` and prints its SHA-256.
+   Keep that digest. The earlier `submit.zip` lacks the stapled ticket.
 
-   ```sh
-   ditto -c -k --keepParent release/Lens.app release/Lens.zip
-   ```
-
-6. Download that ZIP in a browser on another Mac with Python 3.15, open Lens from
+5. Download that ZIP in a browser on another Mac with Python 3.15.
+   Compare its SHA-256 with the recorded digest, open Lens from
    Finder and connect to a test server. Record the signing team, package digest, macOS version
    and connection result.
 
@@ -233,7 +237,7 @@ swift build
 ./test_app.sh
 ```
 
-`test_app.sh` packages the app, copies it to a temporary folder and runs it with
+`test_app.sh` packages the app, extracts its ZIP into a temporary folder and runs it with
 reads of the checkout and access to saved user profiles blocked
 (`--check-runtime`, including under a Finder-like minimal `PATH`,
 `--check-accessibility`, both snapshots and the icon export). It verifies

@@ -26,6 +26,12 @@ expect() {
     fi
 }
 
+# Distribution mode never falls back to an ad-hoc rebuild.
+expect 2 usage: ./test_app.sh --distribution "$team"
+ditto "$app" "$work/adhoc/Lens.app"
+expect 1 "not signed as local.emda.lens with a Developer ID" ./test_app.sh --distribution "$team" "$work/adhoc/Lens.app"
+test ! -e "$work/adhoc/Lens.zip"
+
 # Arguments.
 expect 2 usage: ./verify_distribution.sh
 expect 2 usage: ./verify_distribution.sh "$team"

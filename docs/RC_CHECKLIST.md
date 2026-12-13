@@ -25,7 +25,8 @@ box. Repeat affected checks after any candidate change.
 - [ ] **Distribution · Lens owner.** The [packaged checks](../apps/lens/README.md) passed on arm64 at
   `f71af4fb` with ad-hoc signing. At `42a5619d` a temporary ad-hoc copy
   with hardened runtime also passed runtime, accessibility and seal checks.
-  Run [the verifier](../apps/lens/verify_distribution.sh) and repeat on the distribution build. Record keyboard, VoiceOver, permissions and clean-machine results.
+  Run `./test_app.sh --distribution TEAM_ID release/Lens.app` from `apps/lens`
+  on the stapled build. Match the downloaded ZIP to the printed SHA-256. Record keyboard, VoiceOver, permissions and clean-machine results.
 - [ ] **Distribution · Harbor web owner.** Repeat the [automated and manual checks](../apps/harbor/ACCESSIBILITY.md) on shipped offline and live
   assets with keyboard, zoom, contrast, reduced motion and assistive technology.
   Verify safe recovery after failed or ambiguous maintenance operations.

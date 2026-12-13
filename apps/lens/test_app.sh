@@ -2,18 +2,43 @@
 # Package Lens, move it out of the checkout and test it there.
 # Needs target/debug/emda-server (or EMDA_SERVER) for the bridge tests.
 set -eu
+distribution=false
+if [ "$#" -ne 0 ]; then
+    if [ "$#" -ne 3 ] || [ "$1" != --distribution ] || [ "${3##*/}" != Lens.app ]; then
+        echo "usage: test_app.sh [--distribution TEAM_ID path/to/Lens.app]" >&2
+        exit 2
+    fi
+    distribution=true
+    team="$2"
+    source_app="$(cd -- "$(dirname -- "$3")" && pwd -P)/Lens.app"
+fi
 cd "$(dirname "$0")"
 lens="$(pwd -P)"
 checkout="$(cd ../.. && pwd -P)"
 python="${EMDA_LENS_PYTHON:-python3.15}"
 profiles="$HOME/Library/Application Support/EMDA Lens"
 
-./package.sh
+if "$distribution"; then
+    ./verify_distribution.sh "$team" "$source_app"
+    output="$(dirname "$source_app")/Lens.zip"
+    if [ -e "$output" ] || [ -L "$output" ]; then
+        echo "Refusing to replace $output" >&2
+        exit 1
+    fi
+else
+    ./package.sh
+    source_app=dist/Lens.app
+fi
 work="$(cd "$(mktemp -d)" && pwd -P)"
 trap 'rm -rf "$work"' EXIT
 mkdir -p "$work/home"
-ditto dist/Lens.app "$work/moved here/Lens.app"
+ditto -c -k --keepParent "$source_app" "$work/Lens.zip"
+ditto -x -k "$work/Lens.zip" "$work/moved here"
 app="$work/moved here/Lens.app"
+
+if "$distribution"; then
+    ./verify_distribution.sh "$team" "$app"
+fi
 
 # otool cannot see statically linked Swift packages. Inspect the resolved
 # manifest and the two bundled scripts before checking dynamic linkage.
@@ -46,6 +71,7 @@ PYTHON
 # Bundle metadata, legal/resource parity, no bytecode, system-only dynamic libraries, and seal.
 codesign --verify --deep --strict "$app"
 plist="$app/Contents/Info.plist"
+cmp Info.plist "$plist"
 test "$(plutil -extract CFBundleExecutable raw "$plist")" = Lens
 test "$(plutil -extract CFBundleIdentifier raw "$plist")" = local.emda.lens
 test "$(plutil -extract CFBundlePackageType raw "$plist")" = APPL
@@ -81,7 +107,7 @@ if isolated /bin/cat "$lens/bridge.py" >/dev/null 2>&1; then
     exit 1
 fi
 isolated "$app/Contents/MacOS/Lens" --check-runtime
-if [ -x /opt/homebrew/bin/python3.15 ] || [ -x /usr/local/bin/python3.15 ] \
+if "$distribution" || [ -x /opt/homebrew/bin/python3.15 ] || [ -x /usr/local/bin/python3.15 ] \
     || [ -x /Library/Frameworks/Python.framework/Versions/3.15/bin/python3.15 ]; then
     # Finder launches do not inherit shell PATH or EMDA_LENS_PYTHON.
     isolated /usr/bin/env -i HOME="$work/home" PATH=/usr/bin:/bin:/usr/sbin:/sbin \
@@ -122,26 +148,28 @@ for points in 16 32 128 256 512; do
     done
 done
 
-# Without its SDK or bridge the app fails closed, even with checkout copies or site-packages present.
-broken="$work/broken/Lens.app"
-ditto "$app" "$broken"
-"$python" -m venv --without-pip "$work/venv"
-site="$("$work/venv/bin/python" -I -c 'import sysconfig; print(sysconfig.get_path("purelib"))')"
-mkdir -p "$broken/sdk/python"
-cp ../../sdk/python/emda_db.py "$broken/sdk/python/"
-cp ../../sdk/python/emda_db.py "$site/"
-EMDA_LENS_PYTHON="$work/venv/bin/python" "$broken/Contents/MacOS/Lens" --check-runtime
-rm -r "$broken/Contents/Resources/python"
-if EMDA_LENS_PYTHON="$work/venv/bin/python" "$broken/Contents/MacOS/Lens" --check-runtime; then
-    echo "test_app.sh: the app ran without its bundled SDK" >&2
-    exit 1
-fi
-nobridge="$work/nobridge/Lens.app"
-ditto "$app" "$nobridge"
-rm "$nobridge/Contents/Resources/bridge.py"
-if "$nobridge/Contents/MacOS/Lens" --check-runtime; then
-    echo "test_app.sh: the app ran without its bundled bridge.py" >&2
-    exit 1
+if ! "$distribution"; then
+    # Without its SDK or bridge the app fails closed, even with checkout copies or site-packages present.
+    broken="$work/broken/Lens.app"
+    ditto "$app" "$broken"
+    "$python" -m venv --without-pip "$work/venv"
+    site="$("$work/venv/bin/python" -I -c 'import sysconfig; print(sysconfig.get_path("purelib"))')"
+    mkdir -p "$broken/sdk/python"
+    cp ../../sdk/python/emda_db.py "$broken/sdk/python/"
+    cp ../../sdk/python/emda_db.py "$site/"
+    EMDA_LENS_PYTHON="$work/venv/bin/python" "$broken/Contents/MacOS/Lens" --check-runtime
+    rm -r "$broken/Contents/Resources/python"
+    if EMDA_LENS_PYTHON="$work/venv/bin/python" "$broken/Contents/MacOS/Lens" --check-runtime; then
+        echo "test_app.sh: the app ran without its bundled SDK" >&2
+        exit 1
+    fi
+    nobridge="$work/nobridge/Lens.app"
+    ditto "$app" "$nobridge"
+    rm "$nobridge/Contents/Resources/bridge.py"
+    if "$nobridge/Contents/MacOS/Lens" --check-runtime; then
+        echo "test_app.sh: the app ran without its bundled bridge.py" >&2
+        exit 1
+    fi
 fi
 
 # Real TLS server requests through the bridge and SDK inside the moved app.
@@ -149,17 +177,36 @@ EMDA_LENS_BRIDGE="$app/Contents/Resources/bridge.py" "$python" -I -B test_bridge
 # Running it must not have changed the bundle or written bytecode into it.
 test -z "$(find "$app" -name '__pycache__' -o -name '*.pyc')"
 codesign --verify --deep --strict "$app"
-./test_distribution.sh "$app"
+if ! "$distribution"; then
+    ./test_distribution.sh "$app"
 
-# Exercise runtime restrictions without a signing identity or Apple services.
-hardened="$work/hardened/Lens.app"
-ditto "$app" "$hardened"
-codesign --force --sign - --options runtime "$hardened"
-codesign --display --verbose=4 "$hardened" 2>&1 | grep -E '^CodeDirectory .* flags=.*[(,]runtime[,)]'
-isolated "$hardened/Contents/MacOS/Lens" --check-runtime
-isolated "$hardened/Contents/MacOS/Lens" --check-accessibility
-codesign --verify --deep --strict "$hardened"
+    # Exercise runtime restrictions without a signing identity or Apple services.
+    hardened="$work/hardened/Lens.app"
+    ditto "$app" "$hardened"
+    codesign --force --sign - --options runtime "$hardened"
+    codesign --display --verbose=4 "$hardened" 2>&1 | grep -E '^CodeDirectory .* flags=.*[(,]runtime[,)]'
+    isolated "$hardened/Contents/MacOS/Lens" --check-runtime
+    isolated "$hardened/Contents/MacOS/Lens" --check-accessibility
+    codesign --verify --deep --strict "$hardened"
+fi
+
 if [ -n "${LENS_SNAPSHOT_DIR:-}" ]; then
     cp "$work/light.png" "$work/dark.png" "$LENS_SNAPSHOT_DIR/"
+fi
+if "$distribution"; then
+    # Only export the tested bytes. Never overwrite a previous release.
+    "$python" -I -S - "$work/Lens.zip" "$output" <<'PYTHON'
+from pathlib import Path
+import shutil
+import sys
+import tempfile
+
+archive, output = map(Path, sys.argv[1:])
+with tempfile.TemporaryDirectory(dir=output.parent) as staging:
+    staged = Path(staging) / "Lens.zip"
+    shutil.copyfile(archive, staged)
+    output.hardlink_to(staged)
+PYTHON
+    shasum -a 256 "$output"
 fi
 echo "Relocated app passed."
