@@ -131,10 +131,12 @@ def _sort_key(row):
 class _OracleCluster:
     """Manages one real TLS emda-server (ordinary + economy_sql) and one sqlite3 oracle."""
 
-    def __init__(self, testcase, *, idle_timeout_ms=None, economy_documents=True, scoped_scope=None):
+    def __init__(self, testcase, *, idle_timeout_ms=None, economy_documents=True, scoped_scope=None,
+                 point_reads=False):
         self._testcase = testcase
         self._idle_timeout_ms = idle_timeout_ms
         self._economy_documents = economy_documents
+        self._point_reads = point_reads
         self._scoped_scope = scoped_scope
         self._stack = ExitStack()
         self.root = None
@@ -217,6 +219,9 @@ class _OracleCluster:
             "economy_documents": self._economy_documents,
             "credentials": eco_creds,
         }
+        if self._point_reads:
+            economy_project.update(economy_inline_values=True, economy_block_cache_bytes=0,
+                                   economy_point_reads=True)
         if self._idle_timeout_ms is not None:
             ordinary_project["idle_timeout_ms"] = self._idle_timeout_ms
             economy_project["idle_timeout_ms"] = self._idle_timeout_ms
@@ -1207,7 +1212,14 @@ class SqlOracleTest(unittest.TestCase):
 
     def test_same_name_isolation_reclaim_idle_wake_and_restart_exact_oracle(self):
         """Verify same-name SQL/Document/KV isolation and exact oracle parity across reclaim, idle wake, and restarts."""
-        with _OracleCluster(self, idle_timeout_ms=1000, economy_documents=True) as cluster:
+        self._same_name_lifecycle(point_reads=False)
+
+    def test_point_reads_mixed_reclaim_wake_restart_and_restore(self):
+        self._same_name_lifecycle(point_reads=True)
+
+    def _same_name_lifecycle(self, *, point_reads):
+        with _OracleCluster(self, idle_timeout_ms=1000, economy_documents=True,
+                            point_reads=point_reads) as cluster:
             # Create same-named Document collections ("accounts", "ledger") and KV keys on BOTH projects.
             for client in (cluster.ord_client, cluster.eco_client):
                 client.document_create("accounts", {"fields": []})
@@ -1431,6 +1443,17 @@ class SqlOracleTest(unittest.TestCase):
             cluster.config_path.write_text(json.dumps(config))
             cluster.restart_server()
             verify_oracle_and_isolation("post-economy-sql-reenable")
+
+            if point_reads:
+                # Older configurations must read the same reclaimed files without
+                # the new option. Reapply it for the rebuilt generation below.
+                economy = next(p for p in config["projects"] if p["id"] == "economy")
+                del economy["economy_point_reads"]
+                cluster.config_path.write_text(json.dumps(config))
+                cluster.restart_server()
+                verify_oracle_and_isolation("default-reader-after-point-reads")
+                economy["economy_point_reads"] = True
+                cluster.config_path.write_text(json.dumps(config))
 
             # Restore only the witnessed log. A new managed index must recover
             # all three keyspaces without the original checkpoint or SQL files.

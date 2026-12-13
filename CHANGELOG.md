@@ -4,6 +4,12 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 ## [Unreleased]
 
+- Reduced checkpoint block directory memory and added experimental
+  [economy point reads](deploy/harbor/README.md#experimental-point-reads).
+  This per-project option trades more directory memory and potential scan
+  overhead for fewer disk reads on small random lookups. Existing projects
+  keep their read policy. Remove the setting before downgrading to 0.9.0.
+
 ## [0.9.0] - 2026-12-13
 
 Experimental release for macOS and Linux. Review the [upgrade requirements](https://github.com/Eta06/EMDA-DB/blob/v0.9.0/docs/COMPATIBILITY.md#upgrade-from-080)

@@ -1166,14 +1166,7 @@ impl OnlineCheckpointStore {
                 &mut reads,
             )
         })?;
-        let mut candidate = CheckpointStore::open_using(
-            &previous,
-            &previous.join(crate::COMPACTED_CHECKPOINT_FILE),
-            &checkpoint_digest,
-            current.limits(),
-            current.suffix_operation_limit(),
-            crate::log::Log::open_checkpoint_writer,
-        )?;
+        let mut candidate = current.open_compacted_candidate(&previous, &checkpoint_digest)?;
         // Keep the staged candidate uncached during catch-up and verification;
         // the live cache limit is transferred immediately before handoff.
         candidate.set_checkpoint_block_cache_limit(0)?;

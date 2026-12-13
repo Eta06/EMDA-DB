@@ -2,7 +2,7 @@
 //! separate processes for cold/warm reads, durable single-key writes with
 //! automatic rollover, and exact verification after reopen.
 //!
-//! usage: economy_index_bench <store|checkpoint|economy|sqlite> <dir> <keys>
+//! usage: economy_index_bench <store|checkpoint|economy|economy-inline|economy-point|sqlite> <dir> <keys>
 //!          <prepare|read|read-base|read-stream|cache-read|write-same|write-distinct|verify>
 //!
 //! Keys are 16 bytes, values 64 bytes. Writes are single durable operations
@@ -147,10 +147,13 @@ enum Engine {
     Sqlite(rusqlite::Connection),
 }
 
-fn open_economy(dir: &Path, inline: bool) -> R<Engine> {
-    let store = std::sync::Arc::new(CheckpointStore::open_managed_with_deltas(
-        dir.join("store"),
-    )?);
+fn open_economy(dir: &Path, inline: bool, point_reads: bool) -> R<Engine> {
+    let path = dir.join("store");
+    let store = std::sync::Arc::new(if point_reads {
+        CheckpointStore::open_managed_with_delta_point_reads(path)?
+    } else {
+        CheckpointStore::open_managed_with_deltas(path)?
+    });
     store.set_delta_quota(Some(ECONOMY_QUOTA))?;
     store.set_delta_group_commit(true)?;
     store.set_delta_reclaim_reserve(true)?;
@@ -158,7 +161,9 @@ fn open_economy(dir: &Path, inline: bool) -> R<Engine> {
     store.set_delta_inline_values(inline)?;
     // Diagnostic: the verified-block cache limit (default 8 MiB), to see
     // how much of the cgroup's memory it should leave to the page cache.
-    if let Some(limit) = std::env::var("EMDA_BENCH_BLOCK_CACHE_BYTES")
+    if point_reads {
+        store.set_checkpoint_block_cache_limit(0)?;
+    } else if let Some(limit) = std::env::var("EMDA_BENCH_BLOCK_CACHE_BYTES")
         .ok()
         .and_then(|value| value.parse().ok())
     {
@@ -179,8 +184,9 @@ impl Engine {
             "delta" => Engine::Checkpoint(CheckpointStore::open_managed_with_deltas(
                 dir.join("store"),
             )?),
-            "economy" => open_economy(dir, false)?,
-            "economy-inline" => open_economy(dir, true)?,
+            "economy" => open_economy(dir, false, false)?,
+            "economy-inline" => open_economy(dir, true, false)?,
+            "economy-point" => open_economy(dir, true, true)?,
             "sqlite" => {
                 let c = rusqlite::Connection::open(dir.join("kv.sqlite"))?;
                 c.pragma_update(None, "journal_mode", "WAL")?;
@@ -1051,7 +1057,7 @@ fn reclaim(kind: &str, dir: &Path) -> R<()> {
 /// Portable warm page-cache comparison. Check every returned value against
 /// the pristine fixture and expose block hit counts alongside latency.
 fn cache_read(dir: &Path, keys: usize) -> R<()> {
-    let Engine::Economy(store, _worker) = open_economy(dir, false)? else {
+    let Engine::Economy(store, _worker) = open_economy(dir, false, false)? else {
         unreachable!()
     };
     for (phase, count) in [("warmup", keys), ("wide", keys), ("hot", 64)] {
@@ -1090,7 +1096,7 @@ fn main() -> R<()> {
     let a: Vec<String> = std::env::args().collect();
     if a.len() != 5 {
         return Err(
-            "usage: economy_index_bench <store|checkpoint|economy|sqlite> <dir> <keys> <phase>"
+            "usage: economy_index_bench <store|checkpoint|economy|economy-inline|economy-point|sqlite> <dir> <keys> <phase>"
                 .into(),
         );
     }

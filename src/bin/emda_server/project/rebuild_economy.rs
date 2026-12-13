@@ -113,6 +113,7 @@ mod tests {
         group_commit: true,
         reserve: true,
         inline: false,
+        point_reads: false,
         sql: false,
     };
     const QUOTA: u64 = 16 * 1024 * 1024;

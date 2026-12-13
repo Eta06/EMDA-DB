@@ -514,6 +514,7 @@ impl CheckpointStore {
             Err(error) => return Err((Some(Box::new(self)), error)),
         };
         let source = self.path.clone();
+        let point_reads = self.point_reads;
         let mut new_id = None;
         let mut exchange_hook = |point: ExchangePoint| -> io::Result<()> {
             if let ExchangePoint::CopyStaged(id) = point {
@@ -569,7 +570,7 @@ impl CheckpointStore {
                 ));
             }
             // Verify the new generation before the old one is removed.
-            let store = CheckpointStore::open_managed_with_deltas(&source)?;
+            let store = CheckpointStore::open_delta_reader(&source, point_reads)?;
             store.set_checkpoint_block_cache_limit(block_cache_limit)?;
             hook(ReclaimPoint::Verified)?;
             retire_sibling(&marker, Some(marker.old))?;

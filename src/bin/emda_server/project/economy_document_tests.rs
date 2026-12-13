@@ -340,6 +340,84 @@ fn economy_block_cache_limit_is_bounded_and_survives_reclaim_and_reopen() {
     }
 }
 
+#[test]
+fn point_reads_require_an_inline_economy_store_and_explicit_zero_cache() {
+    let directory = root();
+    for settings in [
+        json!({"economy_point_reads": false}),
+        json!({"economy_point_reads": true}),
+        json!({"economy_data_bytes": 64 << 20, "economy_point_reads": true,
+               "economy_block_cache_bytes": 0}),
+        json!({"economy_data_bytes": 64 << 20, "economy_point_reads": true,
+               "economy_inline_values": false, "economy_block_cache_bytes": 0}),
+        json!({"economy_data_bytes": 64 << 20, "economy_point_reads": true,
+               "economy_inline_values": true}),
+        json!({"economy_data_bytes": 64 << 20, "economy_point_reads": true,
+               "economy_inline_values": true, "economy_block_cache_bytes": 1}),
+        json!({"economy_data_bytes": 64 << 20, "economy_point_reads": true,
+               "economy_inline_values": true, "economy_block_cache_bytes": 0,
+               "economy_reclaim_reserve": false}),
+    ] {
+        assert!(
+            Server::open(directory.path(), settings.clone()).is_err(),
+            "{settings}"
+        );
+    }
+    Server::open(
+        directory.path(),
+        json!({"economy_data_bytes": 64 << 20, "economy_point_reads": false}),
+    )
+    .unwrap();
+}
+
+#[test]
+fn economy_point_reads_survive_reclaim_idle_wake_and_restart() {
+    let directory = root();
+    let open = || {
+        Server::open(
+            directory.path(),
+            json!({
+                "economy_data_bytes": 64 << 20,
+                "economy_inline_values": true,
+                "economy_point_reads": true,
+                "economy_block_cache_bytes": 0,
+                "idle_timeout_ms": 60_000,
+            }),
+        )
+        .unwrap()
+    };
+    let check = |server: &Server| {
+        assert_eq!(server.owner(kv_get("key")), Ok(json!("01")));
+        let storage = &server.hosted.projects[PROJECT].storage;
+        let lease = storage
+            .lease(Instant::now() + Duration::from_secs(10))
+            .unwrap();
+        let StoreKind::Economy(data) = &lease.stores.kind else {
+            panic!("expected economy storage");
+        };
+        let status = data.store.checkpoint_memory_status().unwrap();
+        assert_eq!(status.effective_block_bytes, 4096);
+        assert_eq!(status.block_cache.limit_bytes, 0);
+        assert_eq!(status.block_cache.cached_bytes, 0);
+    };
+    let server = open();
+    server.owner(kv_put("key", "01")).unwrap();
+    server.reclaim();
+    check(&server);
+    let storage = &server.hosted.projects[PROJECT].storage;
+    assert_eq!(
+        storage.reap_idle(Instant::now() + Duration::from_secs(120)),
+        None
+    );
+    assert!(matches!(
+        storage.state.lock().lifecycle,
+        Lifecycle::Closed { .. }
+    ));
+    check(&server);
+    drop(server);
+    check(&open());
+}
+
 fn schema() -> database_engine::CollectionSchema {
     serde_json::from_value(json!({"fields": [{
         "path": ["title"],

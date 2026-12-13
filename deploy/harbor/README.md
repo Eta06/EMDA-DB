@@ -85,6 +85,37 @@ repeat read latency. Compare [embedded measurements](../../benchmarks/results/20
 with the workload on your host. Omit the setting before rolling back to a
 worker that does not recognize it.
 
+### Experimental point reads
+
+For workloads dominated by random lookups of small values, the following
+project settings opt into smaller checkpoint read groups.
+
+```json
+{
+  "economy_data_bytes": 67108864,
+  "economy_inline_values": true,
+  "economy_block_cache_bytes": 0,
+  "economy_point_reads": true
+}
+```
+
+The option defaults to false. Enabling it requires inline values, the
+reclaim reserve (on by default) and an explicit zero block cache. A fold
+or reclaim can place values up to 64 bytes in the base checkpoint.
+Changing the read policy alone does not rewrite existing files.
+
+Groups target 4 KiB and isolate entries spanning a page boundary.
+The reader falls back to the default 32 KiB target above a 128 MiB
+checkpoint to bound directory growth. On Linux an optional extra file
+descriptor per index lets point reads suppress read-ahead independently
+of scans. The policy is reapplied on wake, restart and reclaim.
+
+[Embedded experiments](../../benchmarks/results/2026-12-13-page-groups)
+showed lower read volume for random lookups, a larger directory and
+slower scans in some comparisons. Check memory, wake latency, quota
+headroom and scan time on your own workload before enabling it. Remove
+`economy_point_reads` before rolling back to an older worker.
+
 ### Economy documents
 
 Documents are off by default. Set `"economy_documents": true` next to

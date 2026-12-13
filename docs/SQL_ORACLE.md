@@ -82,6 +82,12 @@ If `EMDA_SERVER` is omitted, the suite defaults to `target/debug/emda-server`.
    - `EXPLAIN SELECT` shape check and a 50-step deterministic interleaved mutation/query state
      machine (`0xE3DA_0055`) spanning mid-run `economy_reclaim` and process restarts.
 
+6. **`test_point_reads_mixed_reclaim_wake_restart_and_restore`**
+   - Repeats the same-name lifecycle with inline values, a zero block cache
+     and `economy_point_reads`. Reopens the reclaimed files with the option
+     removed, then reapplies it when restoring and rebuilding. Both readers
+     use the current binary. Older binary compatibility is tested separately.
+
 ## Normalization rules & documented semantic boundaries
 
 - **Strict cell-type comparison**: `None`, `bool`, `int`, `float` (finite, `1e-12` tolerance),

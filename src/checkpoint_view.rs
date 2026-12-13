@@ -48,6 +48,54 @@ pub(crate) fn requested_block_bytes() -> usize {
     })
 }
 
+pub(crate) const POINT_PAGE: usize = 4096;
+// One contained group and at most one crossing singleton start per page.
+// Limit directory expansion even when the caller admits much larger bases.
+const MAX_POINT_BLOCKS: usize = 65_536;
+const _: () = assert!(MAX_ENTRY_BYTES < POINT_PAGE);
+
+pub(crate) struct ViewOptions {
+    pub(crate) limits: CheckpointViewLimits,
+    pub(crate) max_checkpoint_read_bytes: Option<u64>,
+    pub(crate) point_reads: bool,
+}
+
+impl From<CheckpointViewLimits> for ViewOptions {
+    fn from(limits: CheckpointViewLimits) -> Self {
+        Self {
+            limits,
+            max_checkpoint_read_bytes: None,
+            point_reads: false,
+        }
+    }
+}
+
+fn point_groups_fit(file_bytes: u64, max_blocks: usize) -> bool {
+    file_bytes.div_ceil(POINT_PAGE as u64) <= (max_blocks.min(MAX_POINT_BLOCKS) / 2) as u64
+}
+
+// A cloned fd shares read-ahead state with scans. Reopen the pinned inode
+// instead. Advice is optional. Never retry an actual read or verification
+// failure on the other handle.
+#[cfg(target_os = "linux")]
+fn random_reader(checkpoint: &File) -> Option<File> {
+    use std::os::fd::AsRawFd;
+    use std::os::unix::fs::MetadataExt;
+    let file = File::open(format!("/proc/self/fd/{}", checkpoint.as_raw_fd())).ok()?;
+    let a = checkpoint.metadata().ok()?;
+    let b = file.metadata().ok()?;
+    if (a.dev(), a.ino()) != (b.dev(), b.ino()) {
+        return None;
+    }
+    rustix::fs::fadvise(&file, 0, None, rustix::fs::Advice::Random).ok()?;
+    Some(file)
+}
+
+#[cfg(not(target_os = "linux"))]
+fn random_reader(_: &File) -> Option<File> {
+    None
+}
+
 // A smaller target is used only when even the worst packing fits the
 // configured directory: a block closes with less than one maximum entry
 // unused, so it holds more than `target - max_entry` bytes.
@@ -258,6 +306,7 @@ struct CheckpointIndex {
     // reused for another base or as a substitute for block verification.
     live_size: LiveSize,
     file: File,
+    point_file: Option<File>,
     blocks: Vec<Block>,
     first_keys: Vec<u8>,
     landmarks: Vec<u16>,
@@ -635,7 +684,7 @@ impl CheckpointView {
         checkpoint: &Path,
         trusted_digest: &[u8; 32],
         lock_file: crate::store_lock::StoreLock,
-        limits: CheckpointViewLimits,
+        limits: impl Into<ViewOptions>,
     ) -> io::Result<Self> {
         Self::prepare_locked(
             path,
@@ -655,7 +704,7 @@ impl CheckpointView {
         checkpoint: &Path,
         trusted_digest: &[u8; 32],
         lock_file: crate::store_lock::StoreLock,
-        limits: CheckpointViewLimits,
+        limits: impl Into<ViewOptions>,
         log_limits: (Option<u64>, Option<usize>),
         tail: TailAdmission,
     ) -> io::Result<PreparedCheckpoint> {
@@ -664,7 +713,7 @@ impl CheckpointView {
             checkpoint,
             trusted_digest,
             lock_file,
-            (limits, None),
+            limits.into(),
             log_limits,
             tail,
         )
@@ -675,10 +724,15 @@ impl CheckpointView {
         checkpoint: &Path,
         trusted_digest: &[u8; 32],
         lock_file: crate::store_lock::StoreLock,
-        (limits, max_checkpoint_read_bytes): (CheckpointViewLimits, Option<u64>),
+        options: ViewOptions,
         (max_log_bytes, max_live_keys): (Option<u64>, Option<usize>),
         tail: TailAdmission,
     ) -> io::Result<PreparedCheckpoint> {
+        let ViewOptions {
+            limits,
+            max_checkpoint_read_bytes,
+            point_reads,
+        } = options;
         limits.validate()?;
         let (mut log, boundary) = Log::open_checkpoint_view(path)?;
         let length = Self::check_log_limit(&log, max_log_bytes)?;
@@ -711,7 +765,14 @@ impl CheckpointView {
         };
         let checkpoint = checkpoint::open_index_file(checkpoint)?;
         let file_bytes = checkpoint.metadata()?.len();
-        let target = block_target(requested_block_bytes(), limits, file_bytes);
+        let aligned = point_reads && point_groups_fit(file_bytes, limits.max_blocks);
+        let target = if aligned {
+            POINT_PAGE
+        } else if point_reads {
+            MAX_CHECKPOINT_VIEW_BLOCK_BYTES
+        } else {
+            block_target(requested_block_bytes(), limits, file_bytes)
+        };
         let read_budget = max_checkpoint_read_bytes.map(checkpoint::CheckpointReadBudget::new);
         let mut blocks = Vec::new();
         let mut first_keys = Vec::new();
@@ -736,10 +797,12 @@ impl CheckpointView {
             |offset, key_len, key, tail, location, inline| {
                 let inline = inline.unwrap_or(&[]);
                 let size = key_len.len() + key.len() + tail.len() + inline.len();
-                if current
-                    .as_ref()
-                    .is_some_and(|block| block.length + size > target)
-                {
+                if current.as_ref().is_some_and(|block| {
+                    block.length + size > target
+                        || (aligned
+                            && block.offset / POINT_PAGE as u64
+                                != (offset + size as u64 - 1) / POINT_PAGE as u64)
+                }) {
                     blocks.push(
                         current
                             .take()
@@ -752,7 +815,11 @@ impl CheckpointView {
                         &mut blocks,
                         limits.max_blocks,
                         file_bytes.saturating_sub(offset),
-                        target - MAX_ENTRY_BYTES,
+                        if aligned {
+                            MIN_ENTRY_BYTES
+                        } else {
+                            target - MAX_ENTRY_BYTES
+                        },
                         checkpoint::block_limit_error,
                     )?;
                     let prefix_len = key.len().min(MAX_FIRST_KEY_PREFIX_BYTES);
@@ -822,6 +889,11 @@ impl CheckpointView {
             log: Arc::new(log),
             index: Arc::new(CheckpointIndex {
                 live_size,
+                point_file: if aligned && blocks.len() > 1 {
+                    random_reader(&checkpoint)
+                } else {
+                    None
+                },
                 file: checkpoint,
                 blocks,
                 first_keys,
@@ -1024,19 +1096,17 @@ impl CheckpointView {
         self.index.cache.status()
     }
 
-    fn read_block(&self, block: &Block, bytes: &mut Vec<u8>) -> io::Result<()> {
+    fn read_block(&self, file: &File, block: &Block, bytes: &mut Vec<u8>) -> io::Result<()> {
         if let Some(budget) = &self.index.read_budget {
             budget.charge(u64::from(block.length))?;
         }
         bytes.resize(usize::from(block.length), 0);
-        self.fill_verified_block(block, bytes)
+        self.fill_verified_block(file, block, bytes)
     }
 
-    fn fill_verified_block(&self, block: &Block, bytes: &mut [u8]) -> io::Result<()> {
+    fn fill_verified_block(&self, file: &File, block: &Block, bytes: &mut [u8]) -> io::Result<()> {
         debug_assert_eq!(bytes.len(), usize::from(block.length));
-        self.index
-            .file
-            .read_exact_at(bytes, u64::from(block.offset))?;
+        file.read_exact_at(bytes, u64::from(block.offset))?;
         if Sha256::digest(&*bytes).as_slice() != block.digest {
             return Err(record::invalid_data(
                 "checkpoint view block checksum mismatch",
@@ -1167,7 +1237,7 @@ impl CheckpointView {
     ) -> io::Result<()> {
         let mut bytes = Vec::new();
         for block in &self.index.blocks {
-            self.read_block(block, &mut bytes)?;
+            self.read_block(&self.index.file, block, &mut bytes)?;
             let mut cursor = BlockCursor::new(&bytes, self.prefix);
             while let Some((key, location, inline)) = cursor.next_entry()? {
                 visit(key, location, inline)?;
@@ -1279,6 +1349,10 @@ pub(crate) struct CheckpointLookup<'a> {
 
 impl CheckpointLookup<'_> {
     fn block(&mut self, position: usize) -> io::Result<&[u8]> {
+        self.block_from(position, &self.view.index.file)
+    }
+
+    fn block_from(&mut self, position: usize, file: &File) -> io::Result<&[u8]> {
         if self.position != Some(position) {
             self.position = None;
             self.shared = None;
@@ -1299,12 +1373,15 @@ impl CheckpointLookup<'_> {
                 // it after verification. Insertion rechecks the current limit.
                 let mut bytes: Arc<[u8]> =
                     std::iter::repeat_n(0, usize::from(block.length)).collect();
-                self.view
-                    .fill_verified_block(block, Arc::get_mut(&mut bytes).expect("fresh block"))?;
+                self.view.fill_verified_block(
+                    file,
+                    block,
+                    Arc::get_mut(&mut bytes).expect("fresh block"),
+                )?;
                 cache.insert(position, Arc::clone(&bytes))?;
                 self.shared = Some(bytes);
             } else {
-                self.view.read_block(block, &mut self.bytes)?;
+                self.view.read_block(file, block, &mut self.bytes)?;
             }
             self.position = Some(position);
         }
@@ -1351,7 +1428,13 @@ impl CheckpointLookup<'_> {
         };
         let view = self.view;
         let landmarks = view.index.landmarks(position);
-        let cursor = BlockCursor::at_key(self.block(position)?, view.prefix, landmarks, key)?;
+        let file = view.index.point_file.as_ref().unwrap_or(&view.index.file);
+        let cursor = BlockCursor::at_key(
+            self.block_from(position, file)?,
+            view.prefix,
+            landmarks,
+            key,
+        )?;
         Ok(match cursor.find(key)? {
             Some((_, location, inline)) => (Some(location), inline),
             None => (None, None),
@@ -1593,6 +1676,115 @@ impl<'a> BlockCursor<'a> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn point_groups_preserve_crossings_fallback_and_verification() {
+        use std::os::unix::fs::FileExt;
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("store");
+        let file = tmp.path().join("base");
+        let store = crate::Store::open(&path).unwrap();
+        let keys: Vec<_> = (0..600u16)
+            .map(|i| {
+                let mut k = vec![0; 260 + usize::from(i) % 765];
+                let end = k.len();
+                k[end - 2..].copy_from_slice(&i.to_be_bytes());
+                k
+            })
+            .collect();
+        let ops: Vec<_> = keys
+            .iter()
+            .map(|k| crate::BatchOperation::Put { key: k, value: k })
+            .collect();
+        store.write_batch(&ops).unwrap();
+        let digest = store.checkpoint_to(&file).unwrap();
+        store.close_private_store().unwrap();
+        let open = |limits| {
+            let original = CheckpointView::open(&path, &file, &digest).unwrap();
+            CheckpointView::open_locked_with_limits(
+                &path,
+                &file,
+                &digest,
+                original.share_store_lock().unwrap(),
+                ViewOptions {
+                    limits,
+                    point_reads: true,
+                    max_checkpoint_read_bytes: None,
+                },
+            )
+            .unwrap()
+        };
+        let view = open(Default::default());
+        let pages = file.metadata().unwrap().len().div_ceil(4096) as usize;
+        assert!(view.block_count() > pages && view.block_count() <= pages * 2);
+        let mut crossing = 0;
+        for b in &view.index.blocks {
+            if u64::from(b.offset) / 4096 != (u64::from(b.offset) + u64::from(b.length) - 1) / 4096
+            {
+                crossing += 1;
+                let mut block = Vec::new();
+                view.read_block(&view.index.file, b, &mut block).unwrap();
+                let mut it = BlockCursor::new(&block, view.prefix);
+                assert!(it.next_entry().unwrap().is_some());
+                assert!(it.next_entry().unwrap().is_none());
+            }
+        }
+        assert!(crossing > 20);
+        for k in &keys {
+            assert_eq!(view.get(k).unwrap().as_ref(), Some(k));
+        }
+        let n = view.block_count();
+        let mut fallback = view;
+        Arc::get_mut(&mut fallback.index).unwrap().point_file = None;
+        fallback.set_block_cache_limit(0).unwrap();
+        for k in &keys {
+            assert_eq!(fallback.get(k).unwrap().as_ref(), Some(k));
+        }
+        drop(fallback);
+        let limits = CheckpointViewLimits {
+            max_blocks: pages * 2 - 1,
+            ..Default::default()
+        };
+        let view = open(limits);
+        assert!(view.block_count() < n);
+        assert_eq!(view.scan(None, None, 1024).unwrap().len(), keys.len());
+        drop(view);
+        let view = open(Default::default());
+        view.set_block_cache_limit(0).unwrap();
+        let b = view
+            .index
+            .blocks
+            .iter()
+            .find(|b| {
+                u64::from(b.offset) / 4096 != (u64::from(b.offset) + u64::from(b.length) - 1) / 4096
+            })
+            .unwrap();
+        let mut bytes = Vec::new();
+        view.read_block(&view.index.file, b, &mut bytes).unwrap();
+        let first = BlockCursor::new(&bytes, view.prefix)
+            .next_entry()
+            .unwrap()
+            .unwrap()
+            .0;
+        let disk = std::fs::OpenOptions::new().write(true).open(&file).unwrap();
+        disk.write_all_at(&[first[0] ^ 1], u64::from(b.offset) + 2)
+            .unwrap();
+        assert_eq!(
+            view.get(first).unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+        assert_eq!(
+            view.scan(None, None, 1024).unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+    }
+
+    #[test]
+    fn point_groups_limit_directory_expansion() {
+        let max = 128 << 20;
+        assert!(point_groups_fit(max, MAX_CHECKPOINT_VIEW_BLOCKS));
+        assert!(!point_groups_fit(max + 1, MAX_CHECKPOINT_VIEW_BLOCKS));
+        assert!(!point_groups_fit(max, MAX_POINT_BLOCKS - 1));
+    }
 
     #[test]
     fn compact_directory_covers_the_final_full_block_without_truncation() {
@@ -1925,7 +2117,7 @@ mod tests {
         assert!(view.block_count() >= 3);
         let middle = view.block_count() / 2;
         let mut bytes = Vec::new();
-        view.read_block(&view.index.blocks[middle], &mut bytes)
+        view.read_block(&view.index.file, &view.index.blocks[middle], &mut bytes)
             .unwrap();
         let (first, _) = BlockCursor::new(&bytes, view.prefix)
             .next()

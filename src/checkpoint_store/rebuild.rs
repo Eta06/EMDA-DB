@@ -967,10 +967,10 @@ impl CheckpointStore {
                     &checkpoint,
                     digest,
                     lock_file.clone(),
-                    (
-                        limits.base_checkpoint_limits,
-                        limits.max_base_checkpoint_read_bytes,
-                    ),
+                    crate::checkpoint_view::ViewOptions {
+                        max_checkpoint_read_bytes: limits.max_base_checkpoint_read_bytes,
+                        ..limits.base_checkpoint_limits.into()
+                    },
                     (limits.max_log_bytes, limits.max_live_keys),
                     crate::checkpoint_view::TailAdmission::Historical(None),
                 )?;

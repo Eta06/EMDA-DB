@@ -49,6 +49,30 @@ pub(super) fn source_directory_is_owned(path: &Path) -> io::Result<()> {
 }
 
 impl CheckpointStore {
+    pub(super) fn open_compacted_candidate(
+        &self,
+        previous: &Path,
+        digest: &[u8; 32],
+    ) -> io::Result<Self> {
+        Self::open_source_using(
+            previous,
+            super::OpenSource::Explicit(&previous.join(crate::COMPACTED_CHECKPOINT_FILE), digest),
+            self.limits(),
+            super::RecoveryOptions {
+                limits: super::CheckpointRecoveryLimits {
+                    max_tail_operations: self.suffix_operation_limit(),
+                    ..Default::default()
+                },
+                max_total_scan_bytes: None,
+                defer_prefix: false,
+                point_reads: self.point_reads,
+            },
+            crate::log::Log::open_checkpoint_writer,
+            selection::synchronize,
+            None,
+        )
+    }
+
     /// Consumes this checkpoint-backed store and atomically exchanges it with
     /// a verified compacted sibling on supported Linux filesystems and on
     /// macOS APFS. `previous` must not exist and
@@ -211,14 +235,7 @@ impl CheckpointStore {
             },
         )?;
         (hook.borrow_mut())(ExchangePoint::CopyPublished)?;
-        let mut candidate = Self::open_using(
-            &previous,
-            &previous.join(crate::COMPACTED_CHECKPOINT_FILE),
-            &digest,
-            self.limits(),
-            self.suffix_operation_limit(),
-            crate::log::Log::open_checkpoint_writer,
-        )?;
+        let mut candidate = self.open_compacted_candidate(&previous, &digest)?;
         candidate.set_transaction_staging_limit(self.transaction_budget_status()?.limit_bytes)?;
         candidate.set_active_transaction_limit(self.transaction_budget_status()?.active_limit)?;
         let snapshot_budget = self.snapshot_budget_status()?;

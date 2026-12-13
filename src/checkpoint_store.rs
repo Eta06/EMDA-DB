@@ -205,6 +205,7 @@ struct RecoveryOptions {
     limits: CheckpointRecoveryLimits,
     max_total_scan_bytes: Option<u64>,
     defer_prefix: bool,
+    point_reads: bool,
 }
 
 impl From<(CheckpointRecoveryLimits, Option<u64>)> for RecoveryOptions {
@@ -213,6 +214,7 @@ impl From<(CheckpointRecoveryLimits, Option<u64>)> for RecoveryOptions {
             limits,
             max_total_scan_bytes,
             defer_prefix: false,
+            point_reads: false,
         }
     }
 }
@@ -284,6 +286,7 @@ pub struct CheckpointStore {
     unverified_prefix: Mutex<Option<Box<CoveredPrefix>>>,
     /// Experimental: opened with delta runs; rollovers publish runs.
     delta_mode: bool,
+    point_reads: bool,
     /// Experimental: capacity signals between writers and the worker, the
     /// runs staged by in-flight maintenance, and the writer wait.
     delta_capacity: Arc<delta_worker::Capacity>,
@@ -607,6 +610,7 @@ impl CheckpointStore {
                 limits: recovery,
                 max_total_scan_bytes,
                 defer_prefix: true,
+                point_reads: false,
             },
         )
     }
@@ -757,6 +761,7 @@ impl CheckpointStore {
             limits: recovery,
             max_total_scan_bytes,
             defer_prefix,
+            point_reads,
         } = recovery.into();
         checkpoint_view.validate()?;
         RecoveredCheckpointView::validate_limits(
@@ -829,7 +834,10 @@ impl CheckpointStore {
             &checkpoint,
             &digest,
             lock,
-            checkpoint_view,
+            crate::checkpoint_view::ViewOptions {
+                point_reads,
+                ..checkpoint_view.into()
+            },
             (max_log_bytes, None),
             crate::checkpoint_view::TailAdmission::Writable {
                 // With delta runs, the overlay's own suffix limit is
@@ -1076,6 +1084,7 @@ impl CheckpointStore {
             unverified_prefix: Mutex::new(unverified_prefix.map(Box::new)),
             generation_token: disk_budget::generation_token(),
             delta_mode,
+            point_reads,
             delta_capacity: Arc::new(delta_worker::Capacity::default()),
             delta_open_timings: delta_mode.then(|| {
                 timings.total = opened_at.elapsed();
@@ -1828,9 +1837,20 @@ impl CheckpointStore {
             overlay_key_bytes: state.overlay_key_bytes,
             block_cache: state.view.base.block_cache_status()?,
             blocks: state.view.base.block_count(),
-            requested_block_bytes: crate::checkpoint_view::requested_block_bytes(),
+            requested_block_bytes: if self.point_reads {
+                crate::checkpoint_view::POINT_PAGE
+            } else {
+                crate::checkpoint_view::requested_block_bytes()
+            },
             effective_block_bytes: state.view.base.block_target(),
         })
+    }
+
+    fn view_options(&self) -> crate::checkpoint_view::ViewOptions {
+        crate::checkpoint_view::ViewOptions {
+            point_reads: self.point_reads,
+            ..self.checkpoint_view_limits.into()
+        }
     }
 
     fn rollover_view(
@@ -1846,7 +1866,7 @@ impl CheckpointStore {
                 destination,
                 digest,
                 lock,
-                self.checkpoint_view_limits,
+                self.view_options(),
             )?;
             let mut view = RecoveredCheckpointView::from_base(
                 base,

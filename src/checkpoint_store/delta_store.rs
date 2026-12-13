@@ -637,11 +637,28 @@ impl CheckpointStore {
     /// the base alone. An unwitnessed complete tail is not adopted here.
     #[doc(hidden)]
     pub fn open_managed_with_deltas(path: impl AsRef<std::path::Path>) -> io::Result<Self> {
+        Self::open_delta_reader(path.as_ref(), false)
+    }
+
+    /// Use page-sized point-read groups on eligible bases. The request
+    /// follows folds and reclaim but must be reapplied on a fresh open.
+    /// Does not enable inline writes or change the verified cache limit.
+    #[doc(hidden)]
+    pub fn open_managed_with_delta_point_reads(
+        path: impl AsRef<std::path::Path>,
+    ) -> io::Result<Self> {
+        Self::open_delta_reader(path.as_ref(), true)
+    }
+
+    pub(super) fn open_delta_reader(path: &std::path::Path, point_reads: bool) -> io::Result<Self> {
         Self::open_source_using(
-            path.as_ref(),
+            path,
             super::OpenSource::ManagedWithDeltas,
             super::OpenLimits::default(),
-            (super::CheckpointRecoveryLimits::default(), None),
+            super::RecoveryOptions {
+                point_reads,
+                ..(super::CheckpointRecoveryLimits::default(), None).into()
+            },
             crate::log::Log::open_checkpoint_writer,
             selection::synchronize,
             None,
@@ -1381,7 +1398,7 @@ impl CheckpointStore {
             &claim.path,
             &digest,
             lock,
-            self.checkpoint_view_limits,
+            self.view_options(),
             (None, None),
             crate::checkpoint_view::TailAdmission::Historical(None),
         )?

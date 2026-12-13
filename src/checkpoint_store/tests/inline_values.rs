@@ -546,3 +546,52 @@ fn maintenance_verifies_the_file_without_filling_or_evicting_the_point_cache() {
         io::ErrorKind::InvalidData
     );
 }
+
+#[test]
+fn point_reads_follow_folds_with_old_snapshot_and_reclaim() {
+    let (_dir, path) = delta_fixture();
+    let store = retry_lock(|| CheckpointStore::open_managed_with_delta_point_reads(&path)).unwrap();
+    store.set_delta_quota(Some(u64::MAX / 4)).unwrap();
+    store.set_delta_reclaim_reserve(true).unwrap();
+    store.set_delta_reclaim_reserve_options(true, true).unwrap();
+    store.set_delta_inline_values(true).unwrap();
+    store.set_checkpoint_block_cache_limit(0).unwrap();
+    let verify = |store: &CheckpointStore, end| {
+        let status = store.checkpoint_memory_status().unwrap();
+        assert_eq!(status.requested_block_bytes, 4096);
+        assert_eq!(status.effective_block_bytes, 4096);
+        assert!(status.blocks > 1);
+        check(store, 0..end);
+        assert_eq!(
+            store.scan(None, None, 1024).unwrap().len(),
+            end as usize + 1
+        );
+    };
+    write(&store, 0..240);
+    store.publish_delta().unwrap();
+    store.fold_deltas_into_base().unwrap();
+    verify(&store, 240);
+    let old = store.snapshot().unwrap();
+    write(&store, 240..480);
+    store.publish_delta().unwrap();
+    store.fold_deltas_into_base().unwrap();
+    verify(&store, 480);
+    assert_eq!(old.get(&key(239)).unwrap(), Some(value(239)));
+    assert_eq!(old.get(&key(240)).unwrap(), None);
+    drop(old);
+    let (store, _) = store
+        .reclaim_delta(&path.with_file_name("store.reclaim"), 0)
+        .map_err(|(_, e)| e)
+        .unwrap();
+    verify(&store, 480);
+    drop(store);
+    let default = open(&path, true);
+    check(&default, 0..480);
+    assert_eq!(
+        default
+            .checkpoint_memory_status()
+            .unwrap()
+            .requested_block_bytes,
+        crate::checkpoint_view::requested_block_bytes()
+    );
+}
