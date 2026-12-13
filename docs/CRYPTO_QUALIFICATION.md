@@ -6,7 +6,7 @@
 
 The governing requirements are [`acceptance:cryptography`](RELEASE_PLAN.md) and the [post-quantum migration checks](PROJECT_ISOLATION.md#post-quantum-migration-checks). A passing test in source, a recorded run on an older binary, and a passing run on the final artifact are different evidence states.
 
-## Open trust-anchor decision
+## Trust-anchor lifetime
 
 On [Linux x86-64](../benchmarks/results/2026-12-13-package-rotation/) and
 macOS arm64 (development server `febe8ae9…`), the
@@ -15,12 +15,14 @@ macOS arm64 (development server `febe8ae9…`), the
 expired ML-DSA-65 intermediates in both directions. Python and Node rejected
 expired server roots. The Rust client, Harbor ingress connecting to a worker
 and the management gateway authenticating a client accepted a configured
-expired root with the same key. The probes record this difference explicitly.
-The [staged listener check](../benchmarks/results/2026-12-13-listener-trust/)
-now rejects unused expired and future CAs in the loaded client contexts.
-This covers preflight only. Before sign-off, review the [operator date check](SELF_HOSTED_SERVER.md#live-listener-certificate-rotation),
-decide whether runtime enforcement is required, and repeat on candidate files.
-A successful rotation probe does not certify automatic root retirement.
+expired root with the same key.
+
+The [runtime checks](../benchmarks/results/2026-12-13-trust-window/) now
+enforce the intersection of all configured CA lifetimes on the three PEM
+paths, including unused roots. Keep the [operator preflight](SELF_HOSTED_SERVER.md#live-listener-certificate-rotation)
+to avoid service interruption. Rust callers passing prebuilt trust anchors
+must manage their own deadlines. Repeat on the signed candidate and review
+the rotation schedule before sign-off.
 
 ## Evidence matrix
 

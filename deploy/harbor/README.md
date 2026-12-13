@@ -984,8 +984,10 @@ Startup alone cannot confirm that the list matches the worker issuer.
 Protect the file against rollback. Replace it atomically on every update
 and restart ingress before expiry. SIGHUP does not reload worker trust.
 Run the [CA date check](../../docs/SELF_HOSTED_SERVER.md#live-listener-certificate-rotation)
-on every worker trust bundle. Ingress can still trust an expired configured
-root until you remove it and restart ingress.
+on every worker trust bundle. Supply a regular CA file. Ingress checks
+every configured CA at startup and on fresh worker handshakes. A single
+out-of-date CA blocks the route even when another CA would verify the worker.
+Remove retiring CAs and restart ingress before the first expiry.
 For KV groups, include the path on every shard of the active and replacement
 layouts. A new layout reads its own files when activated. Rewriting a
 same-generation candidate does not refresh the running layout. Older

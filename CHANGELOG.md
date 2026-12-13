@@ -30,6 +30,12 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 ### Fixed
 
+- Enforce [PEM trust bundle dates](docs/SELF_HOSTED_SERVER.md#live-listener-certificate-rotation)
+  on load and new handshakes for Rust clients, Harbor workers reached
+  through ingress and management client authentication. Renew before the
+  earliest expiry, including unused overlap roots. Rust callers can combine
+  this with leaf revocation via `Client::with_ca_pem_and_server_crl`.
+
 - Harbor checks project KV, document, administrative and scoped SQL
   grants before contacting a worker. Align ingress and worker grants
   before upgrading. A narrower ingress policy can reject requests even

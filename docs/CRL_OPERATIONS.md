@@ -17,7 +17,7 @@ reloaded or restarted according to the component:
 | --- | --- | --- | --- | --- |
 | Python SDK direct client | `check_server_crl=True`, `ca_file` ([sdk/python/README.md](../sdk/python/README.md)) | `pem-bundle` (CA certs + PEM CRL) | Recreate every `Client` and close open sessions (`open_session()` reloads `ca_file`; single-request `Client` reuses its construction-time `SSLContext`) | Existing `Session` instances keep their handshake identity until closed |
 | Node.js SDK direct client | `serverCrl` alongside `ca` ([sdk/node/README.md](../sdk/node/README.md)) | `pem` (single PEM CRL) | Reload the file in the application, recreate every `Client`, and close open sessions | Shared `SecureContext` and open sessions are not refreshed in place |
-| Rust SDK direct client | `Client::with_server_crl(options, roots, der)` ([SELF_HOSTED_SERVER.md](SELF_HOSTED_SERVER.md#rust-server-certificate-revocation)) | `der` (single DER CRL, `<= 1 MiB`) | Re-read the file, rebuild `Client`, and close open sessions | Existing sessions are not revalidated |
+| Rust SDK direct client | `Client::with_ca_pem_and_server_crl(options, ca_path, der)` ([SELF_HOSTED_SERVER.md](SELF_HOSTED_SERVER.md#rust-server-certificate-revocation)) | `der` (single DER CRL, `<= 1 MiB`) | Re-read the file, rebuild `Client`, and close open sessions | Existing sessions are not revalidated |
 | Harbor router readiness probe | `route.json` `"check_server_crl": true`, `ca_file` ([deploy/harbor/README.md](../deploy/harbor/README.md#on-demand-routing)) | `pem-bundle` (CA certs + PEM CRL) | Each new readiness attempt reloads `ca_file` | Does **not** recheck cached routes or existing connections; drain and restart the router to evict a cached worker route |
 | Harbor ingress static worker route | `ingress.json` `projects[].worker_crl` alongside `ca_file` ([deploy/harbor/README.md](../deploy/harbor/README.md#worker-certificate-revocation)) | `der` (single DER CRL, `<= 1 MiB`) | **Restart ingress.** `SIGHUP` reloads only the client-facing listener certificate/key, not worker trust or `worker_crl` | Worker TLS session resumption is disabled when `worker_crl` is set, but worker trust is read only at startup |
 | Harbor ingress KV group shards | Active/candidate manifest `shards[].route.worker_crl` ([SELF_HOSTED_SERVER.md](SELF_HOSTED_SERVER.md#switch-harbor-ingress-to-an-activated-kv-layout)) | `der` (single DER CRL, `<= 1 MiB`) | **Restart ingress** for a same-generation CRL update, or activate a new-generation candidate manifest; every shard in a layout must enable `worker_crl` together and replacement layouts cannot remove it | Same-generation candidate rewrites do not refresh the active layout |
@@ -158,7 +158,7 @@ the files during verification does not test the replacement.
      --expect-revoked-cert staged/revoked-server.pem \
      --purpose sslserver --hostname db.example.org
 
-   # Rust SDK (Client::with_server_crl)
+   # Rust SDK (Client::with_ca_pem_and_server_crl)
    python3.15 -B scripts/publish_crl.py \
      --crl staged/server-crl.der \
      --ca /etc/emda/trust/server-ca.pem \

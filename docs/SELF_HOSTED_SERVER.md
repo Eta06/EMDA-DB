@@ -501,12 +501,15 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 ### Rust server certificate revocation
 
-Use `Client::with_server_crl(options, roots, std::fs::read("issuer.der")?)`
-with a populated `rustls::RootCertStore` and one full DER-encoded certificate
+Use `Client::with_ca_pem_and_server_crl(options, "roots.pem", std::fs::read("issuer.der")?)`
+with a current PEM issuer bundle and one full DER-encoded certificate
 revocation list (CRL) from the server leaf issuer. This constructor disables
 session resumption and checks the leaf on each new TLS connection. It rejects
 unknown status and expired lists. It does not check intermediate revocation.
-The existing constructors leave CRL checks off.
+`Client::with_ca_pem` checks issuer dates without a CRL. Low-level
+`Client::new` and `Client::with_server_crl` accept a prebuilt
+`rustls::RootCertStore` that lacks certificate dates. Callers must enforce
+anchor lifetimes themselves on those paths.
 
 Supply trusted updates before expiry and after every revocation. Rebuild
 clients and close existing sessions when replacing the list. A still-valid
@@ -554,11 +557,16 @@ Automatic credential polling only updates policy. Keep the listener paths
 protected against writes by the service account and untrusted users.
 
 Check every configured CA before deployment and regularly during service.
-The Rust client, Harbor ingress worker verifier and management client verifier
-can accept an expired configured trust anchor. Expiry alone cannot retire a
-root. Remove retired anchors, restart ingress for worker trust changes, reload
-management client trust and rebuild affected client contexts. Probe fresh
-connections with both retained and retired identities.
+Rust PEM clients, Harbor worker routes and the management gateway's
+`client_ca` require **every** certificate in the trust file to be current
+when loading it and when verifying a new peer. The window opens at the
+latest `notBefore` and closes at the earliest `notAfter` (UTC). Even one
+unused, expired or future CA blocks the entire bundle. Keep clocks accurate.
+Use dedicated bundles and remove the retiring CA before that deadline.
+Restart ingress for worker trust changes, reload management client trust and
+rebuild Rust clients. A rejected management reload retains the previous
+context and its original deadline. Close existing sessions separately.
+Probe fresh connections with both retained and retired identities.
 
 The following example checks every CA in certificate-only PEM files with a
 one-day renewal margin. It requires OpenSSL and checks dates and CA basic
