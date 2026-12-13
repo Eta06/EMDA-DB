@@ -18,7 +18,7 @@ enum KeyBytes {
 }
 
 impl LiveKey {
-    pub(super) fn inline(key: &[u8]) -> Option<Self> {
+    pub(crate) fn inline(key: &[u8]) -> Option<Self> {
         if key.len() <= SHORT_KEY_BYTES {
             let mut bytes = [0; SHORT_KEY_BYTES + 1];
             bytes[..key.len()].copy_from_slice(key);

@@ -667,3 +667,49 @@ fn base_sizing_reuses_verified_totals_but_copy_rejects_later_damage() {
         Some(&b"seed"[..])
     );
 }
+
+#[test]
+fn reclaim_rejects_damaged_log_at_end_of_group_even_with_verified_inline_values() {
+    use std::os::unix::fs::FileExt;
+
+    let root = tempfile::tempdir().unwrap();
+    let path = managed(root.path());
+    let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+    store.set_delta_reclaim_reserve(true).unwrap();
+    store.set_delta_inline_values(true).unwrap();
+    for i in 0..65_u8 {
+        store.put(&[i], &[i; 64]).unwrap();
+    }
+    let previous = path.with_file_name("data.reclaim");
+    let (store, _) = store
+        .reclaim_delta(&previous, 0)
+        .map_err(|(_, e)| e)
+        .unwrap();
+    let loc = store.read().unwrap().view.location(&[63]).unwrap().unwrap();
+    let selection = fs::read(path.join("checkpoint.selection")).unwrap();
+    let log = path.join("records.log");
+    let file = fs::OpenOptions::new().write(true).open(&log).unwrap();
+    file.write_all_at(&[0xff], loc.offset + 63).unwrap();
+    file.sync_all().unwrap();
+    drop(file);
+    // The base can still serve the original inline bytes. The copy must
+    // independently read and authenticate the last value in the window.
+    assert_eq!(store.get(&[63]).unwrap().unwrap(), vec![63; 64]);
+    let damaged = fs::read(&log).unwrap();
+    let (returned, error) = store
+        .reclaim_delta(&previous, 0)
+        .err()
+        .expect("damaged log");
+    assert!(returned.is_none());
+    assert_eq!(error.kind(), io::ErrorKind::InvalidData, "{error}");
+    assert_eq!(
+        recover_delta_reclaim(&path).unwrap(),
+        ReclaimRecovery::RolledBack
+    );
+    assert_eq!(fs::read(&log).unwrap(), damaged);
+    assert_eq!(
+        fs::read(path.join("checkpoint.selection")).unwrap(),
+        selection
+    );
+    assert!(!previous.exists());
+}

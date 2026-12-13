@@ -1,0 +1,24 @@
+--- a/examples/economy_index_bench.rs
++++ b/examples/economy_index_bench.rs
+@@ -324,8 +324,10 @@
+     } else {
+         let store = Store::open(dir.join("store"))?;
+         for s in (0..keys).step_by(1000) {
+-            let ks: Vec<_> = (s..(s + 1000).min(keys)).map(key).collect();
+-            let vs: Vec<_> = (s..(s + 1000).min(keys)).map(base_value).collect();
++            let stride: usize = std::env::var("STRIDE").unwrap_or_else(|_| "1".into()).parse()?;
++            let ids = (s..(s + 1000).min(keys)).map(|i| (i * stride) % keys);
++            let ks: Vec<_> = ids.clone().map(key).collect();
++            let vs: Vec<_> = ids.map(base_value).collect();
+             let ops: Vec<_> = ks
+                 .iter()
+                 .zip(&vs)
+@@ -1042,7 +1044,7 @@
+     let (r1, w1) = io();
+     drop(store);
+     println!(
+-        "phase=reclaim engine={kind} seconds={seconds:.2} old_bytes={} new_bytes={} live_keys={} disk_read_mib={:.1} disk_write_mib={:.1} rss_mib={:.1} peak_mib={:.1}",
++        "phase=reclaim engine={kind} seconds={seconds:.6} old_bytes={} new_bytes={} live_keys={} disk_read_mib={:.1} disk_write_mib={:.1} rss_mib={:.1} peak_mib={:.1}",
+         report.old_bytes,
+         report.new_bytes,
+         report.live_keys,

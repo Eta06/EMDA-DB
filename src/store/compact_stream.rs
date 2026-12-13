@@ -2,6 +2,7 @@
 use super::compact::GroupedCopy;
 use super::{Log, Store, backup, record};
 use crate::checkpoint_view::CheckpointViewLimits;
+use crate::log::{LiveKey, LogReadAhead, ValueLocation};
 use crate::recovered_view::RecoveredCheckpointView;
 use sha2::{Digest, Sha256};
 use std::fs::{File, OpenOptions};
@@ -173,6 +174,83 @@ impl ReclaimHints {
     }
 }
 
+// During offline reclaim only, group already admitted small values in log
+// order. At most 64 inline keys and one 40 KiB read window. Large values,
+// isolated locations and keys needing heap storage retain the direct path.
+struct ReclaimBatch<'a> {
+    ahead: LogReadAhead<'a>,
+    pending: Vec<(LiveKey, ValueLocation)>,
+    singles: usize,
+}
+
+impl<'a> ReclaimBatch<'a> {
+    fn new(source: &'a Log) -> Self {
+        Self {
+            // 64 values of up to 512 bytes and at most 63 gaps of 128.
+            ahead: LogReadAhead::with_buf(source, Vec::with_capacity(64 * (512 + 128))),
+            pending: Vec::new(),
+            singles: 0,
+        }
+    }
+
+    fn push(
+        &mut self,
+        key: &[u8],
+        loc: ValueLocation,
+        emit: &mut impl FnMut(&[u8], ValueLocation, Option<&[u8]>) -> io::Result<()>,
+    ) -> io::Result<()> {
+        // A scattered log pays for one direct read per value either way.
+        // Stop copying keys after 16 consecutive unsuccessful groups.
+        if self.singles >= 16 {
+            return emit(key, loc, None);
+        }
+        let Some(short) = LiveKey::inline(key).filter(|_| (1..=512).contains(&loc.length())) else {
+            self.flush(emit)?;
+            return emit(key, loc, None);
+        };
+        // Do not pull sparse or out-of-order log pages into the window.
+        if self.pending.len() == 64
+            || self.pending.last().is_some_and(|(_, prev)| {
+                let end = prev.offset.saturating_add(prev.length() as u64);
+                loc.offset < end || loc.offset - end > 128
+            })
+        {
+            self.flush(emit)?;
+            if self.singles >= 16 {
+                return emit(key, loc, None);
+            }
+        }
+        self.pending.push((short, loc));
+        Ok(())
+    }
+
+    fn flush(
+        &mut self,
+        emit: &mut impl FnMut(&[u8], ValueLocation, Option<&[u8]>) -> io::Result<()>,
+    ) -> io::Result<()> {
+        if self.pending.len() == 1 {
+            self.singles += 1;
+            let (key, loc) = self.pending.pop().unwrap();
+            return emit(&key, loc, None);
+        }
+        self.singles = 0;
+        for (i, (key, loc)) in self.pending.iter().enumerate() {
+            // The window is speculative. Check each value against its
+            // original index CRC before emitting it in key order.
+            let bytes = self.ahead.read_slice_with_peek(*loc, |push| {
+                for (_, next) in &self.pending[i + 1..] {
+                    if !push(*next) {
+                        break;
+                    }
+                }
+            })?;
+            emit(key, *loc, Some(&bytes))?;
+        }
+        self.pending.clear();
+        Ok(())
+    }
+}
+
 fn copy_live(
     source: &Log,
     view: &RecoveredCheckpointView,
@@ -187,14 +265,31 @@ fn copy_live(
     // paths retain their existing synchronous read and error ordering.
     #[cfg(target_os = "linux")]
     let mut hints = ReclaimHints::new(options.stage_parent.is_some());
-    let mut write = |key: &[u8], location: crate::log::ValueLocation| -> io::Result<()> {
-        let mut value = Sha256::new();
-        copy.put_log_value(key, source, location, |chunk| value.update(chunk))?;
-        hash_entry(&mut hash, key, location.length(), value.finalize().into());
-        count = count
-            .checked_add(1)
-            .ok_or_else(|| io::Error::other("compacted key count overflow"))?;
-        Ok(())
+    let mut batch = options
+        .stage_parent
+        .as_ref()
+        .map(|_| ReclaimBatch::new(source));
+    let mut emit =
+        |key: &[u8], location: ValueLocation, verified: Option<&[u8]>| -> io::Result<()> {
+            let mut value = Sha256::new();
+            if let Some(bytes) = verified {
+                copy.put(key, location.length(), |dst| {
+                    dst.copy_from_slice(bytes);
+                    value.update(dst);
+                    Ok(())
+                })?;
+            } else {
+                copy.put_log_value(key, source, location, |chunk| value.update(chunk))?;
+            }
+            hash_entry(&mut hash, key, location.length(), value.finalize().into());
+            count = count
+                .checked_add(1)
+                .ok_or_else(|| io::Error::other("compacted key count overflow"))?;
+            Ok(())
+        };
+    let mut write = |key: &[u8], location: ValueLocation| match &mut batch {
+        Some(batch) => batch.push(key, location, &mut emit),
+        None => emit(key, location, None),
     };
     view.visit_entries(None, None, |key, location| {
         options.charge_source_reads(location.length() as u64)?;
@@ -211,6 +306,9 @@ fn copy_live(
     })?;
     #[cfg(target_os = "linux")]
     hints.flush(&mut write)?;
+    if let Some(batch) = &mut batch {
+        batch.flush(&mut emit)?;
+    }
     copy.finish()?;
     Ok((count, hash.finalize().into()))
 }
@@ -377,6 +475,90 @@ fn compact_checkpoint_copy(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reclaim_batch_preserves_order_and_checks_the_last_buffered_crc() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path()).unwrap();
+        for n in 0..75_u8 {
+            let len = match n {
+                65 => 0,
+                68 => 513,
+                _ => 512,
+            };
+            store
+                .put(&vec![n; if n == 71 { 23 } else { 22 }], &vec![n; len])
+                .unwrap();
+        }
+        drop(store);
+        let (log, index) = Log::open(dir.path(), false).unwrap();
+        let mut batch = ReclaimBatch::new(&log);
+        let mut seen = 0_u8;
+        let mut emit = |key: &[u8], loc: ValueLocation, verified: Option<&[u8]>| {
+            assert_eq!(key[0], seen);
+            assert_eq!(verified.is_some(), !matches!(seen, 64 | 65 | 68 | 71));
+            if let Some(bytes) = verified {
+                assert_eq!(bytes, log.read(loc)?);
+            }
+            seen += 1;
+            Ok(())
+        };
+        for (key, &location) in &index {
+            batch.push(key, location, &mut emit).unwrap();
+            assert!(batch.pending.len() <= 64);
+        }
+        batch.flush(&mut emit).unwrap();
+        assert_eq!(seen, 75);
+        assert_eq!(batch.ahead.into_buf().capacity(), 64 * (512 + 128));
+
+        let mut batch = ReclaimBatch::new(&log);
+        let mut count = 0;
+        let mut verify = |_: &[u8], _: ValueLocation, value: Option<&[u8]>| {
+            assert!(value.is_some());
+            count += 1;
+            Ok(())
+        };
+        for (n, (key, &location)) in index.iter().take(64).enumerate() {
+            let mut bad = location;
+            if n == 63 {
+                bad.checksum ^= 1;
+            }
+            batch.push(key, bad, &mut verify).unwrap();
+        }
+        assert_eq!(
+            batch.flush(&mut verify).unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+        assert_eq!(count, 63);
+    }
+
+    #[test]
+    fn scattered_reclaim_stops_queueing_without_skipping_entries() {
+        let dir = tempfile::tempdir().unwrap();
+        let (log, _) = Log::open(dir.path(), true).unwrap();
+        let mut batch = ReclaimBatch::new(&log);
+        let mut seen = 0;
+        let mut direct = |key: &[u8], _: ValueLocation, value: Option<&[u8]>| {
+            assert!(value.is_none());
+            assert_eq!(key, &[seen]);
+            seen += 1;
+            Ok(())
+        };
+        for i in 0..32_u8 {
+            // 129-byte gaps followed by nearby values after fallback.
+            let offset = if i < 17 {
+                u64::from(i) * 130
+            } else {
+                2080 + u64::from(i - 16)
+            };
+            batch
+                .push(&[i], ValueLocation::new(offset, 1, 0), &mut direct)
+                .unwrap();
+        }
+        assert!(batch.pending.is_empty());
+        batch.flush(&mut direct).unwrap();
+        assert_eq!(seen, 32);
+    }
 
     #[cfg(target_os = "linux")]
     #[test]

@@ -87,7 +87,7 @@ impl<'a> GroupedCopy<'a> {
         Ok(())
     }
 
-    fn put(
+    pub(super) fn put(
         &mut self,
         key: &[u8],
         value_len: usize,
