@@ -55,3 +55,5 @@ driver=benchmarks/results/2026-12-13-python-batch/run.py
 python3.15 -B "$driver" > "$scratch/main.jsonl"
 python3.15 -B "$driver" --control > "$scratch/control.jsonl"
 ```
+
+[Linux repeats and small-batch controls](linux/README.md) cover the same SDK pair on x86-64.
