@@ -1186,13 +1186,17 @@ def assert_reflow_clean(page, width, label):
         for (const el of document.querySelectorAll(
             "header, header *, main *, [role='dialog'] *, [role='alertdialog'] *"
         )) {
-            if (el.classList.contains("sr-only") || el.closest("svg")) continue;
+            if (el.closest(".sr-only, svg")) continue;
             const s = getComputedStyle(el);
             if (s.display === "none" || s.visibility === "hidden" || s.opacity === "0") continue;
             const r = el.getBoundingClientRect();
             if (r.width === 0 || r.height === 0) continue;
             if (!el.closest(".command-code, pre.json, .table__scroll-container") && r.right > vw + 1) {
                 problems.push(["right-overflow", el.id || el.className || el.tagName, Math.round(r.right), vw]);
+            }
+            if (el.matches(".facts dt, .facts dd, .live-dialog-footer button")
+                && (el.scrollWidth > el.clientWidth + 2 || el.scrollHeight > el.clientHeight + 2)) {
+                problems.push(["overflowing-text", el.id || el.tagName, el.textContent]);
             }
             if (el.tagName !== "INPUT"
                 && (s.overflowX === "hidden" || s.overflowX === "clip") && s.textOverflow !== "ellipsis"
@@ -1274,6 +1278,15 @@ def assert_dialog_usable(page, dialog_selector, body_selector, reachable_selecto
         assert state["inViewY"] and state["inViewX"], (label, sel, state, info)
 
 
+def double_root_font(page, summary):
+    elements = page.locator(f"h1, {summary}")
+    sizes = "els => els.map(e => parseFloat(getComputedStyle(e).fontSize))"
+    before = elements.evaluate_all(sizes)
+    page.add_style_tag(content="html { font-size: 200% !important; }")
+    after = elements.evaluate_all(sizes)
+    assert len(before) == 2 and after == [2 * n for n in before], (summary, before, after)
+
+
 def exercise_zoom_reflow_and_text_spacing(browser):
     """WCAG 1.4.4 / 1.4.10 (200-400% zoom reflow) and 1.4.12 (text spacing) on offline, live and reclaim."""
     cases = [
@@ -1282,6 +1295,8 @@ def exercise_zoom_reflow_and_text_spacing(browser):
         ("zoom-400%-reflow", 320, 256, 4, "dark", False),
         ("text-spacing-desktop", 1280, 844, 1, "light", True),
         ("zoom-400%-text-spacing", 320, 256, 4, "light", True),
+        ("text-only-200%", 1280, 844, 1, "dark", False),
+        ("text-only-200%-mobile", 390, 844, 1, "light", False),
     ]
     for label, width, height, dpr, scheme, spacing in cases:
         options = dict(
@@ -1308,6 +1323,8 @@ def exercise_zoom_reflow_and_text_spacing(browser):
         page.evaluate("document.fonts.ready")
         if spacing:
             page.add_style_tag(content=WCAG_TEXT_SPACING_CSS)
+        if label.startswith("text-only-"):
+            double_root_font(page, "#summary")
         assert_reflow_clean(page, width, f"{label}:onboarding")
         check_accessibility(page, f"{label} onboarding")
 
@@ -1356,6 +1373,8 @@ def exercise_zoom_reflow_and_text_spacing(browser):
         page.evaluate("document.fonts.ready")
         if spacing:
             page.add_style_tag(content=WCAG_TEXT_SPACING_CSS)
+        if label.startswith("text-only-"):
+            double_root_font(page, "#live-summary")
         assert_reflow_clean(page, width, f"{label}:live")
         check_accessibility(page, f"{label} live")
 

@@ -1,6 +1,6 @@
 # Harbor accessibility acceptance for 1.0
 
-Recorded on 2026-12-13. Three headless engines passed the automated suite.
+Recorded on 2026-12-14. Three headless engines passed the automated suite.
 Screen readers, interactive Safari and real high-contrast systems still
 need manual checks before a conformance assessment.
 
@@ -10,18 +10,18 @@ Environment on macOS included Google Chrome 158.0.8127.108,
 Playwright Firefox 162.0 and Playwright WebKit 27.2,
 Python 3.15.2, Playwright 1.66.0 and assets rebuilt with Deno 2.9.8.
 The live TLS rerun used a local debug server (SHA-256
-`e7eac252ae9e64ea5053ccdcc4225ba53532b0ed9485ba969f52f032d64dcec3`).
+`965af28ae38f8b52ba17a41c2795194503bee6ffa10d2b676f562688f1ff1fd5`).
 Repeat against the packaged candidate.
 
 Shipped asset digests (SHA-256):
-- `assets/harbor.css`: `9c738ec027c2f4df9697d4169c2908f793b3e7c55893d2b037c890915fd06bf3`
+- `assets/harbor.css`: `95e93cf4dd4bb80c63e80c8afe4d172a81e550b8ec8d0069e9a3ab7b7b5f4d76`
 - `assets/harbor.js`: `d36d52c2b16c9e43e2e67dc0e03eea942d10f3607360d55d2781ac9673d19699`
 - `assets/LICENSES.txt`: `ed751400aeb6325db71bc2feef6d695d8eab0422cde8dd3bc1ebeb19cf1e8616` (unchanged)
 
 | Check | Result |
 | --- | --- |
 | `deno run --allow-read apps/harbor/tests/schema.test.mjs` | 13 passed |
-| `HARBOR_A11Y=1` `apps/harbor/tests/browser.py` | 23 scenarios passed in each engine, 69 total, including simulated zoom, text spacing and reduced motion |
+| `HARBOR_A11Y=1` `apps/harbor/tests/browser.py` | 25 scenarios passed in each engine, 75 total, including 200% root fonts, simulated zoom, text spacing and reduced motion |
 | `EMDA_SERVER=... HARBOR_BROWSER=1 python -m unittest scripts.tests.test_harbor_live` | 8 passed in each engine, including live TLS and lost maintenance replies |
 
 The live drill needs a server built from the current sources. An older
@@ -32,6 +32,7 @@ Build the CSS and JavaScript with `deno run -A build.mjs` in `apps/harbor`.
 
 | Problem | Change | Criterion |
 | --- | --- | --- |
+| Larger default fonts left headings and body text unchanged. Enlarged controls could extend beyond the reclaim dialog. | Use root-relative typography and sheet width. Stack exact values in narrow containers, wrap dialog actions and allow whole-sheet scrolling on narrow screens. | 1.4.4 |
 | After an uncertain keyboard Wake, Firefox and WebKit could leave focus on the page body. The disabled trigger briefly remained active while React ran the recovery effect. | Recover to the warning’s refresh button from a disabled control as well as the body. Preserve focus on any usable control selected meanwhile. | 2.4.3 |
 | A repeated identical error left the old alert in place, so nothing was announced | Each report mounts a new alert | 4.1.3 |
 | Success messages arrived together with their status region; refresh text never changed and survived later failures; wake and refresh progress was silent | One persistent live region carries progress and results | 4.1.3 |
@@ -45,7 +46,7 @@ Build the CSS and JavaScript with `deno run -A build.mjs` in `apps/harbor`.
 | Project detail sheet body shrank to 40px at 400% zoom (`320×256`) | Below 520px viewport height the sheet scrolls as a whole | 1.4.4, 1.4.10, 1.4.12 |
 | Live header overflowed horizontally at 320px during `"Refreshing…"` (`340px`) and under WCAG 1.4.12 text spacing (`342px`); sticky header took ~25% of `320×256` | Header uses `min-height: 60px` with flex wrap, and switches to `position: static` below 360px height | 1.4.10, 1.4.12, 2.4.11 |
 | Tab lists (`Overview`, `Storage`, `Compute`, `JSON`) overflowed and clipped inside the live usage card at 320px with WCAG 1.4.12 text spacing (`323px–344px`) | Tab lists use `width: 100%` and wrap cleanly with flexible tab height | 1.4.10, 1.4.12 |
-| Live heading overlapped the `.coast` graphic by 12px at 200% zoom (`640px`), and fixed heights/tracks risked crowding under narrow reflow and custom text spacing | Adjusted `.live-heading-row` clearance, converted rigid heights/rows to flexible wrapping layouts, stacked exact-byte facts below 360px, and widened comparison grid tracks to `minmax(..., auto)` | 1.4.10, 1.4.12 |
+| Live heading overlapped the `.coast` graphic by 12px at 200% zoom (`640px`), and fixed heights/tracks risked crowding under narrow reflow and custom text spacing | Adjusted `.live-heading-row` clearance, converted rigid heights/rows to flexible wrapping layouts, stacked exact-byte facts below 20rem of available width, and widened comparison grid tracks to `minmax(..., auto)` | 1.4.10, 1.4.12 |
 
 The `/` change alters behavior: it no longer works from the header, the toolbar
 or an unfocused page. The key hint in the search field is unchanged.
@@ -66,6 +67,11 @@ or an unfocused page. The key hint in the search field is unchanged.
 - Alerts: repeated failures in live and offline modes, progress and result
   text, the unknown-outcome description, and the existing no-retry and
   disabled-action rules.
+- Root font size raised to 200% at 1280×844 and 390×844, with page zoom
+  unchanged. Offline and live headings and summaries must double in computed
+  size. Onboarding, project comparisons, storage details and reclaim controls
+  must reflow. The tests check the dimensions of fact labels, values and
+  confirmation buttons for text overflow.
 - Zoom/reflow (200% at `640×400 @2x`, 400% / WCAG 1.4.10 at `320×256 @4x`) and
   WCAG 1.4.12 text spacing (`line-height: 1.5`, `letter-spacing: 0.12em`,
   `word-spacing: 0.16em`, paragraph bottom margin `2em`) at `1280×844` and
@@ -92,12 +98,8 @@ retries through a successful second manual refresh.
 
 ## Limitations and manual gaps before 1.0
 
-- **Text-only default font-size scaling (without browser page zoom)**:
-  Harbor's custom CSS (`src/harbor.css`) uses `px` font sizes while HeroUI
-  controls use `rem`. Raising only the root/browser font size (`html { font-size: 200% }`)
-  doubles HeroUI buttons (`14px` → `28px`) without scaling Harbor's `px`
-  headings and prose. Uniform 200%–400% scaling currently relies on browser
-  page zoom.
+- Changing the CSS root size simulates larger default fonts. Browser-specific
+  minimum sizes and Firefox's Zoom Text Only still need interactive checks.
 - The three engines used viewport and device scale emulation
   (`640×400 @2x` and `320×256 @4x`). Browser zoom controls and Safari
   itself remain untested. The live TLS browser drill ran in Chrome, Firefox and WebKit.

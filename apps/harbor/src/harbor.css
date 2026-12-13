@@ -103,8 +103,8 @@ body {
   background: var(--background);
   color: var(--foreground);
   font-family: var(--font-sans);
-  font-size: 14px;
-  line-height: 20px;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
   -webkit-font-smoothing: antialiased;
 }
 
@@ -154,7 +154,7 @@ body {
   gap: 10px;
   min-width: 0;
   margin-right: auto;
-  font-size: 16px;
+  font-size: 1rem;
   font-weight: 600;
   letter-spacing: -0.01em;
 }
@@ -179,17 +179,17 @@ main {
 
 .page-title h1 {
   margin: 0;
-  font-size: 32px;
+  font-size: 2rem;
   font-weight: 600;
-  line-height: 40px;
+  line-height: 2.5rem;
   letter-spacing: -0.025em;
 }
 
 .page-title p {
   margin: 6px 0 0;
   color: var(--muted);
-  font-size: 15px;
-  line-height: 24px;
+  font-size: 0.9375rem;
+  line-height: 1.5rem;
   text-wrap: pretty;
 }
 
@@ -220,7 +220,7 @@ main {
   border-radius: var(--control-radius);
   background: var(--card);
   color: var(--foreground);
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
 }
@@ -334,7 +334,7 @@ main {
   background: none;
   border-radius: 0;
   border-bottom: 1px solid var(--border);
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 450;
 }
 
@@ -411,15 +411,15 @@ main {
 }
 
 .cell-note {
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 .cell-usage {
   display: grid;
   grid-template-columns: 1fr auto;
   gap: 7px 8px;
-  font-size: 13px;
-  line-height: 16px;
+  font-size: 0.8125rem;
+  line-height: 1rem;
 }
 
 .cell-usage-label {
@@ -458,7 +458,7 @@ main {
   min-height: 52px;
   padding: 12px 0;
   color: var(--muted);
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 .table-footer-note {
@@ -521,9 +521,9 @@ main {
 
 .dropzone h2 {
   margin: 0;
-  font-size: 20px;
+  font-size: 1.25rem;
   font-weight: 600;
-  line-height: 28px;
+  line-height: 1.75rem;
   letter-spacing: -0.015em;
 }
 
@@ -531,8 +531,8 @@ main {
   max-width: 540px;
   margin: 8px 0 0;
   color: var(--muted);
-  font-size: 14.5px;
-  line-height: 22px;
+  font-size: 0.90625rem;
+  line-height: 1.375rem;
   text-wrap: pretty;
 }
 
@@ -540,7 +540,7 @@ main {
 .guide-card code,
 .format-chip code {
   font-family: var(--font-mono);
-  font-size: 12.5px;
+  font-size: 0.78125rem;
   color: var(--foreground);
 }
 
@@ -572,8 +572,8 @@ main {
   border: 1px solid var(--border);
   border-radius: 8px;
   background: var(--card-elevated);
-  font-size: 12.5px;
-  line-height: 18px;
+  font-size: 0.78125rem;
+  line-height: 1.125rem;
 }
 
 .format-chip span {
@@ -593,8 +593,8 @@ main {
   padding: 0;
   list-style: none;
   color: var(--muted);
-  font-size: 12.5px;
-  line-height: 18px;
+  font-size: 0.78125rem;
+  line-height: 1.125rem;
 }
 
 .privacy-strip li {
@@ -652,9 +652,9 @@ main {
 
 .guide-card h3 {
   margin: 0;
-  font-size: 15px;
+  font-size: 0.9375rem;
   font-weight: 600;
-  line-height: 22px;
+  line-height: 1.375rem;
   letter-spacing: -0.01em;
 }
 
@@ -662,8 +662,8 @@ main {
 .guide-item p {
   margin: 4px 0 0;
   color: var(--muted);
-  font-size: 13.5px;
-  line-height: 20px;
+  font-size: 0.84375rem;
+  line-height: 1.25rem;
   text-wrap: pretty;
 }
 
@@ -696,7 +696,7 @@ main {
   border-bottom: 1px solid var(--separator);
   color: var(--muted);
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 
 .command-bar > span {
@@ -711,7 +711,7 @@ main {
   min-height: 28px;
   height: auto;
   padding: 4px 10px;
-  font-size: 12.5px;
+  font-size: 0.78125rem;
 }
 
 .command-code {
@@ -719,8 +719,8 @@ main {
   padding: 14px;
   overflow-x: auto;
   font-family: var(--font-mono);
-  font-size: 12.5px;
-  line-height: 20px;
+  font-size: 0.78125rem;
+  line-height: 1.25rem;
   color: var(--foreground);
   outline-offset: -2px;
 }
@@ -728,8 +728,8 @@ main {
 .guide-footnote {
   margin: 14px 0 0;
   color: var(--muted);
-  font-size: 13px;
-  line-height: 19px;
+  font-size: 0.8125rem;
+  line-height: 1.1875rem;
   text-wrap: pretty;
 }
 
@@ -772,16 +772,16 @@ main {
 
 .drop-overlay-card h2 {
   margin: 0;
-  font-size: 18px;
+  font-size: 1.125rem;
   font-weight: 600;
-  line-height: 24px;
+  line-height: 1.5rem;
 }
 
 .drop-overlay-card p {
   margin: 6px 0 0;
   color: var(--muted);
-  font-size: 13.5px;
-  line-height: 20px;
+  font-size: 0.84375rem;
+  line-height: 1.25rem;
 }
 
 .empty {
@@ -795,9 +795,9 @@ main {
 
 .empty h2 {
   margin: 0;
-  font-size: 17px;
+  font-size: 1.0625rem;
   font-weight: 600;
-  line-height: 24px;
+  line-height: 1.5rem;
 }
 
 .empty p {
@@ -809,7 +809,7 @@ main {
 
 /* Project sheet */
 .detail {
-  width: min(580px, 100vw);
+  width: min(36.25rem, 100vw);
   max-width: none;
   height: 100%;
   max-height: none;
@@ -839,7 +839,7 @@ main {
   align-items: center;
   gap: 2px;
   color: var(--muted);
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 400;
   font-variant-numeric: tabular-nums;
 }
@@ -855,9 +855,9 @@ main {
 .detail-title h2 {
   margin: 0;
   color: var(--foreground);
-  font-size: 24px;
+  font-size: 1.5rem;
   font-weight: 600;
-  line-height: 32px;
+  line-height: 2rem;
   letter-spacing: -0.02em;
   overflow-wrap: anywhere;
 }
@@ -868,9 +868,9 @@ main {
   gap: 2px 20px;
   margin: 6px 0 0;
   color: var(--muted);
-  font-size: 14px;
+  font-size: 0.875rem;
   font-weight: 400;
-  line-height: 20px;
+  line-height: 1.25rem;
 }
 
 .detail-meta > span {
@@ -933,23 +933,23 @@ main {
 .lead h3,
 .detail-section h3 {
   margin: 0;
-  font-size: 14px;
+  font-size: 0.875rem;
   font-weight: 600;
-  line-height: 20px;
+  line-height: 1.25rem;
 }
 
 .lead-value {
   margin: 8px 0 18px;
-  font-size: 36px;
+  font-size: 2.25rem;
   font-weight: 600;
-  line-height: 44px;
+  line-height: 2.75rem;
   letter-spacing: -0.03em;
   font-variant-numeric: tabular-nums;
 }
 
 .lead-value span {
   color: var(--muted);
-  font-size: 17px;
+  font-size: 1.0625rem;
   font-weight: 400;
   letter-spacing: -0.005em;
 }
@@ -1012,12 +1012,13 @@ main {
 }
 
 .facts {
+  container-type: inline-size;
   margin: 8px 0 0;
 }
 
 .facts > div {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto 140px;
+  grid-template-columns: minmax(0, 1fr) auto 8.75rem;
   column-gap: 12px;
   align-items: baseline;
   padding: 9px 0;
@@ -1037,6 +1038,11 @@ main {
   display: none;
 }
 
+.facts dt,
+.facts dd {
+  overflow-wrap: anywhere;
+}
+
 .facts dt {
   color: var(--muted);
 }
@@ -1050,7 +1056,7 @@ main {
 
 .facts .facts-exact {
   color: var(--muted);
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 400;
 }
 
@@ -1063,7 +1069,7 @@ main {
 .detail-missing code,
 .json {
   font-family: var(--font-mono);
-  font-size: 12.5px;
+  font-size: 0.78125rem;
 }
 
 .detail .json {
@@ -1074,7 +1080,7 @@ main {
 .json {
   margin: 24px 0 0;
   overflow-x: auto;
-  line-height: 21px;
+  line-height: 1.3125rem;
   tab-size: 2;
   outline-offset: 4px;
 }
@@ -1116,8 +1122,8 @@ main {
   }
 
   .page-title h1 {
-    font-size: 28px;
-    line-height: 36px;
+    font-size: 1.75rem;
+    line-height: 2.25rem;
   }
 
   .workspace,
@@ -1177,12 +1183,12 @@ main {
   }
 
   .facts > div {
-    grid-template-columns: minmax(0, 1fr) auto 116px;
+    grid-template-columns: minmax(0, 1fr) auto 7.25rem;
     column-gap: 8px;
   }
 
   .facts .facts-exact {
-    font-size: 12px;
+    font-size: 0.75rem;
   }
 }
 
@@ -1190,7 +1196,9 @@ main {
   .detail-tabs .tabs__list {
     gap: 4px 16px;
   }
+}
 
+@container (width < 20rem) {
   .facts > div {
     grid-template-columns: minmax(0, 1fr) auto;
     row-gap: 2px;
@@ -1270,8 +1278,8 @@ main {
 .name-line, .comparison-label { display: flex; align-items: center; gap: 8px; }
 .comparison-label { flex-wrap: wrap; }
 .has-comparison { color: var(--mark); flex: none; }
-.comparison-source { color: var(--muted); overflow-wrap: anywhere; font-size: 13px; margin: 6px 0 0; }
-.comparison-metric { margin-top: 18px; font-size: 13px; font-variant-numeric: tabular-nums; }
+.comparison-source { color: var(--muted); overflow-wrap: anywhere; font-size: 0.8125rem; margin: 6px 0 0; }
+.comparison-metric { margin-top: 18px; font-size: 0.8125rem; font-variant-numeric: tabular-nums; }
 .comparison-label { justify-content: space-between; font-weight: 500; }
 .comparison-label strong { font-weight: 600; color: var(--mark); }
 .comparison-row {
@@ -1331,7 +1339,7 @@ html {
 .live-mode-chip {
   gap: 6px;
   padding-inline: 8px;
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 550;
   letter-spacing: 0;
 }
@@ -1369,8 +1377,8 @@ html {
   gap: 6px 18px;
   margin-top: 12px;
   color: var(--muted);
-  font-size: 13.5px;
-  line-height: 20px;
+  font-size: 0.84375rem;
+  line-height: 1.25rem;
 }
 
 .live-storage-pill {
@@ -1382,7 +1390,7 @@ html {
   border-radius: 999px;
   background: var(--card);
   color: var(--foreground);
-  font-size: 12.5px;
+  font-size: 0.78125rem;
   font-weight: 500;
 }
 
@@ -1414,7 +1422,7 @@ html {
 
 .live-caution p {
   margin: 4px 0 0;
-  line-height: 20px;
+  line-height: 1.25rem;
   text-wrap: pretty;
 }
 
@@ -1425,12 +1433,12 @@ html {
   justify-content: space-between;
   gap: 10px 16px;
   margin-top: 12px;
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 .live-error-code-line {
   margin: 6px 0 0;
-  font-size: 12.5px;
+  font-size: 0.78125rem;
   color: var(--muted);
 }
 
@@ -1442,7 +1450,7 @@ html {
   background: var(--code-bg);
   color: var(--foreground);
   font-family: var(--font-mono);
-  font-size: 12px;
+  font-size: 0.75rem;
   overflow-wrap: anywhere;
 }
 
@@ -1462,9 +1470,9 @@ html {
 
 .live-state-card h2 {
   margin: 4px 0 0;
-  font-size: 18px;
+  font-size: 1.125rem;
   font-weight: 600;
-  line-height: 24px;
+  line-height: 1.5rem;
 }
 
 .live-state-card p {
@@ -1518,17 +1526,17 @@ html {
 
 .live-card h2 {
   margin: 0;
-  font-size: 15px;
+  font-size: 0.9375rem;
   font-weight: 600;
-  line-height: 22px;
+  line-height: 1.375rem;
   letter-spacing: -0.01em;
 }
 
 .live-card-copy {
   margin: 6px 0 0;
   color: var(--muted);
-  font-size: 13px;
-  line-height: 19px;
+  font-size: 0.8125rem;
+  line-height: 1.1875rem;
   text-wrap: pretty;
 }
 
@@ -1537,7 +1545,7 @@ html {
   border-radius: 999px;
   background: color-mix(in oklab, var(--warning) 18%, transparent);
   color: var(--foreground);
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 600;
 }
 
@@ -1553,7 +1561,7 @@ html {
   gap: 4px 12px;
   padding: 9px 0;
   border-bottom: 1px solid var(--separator);
-  font-size: 13.5px;
+  font-size: 0.84375rem;
 }
 
 .live-kv > div:last-child {
@@ -1585,8 +1593,8 @@ html {
   border-radius: 9px;
   background: color-mix(in oklab, var(--warning) 9%, var(--card-elevated));
   color: var(--foreground);
-  font-size: 12.5px;
-  line-height: 18px;
+  font-size: 0.78125rem;
+  line-height: 1.125rem;
 }
 
 .live-action-row {
@@ -1609,16 +1617,16 @@ html {
 
 .live-action-copy h3 {
   margin: 0;
-  font-size: 14px;
+  font-size: 0.875rem;
   font-weight: 550;
-  line-height: 20px;
+  line-height: 1.25rem;
 }
 
 .live-action-copy p {
   margin: 4px 0 0;
   color: var(--muted);
-  font-size: 12.5px;
-  line-height: 18px;
+  font-size: 0.78125rem;
+  line-height: 1.125rem;
   text-wrap: pretty;
 }
 
@@ -1646,8 +1654,8 @@ html {
   border-bottom: 1px solid color-mix(in oklab, var(--warning) 35%, var(--border));
   background: color-mix(in oklab, var(--warning) 12%, var(--card));
   color: var(--foreground);
-  font-size: 13px;
-  line-height: 19px;
+  font-size: 0.8125rem;
+  line-height: 1.1875rem;
 }
 
 .live-stale-banner svg {
@@ -1685,8 +1693,8 @@ html {
 .live-dialog-lead {
   margin: 0;
   color: var(--muted);
-  font-size: 13.5px;
-  line-height: 20px;
+  font-size: 0.84375rem;
+  line-height: 1.25rem;
 }
 
 .live-dialog-notice {
@@ -1698,8 +1706,8 @@ html {
   border: 1px solid color-mix(in oklab, var(--danger) 35%, var(--border));
   border-radius: 10px;
   background: color-mix(in oklab, var(--danger) 8%, var(--card));
-  font-size: 13px;
-  line-height: 19px;
+  font-size: 0.8125rem;
+  line-height: 1.1875rem;
 }
 
 .live-dialog-notice svg {
@@ -1715,6 +1723,15 @@ html {
 
 .live-dialog-field {
   margin-top: 16px;
+}
+
+.live-dialog-footer .button {
+  min-width: 0;
+  max-width: 100%;
+  height: auto;
+  min-height: 2.5rem;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 
 .live-dialog-footer {
@@ -1783,8 +1800,8 @@ html {
   }
 }
 
-/* Keep dialogs and sheets scrollable as a whole on short zoomed viewports. */
-@media (max-height: 520px) {
+/* Keep dialogs and sheets scrollable as a whole on short or narrow viewports with enlarged text. */
+@media (max-height: 520px), (max-width: 640px) {
   .detail {
     overflow-y: auto;
     overscroll-behavior: contain;
