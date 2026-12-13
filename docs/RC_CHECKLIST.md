@@ -43,6 +43,8 @@ box. Repeat affected checks after any candidate change.
 - [ ] **Durability · engine owner.** Repeat the mixed soak, failure matrix,
   independent restore and verified ACK replay on both profiles. Archive
   the complete outputs, including any busy or uncertain outcomes.
+  The [development package soak](../benchmarks/results/2026-12-13-package-soak/)
+  passed restart verification with six economy busy replies and none on ordinary.
 - [ ] **Production · isolation owner.** Verify tenant boundaries, scoped
   credentials, row filters, key handling and ownership fencing during
   transfer and recovery. Test both ordinary and economy deployments.
