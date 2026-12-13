@@ -1153,9 +1153,10 @@ its existing Unix worker router and an unscoped admin probe credential:
 ```
 
 For [worker revocation checks](../deploy/harbor/README.md#worker-certificate-revocation),
-supply `worker_crl` inside each `route` alongside `ca_file`. All shards in a
-layout must enable the check together or omit it together. A live layout
-replacement cannot remove an enabled check. Each candidate supplies its own
+supply `worker_crl` inside each `route` alongside `ca_file`. Add
+`worker_issuer_crl` for intermediate revocation. All shards in one layout
+must use the same mode (off, leaf, or chain). A live layout replacement
+cannot remove or weaken an enabled check. Each candidate supplies its own
 paths. Preserve the policy when restoring a manifest offline.
 
 The token file contains the raw 32-byte probe credential and uses the

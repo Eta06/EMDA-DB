@@ -975,7 +975,28 @@ In each ingress project entry, optionally add
 Use one complete DER-encoded CRL signed by the issuer of that worker's
 leaf certificate. Use a regular file up to 1 MiB readable by ingress.
 Explicit null, unreadable files and malformed DER prevent route setup.
-Omitting the field keeps the previous behavior without revocation checks.
+Omitting both CRL fields leaves revocation checks disabled.
+
+For a root → intermediate → worker chain, configure both paths on the route.
+
+```json
+{
+  "worker_crl": "/etc/emda/harbor/library-issuer.der",
+  "worker_issuer_crl": "/etc/emda/harbor/library-root.der"
+}
+```
+
+The intermediate signs the first list covering worker leaves. The root
+signs the second covering the intermediate. Use the root as the trust
+anchor and have the worker present its leaf and intermediate. The second
+field requires the first. Supply distinct issuer names and one complete
+DER list per file, each subject to the same 1 MiB cap. Rustls checks all
+non-anchor certificates on the verified path. Unknown status fails the
+handshake. A directly root-signed leaf has no intermediate to check.
+This mode does not enforce a particular chain length. During issuer
+rotation, a pair of lists may not cover both hierarchies. Stage a matching
+chain and list pair per route and plan a coordinated switch.
+
 This setting belongs to ingress. The [router readiness probe](#on-demand-routing)
 uses its own `check_server_crl` or `check_server_crl_chain` setting and PEM bundle.
 
@@ -985,17 +1006,17 @@ fails the worker handshake before forwarding the request. The caller
 receives `unavailable`. Check a real read through ingress after deployment.
 Startup alone cannot confirm that the list matches the worker issuer.
 
-Protect the file against rollback. Replace it atomically on every update
+Protect the files against rollback. Stage all required lists together
 and restart ingress before expiry. SIGHUP does not reload worker trust.
 Run the [CA date check](../../docs/SELF_HOSTED_SERVER.md#live-listener-certificate-rotation)
 on every worker trust bundle. Supply a regular CA file. Ingress checks
 every configured CA at startup and on fresh worker handshakes. A single
 out-of-date CA blocks the route even when another CA would verify the worker.
 Remove retiring CAs and restart ingress before the first expiry.
-For KV groups, include the path on every shard of the active and replacement
+For KV groups, include the same policy on every shard of active and replacement
 layouts. A new layout reads its own files when activated. Rewriting a
 same-generation candidate does not refresh the running layout. Older
-ingress versions reject this field, so retain compatible configurations
+ingress versions reject unknown fields, so retain compatible configurations
 for rollback and account for the loss of revocation checks on downgrade.
 
 Connection slots, deadlines and frames are bounded. Client handshake and

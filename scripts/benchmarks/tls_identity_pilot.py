@@ -499,8 +499,11 @@ def probe_harbor(binary, sdk, label, directory, identity, frontend, sigalg, clie
         exercise(port, "recovered", ca, "localhost")
 
 
-def probe_layout_crl(binary, sdk, label, directory, identity, frontend):
+def probe_layout_crl(binary, sdk, label, directory, identity, frontend, *, leaf_crl=None):
     """Hold the old group until both replacement shards pass worker TLS checks."""
+    # For a three-level chain keep the leaf issuer list fixed while
+    # alternating the root's list for the intermediate.
+    field = "worker_issuer_crl" if leaf_crl is not None else "worker_crl"
     ca, cert, key = identity
     front_ca, front_cert, front_key = frontend
     lists = directory / "server-crl"
@@ -527,8 +530,9 @@ def probe_layout_crl(binary, sdk, label, directory, identity, frontend):
                     tls_cert=cert, tls_key=key, projects=[spec],
                 )
                 _, port = drill.start_server(stack, binary, config, name, [])
-                routes.extend(start_routes(stack, root, port, ca, [spec], worker_crl=crl,
+                routes.extend(start_routes(stack, root, port, ca, [spec], worker_crl=leaf_crl,
                                            on_connect=callback if index == 0 else None))
+                routes[-1][field] = str(crl)
             return [dict(route=dict(r, router_uid=None, max_in_flight=None), probe_credential="operator", probe_token_file=str(secret))
                     for r in routes]
 
@@ -563,7 +567,7 @@ def probe_layout_crl(binary, sdk, label, directory, identity, frontend):
             if json.loads(active.read_text()) != initial or client.kv_get("marker", kv_layout="old") != b"old":
                 raise RuntimeError("Expired worker CRL displaced active KV routing")
             for shard in replacement["shards"]:
-                shard["route"]["worker_crl"] = str(lists / "current.der")
+                shard["route"][field] = str(lists / "current.der")
             save(candidate, replacement)
             deadline = time.monotonic() + 8
             while True:

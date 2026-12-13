@@ -17,12 +17,16 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 - Harbor [on-demand routing](deploy/harbor/README.md#on-demand-routing)
   accepts `check_server_crl` to check worker leaf revocation at readiness.
-  Each attempt reloads the configured PEM bundle.
+  Python clients and readiness probes can enable `check_server_crl_chain`
+  to cover intermediate revocation too. Each readiness attempt reloads
+  the configured PEM bundle.
 
 - Rust [`Client::with_server_crl`](docs/SELF_HOSTED_SERVER.md#rust-server-certificate-revocation)
   and Harbor [`worker_crl`](deploy/harbor/README.md#worker-certificate-revocation)
   optionally check the server leaf against a DER revocation list.
-  Older ingress binaries reject configurations containing this field.
+  Harbor can also check the intermediate with `worker_issuer_crl`.
+  Older binaries reject unknown route fields. All shards must use the
+  same policy and a live replacement cannot weaken it.
 
 - Node `Client` accepts [`serverCrl`](sdk/node/README.md#checking-server-certificate-revocation)
   for server revocation checks on requests and sessions.

@@ -1,6 +1,6 @@
 //! Atomic ingress layout changes after authenticated shard readiness.
 
-use super::{Admission, Admitted, ProjectConfig, Route, validate_id};
+use super::{Admission, Admitted, CrlPolicy, ProjectConfig, Route, validate_id};
 use crate::protocol::{self, Failure, Operation, Request};
 use database_engine::kv_shard::KvShard;
 use database_engine::remote::kv_shard_index;
@@ -55,7 +55,7 @@ struct ShardConfig {
 }
 
 struct Layout {
-    worker_crls: bool,
+    worker_crls: CrlPolicy,
     generation: u64,
     id: String,
     shards: Vec<(String, Arc<Route>)>,
@@ -93,7 +93,7 @@ impl Group {
         ensure_owned_file(&lock, 0o077)?;
         fs2::FileExt::try_lock_exclusive(&lock)?;
         let manifest = read_manifest(&config.active)?;
-        let layout = Layout::open(&manifest, limit, false)?;
+        let layout = Layout::open(&manifest, limit, CrlPolicy::Disabled)?;
         Ok(Self {
             active: config.active.clone(),
             candidate: config.candidate.clone(),
@@ -173,7 +173,7 @@ impl Group {
 }
 
 impl Layout {
-    fn open(manifest: &Manifest, limit: usize, require_crls: bool) -> Result<Self, Error> {
+    fn open(manifest: &Manifest, limit: usize, require_crls: CrlPolicy) -> Result<Self, Error> {
         let count = manifest.shards.len();
         let witness = KvShard {
             layout: manifest.layout.clone(),
@@ -184,12 +184,12 @@ impl Layout {
             return Err("invalid KV ingress layout".into());
         }
         // A replacement can redistribute any key to any shard.
-        let worker_crls = manifest.shards[0].route.worker_crl.is_some();
-        if (require_crls && !worker_crls)
+        let worker_crls = manifest.shards[0].route.crl_policy();
+        if worker_crls < require_crls
             || manifest
                 .shards
                 .iter()
-                .any(|s| s.route.worker_crl.is_some() != worker_crls)
+                .any(|s| s.route.crl_policy() != worker_crls)
         {
             return Err("KV layout cannot mix or remove worker CRL checks".into());
         }
@@ -375,10 +375,16 @@ mod tests {
                 "KV layout cannot mix or remove worker CRL checks"
             );
         };
-        check(&manifest, true);
+        check(&manifest, CrlPolicy::Leaf);
         manifest.shards[1].route.worker_crl = Some("/list".into());
-        check(&manifest, false);
+        check(&manifest, CrlPolicy::Disabled);
         manifest.shards.reverse();
-        check(&manifest, false);
+        check(&manifest, CrlPolicy::Disabled);
+        manifest.shards[1].route.worker_crl = Some("/list".into());
+        check(&manifest, CrlPolicy::Chain);
+        manifest.shards[1].route.worker_issuer_crl = Some("/root".into());
+        check(&manifest, CrlPolicy::Leaf);
+        manifest.shards.reverse();
+        check(&manifest, CrlPolicy::Disabled);
     }
 }

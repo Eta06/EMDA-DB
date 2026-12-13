@@ -51,6 +51,32 @@ struct ProjectConfig {
         skip_serializing_if = "Option::is_none"
     )]
     worker_crl: Option<PathBuf>,
+    #[serde(
+        default,
+        deserialize_with = "crate::configured_crl",
+        skip_serializing_if = "Option::is_none"
+    )]
+    worker_issuer_crl: Option<PathBuf>,
+}
+
+// Order matters when an active layout is replaced.
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum CrlPolicy {
+    Disabled,
+    Leaf,
+    Chain,
+}
+
+impl ProjectConfig {
+    fn crl_policy(&self) -> CrlPolicy {
+        if self.worker_issuer_crl.is_some() {
+            CrlPolicy::Chain
+        } else if self.worker_crl.is_some() {
+            CrlPolicy::Leaf
+        } else {
+            CrlPolicy::Disabled
+        }
+    }
 }
 
 struct Route {
@@ -231,11 +257,29 @@ impl Route {
                 Arc::new(roots),
                 provider,
             )
-            .with_crls([CertificateRevocationListDer::from(bytes)])
-            .only_check_end_entity_revocation()
-            .enforce_revocation_expiration()
+            .enforce_revocation_expiration();
+            let verifier = if let Some(issuer) = &config.worker_issuer_crl {
+                use x509_cert::{crl::CertificateList, der::Decode};
+                let other = crate::read_config_bytes(crate::open_config_file(issuer)?)?;
+                let issuer_name = |der: &[u8]| {
+                    CertificateList::from_der(der)
+                        .map(|list| list.tbs_cert_list.issuer)
+                        .map_err(|_| "invalid worker chain CRL")
+                };
+                if issuer_name(&bytes)? == issuer_name(&other)? {
+                    return Err("worker chain CRLs must have distinct issuers".into());
+                }
+                // Keep rustls's full-chain checks and rejection of unknown status.
+                verifier.with_crls([bytes.into(), other.into()])
+            } else {
+                verifier
+                    .with_crls([CertificateRevocationListDer::from(bytes)])
+                    .only_check_end_entity_revocation()
+            }
             .build()?;
             builder.with_webpki_verifier(verifier).with_no_client_auth()
+        } else if config.worker_issuer_crl.is_some() {
+            return Err("worker_issuer_crl requires worker_crl".into());
         } else {
             builder.with_root_certificates(roots).with_no_client_auth()
         };
@@ -322,7 +366,14 @@ mod tests {
         route["worker_crl"] = Value::Null;
         assert!(serde_json::from_value::<ProjectConfig>(route.clone()).is_err());
         route["worker_crl"] = json!("/worker.der");
+        route["worker_issuer_crl"] = Value::Null;
+        assert!(serde_json::from_value::<ProjectConfig>(route.clone()).is_err());
+        route["worker_issuer_crl"] = json!("/root.der");
         let configured: ProjectConfig = serde_json::from_value(route.clone()).unwrap();
+        assert_eq!(
+            serde_json::to_value(&configured).unwrap()["worker_issuer_crl"],
+            route["worker_issuer_crl"]
+        );
         assert_eq!(
             serde_json::to_value(&configured).unwrap()["worker_crl"],
             route["worker_crl"]

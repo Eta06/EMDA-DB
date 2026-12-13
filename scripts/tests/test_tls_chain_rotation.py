@@ -1,5 +1,6 @@
 from contextlib import ExitStack, redirect_stdout
 import io
+import json
 import os
 from pathlib import Path
 import shutil
@@ -189,6 +190,8 @@ class ChainTest(unittest.TestCase):
             directory.mkdir()
             index = directory / "index"
             index.touch()
+            number = directory / "number"
+            number.write_text("01\n")
             config = directory / "ca.cnf"
             config.write_text(f"""[ca]
 default_ca = test
@@ -196,6 +199,7 @@ default_ca = test
 certificate = {issuer}
 private_key = {issuer.with_suffix(".key")}
 database = {index}
+crlnumber = {number}
 default_md = default
 default_crl_days = 1
 """)
@@ -263,6 +267,95 @@ default_crl_days = 1
                 rotation.publish(bundle, rotation.bundle(self.old.root, root, issuer))
                 with good.open_session() as session:
                     self.assertEqual(session.kv_get("marker"), marker)
+
+    def der_crls(self, home):
+        for path in self.crls(home):
+            out = path.with_suffix(".der")
+            rotation.pilot.run(self.openssl, "crl", "-in", path, "-outform", "DER", "-out", out)
+            yield out
+
+    @unittest.skipUnless("EMDA_SERVER" in os.environ, "EMDA_SERVER is not set")
+    def test_shard_activation_requires_current_intermediate_status(self):
+        binary = Path(os.environ["EMDA_SERVER"]).resolve(strict=True)
+        sdk = rotation.drill.load_sdk(rotation.pilot.ROOT)
+        with tempfile.TemporaryDirectory(dir="/tmp") as scratch:
+            home = Path(scratch).resolve()
+            root, _, stale, issuer, _, _ = self.der_crls(home)
+            lists = rotation.drill.make_private_dir(home / "server-crl")
+            shutil.copyfile(root, lists / "current.der")
+            shutil.copyfile(stale, lists / "stale.der")
+            worker = (self.old.root, *rotation.install(home, self.old))
+            front = (self.new.root, *rotation.install(rotation.drill.make_private_dir(home / "in"), self.new))
+            rotation.pilot.probe_layout_crl(binary, sdk, "ML-DSA-65 chain", home, worker, front,
+                                            leaf_crl=issuer)
+
+    @unittest.skipUnless("EMDA_SERVER" in os.environ, "EMDA_SERVER is not set")
+    def test_ingress_checks_worker_leaf_and_intermediate_crls(self):
+        binary = Path(os.environ["EMDA_SERVER"]).resolve(strict=True)
+        sdk = rotation.drill.load_sdk(rotation.pilot.ROOT)
+        with tempfile.TemporaryDirectory(dir="/tmp") as scratch, ExitStack() as stack:
+            home = Path(scratch).resolve()
+
+            root, revoked_ca, stale_ca, issuer, revoked_leaf, stale_leaf = self.der_crls(home)
+            damaged = home / "bad-signature.der"
+            data = root.read_bytes()
+            damaged.write_bytes(data[:-1] + bytes([data[-1] ^ 1]))
+            token, marker = os.urandom(32).hex(), os.urandom(16)
+            spec = rotation.drill.build_project_spec(rotation.PROJECT, token)
+            cert, key = rotation.install(home, self.old)
+            config = rotation.drill.write_server_config(
+                home / "server.json", data_root=rotation.drill.make_private_dir(home / "data"),
+                tls_cert=cert, tls_key=key, projects=[spec])
+            _, port = rotation.drill.start_server(stack, binary, config, "worker", [])
+            direct = rotation.drill.make_client(sdk, port=port, project=rotation.PROJECT,
+                                                token=token, ca_file=self.old.root)
+            direct.kv_put("marker", marker)
+            front = rotation.drill.make_private_dir(home / "in")
+            cert, key = rotation.install(front, self.new)
+            contacts = []
+            routes = rotation.start_routes(stack, front, port, self.old.root, [spec],
+                                           on_connect=lambda: contacts.append(None))
+            for leaf_list, ca_list, accept in (
+                (issuer, None, True), (issuer, root, True),
+                (issuer, revoked_ca, False), (revoked_leaf, root, False),
+                (issuer, stale_ca, False), (stale_leaf, root, False),
+                (issuer, damaged, False), (issuer, root, True),
+            ):
+                with self.subTest(leaf=leaf_list, ca=ca_list), ExitStack() as live:
+                    routes[0]["worker_crl"] = str(leaf_list)
+                    if ca_list:
+                        routes[0]["worker_issuer_crl"] = str(ca_list)
+                    _, ingress = rotation.launch_ingress_process(
+                        live, binary, front, cert, [spec], routes, tls_key=key)
+                    client = rotation.drill.make_client(sdk, port=ingress, project=rotation.PROJECT,
+                                                        token=token, ca_file=self.new.root)
+                    if accept:
+                        self.assertEqual(client.kv_get("marker"), marker)
+                    else:
+                        rotation.expect_unavailable(sdk, client, contacts, lambda s: s.kv_get("marker"))
+                        rotation.expect_unavailable(sdk, client, contacts, lambda s: s.kv_put("marker", b"bad"))
+                        self.assertEqual(direct.kv_get("marker"), marker)
+
+            path = front / "ingress.json"
+            original = json.loads(path.read_text())
+            for leaf_list, ca_list, error in (
+                (None, root, "worker_issuer_crl requires worker_crl"),
+                (issuer, revoked_leaf, "distinct issuers"),
+                (issuer, self.old.root, "invalid worker chain CRL"),
+            ):
+                with self.subTest(error=error):
+                    route = original["projects"][0]
+                    if leaf_list:
+                        route["worker_crl"] = str(leaf_list)
+                    else:
+                        del route["worker_crl"]
+                    route["worker_issuer_crl"] = str(ca_list)
+                    path.write_text(json.dumps(original))
+                    result = subprocess.run([binary, "harbor-ingress", path], capture_output=True,
+                                            text=True, timeout=10)
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertNotIn("READY", result.stdout)
+                    self.assertIn(error, result.stderr)
 
     def test_listener_preflight_checks_revocation_at_both_levels(self):
         check = Path(__file__).resolve().parents[1] / "check_listener_tls.py"
