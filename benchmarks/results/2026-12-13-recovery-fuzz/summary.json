@@ -1,0 +1,258 @@
+{
+  "commit": "7b3232ca1f765fa368d3d66502ddfb6328c5195f",
+  "log_sha256": "9b7668072ee45237bd1417f6a26f372710c8112a61d8316770a55d0a89c850f6",
+  "run": 49116637358,
+  "runs": 1253300,
+  "targets": {
+    "automatic_checkpoint": {
+      "runs": 1857,
+      "seconds": 61,
+      "shard": 1
+    },
+    "backup_restore": {
+      "runs": 36652,
+      "seconds": 61,
+      "shard": 3
+    },
+    "backup_roundtrip": {
+      "runs": 5817,
+      "seconds": 61,
+      "shard": 3
+    },
+    "bounded_rebuild": {
+      "runs": 3742,
+      "seconds": 61,
+      "shard": 1
+    },
+    "checkpoint": {
+      "runs": 112651,
+      "seconds": 61,
+      "shard": 3
+    },
+    "checkpoint_exchange": {
+      "runs": 9207,
+      "seconds": 61,
+      "shard": 4
+    },
+    "checkpoint_order": {
+      "runs": 107622,
+      "seconds": 61,
+      "shard": 1
+    },
+    "checkpoint_read_set": {
+      "runs": 13062,
+      "seconds": 61,
+      "shard": 1
+    },
+    "checkpoint_recovery": {
+      "runs": 14511,
+      "seconds": 61,
+      "shard": 2
+    },
+    "checkpoint_store": {
+      "runs": 16989,
+      "seconds": 61,
+      "shard": 4
+    },
+    "checkpoint_view_limits": {
+      "runs": 4791,
+      "seconds": 61,
+      "shard": 4
+    },
+    "checkpoint_worker": {
+      "runs": 5895,
+      "seconds": 61,
+      "shard": 1
+    },
+    "compact_exchange": {
+      "runs": 10248,
+      "seconds": 61,
+      "shard": 2
+    },
+    "controlled_transactions": {
+      "runs": 15319,
+      "seconds": 61,
+      "shard": 3
+    },
+    "direct_write_admission": {
+      "runs": 12360,
+      "seconds": 61,
+      "shard": 2
+    },
+    "document_aggregate_stats": {
+      "runs": 13689,
+      "seconds": 61,
+      "shard": 1
+    },
+    "document_array_queries": {
+      "runs": 14226,
+      "seconds": 61,
+      "shard": 4
+    },
+    "document_array_update": {
+      "runs": 5178,
+      "seconds": 61,
+      "shard": 3
+    },
+    "document_collection_drop": {
+      "runs": 9414,
+      "seconds": 61,
+      "shard": 4
+    },
+    "document_compound_planner": {
+      "runs": 6900,
+      "seconds": 61,
+      "shard": 1
+    },
+    "document_compound_range": {
+      "runs": 5536,
+      "seconds": 61,
+      "shard": 4
+    },
+    "document_filter_budget": {
+      "runs": 1326,
+      "seconds": 61,
+      "shard": 4
+    },
+    "document_membership": {
+      "runs": 6167,
+      "seconds": 61,
+      "shard": 3
+    },
+    "document_membership_union": {
+      "runs": 10735,
+      "seconds": 61,
+      "shard": 1
+    },
+    "document_model": {
+      "runs": 10531,
+      "seconds": 61,
+      "shard": 3
+    },
+    "document_online_index": {
+      "runs": 7804,
+      "seconds": 61,
+      "shard": 2
+    },
+    "document_partial_planner": {
+      "runs": 3763,
+      "seconds": 61,
+      "shard": 2
+    },
+    "document_query_planner": {
+      "runs": 3868,
+      "seconds": 61,
+      "shard": 3
+    },
+    "document_range_planner": {
+      "runs": 4781,
+      "seconds": 61,
+      "shard": 2
+    },
+    "document_scalar_updates": {
+      "runs": 9858,
+      "seconds": 61,
+      "shard": 3
+    },
+    "document_schema_migration": {
+      "runs": 13730,
+      "seconds": 61,
+      "shard": 3
+    },
+    "document_update_budget": {
+      "runs": 1836,
+      "seconds": 61,
+      "shard": 2
+    },
+    "group_commit_limits": {
+      "runs": 25381,
+      "seconds": 61,
+      "shard": 1
+    },
+    "json_string_budget": {
+      "runs": 4761,
+      "seconds": 61,
+      "shard": 1
+    },
+    "key_byte_limit": {
+      "runs": 34413,
+      "seconds": 61,
+      "shard": 4
+    },
+    "large_record_recovery": {
+      "runs": 33197,
+      "seconds": 61,
+      "shard": 4
+    },
+    "log_limit": {
+      "runs": 21371,
+      "seconds": 61,
+      "shard": 1
+    },
+    "managed_checkpoint": {
+      "runs": 8717,
+      "seconds": 61,
+      "shard": 4
+    },
+    "online_compaction": {
+      "runs": 16538,
+      "seconds": 61,
+      "shard": 4
+    },
+    "online_reclamation_worker": {
+      "runs": 7707,
+      "seconds": 61,
+      "shard": 1
+    },
+    "readonly_recovery_limits": {
+      "runs": 24680,
+      "seconds": 61,
+      "shard": 3
+    },
+    "recovered_view_order": {
+      "runs": 80723,
+      "seconds": 61,
+      "shard": 2
+    },
+    "recovery": {
+      "runs": 88317,
+      "seconds": 61,
+      "shard": 2
+    },
+    "retained_recovery": {
+      "runs": 279232,
+      "seconds": 61,
+      "shard": 4
+    },
+    "shared_snapshot": {
+      "runs": 15833,
+      "seconds": 61,
+      "shard": 2
+    },
+    "snapshot_budget_controls": {
+      "runs": 21949,
+      "seconds": 61,
+      "shard": 3
+    },
+    "sql": {
+      "runs": 3128,
+      "seconds": 61,
+      "shard": 1
+    },
+    "staging_cleanup": {
+      "runs": 44364,
+      "seconds": 61,
+      "shard": 2
+    },
+    "transaction_budget_limit": {
+      "runs": 36317,
+      "seconds": 61,
+      "shard": 4
+    },
+    "transaction_read_set": {
+      "runs": 6607,
+      "seconds": 61,
+      "shard": 2
+    }
+  }
+}

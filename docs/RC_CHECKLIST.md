@@ -16,7 +16,7 @@ box. Repeat affected checks after any candidate change.
   wire shapes, disk formats and exclusions in [Compatibility](COMPATIBILITY.md).
   Pass old fixtures, public consumer and feature builds. Decide exhaustive
   enum and struct literal compatibility before freezing the surface.
-- [ ] **Durability · engine owner.** See the [fault matrix](RC_DURABILITY.md). Map disk exhaustion, directory sync
+- [x] **Durability · engine owner.** Pre-freeze coverage mapped in the [fault matrix](RC_DURABILITY.md). Map disk exhaustion, directory sync
   errors, corruption, crash points and fuzz coverage to reproducible tests.
   Resolve each loss, partial publication or misleading success.
 - [ ] **Cryptography · security owner.** See the [evidence matrix](CRYPTO_QUALIFICATION.md). Inventory certificate, federation

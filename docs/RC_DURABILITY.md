@@ -12,6 +12,12 @@ This record consolidates durability verification executed against a development 
 
 ## Scope of the follow-up
 
+[Timed mutation runs](../benchmarks/results/2026-12-13-recovery-fuzz/) on
+`7b3232ca` completed all 50 declared targets. [Two-host package recovery](../benchmarks/results/2026-12-13-package-recovery/)
+on `2ba662ff` checked six interrupted workers and restored both profiles
+between macOS and Linux in both directions. These development runs
+do not qualify the final binary.
+
 [Full one-shot EINTR campaign](../benchmarks/results/2026-12-13-eintr/)
 on `7b3232ca` passed all nine Linux syscall groups across 5,206 injections.
 Repeat on the frozen source alongside the separate EIO campaigns.
