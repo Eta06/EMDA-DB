@@ -1,7 +1,7 @@
 import {
   Alert, AlertDialog, Button, Chip, CloseButton, Description, Input, Label, Spinner, TextField,
 } from "@heroui/react";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Coast, ProjectArt } from "./art.jsx";
 import { UsageTabs } from "./detail.jsx";
 import {
@@ -105,6 +105,7 @@ function LiveFeedback({ feedback, onDismiss }) {
 }
 
 function ReclaimDialog({
+  formRef,
   isOpen,
   project,
   economy,
@@ -115,6 +116,12 @@ function ReclaimDialog({
   onCancel,
   onConfirm,
 }) {
+  const inputRef = useRef(null);
+  useLayoutEffect(() => {
+    // Keep a tab stop inside the modal when both actions become disabled.
+    if (isOpen && busy) inputRef.current?.focus();
+  }, [isOpen, busy]);
+
   const exactMatch = Boolean(project && value === project);
   const canSubmit = Boolean(exactMatch && canReclaim);
 
@@ -141,7 +148,7 @@ function ReclaimDialog({
             <AlertDialog.Icon status="danger" />
             <AlertDialog.Heading>Reclaim economy storage</AlertDialog.Heading>
           </AlertDialog.Header>
-          <form id="reclaim-confirm-form" onSubmit={handleSubmit} className="live-dialog-form-wrap">
+          <form ref={formRef} id="reclaim-confirm-form" onSubmit={handleSubmit} className="live-dialog-form-wrap">
             <AlertDialog.Body>
               <p className="live-dialog-lead">
                 Reclaim compacts unused space in the economy store for{" "}
@@ -162,12 +169,13 @@ function ReclaimDialog({
                   fullWidth
                   value={value}
                   onChange={onChange}
-                  isDisabled={busy}
+                  isReadOnly={busy}
                 >
                   <Label htmlFor="reclaim-confirm-input">
                     Type <code className="live-inline-code">{project}</code> to confirm
                   </Label>
                   <Input
+                    ref={inputRef}
                     id="reclaim-confirm-input"
                     variant="secondary"
                     autoComplete="off"
@@ -177,8 +185,10 @@ function ReclaimDialog({
                     autoFocus
                     placeholder={project}
                   />
-                  <Description>
-                    Must match the project ID exactly, including case and hyphens.
+                  <Description role="status">
+                    {busy
+                      ? "Reclaim in progress. Wait for Harbor to confirm the result."
+                      : "Must match the project ID exactly, including case and hyphens."}
                   </Description>
                 </TextField>
               </div>
@@ -217,6 +227,8 @@ export function LiveApp({ transport }) {
   const [stale, setStale] = useState(false);
   const [outcomeUnknown, setOutcomeUnknown] = useState(null);
   const [feedback, setFeedback] = useState(null);
+  // The modal traps focus until its exit animation finishes and the form unmounts.
+  const [reclaimForm, setReclaimForm] = useState(null);
   const [reclaimOpen, setReclaimOpen] = useState(false);
   const [reclaimInput, setReclaimInput] = useState("");
   const [liveAnnouncement, setLiveAnnouncement] = useState("");
@@ -238,7 +250,7 @@ export function LiveApp({ transport }) {
 
   const recoverFocus = useFocusRecovery(
     outcomeUnknown ? "live-caution-refresh-btn" : "live-refresh-btn",
-    !busy && !reclaimOpen,
+    !busy && !reclaimOpen && !reclaimForm,
   );
 
   function dismissFeedback() {
@@ -766,6 +778,7 @@ export function LiveApp({ transport }) {
       </main>
 
       <ReclaimDialog
+        formRef={setReclaimForm}
         isOpen={reclaimOpen}
         project={snapshot?.project || ""}
         economy={snapshot?.usage?.economy_data || null}

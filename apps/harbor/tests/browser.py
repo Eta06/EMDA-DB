@@ -623,6 +623,15 @@ def exercise_live(browser, width, scheme, screenshots):
     page.locator("#live-reclaim-btn").click()
     dialog = page.locator("#reclaim-dialog")
     dialog.wait_for()
+    page.locator("#reclaim-confirm-input:focus").wait_for()
+    page.locator("#reclaim-confirm-input").fill("live-eco-01")
+    page.keyboard.press("Escape")
+    dialog.wait_for(state="hidden")
+    page.locator("#live-reclaim-btn:focus").wait_for()
+    assert page.evaluate("window.__harborMock.calls") == calls
+    page.keyboard.press("Enter")
+    page.locator("#reclaim-confirm-input:focus").wait_for()
+    assert page.locator("#reclaim-confirm-input").input_value() == ""
     check_accessibility(page, "reclaim")
     dialog_text = dialog.inner_text()
     assert "blocking" in dialog_text.lower()
@@ -658,8 +667,17 @@ def exercise_live(browser, width, scheme, screenshots):
         window.__harborMock.enqueueDeferred("reclaim-1");
         window.__harborMock.enqueueResolve(payload);
     }""", refreshed_reclaimed)
-    confirm_btn.click()
+    if width <= 400:
+        confirm_input.press("Enter")
+    else:
+        confirm_btn.click()
     page.wait_for_function('() => window.__harborMock.hasDeferred("reclaim-1")')
+    dialog.locator('[role="status"]').filter(has_text="Reclaim in progress").wait_for()
+    assert not confirm_input.is_editable()
+    for key in ("Tab", "Shift+Tab", "Enter"):
+        page.keyboard.press(key)
+        page.locator("#reclaim-confirm-input:focus").wait_for()
+    check_accessibility(page, "reclaim in progress")
     assert confirm_btn.is_disabled()
     assert page.locator("#reclaim-cancel-btn").is_disabled()
     # Pressing Escape or forcing a second submit while blocking must not dismiss or double-submit.

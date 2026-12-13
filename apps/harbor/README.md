@@ -267,7 +267,9 @@ workspace with simulated replies, reclaim confirmation and an ambiguous
 write result. It runs across five viewport and color scheme combinations.
 The keyboard checks cover focus after import, filter reset, Clear, and
 closing project details. Live checks cover confirmation focus, the warning
-associated with the confirmation field, and focus on manual refresh after
+associated with the confirmation field, cancellation and reopening with a
+cleared field, keyboard focus inside the dialog during a blocking reclaim,
+and focus on manual refresh after
 an uncertain operation. A delayed reply must preserve focus if the operator
 has already moved to another control.
 
