@@ -18,7 +18,7 @@ Optional --auto-idle-seconds mode additionally enables economy_documents and
 economy_sql, runs same-name SQL/document/KV checks through ingress (including
 scoped credential isolation and refusals), waits for route.py to automatically
 stop the idle worker (no manual systemctl stop), proves its cgroup and process
-are gone, wakes it via concurrent independent project_status clients through
+are gone, checks denied operations while asleep, wakes it via concurrent independent project_status clients through
 ingress, proves exactly one new worker starts, and verifies the full KV,
 document, and SQL ACK state after automatic wake.
 
@@ -951,6 +951,60 @@ def wait_for_auto_idle(
         time.sleep(poll_interval)
 
 
+IDLE_DENIALS = ("batch", "document", "sql", "status", "usage", "wake", "reclaim")
+
+
+def probe_idle_denials(make_client, tokens, unit, group, worker_config, server_error):
+    """Sample the inactive unit before and after each denied ingress request."""
+    def sample():
+        props = systemctl_props(unit, "ActiveState", "SubState", "MainPID",
+                                "ExecMainStartTimestampMonotonic")
+        return {
+            "inactive": props.get("ActiveState") == "inactive" and props.get("SubState") == "dead",
+            "main_pid": int(props.get("MainPID") or -1),
+            "started_us": int(props.get("ExecMainStartTimestampMonotonic") or -1),
+            "cgroup_gone": not group.exists(),
+            "matching_pids": worker_pids_for_config(worker_config),
+        }
+
+    client = make_client(credential="kv-writer", token=tokens["kv-writer"])
+    checks = {
+        "batch": lambda: client.kv_get_many([SAME_NAME_KEYS[1], SAME_NAME_KEYS[0]]),
+        "document": lambda: client.document_get(SAME_NAME_DATASET, SAME_NAME_KEYS[1]),
+        "sql": lambda: client.sql_read(f"SELECT k FROM {SAME_NAME_DATASET}"),
+        "status": client.project_status,
+        "usage": client.project_usage,
+        "wake": client.project_wake,
+        "reclaim": lambda: client.request({"op": "economy_reclaim", "grant_bytes": 0}),
+    }
+    result = {"before": sample(), "checks": {}}
+    for name, call in checks.items():
+        try:
+            call()
+            outcome = "unexpected_success"
+        except server_error as error:
+            outcome = error.code
+        result["checks"][name] = {"code": outcome, "after": sample()}
+    return result
+
+
+def idle_denials_passed(probe):
+    if not isinstance(probe, dict):
+        return False
+    before = probe.get("before")
+    checks = probe.get("checks")
+    if not isinstance(before, dict) or not isinstance(checks, dict):
+        return False
+    start = before.get("started_us")
+    return (
+        type(start) is int and start >= 0
+        and before == {"inactive": True, "main_pid": 0, "started_us": start,
+                       "cgroup_gone": True, "matching_pids": []}
+        and set(checks) == set(IDLE_DENIALS)
+        and all(row == {"code": "forbidden", "after": before} for row in checks.values())
+    )
+
+
 def concurrent_auto_wake(
     make_client,
     clients,
@@ -1199,6 +1253,9 @@ def evaluate_failures(report, write_outcomes, auto_mode=False):
         failures.append("idle_cgroup_not_gone")
     if not auto_idle["pid_gone"] or auto_idle["matching_pids"]:
         failures.append("idle_process_not_gone")
+
+    if not idle_denials_passed(report.get("idle_denials")):
+        failures.append("idle_denials_unverified")
 
     auto_wake = report["auto_wake"]
     if auto_wake["ok"] + auto_wake["busy"] != report["clients"]:
@@ -1644,6 +1701,9 @@ def main():
                 "invocation_before_idle": invocation_before_idle,
                 **idle_state,
             }
+            report["idle_denials"] = probe_idle_denials(
+                make_client, scoped_tokens, unit_name, effective_cgroup, worker_config_path, ServerError
+            )
             report["auto_wake"] = concurrent_auto_wake(
                 make_client,
                 clients,

@@ -8,10 +8,10 @@ box. Repeat affected checks after any candidate change.
 
 ## Parallel work before freezing the candidate
 
-- [ ] **Production · Harbor.** On Linux verify automatic stop, zero starts
+- [x] **Production · Harbor.** On Linux verify automatic stop, zero starts
   on denied KV, document, SQL and administrative requests, one observed
   worker on eight simultaneous authorized requests, then exact reads of
-  all three datasets. Retain systemd and cgroup evidence.
+  all three datasets. [Passed on 41ce2e16](../benchmarks/results/2026-12-13-harbor-idle-grants/).
 - [ ] **Contracts · API owner.** Record supported Rust features, SDK methods,
   wire shapes, disk formats and exclusions in [Compatibility](COMPATIBILITY.md).
   Pass old fixtures, public consumer and feature builds. Decide exhaustive

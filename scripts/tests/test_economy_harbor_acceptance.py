@@ -494,11 +494,44 @@ class SameNameSuiteAndFailuresTests(unittest.TestCase):
             with self.subTest(field=field, value=value):
                 self.assertEqual(harness.check_worker({**self.worker(10), field: value}, 10), failure)
 
-    def test_real_worker_report_passes_with_full_client_and_key_counts(self):
+    def idle_proof(self):
+        before = {"inactive": True, "main_pid": 0, "started_us": 123,
+                  "cgroup_gone": True, "matching_pids": []}
+        return {"before": before, "checks": {
+            name: {"code": "forbidden", "after": dict(before)}
+            for name in ("batch", "document", "sql", "status", "usage", "wake", "reclaim")
+        }}
+
+    def test_idle_denials_require_every_refusal_and_unchanged_worker_state(self):
+        self.assertTrue(harness.idle_denials_passed(self.idle_proof()))
+        for field, value in (("inactive", False), ("main_pid", 42), ("started_us", 124),
+                             ("matching_pids", [42]), ("cgroup_gone", False)):
+            proof = self.idle_proof()
+            proof["checks"]["sql"]["after"][field] = value
+            self.assertFalse(harness.idle_denials_passed(proof))
+        for code in ("busy", "unexpected_success", "unauthorized", "invalid_operation"):
+            proof = self.idle_proof()
+            proof["checks"]["wake"]["code"] = code
+            self.assertFalse(harness.idle_denials_passed(proof))
+        proof = self.idle_proof()
+        del proof["checks"]["reclaim"]
+        self.assertFalse(harness.idle_denials_passed(proof))
+
+    def test_linux_idle_denial_report(self):
+        path = (Path(__file__).resolve().parents[2] / "benchmarks/results"
+                / "2026-12-13-harbor-idle-grants/report.json")
+        report = json.loads(path.read_text())
+        self.assertEqual(harness.evaluate_failures(report, report["write_outcomes"], True), [])
+        self.assertEqual(report["auto_wake"]["ok"], 8)
+        self.assertEqual(report["write_outcomes"]["acknowledged"], 8206)
+        self.assertEqual(report["verify"]["calls"], 4103)
+
+    def test_old_worker_report_lacks_idle_denial_evidence(self):
         path = (Path(__file__).resolve().parents[2] / "benchmarks/results"
                 / "2026-12-13-harbor-worker-limits/sessions.json")
         report = json.loads(path.read_text())
-        self.assertEqual(harness.evaluate_failures(report, report["write_outcomes"], True), [])
+        self.assertEqual(harness.evaluate_failures(report, report["write_outcomes"], True),
+                         ["idle_denials_unverified"])
         self.assertEqual(report["auto_wake"]["ok"], 8)
         for phase in ("grow", "churn", "verify"):
             self.assertEqual(report[phase]["calls"], 20003)
@@ -541,6 +574,7 @@ class SameNameSuiteAndFailuresTests(unittest.TestCase):
             "create_index", "drop_table", "dml_through_sql_read", "schema_out_of_range",
             "duplicate_insert", "duplicate_primary_key")}
         auto_report = {
+            "idle_denials": self.idle_proof(),
             "keys": 123, "clients": 16,
             "verify": {"calls": 123, "mismatches": 0, "errors": {}, "unknown_keys": 0},
             "reclaim": {"result": {"new_bytes": 100}, "cgroup_after": self.worker(10)},
