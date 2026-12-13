@@ -75,6 +75,59 @@ from your shell, so your `PATH` and `EMDA_LENS_PYTHON` apply.
 The app is only ad-hoc signed. It has no Developer ID signature and is not
 notarized, so Gatekeeper can block a copy downloaded or received from elsewhere.
 
+### Distribute outside this Mac (manual)
+
+Nothing in this repository signs or notarizes Lens. To distribute it you need an
+Apple Developer Program membership, a Developer ID Application certificate in
+your keychain, Xcode or its Command Line Tools, and a `notarytool` keychain
+profile (`xcrun notarytool store-credentials`). Replace `TEAMID1234`, `NAME` and
+`PROFILE` below, and keep the order:
+
+1. Finish `./test_app.sh` first. It and `package.sh` replace `dist/Lens.app`,
+   so sign a copy:
+
+   ```sh
+   mkdir release
+   ditto dist/Lens.app release/Lens.app
+   ```
+
+2. Sign with the hardened runtime and a secure timestamp:
+
+   ```sh
+   codesign --force --options runtime --timestamp \
+       --sign "Developer ID Application: NAME (TEAMID1234)" release/Lens.app
+   ```
+
+3. Submit a ZIP to Apple, wait for `Accepted`, then staple the ticket to the app:
+
+   ```sh
+   ditto -c -k --keepParent release/Lens.app release/submit.zip
+   xcrun notarytool submit release/submit.zip --keychain-profile PROFILE --wait
+   xcrun stapler staple release/Lens.app
+   ```
+
+4. Verify the result:
+
+   ```sh
+   ./verify_distribution.sh TEAMID1234 release/Lens.app
+   ```
+
+5. Make the download from the stapled app. `submit.zip` has no ticket in it.
+
+   ```sh
+   ditto -c -k --keepParent release/Lens.app release/Lens.zip
+   ```
+
+6. Download that ZIP in a browser on another Mac with Python 3.15, open Lens from
+   Finder and connect to a test server. Record the signing team, package digest, macOS version
+   and connection result.
+
+`verify_distribution.sh` changes nothing. It requires a valid strict signature, a
+Developer ID certificate of the given team, the bundle identifier from
+`Info.plist`, the hardened runtime, a stapled ticket, and Gatekeeper reporting
+`Notarized Developer ID`. It rejects ad-hoc builds, and it also fails if a tool is
+missing or Gatekeeper is off. `stapler` and Gatekeeper may contact Apple.
+
 ## Use
 
 Pick System, Light or Dark in the appearance control. Lens remembers your
@@ -190,6 +243,12 @@ sizes, and that copies missing the bundled SDK or `bridge.py` fail closed. It
 then runs the server tests against the moved app's bridge. Set
 `LENS_SNAPSHOT_DIR` to an existing folder to keep the snapshots.
 
+A second temporary copy gets an ad-hoc hardened runtime signature. The suite
+checks its runtime, accessibility tree and seal without contacting Apple.
+It also runs `test_distribution.sh`, which you can run alone after `package.sh`.
+That checks offline that `verify_distribution.sh` rejects the ad-hoc app and an
+edited copy. The other cases use stub tools, so no real Developer ID app is tested.
+
 ### Manual accessibility checks
 
 The Swift tests exercise conflict and unconfirmed responses with a simulated
@@ -230,7 +289,8 @@ Use a disposable project and test credentials for these checks.
 - Each request starts a Python process and a new TLS connection. "Connected"
   means the last check succeeded, not that a socket is held open.
 - `package.sh` builds for the host architecture only, not a universal binary.
-- The `.app` has no Developer ID signature, notarization, installer or updater.
+- `package.sh` does not add a Developer ID signature or notarization. There is no
+  installer or updater.
 - Python and OpenSSL are not bundled.
 - The `.app` and `run.sh` share saved profiles but remember the appearance
   choice separately.

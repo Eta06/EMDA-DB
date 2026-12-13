@@ -121,6 +121,16 @@ EMDA_LENS_BRIDGE="$app/Contents/Resources/bridge.py" "$python" -I -B test_bridge
 # Running it must not have changed the bundle or written bytecode into it.
 test -z "$(find "$app" -name '__pycache__' -o -name '*.pyc')"
 codesign --verify --deep --strict "$app"
+./test_distribution.sh "$app"
+
+# Exercise runtime restrictions without a signing identity or Apple services.
+hardened="$work/hardened/Lens.app"
+ditto "$app" "$hardened"
+codesign --force --sign - --options runtime "$hardened"
+codesign --display --verbose=4 "$hardened" 2>&1 | grep -E '^CodeDirectory .* flags=.*[(,]runtime[,)]'
+isolated "$hardened/Contents/MacOS/Lens" --check-runtime
+isolated "$hardened/Contents/MacOS/Lens" --check-accessibility
+codesign --verify --deep --strict "$hardened"
 if [ -n "${LENS_SNAPSHOT_DIR:-}" ]; then
     cp "$work/light.png" "$work/dark.png" "$LENS_SNAPSHOT_DIR/"
 fi
