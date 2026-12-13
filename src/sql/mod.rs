@@ -60,7 +60,7 @@ pub struct SqlDatabase<'a> {
     cache: SqlCacheHandle<'a>,
 }
 
-/// One isolated table and one SELECT plan per open economy store.
+/// One isolated table and up to two SELECT plans per open economy store.
 /// Bind both the store and the execution limits for the reader's lifetime.
 #[cfg(feature = "server")]
 #[doc(hidden)]

@@ -16,6 +16,10 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 ### Changed
 
+- Reuse two short `sql_read` statements within the existing 512-byte text
+  budget. Economy projects can retain two plans for one table generation.
+  See [alternating query measurements](benchmarks/results/2026-12-13-sql-alternating).
+
 - Reduced checkpoint directory memory for [fixed-width blocks](benchmarks/results/2026-12-13-fixed-stride).
   Readers derive the stride at open without rewriting existing files.
 - Added [economy queue diagnostics](deploy/harbor/README.md#economy-admission)

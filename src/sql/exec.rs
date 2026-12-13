@@ -2884,7 +2884,13 @@ pub(crate) fn get_or_build_select_plan_with_outer(
         return Ok(plan);
     }
     let mut guard = cache.select_plans.write();
-    if cache.tables.single_read || guard.len() >= MAX_CACHED_PLANS {
+    if cache.tables.single_read {
+        // The economy reader retains at most two plans for one table
+        // generation. Every lookup above still uses the full generation key.
+        if guard.len() >= 2 || guard.keys().any(|&(_, generation)| generation != key.1) {
+            guard.clear();
+        }
+    } else if guard.len() >= MAX_CACHED_PLANS {
         guard.clear();
     }
     guard.insert(key, Arc::clone(&plan));
@@ -8518,7 +8524,7 @@ fn explain(
 
 #[cfg(all(test, feature = "server"))]
 #[test]
-fn single_read_cache_reuses_one_plan_and_evicts_on_schema_change() {
+fn single_read_cache_reuses_two_plans_and_evicts_on_schema_change() {
     let dir = tempfile::tempdir().unwrap();
     let store = crate::Store::open(dir.path().join("store")).unwrap();
     let db = DocumentDatabase::new(&store);
@@ -8544,20 +8550,36 @@ fn single_read_cache_reuses_one_plan_and_evicts_on_schema_change() {
         )
         .unwrap();
         let plans = cache.select_plans.read();
-        assert_eq!(plans.len(), 1);
-        Arc::clone(plans.values().next().unwrap())
+        assert!(plans.len() <= 2);
+        Arc::clone(
+            plans
+                .iter()
+                .find(|((id, _), _)| *id == stmt.stmt_id)
+                .unwrap()
+                .1,
+        )
     };
     let first = SqlStatement::parse_with_limits("SELECT * FROM a", &limits).unwrap();
     let other = SqlStatement::parse_with_limits("SELECT * FROM b", &limits).unwrap();
+    let second = SqlStatement::parse_with_limits("SELECT id FROM a", &limits).unwrap();
     let plan = read(&first);
+    let alternate = read(&second);
     assert!(Arc::ptr_eq(&plan, &read(&first)));
+    assert!(Arc::ptr_eq(&alternate, &read(&second)));
     writer
         .execute("ALTER TABLE a ADD COLUMN v INTEGER", &[])
         .unwrap();
     let new = read(&first);
+    assert_eq!(cache.select_plans.read().len(), 1);
+    assert!(!Arc::ptr_eq(&alternate, &read(&second)));
     assert!(!Arc::ptr_eq(&plan, &new));
     assert!(Arc::ptr_eq(&new, &read(&first)));
+    let third = SqlStatement::parse_with_limits("SELECT id FROM a WHERE id = 1", &limits).unwrap();
+    read(&third);
+    assert_eq!(cache.select_plans.read().len(), 1);
+    let before_switch = read(&first);
     read(&other);
     let rebound = read(&first);
+    assert!(!Arc::ptr_eq(&before_switch, &rebound));
     assert!(!Arc::ptr_eq(&new, &rebound));
 }

@@ -755,7 +755,7 @@ fn verify_volume_capacity(_directory: &Path, _max_bytes: u64) -> io::Result<()> 
 
 struct ProjectStores {
     kind: StoreKind,
-    last_statement: Mutex<Option<CachedStatement>>,
+    recent_statements: Mutex<Vec<CachedStatement>>,
 }
 
 // Held once per open project behind an `Arc`; the variant sizes do not matter.
@@ -890,6 +890,31 @@ const MAX_CACHED_STATEMENT_BYTES: usize = 512;
 struct CachedStatement {
     text: String,
     parsed: Arc<SqlStatement>,
+}
+
+impl ProjectStores {
+    fn remember_statement(&self, text: String, parsed: Arc<SqlStatement>) {
+        if text.len() > MAX_CACHED_STATEMENT_BYTES {
+            return;
+        }
+        let mut recent = self.recent_statements.lock();
+        // Two concurrent requests can parse the same text before either
+        // finishes. Keep the first statement ID and its existing bound plan.
+        if recent.iter().any(|entry| entry.text == text) {
+            return;
+        }
+        // Keep at most the previous insertion alongside this one. The
+        // combined text budget is unchanged, including for UTF-8 queries.
+        if recent
+            .last()
+            .is_some_and(|prev| prev.text.len() + text.len() > MAX_CACHED_STATEMENT_BYTES)
+        {
+            recent.clear();
+        } else if recent.len() == 2 {
+            recent.remove(0);
+        }
+        recent.push(CachedStatement { text, parsed });
+    }
 }
 
 struct StorageState {
@@ -1167,10 +1192,11 @@ impl ProjectStorage {
             return None;
         };
         stores
-            .last_statement
+            .recent_statements
             .lock()
-            .as_ref()
-            .filter(|entry| entry.text == text)
+            .iter()
+            .rev()
+            .find(|entry| entry.text == text)
             .map(|entry| Arc::clone(&entry.parsed))
     }
 
@@ -1190,7 +1216,7 @@ impl ProjectStorage {
             return open_economy_data(&path, quota, self.economy_options()).map(|economy| {
                 Arc::new(ProjectStores {
                     kind: StoreKind::Economy(economy),
-                    last_statement: Mutex::new(None),
+                    recent_statements: Mutex::default(),
                 })
             });
         }
@@ -1233,7 +1259,7 @@ impl ProjectStorage {
         };
         Ok(Arc::new(ProjectStores {
             kind: StoreKind::Plain { data, sql },
-            last_statement: Mutex::new(None),
+            recent_statements: Mutex::default(),
         }))
     }
 
@@ -1468,7 +1494,7 @@ impl ProjectStorage {
             start_economy_data(store, quota, self.economy_options()).map(|economy| {
                 Lifecycle::Open(Arc::new(ProjectStores {
                     kind: StoreKind::Economy(economy),
-                    last_statement: Mutex::new(None),
+                    recent_statements: Mutex::default(),
                 }))
             })
         };
@@ -1504,7 +1530,7 @@ impl ProjectStorage {
                         self.refresh_data_identity();
                         transition.finish(Lifecycle::Open(Arc::new(ProjectStores {
                             kind: StoreKind::Economy(economy),
-                            last_statement: Mutex::new(None),
+                            recent_statements: Mutex::default(),
                         })));
                     }
                     Err(recovery) => {
@@ -2699,10 +2725,7 @@ impl Project {
         if let Some(parsed) =
             parsed.filter(|_| read_only && text.len() <= MAX_CACHED_STATEMENT_BYTES)
         {
-            *lease.stores.last_statement.lock() = Some(CachedStatement {
-                text,
-                parsed: Arc::new(parsed),
-            });
+            lease.stores.remember_statement(text, Arc::new(parsed));
         }
         protocol::sql_result(result)
     }
@@ -4256,10 +4279,19 @@ mod tests {
         let sql = "SELECT id FROM items";
         let statement =
             Arc::new(SqlStatement::parse_with_limits(sql, &SqlLimits::default()).unwrap());
-        *lease.stores.last_statement.lock() = Some(CachedStatement {
-            text: sql.to_owned(),
-            parsed: Arc::clone(&statement),
-        });
+        lease
+            .stores
+            .remember_statement(sql.to_owned(), Arc::clone(&statement));
+        let second = "SELECT * FROM items";
+        for text in [second, sql] {
+            // Simulate completion of an already parsed duplicate after
+            // another query filled the second slot.
+            let fresh = SqlStatement::parse_with_limits(text, &SqlLimits::default()).unwrap();
+            lease
+                .stores
+                .remember_statement(text.to_owned(), Arc::new(fresh));
+        }
+        assert!(storage.cached_statement(second).is_some());
         assert!(Arc::ptr_eq(
             &storage.cached_statement(sql).unwrap(),
             &statement
@@ -4301,6 +4333,7 @@ mod tests {
             Lifecycle::Closed { .. }
         ));
         assert!(storage.cached_statement(sql).is_none());
+        assert!(storage.cached_statement(second).is_none());
         assert_eq!(Arc::strong_count(&statement), 1);
         assert!(matches!(
             storage.lease(Instant::now()),

@@ -964,6 +964,63 @@ fn statement(text: &str) -> Operation {
 }
 
 #[test]
+fn alternating_sql_reads_recheck_scope_and_bound_retained_text() {
+    for options in [
+        json!({}),
+        json!({"economy_data_bytes": 8 << 20, "economy_sql": true}),
+    ] {
+        let dir = root();
+        let server = Server::open(dir.path(), options).unwrap();
+        let storage = &server.hosted.projects[PROJECT].storage;
+        server
+            .owner(statement(
+                "CREATE TABLE notes (id INTEGER PRIMARY KEY, tenant TEXT)",
+            ))
+            .unwrap();
+        server
+            .owner(statement("INSERT INTO notes VALUES (1,'red'), (2,'blue')"))
+            .unwrap();
+        let a = "SELECT id FROM notes ORDER BY id";
+        let b = "SELECT tenant FROM notes ORDER BY id";
+        let check = |sql, all, scoped| {
+            assert_eq!(server.owner(query(sql)).unwrap()["rows"], all);
+            assert_eq!(server.run("tenant", query(sql)).unwrap()["rows"], scoped);
+            assert_eq!(
+                server.run("notes-reader", query(sql)),
+                Err(Failure::Forbidden)
+            );
+        };
+        check(a, json!([[1], [2]]), json!([[1]]));
+        let first = storage.cached_statement(a).unwrap();
+        check(b, json!([["red"], ["blue"]]), json!([["red"]]));
+        let second = storage.cached_statement(b).unwrap();
+        check(a, json!([[1], [2]]), json!([[1]]));
+        check(b, json!([["red"], ["blue"]]), json!([["red"]]));
+        assert!(Arc::ptr_eq(&first, &storage.cached_statement(a).unwrap()));
+        assert!(Arc::ptr_eq(&second, &storage.cached_statement(b).unwrap()));
+
+        let c = "SELECT id FROM notes WHERE tenant = 'İ'";
+        server.owner(query(c)).unwrap();
+        assert!(storage.cached_statement(a).is_none());
+        assert!(Arc::ptr_eq(&second, &storage.cached_statement(b).unwrap()));
+        let padded = format!("{a:width$}", width = MAX_CACHED_STATEMENT_BYTES - c.len());
+        server.owner(query(&padded)).unwrap();
+        assert!(storage.cached_statement(b).is_none());
+        assert!(storage.cached_statement(c).is_some());
+        assert!(storage.cached_statement(&padded).is_some());
+        let over = format!("{padded} ");
+        server.owner(query(&over)).unwrap();
+        assert!(storage.cached_statement(&padded).is_none());
+        assert!(storage.cached_statement(c).is_none());
+        assert!(storage.cached_statement(&over).is_some());
+        let huge = format!("{a:width$}", width = MAX_CACHED_STATEMENT_BYTES + 1);
+        server.owner(query(&huge)).unwrap();
+        assert!(storage.cached_statement(&huge).is_none());
+        assert!(storage.cached_statement(&over).is_some());
+    }
+}
+
+#[test]
 fn economy_sql_scopes_and_same_named_documents_survive_reclaim_and_restart() {
     let dir = root();
     let options =

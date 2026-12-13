@@ -383,6 +383,9 @@ The Rust, Node.js and Python clients use the same versioned protocol for KV,
 documents and SQL. The [Node.js and Python SDK guide](../sdk/README.md) shows
 how to use them and run the integration tests.
 
+An open project can keep two parsed `sql_read` statements sharing a
+512-byte SQL text budget. A new query evicts older entries as needed.
+Parameter values and query results are never part of this cache.
 Repeated `sql_read` requests for a single table can reuse a bound plan
 while the project SQL store is open. The server checks authorization and
 deadlines on each request and reads the current catalog inside the
@@ -1675,8 +1678,8 @@ Only an unscoped admin can create a collection. SQL access requires a separate
 uses the same data directory with its own catalog and lower execution limits. See
 [quota, reclaim and operating limits](../deploy/harbor/README.md#economy-documents).
 
-An open economy SQL project can retain one decoded table and one SELECT
-plan for repeated, unscoped, single-table `sql_read` requests. The server
+An open economy SQL project can retain one decoded table and up to two
+SELECT plans for repeated, unscoped, single-table `sql_read` requests. The server
 still checks permissions and reads the current catalog entry in each
 transaction. Entries larger than 16 KiB are decoded on demand. Closing
 or replacing the store drops this cache.

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3.15
-"""ABBA microbenchmark of repeated vs alternating parameterized economy_sql point reads.
+"""ABBA microbenchmark of one, two and three parameterized economy_sql point reads.
 
 Compares two explicit `emda-server` binaries (baseline and candidate) in balanced
 ABBA order on disposable temporary `economy_sql` stores using 1 persistent SDK
@@ -60,6 +60,8 @@ DDL = (
     "payload VARCHAR(128) NOT NULL, "
     "score INTEGER NOT NULL)"
 )
+
+MODES = ("repeated", "alternating", "rotating_three")
 
 REPEATED_SPEC = {
     "statement": "SELECT id, bucket, tag, payload FROM points WHERE id = ?",
@@ -174,6 +176,11 @@ def query_for_step(
     mode: str, step_idx: int, row: dict[str, Any]
 ) -> tuple[str, list[Any], list[str], list[Any]]:
     """Return `(statement, params, expected_columns, expected_row)` for one step."""
+    if mode == "rotating_three":
+        # Exceed a two-entry syntax cache. Each query recurs after two others.
+        slot = step_idx % 3
+        mode = "repeated" if slot == 0 else "alternating"
+        step_idx = slot - 1
     if mode == "repeated":
         return (
             REPEATED_SPEC["statement"],
@@ -398,7 +405,7 @@ def run_trial(
 
         seed_and_preflight(persistent, dataset)
         cells: dict[str, dict[str, Any]] = {}
-        for mode in ("repeated", "alternating"):
+        for mode in MODES:
             cells[mode] = measure_cell(
                 persistent,
                 process.pid,
@@ -434,7 +441,7 @@ def summarize_arms(trials: list[dict[str, Any]]) -> dict[str, Any]:
     for arm in ("baseline", "candidate"):
         arm_trials = [t for t in trials if t["arm"] == arm]
         arm_cells: dict[str, Any] = {}
-        for mode in ("repeated", "alternating"):
+        for mode in MODES:
             cells = [t["cells"][mode] for t in arm_trials]
             entry: dict[str, Any] = {
                 "trials": len(cells),
@@ -472,7 +479,7 @@ def _ratio_delta(cand: float, base: float) -> dict[str, float] | None:
 def compare_arms(summary: dict[str, Any]) -> dict[str, Any]:
     """Compare candidate median metrics against baseline median metrics per cell."""
     comparison: dict[str, Any] = {}
-    for mode in ("repeated", "alternating"):
+    for mode in MODES:
         base = summary["baseline"][mode]
         cand = summary["candidate"][mode]
         entry: dict[str, Any] = {
@@ -638,6 +645,7 @@ def main(argv: list[str] | None = None) -> int:
             "queries": {
                 "repeated": REPEATED_SPEC,
                 "alternating": list(ALTERNATING_SPECS),
+                "rotating_three": [REPEATED_SPEC, *ALTERNATING_SPECS],
             },
         },
         "environment": {
