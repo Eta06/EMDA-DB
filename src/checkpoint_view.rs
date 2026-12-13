@@ -262,6 +262,51 @@ struct Block {
     landmark_end: u32,
 }
 
+// Narrow large directories by the first byte that varies across the
+// verified routing separators. Equal prefixes longer than the retained
+// bytes still need the ordinary checked block comparison.
+struct BlockRadix {
+    shared: usize,
+    starts: [u32; 257],
+}
+
+impl BlockRadix {
+    fn build(blocks: &[Block], keys: &[u8]) -> Option<Box<Self>> {
+        if blocks.len() < 512 {
+            return None;
+        }
+        let prefix = |block: &Block| {
+            let start = block.first_key_start as usize;
+            &keys[start..start + usize::from(block.first_key_len).min(MAX_FIRST_KEY_PREFIX_BYTES)]
+        };
+        let first = prefix(&blocks[0]);
+        let last = prefix(blocks.last()?);
+        let shared = first.iter().zip(last).position(|(a, b)| a != b)?;
+        let mut radix = Box::new(Self {
+            shared,
+            starts: [0; 257],
+        });
+        // Strict separator order guarantees every intermediate prefix
+        // contains the differing byte. Count by byte, then prefix-sum.
+        for block in blocks {
+            radix.starts[usize::from(prefix(block)[shared]) + 1] += 1;
+        }
+        for i in 1..=256 {
+            radix.starts[i] += radix.starts[i - 1];
+        }
+        Some(radix)
+    }
+
+    fn bounds(&self, keys: &[u8], key: &[u8]) -> (usize, usize) {
+        if key.len() <= self.shared || !key.starts_with(&keys[..self.shared]) {
+            return (0, self.starts[256] as usize);
+        }
+        let byte = usize::from(key[self.shared]);
+        // An empty bucket still selects its predecessor via low - 1.
+        (self.starts[byte] as usize, self.starts[byte + 1] as usize)
+    }
+}
+
 fn compare_key_prefix(
     prefix: &[u8],
     first_key_len: usize,
@@ -331,6 +376,7 @@ struct CheckpointIndex {
     live_size: LiveSize,
     file: File,
     point_file: Option<File>,
+    radix: Option<Box<BlockRadix>>,
     blocks: Vec<Block>,
     first_keys: Vec<u8>,
     landmarks: Vec<u16>,
@@ -929,6 +975,13 @@ impl CheckpointView {
                     None
                 },
                 file: checkpoint,
+                // Changing pivots can change which truncated separators
+                // require a full block read. Preserve bounded rebuild costs.
+                radix: if read_budget.is_some() {
+                    None
+                } else {
+                    BlockRadix::build(&blocks, &first_keys)
+                },
                 blocks,
                 first_keys,
                 landmarks,
@@ -1109,10 +1162,11 @@ impl CheckpointView {
     }
 
     /// Bytes held by the retained block directory, packed first-key prefixes,
-    /// and landmark array.
+    /// landmark array and optional radix table.
     pub(crate) fn directory_bytes(&self) -> usize {
         self.index.blocks.capacity() * std::mem::size_of::<Block>()
             + self.index.first_keys.capacity()
+            + self.index.radix.as_deref().map_or(0, std::mem::size_of_val)
             + self.index.landmarks.capacity() * std::mem::size_of::<u16>()
     }
 
@@ -1424,8 +1478,13 @@ impl CheckpointLookup<'_> {
 
     fn preceding_block(&mut self, key: &[u8]) -> io::Result<Option<usize>> {
         let view = self.view;
-        let mut low = 0;
-        let mut high = view.index.blocks.len();
+        let (mut low, mut high) = view
+            .index
+            .radix
+            .as_ref()
+            .map_or((0, view.index.blocks.len()), |radix| {
+                radix.bounds(&view.index.first_keys, key)
+            });
         while low < high {
             let middle = low + (high - low) / 2;
             // The directory prefix is verified on open. An inconclusive
@@ -1813,6 +1872,65 @@ mod tests {
     }
 
     #[test]
+    fn radix_bounds_preserve_predecessors_across_shared_prefixes_and_empty_buckets() {
+        for shared in [0, 1, 255, 256, 257] {
+            let prefix = vec![0x77; shared];
+            let mut blocks = Vec::new();
+            let mut packed = Vec::new();
+            let mut keys = Vec::new();
+            for bucket in [0, 17, 33, 255] {
+                for n in 0..128u8 {
+                    let mut key = prefix.clone();
+                    key.extend([bucket, 2 * n]);
+                    blocks.push(Block {
+                        first_key_start: packed.len() as u32,
+                        first_key_len: key.len() as u16,
+                        offset: 0,
+                        length: 0,
+                        digest: [0; 32],
+                        landmark_end: 0,
+                    });
+                    packed.extend_from_slice(&key[..key.len().min(MAX_FIRST_KEY_PREFIX_BYTES)]);
+                    keys.push(key);
+                }
+            }
+            assert!(BlockRadix::build(&blocks[..511], &packed).is_none());
+            let radix = BlockRadix::build(&blocks, &packed);
+            if shared >= 256 {
+                assert!(radix.is_none());
+                continue;
+            }
+            let radix = radix.unwrap();
+            assert_eq!(radix.shared, shared);
+            let check = |key: &[u8]| {
+                let (lo, hi) = radix.bounds(&packed, key);
+                let pred = |k: &Vec<u8>| k.as_slice() <= key;
+                assert_eq!(
+                    lo + keys[lo..hi].partition_point(pred),
+                    keys.partition_point(pred)
+                );
+            };
+            check(&[]);
+            check(&prefix);
+            check(&[0; 300]);
+            check(&[255; 300]);
+            for byte in 0..=255 {
+                let mut probe = prefix.clone();
+                probe.push(byte);
+                check(&probe);
+                for tail in [0, 1, 128, 254, 255] {
+                    probe.push(tail);
+                    check(&probe);
+                    probe.pop();
+                }
+            }
+            for key in &keys {
+                check(key);
+            }
+        }
+    }
+
+    #[test]
     fn point_separators_handle_prefixes_and_fallback_at_256_bytes() {
         for common in [1, 2, 16, 255, 256, 257, 1022] {
             let mut previous = vec![0xff; common];
@@ -1843,9 +1961,10 @@ mod tests {
         let path = tmp.path().join("store");
         let file = tmp.path().join("base");
         let store = crate::Store::open(&path).unwrap();
-        let keys: Vec<_> = (0..800u16)
+        let keys: Vec<_> = (0..18000u16)
             .map(|i| {
-                let mut key = (i * 2).to_be_bytes().to_vec();
+                let mut key = vec![b'K'];
+                key.extend((i * 2).to_be_bytes());
                 key.extend_from_slice(&[0xff; 64]);
                 key
             })
@@ -1854,7 +1973,9 @@ mod tests {
             .iter()
             .map(|k| crate::BatchOperation::Put { key: k, value: k })
             .collect();
-        store.write_batch(&ops).unwrap();
+        for batch in ops.chunks(1000) {
+            store.write_batch(batch).unwrap();
+        }
         let digest = store.checkpoint_to(&file).unwrap();
         store.close_private_store().unwrap();
         let original = CheckpointView::open(&path, &file, &digest).unwrap();
@@ -1873,7 +1994,7 @@ mod tests {
         let index = &view.index;
         let pages = file.metadata().unwrap().len().div_ceil(POINT_PAGE as u64);
         assert!(index.blocks.capacity() <= 2 * pages as usize);
-        assert!(index.blocks.len() > 20);
+        assert_eq!(index.radix.as_ref().unwrap().shared, 1);
         let mut bytes = Vec::new();
         for block in &index.blocks[1..] {
             view.read_block(&index.file, block, &mut bytes).unwrap();

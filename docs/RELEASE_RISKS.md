@@ -48,6 +48,10 @@ before making another change.
   reduced the opt-in directory capacity by 38% on that key distribution.
   Investigate macOS write stalls over one second and retest full scans
   before considering this mode as a default.
+  [Radix routing](../benchmarks/results/2026-12-13-block-radix) improved
+  median throughput by 7.08% on 64 hot keys and 0.46% on the wider
+  default layout in warm macOS trials. Check skewed and mixed-prefix
+  workloads and repeat the Linux comparison under memory pressure.
   The [wide mixed workload](../benchmarks/results/2026-12-12-kv-wide)
   measured a single timed round. Repeat with pinned builds, equal
   durability, matched data and client resource accounting before making
