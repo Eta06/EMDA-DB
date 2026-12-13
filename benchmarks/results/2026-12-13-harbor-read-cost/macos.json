@@ -1,0 +1,186 @@
+{
+  "binary_sha256": "087d072f840ba20e485eb8a341be37df51e274b5af54127968f615ec0c18d02b",
+  "os": "Darwin",
+  "release": "27.0.0",
+  "arch": "arm64",
+  "python": "3.15.2",
+  "ssl": "OpenSSL 4.1.0 23 Oct 2026",
+  "trials": [
+    {
+      "arm": "direct_session",
+      "verified": 512,
+      "relay_accepts": 0,
+      "elapsed_ns": 32305500,
+      "gets_s": 15848.694494745478,
+      "worker_cpu_us_get": 16.501626953125,
+      "ingress_cpu_us_get": 0.0,
+      "p50_us": 56.0,
+      "p99_us": 164.667
+    },
+    {
+      "arm": "direct_single",
+      "verified": 512,
+      "relay_accepts": 0,
+      "elapsed_ns": 305198292,
+      "gets_s": 1677.5978549709578,
+      "worker_cpu_us_get": 318.3072109375,
+      "ingress_cpu_us_get": 0.0,
+      "p50_us": 586.0,
+      "p99_us": 727.916
+    },
+    {
+      "arm": "harbor_single",
+      "verified": 512,
+      "relay_accepts": 512,
+      "elapsed_ns": 652311875,
+      "gets_s": 784.9006274797619,
+      "worker_cpu_us_get": 320.36694140625,
+      "ingress_cpu_us_get": 408.570314453125,
+      "p50_us": 1250.625,
+      "p99_us": 1450.166
+    },
+    {
+      "arm": "harbor_session",
+      "verified": 512,
+      "relay_accepts": 512,
+      "elapsed_ns": 343609542,
+      "gets_s": 1490.063392942679,
+      "worker_cpu_us_get": 318.97941015625,
+      "ingress_cpu_us_get": 99.913982421875,
+      "p50_us": 664.208,
+      "p99_us": 787.75
+    },
+    {
+      "arm": "direct_single",
+      "verified": 512,
+      "relay_accepts": 0,
+      "elapsed_ns": 318324667,
+      "gets_s": 1608.420751132051,
+      "worker_cpu_us_get": 315.141439453125,
+      "ingress_cpu_us_get": 0.06494140625,
+      "p50_us": 614.458,
+      "p99_us": 742.5
+    },
+    {
+      "arm": "harbor_session",
+      "verified": 512,
+      "relay_accepts": 512,
+      "elapsed_ns": 350132542,
+      "gets_s": 1462.303381100749,
+      "worker_cpu_us_get": 318.459390625,
+      "ingress_cpu_us_get": 100.302083984375,
+      "p50_us": 667.125,
+      "p99_us": 799.542
+    },
+    {
+      "arm": "direct_session",
+      "verified": 512,
+      "relay_accepts": 0,
+      "elapsed_ns": 22510500,
+      "gets_s": 22744.941249639058,
+      "worker_cpu_us_get": 9.03507421875,
+      "ingress_cpu_us_get": 0.0,
+      "p50_us": 42.875,
+      "p99_us": 60.375
+    },
+    {
+      "arm": "harbor_single",
+      "verified": 512,
+      "relay_accepts": 512,
+      "elapsed_ns": 632270917,
+      "gets_s": 809.7794572449076,
+      "worker_cpu_us_get": 319.040447265625,
+      "ingress_cpu_us_get": 407.86588671875,
+      "p50_us": 1241.458,
+      "p99_us": 1426.917
+    },
+    {
+      "arm": "harbor_session",
+      "verified": 512,
+      "relay_accepts": 512,
+      "elapsed_ns": 350836542,
+      "gets_s": 1459.3690756420692,
+      "worker_cpu_us_get": 318.648275390625,
+      "ingress_cpu_us_get": 100.50675390625,
+      "p50_us": 666.417,
+      "p99_us": 829.375
+    },
+    {
+      "arm": "harbor_single",
+      "verified": 512,
+      "relay_accepts": 512,
+      "elapsed_ns": 645838750,
+      "gets_s": 792.7675445302717,
+      "worker_cpu_us_get": 320.049640625,
+      "ingress_cpu_us_get": 407.849609375,
+      "p50_us": 1250.333,
+      "p99_us": 1420.917
+    },
+    {
+      "arm": "direct_single",
+      "verified": 512,
+      "relay_accepts": 0,
+      "elapsed_ns": 341647125,
+      "gets_s": 1498.6222992510181,
+      "worker_cpu_us_get": 335.097818359375,
+      "ingress_cpu_us_get": 0.115396484375,
+      "p50_us": 634.5,
+      "p99_us": 989.666
+    },
+    {
+      "arm": "direct_session",
+      "verified": 512,
+      "relay_accepts": 0,
+      "elapsed_ns": 23684125,
+      "gets_s": 21617.85584225721,
+      "worker_cpu_us_get": 9.06705859375,
+      "ingress_cpu_us_get": 0.0,
+      "p50_us": 43.583,
+      "p99_us": 60.542
+    },
+    {
+      "arm": "harbor_single",
+      "verified": 512,
+      "relay_accepts": 512,
+      "elapsed_ns": 643988625,
+      "gets_s": 795.0450988167687,
+      "worker_cpu_us_get": 324.840494140625,
+      "ingress_cpu_us_get": 414.565509765625,
+      "p50_us": 1245.417,
+      "p99_us": 1768.125
+    },
+    {
+      "arm": "direct_session",
+      "verified": 512,
+      "relay_accepts": 0,
+      "elapsed_ns": 27321958,
+      "gets_s": 18739.50615105989,
+      "worker_cpu_us_get": 10.794029296875,
+      "ingress_cpu_us_get": 0.0,
+      "p50_us": 43.959,
+      "p99_us": 94.958
+    },
+    {
+      "arm": "harbor_session",
+      "verified": 512,
+      "relay_accepts": 512,
+      "elapsed_ns": 336221500,
+      "gets_s": 1522.8056504417475,
+      "worker_cpu_us_get": 321.686849609375,
+      "ingress_cpu_us_get": 101.081625,
+      "p50_us": 632.042,
+      "p99_us": 936.417
+    },
+    {
+      "arm": "direct_single",
+      "verified": 512,
+      "relay_accepts": 0,
+      "elapsed_ns": 318986917,
+      "gets_s": 1605.0815024492056,
+      "worker_cpu_us_get": 315.513427734375,
+      "ingress_cpu_us_get": 0.036947265625,
+      "p50_us": 616.25,
+      "p99_us": 736.75
+    }
+  ]
+}
