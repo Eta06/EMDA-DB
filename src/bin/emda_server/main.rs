@@ -369,7 +369,7 @@ impl Server {
                         Ok(request) => request.version != protocol::VERSION,
                         Err(error) => !matches!(error, Failure::Limit),
                     };
-                    Reply::local(protocol::response_frame(request.and_then(|request| {
+                    Reply::local(protocol::project_frame(request.and_then(|request| {
                         if request.version != protocol::VERSION {
                             return Err(Failure::UnsupportedVersion);
                         }
@@ -377,7 +377,7 @@ impl Server {
                             .projects
                             .get(&request.project)
                             .ok_or(Failure::Unauthorized)?;
-                        project.execute(request, deadline)
+                        project.execute_reply(request, deadline)
                     }))?)
                 }
                 Backend::Harbor(ingress) => {

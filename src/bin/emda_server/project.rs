@@ -1,4 +1,4 @@
-use super::protocol::{self, Failure, Operation, Request};
+use super::protocol::{self, Failure, Operation, ProjectReply, Request};
 use database_engine::kv_shard::{self, KvShard};
 use database_engine::sql::{IsolatedSqlReader, SqlQueryAccess, SqlStatementKind, SqlStore};
 use database_engine::{
@@ -2290,7 +2290,22 @@ impl Project {
         self.storage.close_economy_data(limit)
     }
 
+    #[cfg(test)]
     pub fn execute(&self, request: Request, deadline: Instant) -> Result<Value, Failure> {
+        match self.execute_reply(request, deadline)? {
+            ProjectReply::Json(value) => Ok(value),
+            ProjectReply::Batch(frame) => {
+                let mut body: Value = serde_json::from_slice(&frame[4..]).unwrap();
+                Ok(body["result"].take())
+            }
+        }
+    }
+
+    pub fn execute_reply(
+        &self,
+        request: Request,
+        deadline: Instant,
+    ) -> Result<ProjectReply, Failure> {
         let credential = self.authenticate(&request.credential, &request.token)?;
         if Instant::now() >= deadline {
             return Err(Failure::Timeout);
@@ -2305,7 +2320,7 @@ impl Project {
             return Err(Failure::Forbidden);
         }
         if is_status {
-            return Ok(self.status());
+            return Ok(ProjectReply::Json(self.status()));
         }
         if let Operation::EconomyReclaim { grant_bytes } = request.operation {
             // Existing admin authentication; dataset-scoped keys are refused.
@@ -2315,7 +2330,9 @@ impl Project {
             if request.kv_layout.is_some() {
                 return Err(Failure::InvalidRequest);
             }
-            return self.economy_reclaim(grant_bytes, deadline);
+            return self
+                .economy_reclaim(grant_bytes, deadline)
+                .map(ProjectReply::Json);
         }
         if (is_ping || is_usage || is_wake) && request.kv_layout.is_some() {
             return Err(Failure::InvalidRequest);
@@ -2373,14 +2390,14 @@ impl Project {
         if is_ping {
             // All credentials may check authentication. Do not reveal roles,
             // scope, storage state, or whether a specific data key exists.
-            return Ok(json!({"authenticated": true}));
+            return Ok(ProjectReply::Json(json!({"authenticated": true})));
         }
         if is_wake {
             let _lease = self.storage.lease(deadline)?;
             if Instant::now() >= deadline {
                 return Err(Failure::Timeout);
             }
-            return Ok(json!({"storage": "open"}));
+            return Ok(ProjectReply::Json(json!({"storage": "open"})));
         }
         if is_usage {
             let usage = self.storage.usage_identity.lock().measure(
@@ -2392,6 +2409,7 @@ impl Project {
                 return Err(Failure::Timeout);
             }
             return serde_json::to_value(usage.map_err(|_| Failure::Unavailable)?)
+                .map(ProjectReply::Json)
                 .map_err(|_| Failure::Unavailable);
         }
         let _cpu_sample = self
@@ -2399,10 +2417,14 @@ impl Project {
             .as_ref()
             .and_then(request_cpu::Meter::start);
         if let Operation::Sql { statement, params } = request.operation {
-            return self.sql(statement, params, &credential, deadline, false);
+            return self
+                .sql(statement, params, &credential, deadline, false)
+                .map(ProjectReply::Json);
         }
         if let Operation::SqlRead { statement, params } = request.operation {
-            return self.sql(statement, params, &credential, deadline, true);
+            return self
+                .sql(statement, params, &credential, deadline, true)
+                .map(ProjectReply::Json);
         }
 
         let required = match &request.operation {
@@ -2462,24 +2484,20 @@ impl Project {
             let refs = encoded.iter().map(Vec::as_slice).collect::<Vec<_>>();
             // Two hex characters per byte plus at most 64 nulls, commas
             // and quotes fit in the 256 KiB frame, including the envelope.
-            const BUDGET: usize = 127 * 1024;
             let lease = self
                 .storage
                 .lease_with_wait(deadline, self.storage.economy_reclaim_wait)?;
             let values = match &lease.stores.kind {
-                StoreKind::Plain { data, .. } => data.get_many_bounded(&refs, BUDGET),
-                StoreKind::Economy(data) => data.store.get_many_bounded(&refs, BUDGET),
+                StoreKind::Plain { data, .. } => {
+                    data.get_many_bounded(&refs, protocol::MAX_BATCH_BYTES)
+                }
+                StoreKind::Economy(data) => data
+                    .store
+                    .get_many_bounded(&refs, protocol::MAX_BATCH_BYTES),
             }
             .map_err(|e| io_failure(&e))?;
             drop(lease);
-            let reply = Value::Array(
-                values
-                    .into_iter()
-                    .map(|value| {
-                        value.map_or(Value::Null, |bytes| Value::String(protocol::hex(&bytes)))
-                    })
-                    .collect(),
-            );
+            let reply = protocol::batch_reply(&values)?;
             if Instant::now() >= deadline {
                 return Err(Failure::Timeout);
             }
@@ -2524,7 +2542,7 @@ impl Project {
             if Instant::now() >= deadline {
                 return Err(Failure::Timeout);
             }
-            return Ok(result);
+            return Ok(ProjectReply::Json(result));
         }
         let _transaction = match &request.operation {
             Operation::KvComparePut { .. }
@@ -2566,13 +2584,15 @@ impl Project {
                     expected_sha256,
                     Some(&value),
                     deadline,
-                );
+                )
+                .map(ProjectReply::Json);
             }
             Operation::KvCompareDelete {
                 key,
                 expected_sha256,
             } => {
-                return compare_kv(&lease.stores.kind, key, expected_sha256, None, deadline);
+                return compare_kv(&lease.stores.kind, key, expected_sha256, None, deadline)
+                    .map(ProjectReply::Json);
             }
             _ => {}
         }
@@ -2589,6 +2609,7 @@ impl Project {
                 ),
             },
         }
+        .map(ProjectReply::Json)
     }
 
     fn status(&self) -> Value {

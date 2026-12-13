@@ -285,6 +285,64 @@ const HEX_PREFIX: &[u8] = br#"{"ok":true,"result":""#;
 const HEX_SUFFIX: &[u8] = br#""}"#;
 pub(super) const MAX_KV_REPLY_BYTES: usize = (MAX_FRAME - HEX_PREFIX.len() - HEX_SUFFIX.len()) / 2;
 
+pub(super) const MAX_BATCH_BYTES: usize = 127 * 1024;
+
+pub(super) enum ProjectReply {
+    Json(Value),
+    Batch(Vec<u8>),
+}
+
+pub(super) fn project_frame(reply: Result<ProjectReply, Failure>) -> io::Result<Vec<u8>> {
+    match reply {
+        Ok(ProjectReply::Batch(frame)) => Ok(frame),
+        Ok(ProjectReply::Json(value)) => response_frame(Ok(value)),
+        Err(error) => response_frame(Err(error)),
+    }
+}
+
+// Only static JSON syntax and lowercase hex enter this frame. Compute its
+// complete size before allocation, including each occurrence of a duplicate.
+pub(super) fn batch_reply(values: &[Option<Vec<u8>>]) -> Result<ProjectReply, Failure> {
+    const PREFIX: &[u8] = br#"{"ok":true,"result":["#;
+    const SUFFIX: &[u8] = b"]}";
+    if !(1..=64).contains(&values.len()) {
+        return Err(Failure::InvalidRequest);
+    }
+    let mut remaining = MAX_BATCH_BYTES;
+    let mut len = PREFIX.len() + SUFFIX.len() + values.len() - 1;
+    for value in values {
+        len += if let Some(bytes) = value {
+            remaining = remaining.checked_sub(bytes.len()).ok_or(Failure::Limit)?;
+            2 + bytes.len() * 2
+        } else {
+            4
+        };
+    }
+    if len > MAX_FRAME {
+        return Err(Failure::Limit);
+    }
+    let mut frame = Vec::with_capacity(len + 4);
+    frame.extend_from_slice(&(len as u32).to_be_bytes());
+    frame.extend_from_slice(PREFIX);
+    for (i, value) in values.iter().enumerate() {
+        if i != 0 {
+            frame.push(b',');
+        }
+        if let Some(bytes) = value {
+            frame.push(b'"');
+            let start = frame.len();
+            frame.resize(start + bytes.len() * 2, 0);
+            encode_hex(bytes, &mut frame[start..]);
+            frame.push(b'"');
+        } else {
+            frame.extend_from_slice(b"null");
+        }
+    }
+    frame.extend_from_slice(SUFFIX);
+    debug_assert_eq!(frame.len(), len + 4);
+    Ok(ProjectReply::Batch(frame))
+}
+
 pub fn response_frame(result: Result<Value, Failure>) -> io::Result<Vec<u8>> {
     let response = match result {
         Ok(result) => Response::Success { ok: true, result },
@@ -366,6 +424,12 @@ pub fn from_hex_array<const N: usize>(input: &str) -> Option<[u8; N]> {
 }
 
 pub fn hex(input: &[u8]) -> String {
+    let mut out = vec![0; input.len() * 2];
+    encode_hex(input, &mut out);
+    String::from_utf8(out).expect("ASCII hex digits")
+}
+
+fn encode_hex(input: &[u8], out: &mut [u8]) {
     fn digit(nibble: u8) -> u8 {
         if nibble < 10 {
             b'0' + nibble
@@ -375,12 +439,11 @@ pub fn hex(input: &[u8]) -> String {
     }
 
     // Independent two-byte destinations let the compiler vectorize long values.
-    let mut out = vec![0; input.len() * 2];
+    debug_assert_eq!(out.len(), input.len() * 2);
     for (pair, &byte) in out.chunks_exact_mut(2).zip(input) {
         pair[0] = digit(byte >> 4);
         pair[1] = digit(byte & 15);
     }
-    String::from_utf8(out).expect("ASCII hex digits")
 }
 
 pub fn sql_value(value: Value) -> Result<SqlValue, Failure> {
@@ -491,6 +554,51 @@ mod tests {
         let doc =
             r#"{"op":"document_insert","collection":"c","id":"1","document":{"params":[[1],{}]}}"#;
         assert!(request(doc).is_ok());
+    }
+
+    #[test]
+    fn batch_frames_match_json_at_all_counts_and_byte_limits() {
+        fn check(values: &[Option<Vec<u8>>]) {
+            let expected = Value::Array(
+                values
+                    .iter()
+                    .map(|v| {
+                        v.as_deref()
+                            .map_or(Value::Null, |bytes| Value::String(hex(bytes)))
+                    })
+                    .collect(),
+            );
+            let frame = project_frame(batch_reply(values)).unwrap();
+            assert_eq!(frame, response_frame(Ok(expected)).unwrap());
+            assert_eq!(
+                frame.len() - 4,
+                u32::from_be_bytes(frame[..4].try_into().unwrap()) as usize
+            );
+        }
+        let mut mixed = Vec::new();
+        for i in 0..64 {
+            mixed.push(match i % 4 {
+                0 => None,
+                1 => Some(Vec::new()),
+                2 => Some((0..=255).collect()),
+                _ => Some(vec![0xfe; i]),
+            });
+            check(&mixed);
+        }
+        let mut full = vec![Some(vec![0xab; MAX_BATCH_BYTES / 4]); 4];
+        full.resize(64, None);
+        check(&full);
+        full[63] = Some(vec![0]);
+        assert_eq!(
+            project_frame(batch_reply(&full)).unwrap(),
+            response_frame(Err(Failure::Limit)).unwrap()
+        );
+        for count in [0, 65] {
+            assert!(matches!(
+                batch_reply(&vec![None; count]),
+                Err(Failure::InvalidRequest)
+            ));
+        }
     }
 
     #[test]
