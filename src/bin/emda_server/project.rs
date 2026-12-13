@@ -108,6 +108,8 @@ pub struct ProjectConfig {
     economy_documents: Option<bool>,
     /// Serve SQL from a reserved namespace in the same economy log.
     economy_sql: Option<bool>,
+    /// Combined SQL and transaction queue budget on SQL-enabled economy projects.
+    economy_admission_wait_ms: Option<u64>,
     /// Economy only: reclaim by an admin request is always allowed; this is
     /// the most temporary extra quota an operator may grant it (default 0).
     economy_reclaim_max_grant_bytes: Option<u64>,
@@ -901,13 +903,51 @@ struct StorageState {
 struct EconomyAdmission {
     sql: AdmissionQueue,
     transactions: AdmissionQueue,
+    wait: Duration,
+    statement_refusals: QueueRefusals,
+    transaction_refusals: QueueRefusals,
+    sql_storage_busy: AtomicU64,
 }
 
 const ECONOMY_TRANSACTIONS: usize = 4;
 
+// Per-project diagnostics span idle closes and reclaim generations. Count
+// only failures, without locking or sampling the successful request path.
+#[derive(Default)]
+struct QueueRefusals {
+    full: AtomicU64,
+    expired: AtomicU64,
+    deadline: AtomicU64,
+}
+
+impl QueueRefusals {
+    fn classify(&self, error: Failure, deadline: Instant) -> Failure {
+        let (counter, response) = match error {
+            Failure::Busy => (&self.full, Failure::Busy),
+            Failure::Timeout if Instant::now() < deadline => (&self.expired, Failure::Busy),
+            Failure::Timeout => (&self.deadline, Failure::Timeout),
+            other => return other,
+        };
+        counter.fetch_add(1, Ordering::Relaxed);
+        response
+    }
+
+    fn status(&self) -> Value {
+        json!({
+            "full": self.full.load(Ordering::Relaxed),
+            "expired": self.expired.load(Ordering::Relaxed),
+            "deadline": self.deadline.load(Ordering::Relaxed),
+        })
+    }
+}
+
 impl EconomyAdmission {
-    fn new() -> Self {
+    fn new(wait: Duration) -> Self {
         Self {
+            wait,
+            statement_refusals: QueueRefusals::default(),
+            transaction_refusals: QueueRefusals::default(),
+            sql_storage_busy: AtomicU64::new(0),
             sql: AdmissionQueue::new(1, 8, 1),
             transactions: AdmissionQueue::new(ECONOMY_TRANSACTIONS, 8, ECONOMY_TRANSACTIONS),
         }
@@ -918,16 +958,15 @@ impl EconomyAdmission {
         sql: bool,
         deadline: Instant,
     ) -> Result<(Option<QueuePermit<'_>>, QueuePermit<'_>), Failure> {
-        let until = deadline.min(Instant::now() + Duration::from_millis(50));
-        let refusal = |error| match error {
-            Failure::Timeout if Instant::now() < deadline => Failure::Busy,
-            other => other,
-        };
+        let until = deadline.min(Instant::now() + self.wait);
         let statement = sql
             .then(|| self.sql.enter(1, until))
             .transpose()
-            .map_err(refusal)?;
-        let transaction = self.transactions.enter(1, until).map_err(refusal)?;
+            .map_err(|error| self.statement_refusals.classify(error, deadline))?;
+        let transaction = self
+            .transactions
+            .enter(1, until)
+            .map_err(|error| self.transaction_refusals.classify(error, deadline))?;
         Ok((statement, transaction))
     }
 }
@@ -1645,6 +1684,9 @@ impl Config {
                 || spec
                     .economy_block_cache_bytes
                     .is_some_and(|bytes| bytes > DEFAULT_CHECKPOINT_BLOCK_CACHE_BYTES)
+                || spec
+                    .economy_admission_wait_ms
+                    .is_some_and(|ms| spec.economy_sql != Some(true) || !(1..=500).contains(&ms))
                 || spec.economy_reclaim_wait_ms.is_some_and(|ms| ms > 500)
                 || ((spec.economy_block_cache_bytes.is_some()
                     || spec.economy_reclaim_wait_ms.is_some()
@@ -1721,10 +1763,11 @@ impl Config {
                 // unless configured) and the reclaim reserve are on.
                 economy_group_commit: spec.economy_group_commit.unwrap_or(true),
                 economy_documents: spec.economy_documents.unwrap_or(false),
-                economy_sql: spec
-                    .economy_sql
-                    .unwrap_or(false)
-                    .then(EconomyAdmission::new),
+                economy_sql: spec.economy_sql.unwrap_or(false).then(|| {
+                    EconomyAdmission::new(Duration::from_millis(
+                        spec.economy_admission_wait_ms.unwrap_or(50),
+                    ))
+                }),
                 economy_reclaim_max_grant_bytes: spec
                     .economy_data_bytes
                     .map(|_| spec.economy_reclaim_max_grant_bytes.unwrap_or(0)),
@@ -2512,6 +2555,14 @@ impl Project {
         if let Some(shard) = &self.storage.kv_shard {
             result["kv_shard"] = json!(shard);
         }
+        if let Some(gate) = &self.storage.economy_sql {
+            result["economy_admission"] = json!({
+                "wait_ms": gate.wait.as_millis() as u64,
+                "statement": gate.statement_refusals.status(),
+                "transaction": gate.transaction_refusals.status(),
+                "sql_storage_busy": gate.sql_storage_busy.load(Ordering::Relaxed),
+            });
+        }
         if let Some(gate) = &self.storage.kv_writes {
             result["kv_write_state"] = json!(gate.state());
         }
@@ -2591,7 +2642,14 @@ impl Project {
             .collect::<Result<Vec<_>, _>>()?;
         let lease = self
             .storage
-            .lease_with_wait(deadline, self.storage.economy_reclaim_wait)?;
+            .lease_with_wait(deadline, self.storage.economy_reclaim_wait)
+            .inspect_err(|error| {
+                if *error == Failure::Busy {
+                    if let Some(gate) = &self.storage.economy_sql {
+                        gate.sql_storage_busy.fetch_add(1, Ordering::Relaxed);
+                    }
+                }
+            })?;
         let share_plans = cached.is_some()
             && statement.isolated_table().is_some()
             && credential
@@ -3201,6 +3259,7 @@ mod tests {
             economy_documents: None,
             economy_sql: None,
             economy_reclaim_max_grant_bytes: None,
+            economy_admission_wait_ms: None,
             economy_reclaim_wait_ms: None,
             economy_reclaim_reserve: None,
             economy_inline_values: None,
@@ -3299,6 +3358,7 @@ mod tests {
             economy_documents: None,
             economy_sql: None,
             economy_reclaim_max_grant_bytes: grant,
+            economy_admission_wait_ms: None,
             economy_reclaim_wait_ms: None,
             economy_reclaim_reserve: None,
             economy_inline_values: None,
@@ -3920,6 +3980,7 @@ mod tests {
             economy_documents: None,
             economy_sql: None,
             economy_reclaim_max_grant_bytes: None,
+            economy_admission_wait_ms: None,
             economy_reclaim_wait_ms: None,
             economy_reclaim_reserve: None,
             economy_inline_values: None,

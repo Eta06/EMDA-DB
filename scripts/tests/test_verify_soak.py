@@ -44,6 +44,24 @@ class VerifySoakTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, pattern):
                 verify_pair(ordinary, economy, digest)
 
+    def test_admission_budget_matches_status_and_worker_refusals(self):
+        ordinary, economy = self.pair()
+        load = economy["load"]["result"]
+        counters = {"full": 0, "expired": 1, "deadline": 0}
+        info = load["economy_admission"] = dict(wait_ms=50, statement=counters.copy(),
+                                               transaction=counters.copy(), sql_storage_busy=1)
+        self.assertEqual(verify_pair(ordinary, economy, SHIPPED_SHA256)["economy"]["economy_admission"], info)
+        for ms in (1, 250, 500):
+            economy["admission_wait_ms"] = info["wait_ms"] = ms
+            self.assertEqual(verify_pair(ordinary, economy, SHIPPED_SHA256)["economy"]["economy_admission"], info)
+        for bad in (dict(wait_ms=50), dict(wait_ms=500.0), dict(sql_storage_busy=True),
+                    dict(sql_storage_busy=100000), dict(statement=dict(counters, deadline=1)),
+                    dict(transaction=dict(counters, expired=-1)), dict(transaction={"full": 0})):
+            load["economy_admission"] = dict(info, **bad)
+            self.assert_rejected(ordinary, economy)
+        del load["economy_admission"]
+        self.assert_rejected(ordinary, economy)
+
     def test_reclaim_wait_setting_is_bounded_explicit_and_economy_only(self):
         from scripts.benchmarks.kv_competitors.soak import parse_args
 

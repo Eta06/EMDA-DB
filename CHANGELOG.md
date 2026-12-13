@@ -4,6 +4,9 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 ## [Unreleased]
 
+- Added [economy queue diagnostics](deploy/harbor/README.md#economy-admission)
+  to admin status and an optional `economy_admission_wait_ms` for SQL-enabled
+  projects. The default stays at 50 ms. Remove the option before a downgrade.
 - Reduced checkpoint block directory memory and added experimental
   [economy point reads](deploy/harbor/README.md#experimental-point-reads).
   This per-project option trades more directory memory and potential scan

@@ -1062,6 +1062,159 @@ fn economy_sql_scopes_and_same_named_documents_survive_reclaim_and_restart() {
 }
 
 #[test]
+fn economy_admission_budget_is_scoped_and_refusals_are_counted_at_the_source() {
+    let dir = root();
+    for invalid in [
+        json!({"economy_admission_wait_ms": 50}),
+        json!({"economy_data_bytes": 8 << 20, "economy_admission_wait_ms": 50}),
+        json!({"economy_data_bytes": 8 << 20, "economy_sql": false, "economy_admission_wait_ms": 50}),
+        json!({"economy_data_bytes": 8 << 20, "economy_sql": true, "economy_admission_wait_ms": 0}),
+        json!({"economy_data_bytes": 8 << 20, "economy_sql": true, "economy_admission_wait_ms": 501}),
+    ] {
+        assert!(Server::open(dir.path(), invalid).is_err());
+    }
+    let server = Server::open(
+        dir.path(),
+        json!({
+            "economy_data_bytes": 8 << 20, "economy_sql": true, "economy_admission_wait_ms": 1
+        }),
+    )
+    .unwrap();
+    let project = &server.hosted.projects[PROJECT];
+    let gate = project.storage.economy_sql.as_ref().unwrap();
+    let held = gate
+        .enter(true, Instant::now() + Duration::from_secs(1))
+        .unwrap();
+    let ddl = "CREATE TABLE t (id INTEGER PRIMARY KEY)";
+    assert_eq!(server.owner(statement(ddl)), Err(Failure::Busy));
+    assert_eq!(
+        server.run("reader", Operation::ProjectStatus),
+        Err(Failure::Forbidden)
+    );
+    drop(held);
+    let permits: Vec<_> = (0..ECONOMY_TRANSACTIONS)
+        .map(|_| {
+            gate.transactions
+                .enter(1, Instant::now() + Duration::from_secs(1))
+                .unwrap()
+        })
+        .collect();
+    assert!(matches!(
+        gate.enter(false, Instant::now() + Duration::from_secs(1)),
+        Err(Failure::Busy)
+    ));
+    assert!(matches!(
+        gate.enter(false, Instant::now()),
+        Err(Failure::Timeout)
+    ));
+    drop(permits);
+    let opened = std::mem::replace(
+        &mut project.storage.state.lock().lifecycle,
+        Lifecycle::Transitioning,
+    );
+    let transition = Transition::new(&project.storage);
+    assert_eq!(server.owner(statement(ddl)), Err(Failure::Busy));
+    transition.finish(opened);
+    let status = server.owner(Operation::ProjectStatus).unwrap();
+    assert_eq!(
+        status["economy_admission"],
+        json!({
+            "wait_ms":1, "statement":{"expired":1,"full":0,"deadline":0},
+            "transaction":{"expired":1,"full":0,"deadline":1}, "sql_storage_busy":1
+        })
+    );
+    // None of the rejected requests created the table.
+    server.owner(statement(ddl)).unwrap();
+}
+
+#[test]
+fn sql_follower_uses_one_permit_and_does_not_replay_a_reclaim_waiter() {
+    let dir = root();
+    let server = Server::open(
+        dir.path(),
+        json!({
+            "economy_data_bytes": 8 << 20, "economy_sql": true,
+            "economy_admission_wait_ms": 500, "economy_reclaim_wait_ms": 500
+        }),
+    )
+    .unwrap();
+    server
+        .owner(statement("CREATE TABLE t (id INTEGER PRIMARY KEY)"))
+        .unwrap();
+    let storage = &server.hosted.projects[PROJECT].storage;
+    let gate = storage.economy_sql.as_ref().unwrap();
+    for success in [false, true] {
+        let opened = std::mem::replace(
+            &mut storage.state.lock().lifecycle,
+            Lifecycle::Reclaiming(Arc::default()),
+        );
+        let transition = Transition::new(storage);
+        std::thread::scope(|scope| {
+            let first = scope.spawn(|| server.owner(statement("INSERT INTO t VALUES (1)")));
+            wait_for_reclaim_waiters(storage, 1);
+            let second = scope.spawn(|| server.owner(query("SELECT id FROM t")));
+            let until = Instant::now() + Duration::from_secs(2);
+            while gate.sql.state.lock().queued.is_empty() {
+                assert!(Instant::now() < until);
+                std::thread::yield_now();
+            }
+            assert_eq!(gate.transactions.state.lock().running, 1);
+            transition.complete(opened, success);
+            let write = first.join().unwrap();
+            let read = second.join().unwrap().unwrap();
+            if success {
+                assert_eq!(write.unwrap()["rows"], 1);
+                assert_eq!(read["rows"], json!([[1]]));
+            } else {
+                assert_eq!(write, Err(Failure::Busy));
+                assert_eq!(read["rows"], json!([]));
+            }
+        });
+    }
+    assert_eq!(gate.sql_storage_busy.load(Ordering::Relaxed), 1);
+    assert_eq!(gate.transactions.state.lock().running, 0);
+}
+
+#[test]
+fn economy_statement_queue_stays_bounded_with_longer_wait() {
+    let dir = root();
+    let server = Server::open(
+        dir.path(),
+        json!({
+            "economy_data_bytes": 8 << 20, "economy_sql": true, "economy_admission_wait_ms": 500
+        }),
+    )
+    .unwrap();
+    let gate = server.hosted.projects[PROJECT]
+        .storage
+        .economy_sql
+        .as_ref()
+        .unwrap();
+    assert_eq!(gate.wait, Duration::from_millis(500));
+    let deadline = || Instant::now() + Duration::from_secs(5);
+    let held = gate.enter(true, deadline()).unwrap();
+    // Fill the FIFO directly with a longer deadline to avoid timing the scheduler.
+    std::thread::scope(|scope| {
+        for _ in 0..gate.sql.max_queued {
+            scope.spawn(|| drop(gate.sql.enter(1, deadline()).unwrap()));
+        }
+        let until = deadline();
+        while gate.sql.state.lock().queued.len() < gate.sql.max_queued {
+            assert!(Instant::now() < until);
+            std::thread::yield_now();
+        }
+        assert!(matches!(gate.enter(true, deadline()), Err(Failure::Busy)));
+        assert_eq!(
+            gate.statement_refusals.status(),
+            json!({"full":1,"expired":0,"deadline":0})
+        );
+        drop(held);
+    });
+    assert!(gate.sql.state.lock().queued.is_empty());
+    assert_eq!(gate.transactions.state.lock().running, 0);
+}
+
+#[test]
 fn economy_sql_limits_admission_and_read_only_requests() {
     assert!(Server::open(root().path(), json!({"economy_sql":true})).is_err());
     let dir = root();
@@ -1080,6 +1233,10 @@ fn economy_sql_limits_admission_and_read_only_requests() {
         .enter(true, Instant::now() + Duration::from_secs(1))
         .unwrap();
     assert_eq!(server.owner(statement(ddl)), Err(Failure::Busy));
+    let status = server.owner(Operation::ProjectStatus).unwrap();
+    assert_eq!(status["economy_admission"]["wait_ms"], 50);
+    assert_eq!(status["economy_admission"]["statement"]["expired"], 1);
+    assert_eq!(status["requests"]["busy"], 0);
     server.owner(kv_put("still-alive", "02")).unwrap();
     drop(held);
     assert_eq!(server.owner(query(ddl)), Err(Failure::InvalidOperation));

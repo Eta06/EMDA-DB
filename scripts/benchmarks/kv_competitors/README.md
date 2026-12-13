@@ -259,6 +259,15 @@ Economy uses two glibc arenas. For an ordinary allocator comparison use
 records memory samples every ten seconds and a final cgroup snapshot.
 Failure diagnostics go to stderr. Keep incomplete runs out of rate summaries.
 
+For a server that supports the economy queue controls, compare
+`--reclaim-wait-ms 250` with `--reclaim-wait-ms 250 --admission-wait-ms 250`.
+The first option sets the storage wait. The second sets a combined SQL and
+transaction admission budget of 1–500 ms. Compare busy counts, successful
+operations, tail latency and memory together. A longer wait changes the
+number of attempts. The driver records the server's `economy_admission`
+counters on load when available and requires the configured budget to
+match. Older reports without either field remain readable.
+
 For paired endurance runs add `--cycles 120 --interval 30` to both commands
 and select `--emda-runtime python` for the 0.9.0 Linux package. Use the
 verified binary digest from the extracted package metadata. From the

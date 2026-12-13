@@ -1709,6 +1709,10 @@ receives `busy` without executing by default. An economy project may
 [wait for reclaim](../deploy/harbor/README.md#waiting-for-reclaim) by
 setting `economy_reclaim_wait_ms` to 1–500. This consumes existing
 admission slots and does not extend request deadlines.
+SQL-enabled economy projects also have a separate
+[statement and transaction queue budget](../deploy/harbor/README.md#economy-admission).
+The optional `economy_admission_wait_ms` accepts 1–500 ms and defaults to
+50 ms. Admins can inspect queue refusals in `project_status.economy_admission`.
 Once a wake slot is held and the stores
 are opening, other admitted requests can share the result. Each waits
 up to 100 ms or its own deadline. A wait that reaches the request deadline

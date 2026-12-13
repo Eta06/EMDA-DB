@@ -1,0 +1,322 @@
+{
+  "server_runtime": "python",
+  "server_runtime_image": "python@sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d",
+  "server_version": "emda-server 0.9.0",
+  "binary": "eade23ea5e9cd467da9a27b0fda9de1a0a8efbc0679b4a31e0ad5504e5e5d147",
+  "memory_mib": 64,
+  "arenas": 2,
+  "profile": "economy",
+  "keys": 2048,
+  "cycles": 8,
+  "interval": 2,
+  "reclaim_wait_ms": 250,
+  "admission_wait_ms": 250,
+  "load": {
+    "result": {
+      "elapsed_seconds": 16.460818637162447,
+      "reclaims": [
+        {
+          "seconds": 0.051289377035573125,
+          "result": {
+            "folded_runs": 0,
+            "live_keys": 6011,
+            "new_bound_bytes": 647385,
+            "new_bytes": 582020,
+            "old_bytes": 598284
+          }
+        },
+        {
+          "seconds": 0.0485358820296824,
+          "result": {
+            "folded_runs": 0,
+            "live_keys": 5946,
+            "new_bound_bytes": 642753,
+            "new_bytes": 577388,
+            "old_bytes": 733586
+          }
+        },
+        {
+          "seconds": 0.04873350798152387,
+          "result": {
+            "folded_runs": 0,
+            "live_keys": 5891,
+            "new_bound_bytes": 637732,
+            "new_bytes": 572367,
+            "old_bytes": 735913
+          }
+        },
+        {
+          "seconds": 0.07000692491419613,
+          "result": {
+            "folded_runs": 0,
+            "live_keys": 5846,
+            "new_bound_bytes": 634197,
+            "new_bytes": 568832,
+            "old_bytes": 726827
+          }
+        },
+        {
+          "seconds": 0.057874738005921245,
+          "result": {
+            "folded_runs": 0,
+            "live_keys": 5804,
+            "new_bound_bytes": 631418,
+            "new_bytes": 566053,
+            "old_bytes": 709569
+          }
+        },
+        {
+          "seconds": 0.05947425891645253,
+          "result": {
+            "folded_runs": 0,
+            "live_keys": 5773,
+            "new_bound_bytes": 628739,
+            "new_bytes": 563374,
+            "old_bytes": 700143
+          }
+        },
+        {
+          "seconds": 0.07162137399427593,
+          "result": {
+            "folded_runs": 0,
+            "live_keys": 5759,
+            "new_bound_bytes": 628090,
+            "new_bytes": 562725,
+            "old_bytes": 692463
+          }
+        },
+        {
+          "seconds": 0.04526291904039681,
+          "result": {
+            "folded_runs": 0,
+            "live_keys": 5728,
+            "new_bound_bytes": 624824,
+            "new_bytes": 559459,
+            "old_bytes": 712565
+          }
+        }
+      ],
+      "workers": {
+        "kv_0": {
+          "update": {
+            "count": 1472,
+            "p50_us": 7647,
+            "p99_us": 12441,
+            "max_us": 60772
+          },
+          "read": {
+            "count": 1246,
+            "p50_us": 167,
+            "p99_us": 517,
+            "max_us": 43122
+          },
+          "delete": {
+            "count": 302,
+            "p50_us": 7572,
+            "p99_us": 13225,
+            "max_us": 65489
+          },
+          "insert": {
+            "count": 234,
+            "p50_us": 7614,
+            "p99_us": 12664,
+            "max_us": 13803
+          }
+        },
+        "document_0": {
+          "read": {
+            "count": 2644,
+            "p50_us": 192,
+            "p99_us": 572,
+            "max_us": 63777
+          },
+          "update": {
+            "count": 2839,
+            "p50_us": 3734,
+            "p99_us": 6681,
+            "max_us": 55328
+          },
+          "delete": {
+            "count": 586,
+            "p50_us": 3819,
+            "p99_us": 7989,
+            "max_us": 17011
+          },
+          "insert": {
+            "count": 501,
+            "p50_us": 3820,
+            "p99_us": 6693,
+            "max_us": 46349
+          }
+        },
+        "sql_0": {
+          "read": {
+            "count": 1305,
+            "p50_us": 3482,
+            "p99_us": 8241,
+            "max_us": 56865
+          },
+          "update": {
+            "count": 1438,
+            "p50_us": 6892,
+            "p99_us": 12124,
+            "max_us": 71410
+          },
+          "delete": {
+            "count": 294,
+            "p50_us": 6843,
+            "p99_us": 21728,
+            "max_us": 50044
+          },
+          "insert": {
+            "count": 233,
+            "p50_us": 6945,
+            "p99_us": 13915,
+            "max_us": 77588
+          }
+        },
+        "kv_1": {
+          "update": {
+            "count": 1458,
+            "p50_us": 7622,
+            "p99_us": 12627,
+            "max_us": 67401
+          },
+          "read": {
+            "count": 1363,
+            "p50_us": 172,
+            "p99_us": 595,
+            "max_us": 55599
+          },
+          "delete": {
+            "count": 302,
+            "p50_us": 7596,
+            "p99_us": 11950,
+            "max_us": 15532
+          },
+          "insert": {
+            "count": 248,
+            "p50_us": 7617,
+            "p99_us": 12987,
+            "max_us": 16163
+          }
+        },
+        "document_1": {
+          "update": {
+            "count": 2835,
+            "p50_us": 3754,
+            "p99_us": 7025,
+            "max_us": 74301
+          },
+          "delete": {
+            "count": 584,
+            "p50_us": 3760,
+            "p99_us": 8783,
+            "max_us": 43137
+          },
+          "read": {
+            "count": 2649,
+            "p50_us": 196,
+            "p99_us": 540,
+            "max_us": 51706
+          },
+          "insert": {
+            "count": 495,
+            "p50_us": 3735,
+            "p99_us": 6330,
+            "max_us": 9887
+          }
+        },
+        "sql_1": {
+          "read": {
+            "count": 1303,
+            "p50_us": 3469,
+            "p99_us": 6691,
+            "max_us": 59280
+          },
+          "update": {
+            "count": 1504,
+            "p50_us": 7004,
+            "p99_us": 13963,
+            "max_us": 79560
+          },
+          "delete": {
+            "count": 263,
+            "p50_us": 6782,
+            "p99_us": 14308,
+            "max_us": 49050
+          },
+          "insert": {
+            "count": 201,
+            "p50_us": 6774,
+            "p99_us": 11781,
+            "max_us": 45150
+          }
+        }
+      },
+      "economy_admission": {
+        "sql_storage_busy": 0,
+        "statement": {
+          "deadline": 0,
+          "expired": 0,
+          "full": 0
+        },
+        "transaction": {
+          "deadline": 0,
+          "expired": 0,
+          "full": 0
+        },
+        "wait_ms": 250
+      },
+      "verified": 6144,
+      "missing": {
+        "kv": 122,
+        "document": 174,
+        "sql": 123
+      },
+      "model_sha256": "574f3e7a040fc1c32e0242ddb3b11a75eae35e873a66c53235d817ba9c65506f"
+    },
+    "cgroup": {
+      "cpu.stat": "usage_usec 6543528\nuser_usec 3157387\nsystem_usec 3386140\nnice_usec 0\nnr_periods 254\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0",
+      "memory.peak": "7716864",
+      "memory.stat": "anon 2232320\nfile 569344\nkernel 491520\nkernel_stack 49152\npagetables 114688\nsec_pagetables 0\npercpu 3560\nsock 0\nvmalloc 16384\nshmem 0\nzswap 0\nzswapped 0\nfile_mapped 0\nfile_dirty 0\nfile_writeback 0\nswapcached 0\nanon_thp 0\nfile_thp 0\nshmem_thp 0\ninactive_anon 0\nactive_anon 2228224\ninactive_file 569344\nactive_file 4096\nunevictable 0\nslab_reclaimable 115416\nslab_unreclaimable 172056\nslab 287472\nworkingset_refault_anon 0\nworkingset_refault_file 0\nworkingset_activate_anon 0\nworkingset_activate_file 0\nworkingset_restore_anon 0\nworkingset_restore_file 0\nworkingset_nodereclaim 0\npgdemote_kswapd 0\npgdemote_direct 0\npgdemote_khugepaged 0\npgpromote_success 0\npgscan 0\npgsteal 0\npgscan_kswapd 0\npgscan_direct 0\npgscan_khugepaged 0\npgsteal_kswapd 0\npgsteal_direct 0\npgsteal_khugepaged 0\npgfault 1815\npgmajfault 0\npgrefill 0\npgactivate 0\npgdeactivate 0\npglazyfree 0\npglazyfreed 0\nswpin_zero 0\nswpout_zero 0\nzswpin 0\nzswpout 0\nzswpwb 0\nthp_fault_alloc 2\nthp_collapse_alloc 0\nthp_swpout 0\nthp_swpout_fallback 0\nnuma_pages_migrated 0\nnuma_pte_updates 0\nnuma_hint_faults 0",
+      "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0",
+      "io.stat": "254:0 rbytes=0 wbytes=96493568 rios=0 wios=22486 dbytes=0 dios=0"
+    },
+    "history": [
+      {
+        "seconds": 10.0,
+        "peak": 7716864,
+        "anon": 1884160,
+        "file": 577536,
+        "kernel": 630784
+      },
+      {
+        "seconds": 20.1,
+        "peak": 7716864,
+        "anon": 2248704,
+        "file": 667648,
+        "kernel": 638976
+      }
+    ]
+  },
+  "restart": {
+    "result": {
+      "verified": 6144,
+      "missing": {
+        "kv": 122,
+        "document": 174,
+        "sql": 123
+      },
+      "model_sha256": "574f3e7a040fc1c32e0242ddb3b11a75eae35e873a66c53235d817ba9c65506f"
+    },
+    "cgroup": {
+      "cpu.stat": "usage_usec 476002\nuser_usec 307822\nsystem_usec 168180\nnice_usec 0\nnr_periods 14\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0",
+      "memory.peak": "7974912",
+      "memory.stat": "anon 1003520\nfile 0\nkernel 425984\nkernel_stack 49152\npagetables 86016\nsec_pagetables 0\npercpu 3560\nsock 0\nvmalloc 16384\nshmem 0\nzswap 0\nzswapped 0\nfile_mapped 0\nfile_dirty 0\nfile_writeback 0\nswapcached 0\nanon_thp 0\nfile_thp 0\nshmem_thp 0\ninactive_anon 0\nactive_anon 999424\ninactive_file 0\nactive_file 4096\nunevictable 0\nslab_reclaimable 83728\nslab_unreclaimable 168024\nslab 251752\nworkingset_refault_anon 0\nworkingset_refault_file 0\nworkingset_activate_anon 0\nworkingset_activate_file 0\nworkingset_restore_anon 0\nworkingset_restore_file 0\nworkingset_nodereclaim 0\npgdemote_kswapd 0\npgdemote_direct 0\npgdemote_khugepaged 0\npgpromote_success 0\npgscan 0\npgsteal 0\npgscan_kswapd 0\npgscan_direct 0\npgscan_khugepaged 0\npgsteal_kswapd 0\npgsteal_direct 0\npgsteal_khugepaged 0\npgfault 1138\npgmajfault 0\npgrefill 0\npgactivate 0\npgdeactivate 0\npglazyfree 0\npglazyfreed 0\nswpin_zero 0\nswpout_zero 0\nzswpin 0\nzswpout 0\nzswpwb 0\nthp_fault_alloc 2\nthp_collapse_alloc 0\nthp_swpout 0\nthp_swpout_fallback 0\nnuma_pages_migrated 0\nnuma_pte_updates 0\nnuma_hint_faults 0",
+      "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0",
+      "io.stat": "254:0 rbytes=0 wbytes=0 rios=0 wios=1 dbytes=0 dios=0"
+    },
+    "history": []
+  }
+}

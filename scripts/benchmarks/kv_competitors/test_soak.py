@@ -61,6 +61,18 @@ class SoakTest(unittest.TestCase):
             with self.subTest(flags=flags), redirect_stderr(StringIO()), self.assertRaises(SystemExit):
                 parse_args(["server", *flags])
 
+    def test_admission_wait_is_an_economy_server_option(self):
+        flag = "--admission-wait-ms"
+        self.assertIsNone(parse_args(["server", "economy"]).admission_wait_ms)
+        for value in (1, 500):
+            args = parse_args(["server", "economy", flag, str(value)])
+            self.assertEqual(args.admission_wait_ms, value)
+        for binary, profile, value in (("server", "ordinary", 50), ("client", "economy", 50),
+                                       ("server", "economy", 0), ("server", "economy", 501)):
+            with self.subTest(binary=binary, profile=profile, value=value), \
+                    redirect_stderr(StringIO()), self.assertRaises(SystemExit):
+                parse_args([binary, profile, flag, str(value)])
+
     def test_bounds_and_percentiles(self):
         for flag, value in [("--keys", 1), ("--keys", 16385), ("--cycles", 0), ("--interval", 61)]:
             with self.subTest(flag=flag), redirect_stderr(StringIO()), self.assertRaises(SystemExit):

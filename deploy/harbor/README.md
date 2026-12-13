@@ -86,8 +86,8 @@ Keep this below the client's timeout, allowing time for the operation itself.
 
 At most eight authorized KV, document or SQL requests per reclaim can
 wait for storage. They hold connection and project admission slots, plus
-any SQL and transaction permits already acquired. The separate 50 ms
-admission limits still apply to followers. A full queue, an expired wait
+any SQL and transaction permits already acquired. The separate [admission budget](#economy-admission)
+for followers defaults to 50 ms. A full queue, an expired wait
 budget or an unsuccessful reclaim returns `busy` to a waiting request.
 A request whose own deadline expires while waiting gets `timeout`.
 Neither outcome submits that waiting request's mutation. A waiter can
@@ -200,13 +200,42 @@ shares the data log, quota, reclaim and backup with the other operations.
 There is no separate `sql/` directory. Disabling SQL keeps its data on disk
 and counted against the quota. Preserve the configuration with your backups.
 
+### Economy admission
+
 Only one statement runs at a time per economy project. SQL and document
 requests share four active transaction slots and a 4 MiB staging budget.
 When SQL is enabled, the statement and transaction queues each hold up to
-eight waiters. The combined wait is capped at 50 ms or the request deadline,
-whichever comes first. A full queue or expired queue budget returns `busy`.
+eight waiters. Each request has one combined budget for both queues.
+It defaults to 50 ms. Set `economy_admission_wait_ms` to 1–500 only with
+`economy_sql: true`. Remove this field before downgrading to 0.9.0.
+The request deadline always takes precedence. A full queue or an expired
+queue budget returns `busy`. A request that reaches its own deadline
+returns `timeout`. Neither response from admission submits a mutation.
 Requests waiting here hold no storage lease. KV skips both queues. The
-project-wide in-flight cap still applies across all requests. Statements allow up to 16 columns, 512 bytes per text
+project-wide in-flight cap still applies across all requests.
+
+For example, a statement can hold the SQL permit while waiting for a
+reclaim. If the project allows a 250 ms reclaim wait, a second statement
+may exhaust the default admission budget before reaching storage. Set
+`economy_admission_wait_ms` to 250 only if the application can tolerate the
+extra latency. Queue and reclaim waits can add up. Include both in client
+timeout planning, plus execution and network time. Longer waits also keep
+project slots and connections occupied, including for document operations.
+No setting increases queue capacity or retries a request.
+
+For SQL-enabled economy projects the admin `project_status` response adds
+`economy_admission`. It includes the effective `wait_ms` and two groups
+of refusal counters, `statement` for SQL and `transaction` for SQL and
+documents. Each reports `full` for queue capacity, `expired` for the shared
+budget and `deadline` for the request deadline. `sql_storage_busy` counts
+SQL requests refused with `busy` at storage acquisition after admission,
+including unavailable transition slots. These are cumulative per project
+since process start, across idle closes and reclaims. Read differences
+between samples. The counters are sampled independently and exclude
+execution errors. The existing `requests.busy` covers only the outer
+project in-flight cap.
+
+Statements allow up to 16 columns, 512 bytes per text
 value, 32 inserted or mutated rows, 64 returned rows, 512 visited rows,
 128 sort rows, groups, distinct values or subquery values, 1,024 tokens
 and expression depth 16. The response must also fit the server frame.

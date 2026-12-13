@@ -154,6 +154,9 @@ def client(args):
                     for kind in KINDS:
                         operation(session, kind, i, 0, None, "insert")
         report.update(exercise(args, connect, model, ServerError))
+        status = admin.project_status()
+        if "economy_admission" in status:
+            report["economy_admission"] = status["economy_admission"]
         path.write_text(json.dumps(model))
     else:
         model = json.loads(path.read_text())
@@ -196,6 +199,8 @@ def run(args, folder):
     project = obj["projects"][0]
     if args.profile == "economy":
         project.update(economy_documents=True, economy_sql=True)
+        if args.admission_wait_ms is not None:
+            project["economy_admission_wait_ms"] = args.admission_wait_ms
         if args.reclaim_wait_ms is not None:
             project["economy_reclaim_wait_ms"] = args.reclaim_wait_ms
     else:
@@ -206,6 +211,8 @@ def run(args, folder):
                   profile=args.profile, keys=args.keys, cycles=args.cycles, interval=args.interval)
     if args.reclaim_wait_ms is not None:
         report["reclaim_wait_ms"] = args.reclaim_wait_ms
+    if args.admission_wait_ms is not None:
+        report["admission_wait_ms"] = args.admission_wait_ms
     for phase in ("load", "restart"):
         cid = docker("run", "-d", "--network=none", *limits, *server)
         history = []
@@ -246,6 +253,12 @@ def run(args, folder):
             pool.shutdown(wait=True)
             docker("rm", "-fv", cid)
     require_restart(report)
+    if "admission_wait_ms" in report or "economy_admission" in report["load"]["result"]:
+        if __package__:
+            from .verify_soak import check_admission
+        else:
+            from verify_soak import check_admission
+        check_admission(report["load"]["result"], args.profile, args.admission_wait_ms)
     print(json.dumps(report, indent=2))
 
 
@@ -257,6 +270,8 @@ def parse_args(argv=None):
                         help="pinned EMDA server image (python for newer glibc)")
     parser.add_argument("--memory-mib", type=int, choices=(64, 512), default=64)
     parser.add_argument("--arenas", type=int, choices=(1, 2), help="ordinary glibc arena limit")
+    parser.add_argument("--admission-wait-ms", type=int,
+                        help="combined economy SQL and transaction queue budget (1–500 ms)")
     parser.add_argument("--reclaim-wait-ms", type=int,
                         help="optional economy project wait for an active reclaim (0–500 ms)")
     parser.add_argument("--keys", type=int, default=8192)
@@ -264,6 +279,9 @@ def parse_args(argv=None):
     parser.add_argument("--interval", type=int, default=15)
     parser.add_argument("--phase", choices=("load", "restart"), default="load")
     args = parser.parse_args(argv)
+    if args.admission_wait_ms is not None and (
+            args.profile != "economy" or not 1 <= args.admission_wait_ms <= 500 or args.binary == "client"):
+        parser.error("--admission-wait-ms requires an economy server and 1–500 ms")
     if args.reclaim_wait_ms is not None and (
             args.profile != "economy" or not 0 <= args.reclaim_wait_ms <= 500 or args.binary == "client"):
         parser.error("--reclaim-wait-ms requires an economy server and 0–500 ms")

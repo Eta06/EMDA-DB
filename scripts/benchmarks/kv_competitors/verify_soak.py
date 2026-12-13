@@ -189,6 +189,32 @@ def check_workers(workers, label):
     return reads, writes, busy
 
 
+def check_admission(load, profile, wait):
+    """Reconcile refusal counters with a fresh, single-project soak server."""
+    info = load.get("economy_admission")
+    require(profile == "economy" and isinstance(info, dict), "missing or unexpected economy_admission")
+    expected = 50 if wait is None else wait
+    require(is_int(expected) and 1 <= expected <= 500 and is_int(info.get("wait_ms"))
+            and info["wait_ms"] == expected, "incorrect admission_wait_ms")
+    refused = {}
+    for queue in ("statement", "transaction"):
+        counts = info.get(queue)
+        require(isinstance(counts, dict) and set(counts) == {"full", "expired", "deadline"}
+                and all(is_int(v) and v >= 0 for v in counts.values()) and counts["deadline"] == 0,
+                f"invalid {queue} counters or timed-out request")
+        refused[queue] = counts["full"] + counts["expired"]
+    storage = info.get("sql_storage_busy")
+    require(is_int(storage) and storage >= 0, "invalid sql_storage_busy")
+    workers = load.get("workers")
+    check_workers(workers, "admission")
+    busy = {kind: sum(ops.get("busy", {}).get("count", 0) for lane, ops in workers.items()
+                      if lane.startswith(kind + "_")) for kind in ("sql", "document")}
+    sql = storage + refused["statement"]
+    require(sql <= busy["sql"] and sql + refused["transaction"] <= busy["sql"] + busy["document"],
+            "admission refusals exceed observed busy replies")
+    return info
+
+
 def check_reclaims(reclaims, profile, cycles, label):
     require(isinstance(reclaims, list), f"{label}: reclaims must be a list")
     if profile == "ordinary":
@@ -239,6 +265,9 @@ def verify_single(report, profile, binary_sha256):
         require(profile == "economy" and is_int(wait) and 0 <= wait <= 500,
                 f"{profile}: invalid reclaim_wait_ms")
 
+    if "admission_wait_ms" in report:
+        require(is_int(report["admission_wait_ms"]), "invalid admission_wait_ms")
+
     runtime = check_runtime(report, profile)
 
     keys = report.get("keys")
@@ -268,6 +297,8 @@ def verify_single(report, profile, binary_sha256):
             f"{profile}: elapsed_seconds must be >= {cycles * interval}")
 
     reads, writes, busy = check_workers(load_res.get("workers"), f"{profile}.load")
+    if "admission_wait_ms" in report or "economy_admission" in load_res:
+        check_admission(load_res, profile, report.get("admission_wait_ms"))
     reclaim_count, reclaim_median_ms, reclaim_max_ms = check_reclaims(
         load_res.get("reclaims"), profile, cycles, f"{profile}.load")
 
@@ -304,6 +335,8 @@ def verify_single(report, profile, binary_sha256):
     if profile == "economy":
         if "reclaim_wait_ms" in report:
             summary["reclaim_wait_ms"] = report["reclaim_wait_ms"]
+        if "economy_admission" in load_res:
+            summary["economy_admission"] = load_res["economy_admission"]
         summary["reclaim_median_ms"] = reclaim_median_ms
         summary["reclaim_max_ms"] = reclaim_max_ms
     return summary, (keys, cycles, interval), runtime

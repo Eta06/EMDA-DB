@@ -37,7 +37,12 @@ before making another change.
   connection saturation before considering a default change.
   A [timed overlap probe](../benchmarks/results/2026-12-13-reclaim-resume)
   found all 28 remaining busy replies on SQL with a 250 ms wait in the
-  quieter run. Investigate SQL admission separately. Periodically resuming
+  quieter run. [Queue counters](../benchmarks/results/2026-12-13-economy-admission)
+  attributed all ten Linux SQL refusals in two follow-up runs to the 50 ms
+  statement wait. A 250 ms admission budget avoided these refusals but
+  increased the longest successful request from 65 to 80 ms. Keep this
+  opt-in pending longer trials with saturated connections.
+  Periodically resuming
   grouped reads after a scattered prefix improved mixed medians but showed
   long Linux stalls. The experimental patch remains outside the engine.
 - **Read speed and cost.** The [million-key embedded comparison](../benchmarks/results/2026-12-12-embedded-reads)
