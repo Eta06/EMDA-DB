@@ -1,0 +1,407 @@
+{
+  "sha256": {
+    "before": "eab33cb23eccf270fc9197024a68bfd341330d2bcaab9103e6d2971cbf74ef99",
+    "after": "8f11224eed14d7e6099d596bc528563dd95f7c6666abbf335b2467e5fd4d88b2"
+  },
+  "sdk_sha256": {
+    "before": "51e063a40361f220bfc68e62bc69f43bc3bb6263d21261b0a445fc06f281b949",
+    "after": "51e063a40361f220bfc68e62bc69f43bc3bb6263d21261b0a445fc06f281b949"
+  },
+  "host": "Linux-6.12.118+deb13-amd64-x86_64-with-glibc2.41",
+  "tls": "OpenSSL 3.5.10 1 Dec 2026",
+  "python": "3.15.3",
+  "pairs": [
+    {
+      "before": {
+        "ordinary": [
+          {
+            "value_bytes": 64,
+            "checked": 2048,
+            "p50_us": 131.5495,
+            "p99_us": 530.599,
+            "max_us": 1674.635
+          },
+          {
+            "value_bytes": 4096,
+            "checked": 1024,
+            "p50_us": 179.8625,
+            "p99_us": 439.446,
+            "max_us": 1456.279
+          },
+          {
+            "value_bytes": 65536,
+            "checked": 768,
+            "p50_us": 832.267,
+            "p99_us": 1497.137,
+            "max_us": 2407.949
+          }
+        ],
+        "economy": [
+          {
+            "value_bytes": 64,
+            "checked": 2048,
+            "p50_us": 134.445,
+            "p99_us": 379.623,
+            "max_us": 1700.054
+          },
+          {
+            "value_bytes": 4096,
+            "checked": 1024,
+            "p50_us": 182.216,
+            "p99_us": 460.416,
+            "max_us": 738.525
+          },
+          {
+            "value_bytes": 65536,
+            "checked": 768,
+            "p50_us": 824.7785,
+            "p99_us": 1490.024,
+            "max_us": 2469.317
+          }
+        ]
+      },
+      "after": {
+        "ordinary": [
+          {
+            "value_bytes": 64,
+            "checked": 2048,
+            "p50_us": 128.946,
+            "p99_us": 352.049,
+            "max_us": 508.598
+          },
+          {
+            "value_bytes": 4096,
+            "checked": 1024,
+            "p50_us": 171.782,
+            "p99_us": 385.103,
+            "max_us": 1431.603
+          },
+          {
+            "value_bytes": 65536,
+            "checked": 768,
+            "p50_us": 751.81,
+            "p99_us": 1136.591,
+            "max_us": 1267.591
+          }
+        ],
+        "economy": [
+          {
+            "value_bytes": 64,
+            "checked": 2048,
+            "p50_us": 129.6665,
+            "p99_us": 322.794,
+            "max_us": 1568.773
+          },
+          {
+            "value_bytes": 4096,
+            "checked": 1024,
+            "p50_us": 155.3355,
+            "p99_us": 301.954,
+            "max_us": 568.151
+          },
+          {
+            "value_bytes": 65536,
+            "checked": 768,
+            "p50_us": 784.6325,
+            "p99_us": 1538.236,
+            "max_us": 2953.608
+          }
+        ]
+      }
+    },
+    {
+      "after": {
+        "ordinary": [
+          {
+            "value_bytes": 64,
+            "checked": 2048,
+            "p50_us": 135.1065,
+            "p99_us": 292.727,
+            "max_us": 972.199
+          },
+          {
+            "value_bytes": 4096,
+            "checked": 1024,
+            "p50_us": 173.7055,
+            "p99_us": 337.181,
+            "max_us": 401.294
+          },
+          {
+            "value_bytes": 65536,
+            "checked": 768,
+            "p50_us": 794.732,
+            "p99_us": 1331.241,
+            "max_us": 1668.975
+          }
+        ],
+        "economy": [
+          {
+            "value_bytes": 64,
+            "checked": 2048,
+            "p50_us": 136.585,
+            "p99_us": 400.272,
+            "max_us": 853.453
+          },
+          {
+            "value_bytes": 4096,
+            "checked": 1024,
+            "p50_us": 159.142,
+            "p99_us": 361.317,
+            "max_us": 953.463
+          },
+          {
+            "value_bytes": 65536,
+            "checked": 768,
+            "p50_us": 798.0275,
+            "p99_us": 1345.619,
+            "max_us": 1749.747
+          }
+        ]
+      },
+      "before": {
+        "ordinary": [
+          {
+            "value_bytes": 64,
+            "checked": 2048,
+            "p50_us": 128.2045,
+            "p99_us": 517.594,
+            "max_us": 878.26
+          },
+          {
+            "value_bytes": 4096,
+            "checked": 1024,
+            "p50_us": 180.679,
+            "p99_us": 477.588,
+            "max_us": 1186.797
+          },
+          {
+            "value_bytes": 65536,
+            "checked": 768,
+            "p50_us": 831.161,
+            "p99_us": 1496.566,
+            "max_us": 2772.793
+          }
+        ],
+        "economy": [
+          {
+            "value_bytes": 64,
+            "checked": 2048,
+            "p50_us": 111.2065,
+            "p99_us": 268.792,
+            "max_us": 652.641
+          },
+          {
+            "value_bytes": 4096,
+            "checked": 1024,
+            "p50_us": 176.1405,
+            "p99_us": 313.637,
+            "max_us": 397.525
+          },
+          {
+            "value_bytes": 65536,
+            "checked": 768,
+            "p50_us": 818.096,
+            "p99_us": 1281.767,
+            "max_us": 4487.043
+          }
+        ]
+      }
+    },
+    {
+      "before": {
+        "economy": [
+          {
+            "value_bytes": 64,
+            "checked": 2048,
+            "p50_us": 134.4655,
+            "p99_us": 370.856,
+            "max_us": 1341.662
+          },
+          {
+            "value_bytes": 4096,
+            "checked": 1024,
+            "p50_us": 177.7885,
+            "p99_us": 465.084,
+            "max_us": 976.548
+          },
+          {
+            "value_bytes": 65536,
+            "checked": 768,
+            "p50_us": 801.9905,
+            "p99_us": 1560.929,
+            "max_us": 2597.45
+          }
+        ],
+        "ordinary": [
+          {
+            "value_bytes": 64,
+            "checked": 2048,
+            "p50_us": 142.6415,
+            "p99_us": 341.45,
+            "max_us": 790.053
+          },
+          {
+            "value_bytes": 4096,
+            "checked": 1024,
+            "p50_us": 173.069,
+            "p99_us": 369.854,
+            "max_us": 646.581
+          },
+          {
+            "value_bytes": 65536,
+            "checked": 768,
+            "p50_us": 845.6535,
+            "p99_us": 1481.818,
+            "max_us": 1916.355
+          }
+        ]
+      },
+      "after": {
+        "economy": [
+          {
+            "value_bytes": 64,
+            "checked": 2048,
+            "p50_us": 117.047,
+            "p99_us": 386.395,
+            "max_us": 1293.88
+          },
+          {
+            "value_bytes": 4096,
+            "checked": 1024,
+            "p50_us": 176.651,
+            "p99_us": 421.914,
+            "max_us": 650.237
+          },
+          {
+            "value_bytes": 65536,
+            "checked": 768,
+            "p50_us": 802.4115,
+            "p99_us": 1333.206,
+            "max_us": 2595.456
+          }
+        ],
+        "ordinary": [
+          {
+            "value_bytes": 64,
+            "checked": 2048,
+            "p50_us": 140.793,
+            "p99_us": 554.454,
+            "max_us": 2046.493
+          },
+          {
+            "value_bytes": 4096,
+            "checked": 1024,
+            "p50_us": 165.4155,
+            "p99_us": 520.791,
+            "max_us": 1774.704
+          },
+          {
+            "value_bytes": 65536,
+            "checked": 768,
+            "p50_us": 790.568,
+            "p99_us": 1364.856,
+            "max_us": 1668.904
+          }
+        ]
+      }
+    },
+    {
+      "after": {
+        "economy": [
+          {
+            "value_bytes": 64,
+            "checked": 2048,
+            "p50_us": 138.403,
+            "p99_us": 366.737,
+            "max_us": 868.271
+          },
+          {
+            "value_bytes": 4096,
+            "checked": 1024,
+            "p50_us": 181.591,
+            "p99_us": 468.943,
+            "max_us": 1063.764
+          },
+          {
+            "value_bytes": 65536,
+            "checked": 768,
+            "p50_us": 810.4915,
+            "p99_us": 1586.326,
+            "max_us": 3554.531
+          }
+        ],
+        "ordinary": [
+          {
+            "value_bytes": 64,
+            "checked": 2048,
+            "p50_us": 119.934,
+            "p99_us": 254.805,
+            "max_us": 1644.617
+          },
+          {
+            "value_bytes": 4096,
+            "checked": 1024,
+            "p50_us": 182.1865,
+            "p99_us": 390.281,
+            "max_us": 1281.698
+          },
+          {
+            "value_bytes": 65536,
+            "checked": 768,
+            "p50_us": 783.189,
+            "p99_us": 1473.773,
+            "max_us": 2340.592
+          }
+        ]
+      },
+      "before": {
+        "economy": [
+          {
+            "value_bytes": 64,
+            "checked": 2048,
+            "p50_us": 135.6685,
+            "p99_us": 396.725,
+            "max_us": 725.439
+          },
+          {
+            "value_bytes": 4096,
+            "checked": 1024,
+            "p50_us": 174.076,
+            "p99_us": 303.747,
+            "max_us": 1148.585
+          },
+          {
+            "value_bytes": 65536,
+            "checked": 768,
+            "p50_us": 854.6305,
+            "p99_us": 1666.98,
+            "max_us": 2262.824
+          }
+        ],
+        "ordinary": [
+          {
+            "value_bytes": 64,
+            "checked": 2048,
+            "p50_us": 136.5345,
+            "p99_us": 384.922,
+            "max_us": 1581.037
+          },
+          {
+            "value_bytes": 4096,
+            "checked": 1024,
+            "p50_us": 169.0265,
+            "p99_us": 677.268,
+            "max_us": 2086.077
+          },
+          {
+            "value_bytes": 65536,
+            "checked": 768,
+            "p50_us": 866.1975,
+            "p99_us": 1754.456,
+            "max_us": 2406.085
+          }
+        ]
+      }
+    }
+  ]
+}

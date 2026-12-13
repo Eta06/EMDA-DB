@@ -45,3 +45,32 @@ done
 
 Run `python3 summarize.py` beside the macOS reports to print CPU, p50
 and p99 medians, relative differences and pair counts.
+
+## Linux repeat under concurrent load
+
+On AtlasServer the [baseline package](../2026-12-13-package-recovery/README.md)
+and a release build of 2f63683d were compared over 12 additional pairs.
+All 184,320 timed reads matched. Client and server shared a two-CPU,
+256 MiB container with swap disabled. The host also ran both mixed
+endurance tests. This comparison has no Linux process CPU samples.
+
+| Profile | Bytes | p50 µs before → after | p99 µs before → after | p99 wins |
+|---|---:|---:|---:|---:|
+| Ordinary | 64 | 134.04 → 134.30 | 392.87 → 364.66 | 7/12 |
+| Economy | 64 | 127.12 → 131.55 | 383.95 → 389.38 | 5/12 |
+| Ordinary | 4096 | 176.47 → 175.67 | 445.01 → 463.14 | 4/12 |
+| Economy | 4096 | 169.98 → 176.19 | 369.07 → 411.25 | 5/12 |
+| Ordinary | 65536 | 832.01 → 794.83 | 1496.85 → 1403.94 | 8/12 |
+| Economy | 65536 | 832.77 → 798.45 | 1572.73 → 1339.41 | 9/12 |
+
+Both profiles had lower 64 KiB p50 in nine pairs. Small-value results
+were mixed. In particular, economy 4 KiB p99 rose 11.4% by median.
+Repeat without concurrent endurance traffic before attributing that
+difference to the encoding change.
+
+To reproduce, use a private disposable Linux directory with the exact
+baseline under `package/`, an export of 2f63683d under `point/`, the
+populated Cargo home under `cargo/` and both pinned images available.
+Run `sh run-linux.sh` from that directory. The script builds offline
+and writes to `target/` and three JSON files in the working directory.
+Run `python3 summarize.py --linux` beside those reports.
