@@ -161,6 +161,63 @@ fn repeated_keys_in_one_group_keep_the_last_write() {
 }
 
 #[test]
+fn group_charges_each_overlay_slot_once_and_preserves_single_record_bytes() {
+    let root = tempfile::tempdir().unwrap();
+    let path = managed(root.path());
+    let store = open(&path);
+    put(&store, b"old", b"initial", soon()).unwrap();
+    let large = vec![0xab; 64 * 1024];
+    let long_key = [0xff; record::MAX_KEY];
+    let operations: &[(Operation, &[u8], &[u8])] = &[
+        (Operation::Delete, b"missing", b""),
+        (Operation::Put, b"old", &large),
+        (Operation::Put, b"missing", b""),
+        (Operation::Delete, b"old", b""),
+        (Operation::Put, &long_key, &large),
+        (Operation::Delete, b"missing", b""),
+        (Operation::Put, b"old", b"final"),
+    ];
+    let mut expected = std::fs::read(path.join("records.log")).unwrap();
+    let mut pending = VecDeque::new();
+    for &(operation, key, value) in operations {
+        let bytes = record::encode(operation, key, value).unwrap();
+        expected.extend_from_slice(&bytes);
+        pending.push_back(Arc::new(Request {
+            operation,
+            key: key.to_vec(),
+            value: value.to_vec(),
+            deadline: soon(),
+            length: bytes.len(),
+            alone: AtomicBool::new(false),
+            result: Mutex::new(None),
+        }));
+    }
+    let requests = pending.clone();
+    store.commit_group(store.write().unwrap(), &mut pending);
+    assert!(pending.is_empty());
+    for request in requests {
+        request.take().unwrap().unwrap();
+    }
+    assert_eq!(
+        store.delta_group_commit_status().largest_group,
+        operations.len() as u64
+    );
+    assert_eq!(
+        store.state.read().unwrap().overlay_key_bytes,
+        3 + 7 + long_key.len()
+    );
+    assert!(std::fs::read(path.join("records.log")).unwrap() == expected);
+    drop(store);
+    let reopened = open(&path);
+    assert_eq!(
+        reopened.get(b"old").unwrap().as_deref(),
+        Some(&b"final"[..])
+    );
+    assert_eq!(reopened.get(b"missing").unwrap(), None);
+    assert_eq!(reopened.get(&long_key).unwrap(), Some(large));
+}
+
+#[test]
 fn an_expired_deadline_is_refused_before_the_append() {
     let root = tempfile::tempdir().unwrap();
     let path = managed(root.path());
