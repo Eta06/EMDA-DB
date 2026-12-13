@@ -67,6 +67,10 @@ before making another change.
   while default placement reversed both trends. [Counting successful reuse](../benchmarks/results/2026-12-13-sql-scope-load/success/linux)
   reduced pinned mixed economy CPU 2.58% with nearly flat throughput.
   Ordinary mixed throughput fell 0.86% pinned and 1.60% by default.
+  [Private filtered plans](../benchmarks/results/2026-12-13-sql-scope-load/filtered/linux)
+  reduced mixed economy CPU 4.57% pinned and 5.42% by default. Ordinary
+  mixed throughput fell 2.07% pinned with a 6.47% higher worst-reader
+  p99, but rose 4.58% by default. Repeat on a dedicated host.
   [Syntax miss counts](../benchmarks/results/2026-12-13-sql-scope-load/success/probe)
   show more parsing under concurrent rotation than FIFO. Test alternative
   policies with unrelated KV traffic before changing eviction behavior.
