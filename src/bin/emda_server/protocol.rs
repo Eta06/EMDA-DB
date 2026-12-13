@@ -213,43 +213,56 @@ fn check_keys<'de, D: Deserializer<'de>>(decoder: D) -> Result<(), D::Error> {
     decoder.deserialize_seq(Keys)
 }
 
-// Derived structs also accept positional arrays. Require an object, then
-// leave missing, repeated and unknown fields to the entry's own decoder.
-struct CheckedEntry(KvPutEntry);
+// Serde's derived structs also accept positional arrays. Require objects
+// for both the batch operation and each entry.
+struct Object<T>(T);
 
-impl<'de> Deserialize<'de> for CheckedEntry {
+impl<'de, T: Deserialize<'de>> Deserialize<'de> for Object<T> {
     fn deserialize<D: Deserializer<'de>>(decoder: D) -> Result<Self, D::Error> {
-        struct Entry;
-        impl<'de> Visitor<'de> for Entry {
-            type Value = CheckedEntry;
+        struct Map<T>(std::marker::PhantomData<T>);
+        impl<'de, T: Deserialize<'de>> Visitor<'de> for Map<T> {
+            type Value = Object<T>;
             fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-                f.write_str("a KV entry object")
+                f.write_str("a JSON object")
             }
 
-            fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<CheckedEntry, A::Error> {
-                KvPutEntry::deserialize(MapAccessDeserializer::new(map)).map(CheckedEntry)
+            fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<Self::Value, A::Error> {
+                T::deserialize(MapAccessDeserializer::new(map)).map(Object)
             }
         }
-        decoder.deserialize_map(Entry)
+        decoder.deserialize_map(Map(std::marker::PhantomData))
     }
 }
 
-// Like check_keys, holding at most one decoded entry at a time.
 fn check_entries<'de, D: Deserializer<'de>>(decoder: D) -> Result<(), D::Error> {
-    struct Entries;
-    impl<'de> Visitor<'de> for Entries {
+    visit_entries(decoder, |_| {})
+}
+
+fn read_entries<'de, D: Deserializer<'de>>(decoder: D) -> Result<Vec<KvPutEntry>, D::Error> {
+    let mut entries = Vec::new();
+    visit_entries(decoder, |entry| entries.push(entry))?;
+    Ok(entries)
+}
+
+fn visit_entries<'de, D: Deserializer<'de>>(
+    decoder: D,
+    accept: impl FnMut(KvPutEntry),
+) -> Result<(), D::Error> {
+    struct Entries<F>(F);
+    impl<'de, F: FnMut(KvPutEntry)> Visitor<'de> for Entries<F> {
         type Value = ();
         fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
             f.write_str("one to 64 KV entries")
         }
 
-        fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<(), A::Error> {
+        fn visit_seq<A: SeqAccess<'de>>(mut self, mut seq: A) -> Result<(), A::Error> {
             let mut count = 0;
-            while let Some(CheckedEntry(entry)) = seq.next_element()? {
+            while let Some(Object(entry)) = seq.next_element::<Object<KvPutEntry>>()? {
                 count += 1;
                 if count > 64 || !(1..=1023).contains(&entry.key.len()) {
                     return Err(serde::de::Error::custom("invalid KV entry list"));
                 }
+                (self.0)(entry);
             }
             if count == 0 {
                 return Err(serde::de::Error::custom("empty KV entry list"));
@@ -257,7 +270,38 @@ fn check_entries<'de, D: Deserializer<'de>>(decoder: D) -> Result<(), D::Error> 
             Ok(())
         }
     }
-    decoder.deserialize_seq(Entries)
+    decoder.deserialize_seq(Entries(accept))
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct PutMany {
+    op: String,
+    #[serde(deserialize_with = "read_entries")]
+    entries: Vec<KvPutEntry>,
+}
+
+// Decode the complete envelope, including the tag. Retain the bounded
+// entries directly instead of buffering them again in the tagged enum.
+fn parse_put_many(body: &[u8]) -> Option<Request> {
+    let Request {
+        version,
+        project,
+        credential,
+        token,
+        kv_layout,
+        operation: Object(batch),
+    } = serde_json::from_slice::<Request<Object<PutMany>>>(body).ok()?;
+    (batch.op == "kv_put_many").then_some(Request {
+        version,
+        project,
+        credential,
+        token,
+        kv_layout,
+        operation: Operation::KvPutMany {
+            entries: batch.entries,
+        },
+    })
 }
 
 /// Checks the entry count, key lengths and key uniqueness of a `kv_put_many`
@@ -342,12 +386,29 @@ fn check_params<'de, D: Deserializer<'de>>(decoder: D) -> Result<bool, D::Error>
 pub fn parse_request(body: &[u8]) -> Result<Request, Failure> {
     // JSON arrays always have a literal opening bracket, even with escaped
     // field names. Avoid a second parse for ordinary KV traffic.
-    if body.contains(&b'[') {
-        let check: Request<ParameterCheck> =
-            serde_json::from_slice(body).map_err(|_| Failure::InvalidRequest)?;
-        if check.operation.over_limit {
-            return Err(Failure::Limit);
+    if !body.contains(&b'[') {
+        return serde_json::from_slice(body).map_err(|_| Failure::InvalidRequest);
+    }
+    // The SDK spelling is only a hint. Bound the extra scan for unrelated
+    // arrays and preserve the general parser's exact error classification.
+    let prefix = &body[..body.len().min(1024)];
+    if prefix
+        .iter()
+        .position(|&b| b == b'[')
+        .is_some_and(|start| prefix[..start].ends_with(br#""op":"kv_put_many","entries":"#))
+    {
+        if let Some(request) = parse_put_many(body) {
+            return Ok(request);
         }
+    }
+    parse_with_array_check(body)
+}
+
+fn parse_with_array_check(body: &[u8]) -> Result<Request, Failure> {
+    let check: Request<ParameterCheck> =
+        serde_json::from_slice(body).map_err(|_| Failure::InvalidRequest)?;
+    if check.operation.over_limit {
+        return Err(Failure::Limit);
     }
     serde_json::from_slice(body).map_err(|_| Failure::InvalidRequest)
 }

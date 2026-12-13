@@ -595,3 +595,61 @@ fn sql_rows_move_text_and_preserve_the_bounded_wire_frame() {
         response_frame(Err(Failure::Limit)).unwrap()
     );
 }
+
+#[test]
+fn streamed_atomic_batches_match_the_general_parser() {
+    fn compare(body: &[u8]) {
+        let encode = |r: Request| serde_json::to_vec(&r).unwrap();
+        let reference = parse_with_array_check(body).map(encode);
+        assert_eq!(parse_request(body).map(encode), reference);
+        if let Some(direct) = parse_put_many(body) {
+            assert_eq!(Ok(encode(direct)), reference);
+        }
+    }
+
+    let wrap = |op: &str| {
+        format!(
+            r#"{{"version":1,"project":"p","token":"t","credential":"c","kv_layout":null,"operation":{op}}}"#
+        )
+    };
+    let op = r#"{"op":"kv_put_many","entries":[{"key":"é\u0000","value_hex":""},{"value_hex":"00ff","key":"second"}]}"#;
+    let body = wrap(op);
+    assert!(parse_put_many(body.as_bytes()).is_some());
+    compare(body.as_bytes());
+    for length in 0..body.len() {
+        compare(&body.as_bytes()[..length]);
+    }
+    for i in 0..body.len() {
+        let mut bytes = body.as_bytes().to_vec();
+        for replacement in [b'[', b']', b'0', b' ', b'"', b'\\', 0, 255] {
+            bytes[i] = replacement;
+            compare(&bytes);
+        }
+    }
+    // Check tag, positional-shape and duplicate handling independently
+    // of the SDK spelling hint. Unknown params can carry a distinct Limit.
+    for text in [
+        wrap(&op.replace("kv_put_many", "project_wake")),
+        wrap(&op.replace("kv_put_many", "kv_get_many")),
+        wrap(&op.replace("kv_put_many", r#"kv_put_\u006dany"#)),
+        wrap(&op.replace("second", "é\\u0000")),
+        wrap(&op.replace("00ff", "A0")),
+        wrap(&op.replace("00ff", &"ff".repeat(128_000))),
+        wrap(&op.replace("second", &"x".repeat(1024))),
+        wrap(&op.replace(r#""op":"#, r#""op":"kv_put_many","op":"#)),
+        wrap(&op.replace(r#""entries":"#, r#""entries":[],"entries":"#)),
+        wrap(r#"["kv_put_many",[{"key":"k","value_hex":"00"}]]"#),
+        wrap(r#"{"op":"kv_put_many","entries":[["k","00"]]}"#),
+        wrap(&format!(
+            r#"{},"params":[{}]}}"#,
+            &op[..op.len() - 1],
+            vec!["0"; 257].join(",")
+        )),
+        body.replace(r#""token":"t""#, r#""token":"t","token":"t""#),
+        body.replace(r#""project":"p""#, r#""project":"p[""#),
+        body.replace("null", r#""layout""#),
+        format!("{body}{{}}"),
+    ] {
+        compare(text.as_bytes());
+    }
+}
