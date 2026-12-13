@@ -1,0 +1,17 @@
+--- a/examples/economy_index_bench.rs
++++ b/examples/economy_index_bench.rs
+@@ -34 +34,7 @@
+-    vec![(n % 251) as u8; VALUE_BYTES]
++    fixture_bytes(n).to_vec()
++}
++
++fn fixture_bytes(n: usize) -> [u8; VALUE_BYTES] {
++    let mut bytes = [(n % 251) as u8; VALUE_BYTES];
++    bytes[..8].copy_from_slice(&(n as u64).to_be_bytes());
++    bytes
+@@ -809 +815 @@
+-            if got.as_deref() != Some(&[(n % 251) as u8; VALUE_BYTES][..]) {
++            if got.as_deref() != Some(&fixture_bytes(n)[..]) {
+@@ -1074 +1080 @@
+-            if got.as_deref() != Some(&[(n % 251) as u8; VALUE_BYTES][..]) {
++            if got.as_deref() != Some(&fixture_bytes(n)[..]) {

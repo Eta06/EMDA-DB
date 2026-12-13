@@ -1,0 +1,6 @@
+--- a/pages.py
++++ b/pages.py
+@@ -76 +76,2 @@
+-        return dict(result=out, events=counters, peak_bytes=int(peak))
++        return dict(result=out, events=counters, peak_bytes=int(peak),
++                    before_pages=before, limit_mib=limit, page_size=mmap.PAGESIZE)

@@ -51,7 +51,11 @@ before making another change.
   [Radix routing](../benchmarks/results/2026-12-13-block-radix) improved
   median throughput by 7.08% on 64 hot keys and 0.46% on the wider
   default layout in warm macOS trials. Check skewed and mixed-prefix
-  workloads and repeat the Linux comparison under memory pressure.
+  workloads. In the [64 MiB Linux repeat with distinct values](../benchmarks/results/2026-12-13-unique-stream)
+  compacted SQLite led both economy layouts in all six rounds. The
+  opt-in reader halved continuing read bytes relative to SQLite but
+  read 27.5% more across open and both passes. Measure costs over the
+  expected worker lifetime before changing defaults.
   The [wide mixed workload](../benchmarks/results/2026-12-12-kv-wide)
   measured a single timed round. Repeat with pinned builds, equal
   durability, matched data and client resource accounting before making
