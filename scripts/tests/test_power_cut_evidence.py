@@ -62,13 +62,14 @@ class EvidenceTest(unittest.TestCase):
         for phase, action in (("before", "record"), ("after", "verify")):
             capture = directory / (phase + ".json")
             save(capture, dict(boot_id=str(uuid.uuid4()), binary_sha256=BINARY,
+                               log_inode="123" if profile == "ordinary" else "456",
                                machine="Raspberry Pi 5 Model B Rev 1.1", kernel="6.12.34+rpt-rpi-2712",
                                device="/dev/nvme0n1p2", model="Test NVMe", firmware="F1",
                                write_cache="write back", filesystem="ext4", mount_options="rw,noatime"))
             args = [action, "--host", "127.0.0.1", "--port", "1234", "--server-name", "localhost",
                     "--project", "durability-test-" + profile, "--profile", profile, "--disposable-target",
                     "--credential", "observer", "--ca-file", "unused", "--oracle", str(path),
-                    "--host-capture", str(capture)]
+                    "--host-capture", str(capture), "--binary-sha256", BINARY]
             if action == "record":
                 args.extend(["--groups", "2"])
             else:
@@ -98,6 +99,31 @@ class EvidenceTest(unittest.TestCase):
                 self.assertEqual(result["profiles"]["ordinary"]["acknowledged"], acks)
                 self.assertEqual(result["profiles"]["ordinary"]["ambiguous_state"], "after" if applied else "before")
 
+    def test_preflight_stops_before_credentials_or_writes(self):
+        capture = self.directory / "before.json"
+        original = capture.read_bytes()
+        path = self.directory / "unused.log"
+        flags = ["record", "--host", "127.0.0.1", "--port", "1234", "--server-name", "localhost",
+                 "--project", "durability-test-ordinary", "--profile", "ordinary", "--disposable-target",
+                 "--credential", "observer", "--ca-file", "unused", "--oracle", str(path),
+                 "--groups", "2", "--host-capture", str(capture)]
+        with patch.object(observer.sdk, "Client") as client, patch.object(observer.getpass, "getpass") as prompt:
+            with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                observer.main(flags)
+            verify = ["verify", *flags[1:flags.index("--groups")], "--host-capture", str(capture),
+                      "--binary-sha256", BINARY]
+            with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
+                observer.main(verify)
+            for raw in [original, b'{"log_inode":"999",' + original[1:], b"[]", b"NOT-A-CAPTURE",
+                        b"[" * 3000 + b"]" * 3000]:
+                save(capture, raw)
+                expected = "b" * 64 if raw == original else BINARY
+                with self.assertRaises(observer.ObserverError):
+                    observer.main(flags + ["--binary-sha256", expected])
+            client.assert_not_called()
+            prompt.assert_not_called()
+            self.assertFalse(path.exists())
+
     def test_no_interruption_or_no_ack(self):
         for acks in (0, 6):
             self.generate("ordinary", acks, False)
@@ -124,7 +150,7 @@ class EvidenceTest(unittest.TestCase):
         before = json.loads((self.directory / "before.json").read_bytes())
         original = json.loads(path.read_bytes())
         verify = self.directory / "verify.json"
-        for key, value in dict(boot_id=before["boot_id"], device="/dev/nvme0n1p3",
+        for key, value in dict(boot_id=before["boot_id"], device="/dev/nvme0n1p3", log_inode="789",
                                binary_sha256="f" * 64, write_cache="write through", firmware="F2").items():
             save(path, {**original, key: value})
             save(verify, dict(json.loads(verify.read_bytes()), host_capture_sha256=evidence.digest(path.read_bytes())))

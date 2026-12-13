@@ -233,9 +233,15 @@ def parse_args(argv=None):
     parser.add_argument("--ca-file", type=Path, required=True)
     parser.add_argument("--oracle", type=Path, required=True)
     parser.add_argument("--host-capture", type=Path, help="private host metadata file to hash before connecting")
+    parser.add_argument("--binary-sha256", help="independent worker digest required with --host-capture")
     parser.add_argument("--groups", type=int, help=f"record only, 1–{MAX_GROUPS} groups of three writes")
     parser.add_argument("--journal-sha256", help="verify only, expected digest from the independent record report")
     args = parser.parse_args(argv)
+    if (args.host_capture is None) != (args.binary_sha256 is None) or (
+            args.binary_sha256 is not None and not re.fullmatch("[a-f0-9]{64}", args.binary_sha256)):
+        parser.error("--host-capture and a lowercase --binary-sha256 must be supplied together")
+    if args.host_capture is not None and args.action == "verify" and args.journal_sha256 is None:
+        parser.error("verify with --host-capture requires --journal-sha256")
     if args.journal_sha256 is not None and (
             args.action != "verify" or not re.fullmatch("[a-f0-9]{64}", args.journal_sha256)):
         parser.error("--journal-sha256 requires verify and a lowercase SHA-256 digest")
@@ -251,6 +257,16 @@ def parse_args(argv=None):
 def main(argv=None):
     args = parse_args(argv)
     capture = private_bytes(args.host_capture) if args.host_capture else None
+    if capture is not None:
+        if __package__:
+            from .power_cut_capture import parse_capture
+        else:
+            from power_cut_capture import parse_capture
+        try:
+            metadata = parse_capture(capture)
+        except (ValueError, RecursionError):
+            raise ObserverError("invalid host capture") from None
+        require(metadata["binary_sha256"] == args.binary_sha256, "wrong worker binary in host capture")
     token = os.environ.pop("EMDA_OBSERVER_TOKEN", None) or getpass.getpass("Disposable project token: ")
     client = sdk.Client(host=args.host, port=args.port, server_name=args.server_name,
                         project=args.project, credential=args.credential, token=token,

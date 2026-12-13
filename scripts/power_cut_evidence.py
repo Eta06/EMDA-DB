@@ -8,7 +8,7 @@ import re
 import sys
 
 import durability_observer as observer
-from power_cut_capture import validate_capture
+from power_cut_capture import parse_capture
 
 
 def check(ok, message):
@@ -52,8 +52,13 @@ def inspect_profile(directory, profile, binary):
     hashes = {"oracle.log": digest(raw)}
     for phase, action in (("before", "record"), ("after", "verify")):
         capture_bytes = observer.private_bytes(directory / (phase + ".json"))
-        capture = report(capture_bytes)
-        validate_capture(capture)
+        capture = parse_capture(capture_bytes)
+        # Profiles have separate logs, but each must survive its own restart.
+        inode = capture.pop("log_inode")
+        if phase == "before":
+            original_inode = inode
+        else:
+            check(inode == original_inode, "different data log")
         boots.append(capture.pop("boot_id"))
         check(capture["binary_sha256"] == binary and (stack is None or stack == capture),
               "unexpected candidate or storage stack")
@@ -76,6 +81,7 @@ def inspect_profile(directory, profile, binary):
         matches(actual, expected)
     check(boots[0] != boots[1], "unchanged boot ID")
     return stack, dict(project=run.project, run_id=run.run_id, acknowledged=history.acks,
+                       log_inode=original_inode,
                        ambiguous_state=state, sha256=hashes)
 
 

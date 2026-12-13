@@ -16,6 +16,7 @@ from unittest.mock import Mock, patch
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import durability_observer as observer
 import observer_process_drill as process
+import power_cut_capture as host
 import upgrade_drill as drill
 
 
@@ -257,6 +258,7 @@ class ObserverTest(unittest.TestCase):
             projects=projects)
         runs = {}
         digests = {}
+        inodes = {}
         for action in ("record", "verify"):
             with ExitStack() as stack:
                 binary = Path(os.environ["EMDA_SERVER"])
@@ -267,7 +269,7 @@ class ObserverTest(unittest.TestCase):
                     stack.callback(lambda: writer.kill() if writer.poll() is None else None)
                     port = drill.wait_ready_port(writer)
                 else:
-                    _, port = drill.start_server(stack, binary, config, action, [])
+                    writer, port = drill.start_server(stack, binary, config, action, [])
                 for profile, token in tokens.items():
                     path = self.root / (profile + ".log")
                     flags = [action, "--project", "durability-test-" + profile, "--profile", profile,
@@ -280,6 +282,12 @@ class ObserverTest(unittest.TestCase):
                     with patch.dict(os.environ, EMDA_OBSERVER_TOKEN=token), redirect_stdout(output):
                         self.assertEqual(observer.main(flags + (["--groups", "4"] if action == "record" else [])), 0)
                     report = json.loads(output.getvalue())
+                    if sys.platform == "linux":
+                        directory = self.root / "data" / ("durability-test-" + profile) / "data"
+                        with self.assertRaises(ValueError):
+                            host.open_log_inode(Path("/proc/self"), directory)
+                        inode = host.open_log_inode(Path("/proc") / str(writer.pid), directory)
+                        self.assertEqual(inodes.setdefault(profile, inode), inode)
                     self.assertNotIn(token, output.getvalue() + path.read_text())
                     self.assertEqual(report["acknowledged"], 12)
                     self.assertEqual(report["journal_sha256"], hashlib.sha256(path.read_bytes()).hexdigest())

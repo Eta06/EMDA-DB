@@ -1,8 +1,8 @@
 """Read a Linux test host's metadata without touching the worker or its data.
 
 Run before and after the supervised cut, from the worker's mount namespace.
-The caller identifies the live server PID and store. This does not prove that
-the worker uses the supplied directory or that a power interruption occurred.
+The caller identifies the live server PID and store. An open log cannot prove
+the project-to-endpoint mapping or that a power interruption occurred.
 """
 import hashlib
 import json
@@ -15,7 +15,7 @@ import uuid
 
 
 FIELDS = frozenset("boot_id binary_sha256 machine kernel device model firmware "
-                   "write_cache filesystem mount_options".split())
+                   "write_cache filesystem mount_options log_inode".split())
 NVME = re.compile(r"/dev/(nvme[0-9]+)n[1-9][0-9]*(?:p([1-9][0-9]*))?")
 # Reject unrecognized options rather than copying arbitrary mount parameters
 # (including path names, security labels or credentials) to the observer.
@@ -43,11 +43,41 @@ def validate_capture(obj):
     boot = uuid.UUID(obj["boot_id"])
     require(str(boot) == obj["boot_id"] and boot.int)
     require(re.fullmatch(r"[0-9a-f]{64}", obj["binary_sha256"]))
+    require(re.fullmatch(r"[1-9][0-9]{0,19}", obj["log_inode"]) and int(obj["log_inode"]) < 2**64)
     require(NVME.fullmatch(obj["device"]) and obj["filesystem"] == "ext4")
     require(obj["write_cache"] in ("write through", "write back"))
     require(re.fullmatch(r"[a-zA-Z0-9._+~-]+", obj["kernel"]))
     options = obj["mount_options"].split(",")
     require("rw" in options and all(OPTION.fullmatch(opt) for opt in options))
+
+
+def parse_capture(raw):
+    def unique(pairs):
+        obj = dict(pairs)
+        require(len(obj) == len(pairs))
+        return obj
+
+    obj = json.loads(raw.decode("utf-8"), object_pairs_hook=unique)
+    validate_capture(obj)
+    return obj
+
+
+def open_log_inode(process, directory):
+    # Compare device and inode, never read log contents or export fd paths.
+    path = directory / "records.log"
+    info = path.lstat()
+    require(stat.S_ISREG(info.st_mode) and info.st_nlink == 1
+            and info.st_dev == directory.stat().st_dev)
+    for fd in (process / "fd").iterdir():
+        try:
+            current = fd.stat()
+        except FileNotFoundError:
+            # An unrelated descriptor may close during enumeration.
+            continue
+        if os.path.samestat(current, info):
+            require(os.path.samestat(path.lstat(), info))
+            return str(info.st_ino)
+    raise ValueError("worker does not have the expected log open")
 
 
 def mount_for(directory, device, mountinfo):
@@ -85,7 +115,7 @@ def capture(pid, store, *, proc=Path("/proc"), sysfs=Path("/sys")):
         require((proc / "self/ns/mnt").samefile(process / "ns/mnt"))
         require((proc / "self/root").samefile(process / "root"))
         require(os.path.samestat(original, directory.stat()))
-        return mount_for(directory, device, process / "mountinfo")
+        return mount_for(directory, device, process / "mountinfo"), open_log_inode(process, directory)
 
     def attr(path):
         return path.read_text(encoding="ascii").strip()
@@ -94,7 +124,7 @@ def capture(pid, store, *, proc=Path("/proc"), sysfs=Path("/sys")):
     with (process / "exe").open("rb") as binary:
         pid_stat = process.stat()
         mount = snapshot()
-        _, point, source, options = mount
+        (_, point, source, options), inode = mount
         block = (sysfs / "dev/block" / device).resolve(strict=True)
         name = "/dev/" + block.name
         match = NVME.fullmatch(name)
@@ -118,7 +148,7 @@ def capture(pid, store, *, proc=Path("/proc"), sysfs=Path("/sys")):
             machine=attr(proc / "device-tree/model").removesuffix("\0"),
             kernel=attr(proc / "sys/kernel/osrelease"), device=name, model=attr(controller / "model"),
             firmware=attr(controller / "firmware_rev"), write_cache=attr(namespace / "queue/write_cache"),
-            filesystem="ext4", mount_options=options,
+            filesystem="ext4", mount_options=options, log_inode=inode,
         )
         after = (process / "exe").stat()
         require(os.path.samestat(before, after) and binary.tell() == before.st_size == after.st_size
@@ -136,7 +166,7 @@ def main(argv):
         require(sys.platform == "linux")
         print(json.dumps(capture(*argv), sort_keys=True))
     except (OSError, ValueError, RuntimeError):
-        print("Host capture failed. Check PID, permissions and direct NVMe ext4 mount.", file=sys.stderr)
+        print("Host capture failed. Check PID, open data log, permissions and direct NVMe ext4 mount.", file=sys.stderr)
         return 1
     return 0
 

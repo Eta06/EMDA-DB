@@ -194,30 +194,42 @@ target=(--disposable-target --host "$TEST_IP" --port "$TEST_PORT"
 ```
 
 On the Pi, run `python3 -B scripts/power_cut_capture.py SERVER_PID STORE_DIRECTORY`
-with the actual live server PID and its data store directory. Save its stdout
+with the actual live server PID and its data store directory (the project's
+`data/` containing `records.log`). Use an open project with idle close
+disabled during this drill. If needed, wake the project with a read
+before each capture. The tool checks twice that this PID has the regular,
+single-link log open on that device, matching inode numbers via
+`/proc/PID/fd` without reading log contents. It rejects closed stores,
+symlinked log files and missing procfs access. Save its stdout
 unchanged as `$dir/before.json` **on the observer** using an authenticated
 channel. Require exit 0. Run in the worker's mount namespace with access to
 its executable, procfs, device tree and sysfs. The tool records the executable
 digest, boot ID, kernel, machine, device, model, firmware, reported write-cache
-policy and mount settings. Compare the digest to the independently retained
-SHA-256 of the Pi executable before proceeding. Check that the process serves
-the specified endpoint and directory.
+policy, mount settings and log inode. Set `PI_BINARY_SHA256` from the
+independently retained digest of the Pi executable. Both observer commands
+validate the capture and require that digest before connecting. Confirm
+the endpoint and project mapping separately, especially when a worker
+has several projects open. Keep the log in place through recovery.
+Reclaim, restore or replacement can change its inode and invalidate this
+trial. Earlier captures without a log inode cannot satisfy this check.
 
 ```bash
 python3.15 -B scripts/durability_observer.py record "${target[@]}" --groups 2048 \
-    --host-capture "$dir/before.json" > "$dir/record.json"
+    --binary-sha256 "$PI_BINARY_SHA256" --host-capture "$dir/before.json" > "$dir/record.json"
 ```
 
 During recording the supervising operator coordinates the physical event.
 The tools never initiate it. For this drill require recorder exit 1 with
 positive ACKs, `stop=unknown` and `record_reason=transport`. Investigate any
 other result and preserve the entire attempt. Set `RECORDED_SHA256` from
-that recorder report's `journal_sha256`. After recovery repeat host capture
+that recorder report's `journal_sha256`. Verification with a host capture
+requires this pinned digest. After recovery repeat host capture
 against the new process, saving `$dir/after.json`. Verify with no other writers.
 
 ```bash
 python3.15 -B scripts/durability_observer.py verify "${target[@]}" \
-    --journal-sha256 "$RECORDED_SHA256" --host-capture "$dir/after.json" \
+    --journal-sha256 "$RECORDED_SHA256" --binary-sha256 "$PI_BINARY_SHA256" \
+    --host-capture "$dir/after.json" \
     > "$dir/verify.json"
 ```
 
@@ -230,7 +242,8 @@ python3.15 -B scripts/power_cut_evidence.py "$root" --binary-sha256 "$PI_BINARY_
 ```
 
 The offline check requires distinct projects and runs, the same candidate
-and reported stack throughout, changed boot IDs within each trial, explicit
+and reported stack throughout, the same log inode and changed boot ID
+within each trial, explicit
 terminal transport outcomes, matching journal and capture hashes and exact
 recovered counts for either possible final write outcome. Archive the output
 hashes separately. `consistent_requires_manual_review` means the files agree.

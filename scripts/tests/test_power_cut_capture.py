@@ -30,6 +30,12 @@ class CaptureTests(unittest.TestCase):
         self.point = root / "lab disk"
         self.store = self.point / "private-store"
         self.store.mkdir(parents=True)
+        self.log = self.store / "records.log"
+        self.write(self.log, "private data")
+        self.fd = self.process / "fd/9"
+        self.fd.parent.mkdir(parents=True)
+        (self.fd.parent / "8").symlink_to(self.store / "gone")
+        self.fd.symlink_to(self.log)
         dev = self.store.stat().st_dev
         self.device = f"{os.major(dev)}:{os.minor(dev)}"
         self.controller = self.sysfs / "devices/pci/nvme/nvme0"
@@ -68,6 +74,7 @@ class CaptureTests(unittest.TestCase):
         self.assertEqual(result, {
             "boot_id": "37d04a54-d0b1-4379-9958-2816ae2b0546",
             "binary_sha256": hashlib.sha256(b"server").hexdigest(),
+            "log_inode": str(self.log.stat().st_ino),
             "device": "/dev/nvme0n1p2", "model": "SAMSUNG MZVLQ1T0HBLB-00B",
             "machine": "Raspberry Pi 5 Model B Rev 1.1", "kernel": "6.12.34+rpt-rpi-2712",
             "firmware": "HPS1NFXV", "filesystem": "ext4", "write_cache": "write back",
@@ -123,6 +130,37 @@ class CaptureTests(unittest.TestCase):
         self.link.unlink()
         self.link.symlink_to(virtual / self.ns.name / self.block.name)
         with self.assertRaises(ValueError):
+            self.capture()
+
+    def test_reject_closed_wrong_or_aliased_log(self):
+        self.fd.unlink()
+        with self.assertRaises(ValueError):
+            self.capture()
+        other = self.point / "other"
+        self.write(other, "private data")
+        self.fd.symlink_to(other)
+        with self.assertRaises(ValueError):
+            self.capture()
+        self.log.unlink()
+        os.link(other, self.log)
+        with self.assertRaises(ValueError):
+            self.capture()
+        self.log.unlink()
+        self.log.symlink_to(other)
+        with self.assertRaises(ValueError):
+            self.capture()
+
+    def test_reject_log_replaced_between_snapshots(self):
+        original = host.open_log_inode
+
+        def replace(*args):
+            result = original(*args)
+            replacement = self.store / "replacement"
+            self.write(replacement, "new log")
+            replacement.replace(self.log)
+            return result
+
+        with patch.object(host, "open_log_inode", side_effect=replace), self.assertRaises(ValueError):
             self.capture()
 
     def test_process_executable_changed_mid_capture(self):
