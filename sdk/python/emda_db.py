@@ -273,6 +273,10 @@ class _OperationMethods:
             raise ValueError("KV value exceeds the frame limit")
         return self._write({"op": "kv_put", "key": key, "value_hex": value.hex()}, kv_layout=kv_layout)
 
+    def kv_put_many(self, entries):
+        """Write 1–64 unique KV entries in order. Never retries."""
+        return self._write(_kv_put_many_operation(entries))
+
     def kv_compare_put(self, key, expected, value):
         """Store only if bytes match, or only if absent when expected is None."""
         if not isinstance(value, (bytes, bytearray)):
@@ -502,6 +506,58 @@ def _encode_kv_utf8(value, *, allow_empty, label):
     if not minimum <= len(encoded) <= _MAX_KV_KEY_BYTES:
         raise ValueError(f"Invalid {label} length")
     return encoded
+
+
+def _kv_put_many_operation(entries):
+    if not isinstance(entries, (list, tuple)):
+        raise TypeError("KV entries must be a list or tuple")
+    # Bound the snapshot before checking its size, even for subclasses
+    # whose iterator and reported length disagree.
+    if type(entries) is list:
+        entries = entries[:65]
+    elif type(entries) is tuple:
+        entries = list(entries[:65])
+    else:
+        entries = list(islice(entries, 65))
+    if not 1 <= len(entries) <= 64:
+        raise ValueError("Expected 1–64 KV entries")
+    seen = set()
+    wire_entries = []
+    total_value_bytes = 0
+    for entry in entries:
+        if not isinstance(entry, (list, tuple)):
+            raise TypeError("Each KV entry must be a [key, value] pair")
+        if type(entry) is tuple or type(entry) is list:
+            if len(entry) != 2:
+                raise ValueError("Each KV entry must contain a key and value")
+            key, value = entry
+        else:
+            pair = list(islice(entry, 3))
+            if len(pair) != 2:
+                raise ValueError("Each KV entry must contain a key and value")
+            key, value = pair
+        if not isinstance(key, str):
+            raise TypeError("KV key must be a string")
+        if type(key) is not str:
+            key = str.__str__(key)
+        key_bytes = _encode_kv_utf8(key, allow_empty=False, label="KV key")
+        if key_bytes in seen:
+            raise ValueError("Duplicate KV key")
+        seen.add(key_bytes)
+        if isinstance(value, bytes):
+            total_value_bytes += bytes.__len__(value)
+            if total_value_bytes > MAX_FRAME_BYTES // 2:
+                raise ValueError("EMDA-DB request exceeds the frame limit")
+            value_hex = bytes.hex(value)
+        elif isinstance(value, bytearray):
+            total_value_bytes += bytearray.__len__(value)
+            if total_value_bytes > MAX_FRAME_BYTES // 2:
+                raise ValueError("EMDA-DB request exceeds the frame limit")
+            value_hex = bytearray.hex(value)
+        else:
+            raise TypeError("KV value must be bytes")
+        wire_entries.append({"key": key, "value_hex": value_hex})
+    return {"op": "kv_put_many", "entries": wire_entries}
 
 
 def _validate_kv_keys_query(prefix, after, limit):

@@ -108,7 +108,7 @@ fn ordinary_writes_and_checkpoint_updates_survive_reopen() -> Result<(), Box<dyn
 #[cfg(feature = "remote-client")]
 #[test]
 fn remote_client_constructs_typed_operations() -> Result<(), Box<dyn std::error::Error>> {
-    use database_engine::remote::{Client, ClientOptions, Error, Operation, Session};
+    use database_engine::remote::{Client, ClientOptions, Error, KvPutEntry, Operation, Session};
     use std::time::Duration;
 
     let options = ClientOptions {
@@ -127,6 +127,22 @@ fn remote_client_constructs_typed_operations() -> Result<(), Box<dyn std::error:
     // Check downstream call signatures without making a network connection.
     type Batch = Result<Vec<Option<Vec<u8>>>, Error>;
     let _: fn(&mut Session<'_>, &[&str]) -> Batch = |session, keys| session.kv_get_many(keys);
+    assert!(matches!(
+        client.kv_put_many(&[("order/42", b"a"), ("order/42", b"b")]),
+        Err(Error::InvalidInput(_))
+    ));
+    type Entries<'a> = &'a [(&'a str, &'a [u8])];
+    let _: fn(&Client, Entries<'_>) -> Result<(), Error> =
+        |client, entries| client.kv_put_many(entries);
+    let _: fn(&mut Session<'_>, Entries<'_>) -> Result<(), Error> =
+        |session, entries| session.kv_put_many(entries);
+    assert_eq!(
+        serde_json::to_value(KvPutEntry {
+            key: "order/42".into(),
+            value_hex: "000fff".into(),
+        })?,
+        json!({"key": "order/42", "value_hex": "000fff"})
+    );
     let _: fn(ClientOptions, rustls::RootCertStore, Vec<u8>) -> Result<Client, Error> =
         Client::with_server_crl;
     let _: fn(ClientOptions, std::path::PathBuf, Vec<u8>) -> Result<Client, Error> =

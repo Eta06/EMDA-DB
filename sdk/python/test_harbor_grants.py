@@ -104,6 +104,8 @@ class HarborGrantsTest(unittest.TestCase):
                 # this prefix even though the ingress permits the request.
                 reader = next(c for c in project["credentials"] if c["id"] == "scoped-reader")
                 reader["scope"]["kv_prefixes"]["edge-only/"] = "read"
+                writer = next(c for c in project["credentials"] if c["id"] == "scoped-writer")
+                writer["scope"]["kv_prefixes"]["edge-only/"] = "write"
                 # The worker allows app/worker-only/, the ingress does not.
                 reader["scope"]["kv_prefixes"]["app/worker-only/"] = "write_only"
             client, connections = _ingress(stack, fx, projects)
@@ -131,6 +133,7 @@ class HarborGrantsTest(unittest.TestCase):
                             lambda: session.kv_keys(""),
                             lambda: session.kv_put("app/x", b"blocked"),
                             lambda: writer.kv_delete("app/ro/x"),
+                            lambda: writer.kv_put_many([("app/x", b"x"), ("app/ro/x", b"y")]),
                             lambda: writer.kv_compare_put("ingest/x", None, b"x"),
                             lambda: writer.kv_compare_delete("ingest/x", b"x"),
                             lambda: session.document_get("private", "id"),
@@ -172,6 +175,14 @@ class HarborGrantsTest(unittest.TestCase):
                     self.assertEqual(via("reader").document_get("private", "id"),
                                      {"value": profile})
                     self.assertEqual(len(connections), start + 8)
+                    with self.assertRaises(ServerError) as ctx:
+                        writer.kv_put_many([("app/x", b"x"), ("edge-only/x", b"y")])
+                    self.assertEqual(ctx.exception.code, "forbidden")
+                    self.assertEqual(len(connections), start + 9)
+                    self.assertEqual(admin.kv_get_many(["app/x", "edge-only/x"]), [None, None])
+                    writer.kv_put_many([("app/x", b""), ("ingest/x", b"updated")])
+                    self.assertEqual(len(connections), start + 10)
+                    self.assertEqual(admin.kv_get_many(["app/x", "ingest/x"]), [b"", b"updated"])
 
 
 if __name__ == "__main__":

@@ -310,6 +310,11 @@ impl CredentialScope {
                     .max_by_key(|(scope, _)| scope.len())
                     .map(|(_, access)| access)
             }
+            Operation::KvPutMany { entries } => {
+                return entries
+                    .iter()
+                    .all(|entry| Self::permits(self.kv_access(&entry.key), Role::Write));
+            }
             Operation::KvGetMany { keys } => {
                 return keys
                     .iter()
@@ -478,6 +483,11 @@ impl Credential {
 
     // Harbor and the worker each check their own policy.
     fn authorize_data(&self, operation: &Operation) -> Result<Option<Role>, Failure> {
+        if let Operation::KvPutMany { entries } = operation {
+            if !protocol::valid_put_many(entries) {
+                return Err(Failure::InvalidRequest);
+            }
+        }
         if let Operation::KvGetMany { keys } = operation {
             // Bound the number of prefix lookups before evaluating scopes.
             if !(1..=64).contains(&keys.len()) {
@@ -491,6 +501,7 @@ impl Credential {
             | Operation::DocumentGet { .. } => Role::Read,
             Operation::DocumentCreate { .. } => Role::Admin,
             Operation::KvPut { .. }
+            | Operation::KvPutMany { .. }
             | Operation::KvComparePut { .. }
             | Operation::KvCompareDelete { .. }
             | Operation::KvDelete { .. }
@@ -2455,6 +2466,7 @@ impl Project {
                 | Operation::ProjectWake
                 | Operation::KvKeys { .. }
                 | Operation::KvGetMany { .. }
+                | Operation::KvPutMany { .. }
                 | Operation::KvGet { .. }
                 | Operation::KvPut { .. }
                 | Operation::KvComparePut { .. }
@@ -2640,6 +2652,36 @@ impl Project {
             .storage
             .lease_with_wait(deadline, self.storage.economy_reclaim_wait)?;
         match request.operation {
+            Operation::KvPutMany { entries } => {
+                // Authorization covered every key before admission. Decode the
+                // entire request before handing a single batch to either store.
+                let mut rows = Vec::with_capacity(entries.len());
+                for entry in entries {
+                    let key = kv_key(&entry.key).map_err(|_| Failure::InvalidRequest)?;
+                    let value =
+                        protocol::decode_put(entry.value_hex).ok_or(Failure::InvalidOperation)?;
+                    rows.push((key, value));
+                }
+                let batch: Vec<_> = rows
+                    .iter()
+                    .map(|(key, value)| BatchOperation::Put { key, value })
+                    .collect();
+                let outcome = match &lease.stores.kind {
+                    StoreKind::Plain { data, .. } => {
+                        data.write_batch_detailed_until(&batch, deadline)
+                    }
+                    StoreKind::Economy(data) => {
+                        data.store.write_batch_detailed_until(&batch, deadline)
+                    }
+                };
+                return outcome
+                    .map(|()| ProjectReply::Json(Value::Null))
+                    .map_err(|failure| match failure {
+                        MutationFailure::Rejected(error) => io_failure(&error),
+                        MutationFailure::OutcomeUnknown(_) => Failure::OutcomeUnknown,
+                        _ => Failure::Internal,
+                    });
+            }
             Operation::KvComparePut {
                 ref key,
                 ref expected_sha256,
@@ -3186,6 +3228,7 @@ fn execute_document(tx: &mut DocumentTransaction<'_, '_>, op: Operation) -> io::
         }
         Operation::DocumentDelete { collection, id } => json!(tx.delete(&collection, &id)?),
         Operation::KvKeys { .. }
+        | Operation::KvPutMany { .. }
         | Operation::KvGetMany { .. }
         | Operation::KvGet { .. }
         | Operation::KvPut { .. }

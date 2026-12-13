@@ -64,6 +64,31 @@
           "storage": "open"
         }
       }
+    },
+    {
+      "request": {
+        "version": 1,
+        "project": "app",
+        "credential": "operator",
+        "token": "abababababababababababababababababababababababababababababababab",
+        "operation": {
+          "op": "kv_put_many",
+          "entries": [
+            {
+              "key": "old/🐈",
+              "value_hex": "00ff"
+            },
+            {
+              "key": "empty",
+              "value_hex": ""
+            }
+          ]
+        }
+      },
+      "reply": {
+        "ok": true,
+        "result": null
+      }
     }
   ],
   "rejection": {

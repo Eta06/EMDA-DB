@@ -31,6 +31,21 @@ bytes. The result preserves order and duplicates, with a `Buffer` for each hit
 and `null` for a missing key. Empty values stay empty. All returned values together
 must fit within 127 KiB (130,048 bytes), counting duplicates.
 
+## Writing multiple KV values
+
+On an unsharded `Client` or `Session` (never on `ShardedKv`), `kvPutMany(entries)`
+atomically writes an ordered array of 1–64 `[key, value]` pairs in one request. Each key
+must be a unique nonempty well-formed UTF-8 string of 1–1,023 bytes, and each
+value must be a `Uint8Array` or `Buffer` (empty values are allowed). The full
+encoded request must fit within the 256 KiB frame limit. Resolves to `null` on a
+JSON `null` acknowledgement and never retries or falls back to single puts. A
+malformed acknowledgement rejects with `ResponseUnknownError` and closes the
+session.
+
+Upgrade ingress and workers together. All keys require write permission.
+Reconcile the whole batch after an uncertain result. Splitting it into
+individual writes would lose atomicity.
+
 ## Listing KV keys (`kvKeys`)
 
 `client.kvKeys(prefix = '', after = null, limit = 64)` and
@@ -106,10 +121,10 @@ try {
   invariant reject with `ResponseUnknownError` (and retire the active
   `Session`).
 
-## Running offline `kvKeys` tests
+## Running offline KV tests
 
 ```sh
-node --test test_kv_keys.mjs
+node --test test_kv_keys.mjs test_kv_put_many.mjs
 ```
 
 ## Conditional edits (0.8 development)
@@ -124,8 +139,8 @@ write or automatically retry an ambiguous result.
 
 ### Write acknowledgements
 
-KV puts and deletes (including conditional edits) and document creates,
-inserts and replacements require a JSON null result. Document deletion
+KV puts and deletes (including `kvPutMany` and conditional edits) and document
+creates, inserts and replacements require a JSON null result. Document deletion
 returns a boolean. A malformed success raises `ResponseUnknownError`
 and closes the session. The write may have committed. Read the current
 state before deciding what to do next. These checks apply to the typed

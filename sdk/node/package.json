@@ -7,5 +7,5 @@
   "type": "module",
   "exports": "./index.js",
   "engines": { "node": ">=24.15.0" },
-  "scripts": { "test": "node --test test.mjs test_kv_keys.mjs test_partition_reads.mjs" }
+  "scripts": { "test": "node --test test.mjs test_kv_keys.mjs test_kv_put_many.mjs test_partition_reads.mjs" }
 }

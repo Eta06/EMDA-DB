@@ -4,9 +4,10 @@ use crate::{CollectionSchema, SqlValue};
 use rustls::crypto::aws_lc_rs;
 use rustls::pki_types::{CertificateDer, CertificateRevocationListDer, ServerName, pem::PemObject};
 use rustls::{ClientConfig, ClientConnection, RootCertStore, StreamOwned};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use sha2::{Digest, Sha256};
+use std::collections::HashSet;
 use std::fmt;
 use std::io::{self, Read, Write};
 use std::net::{SocketAddr, TcpStream};
@@ -27,6 +28,14 @@ pub const MAX_FRAME_BYTES: usize = 256 * 1024;
 pub const SESSION_ALPN: &[u8] = b"emda-session-v1";
 /// Maximum number of exchanges over one negotiated connection.
 pub const MAX_SESSION_REQUESTS: usize = 8192;
+
+/// One key and its canonical lowercase hex value in a `kv_put_many` request.
+#[derive(Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct KvPutEntry {
+    pub key: String,
+    pub value_hex: String,
+}
 
 /// An authenticated operation sent to an EMDA-DB server.
 #[derive(Serialize)]
@@ -104,15 +113,9 @@ impl<'a> Operation<'a> {
         if value.len() > MAX_FRAME_BYTES / 2 {
             return Err(Error::Limit);
         }
-        const DIGITS: &[u8] = b"0123456789abcdef";
-        let mut hex = String::with_capacity(value.len() * 2);
-        for &byte in value {
-            hex.push(char::from(DIGITS[usize::from(byte >> 4)]));
-            hex.push(char::from(DIGITS[usize::from(byte & 15)]));
-        }
         Ok(Self::KvPut {
             key,
-            value_hex: hex,
+            value_hex: to_hex(value),
         })
     }
 
@@ -343,6 +346,16 @@ impl Client {
         decode_many(reply, keys.len())
     }
 
+    /// Atomically write 1–64 distinct keys to one unsharded state. Keys are
+    /// 1–1023 UTF-8 bytes and the whole encoded request must fit one frame.
+    /// Never retried: reconcile after [`Error::ResponseUnknown`] or a server
+    /// `outcome_unknown` before writing again.
+    pub fn kv_put_many(&self, entries: &[(&str, &[u8])]) -> Result<(), Error> {
+        let op = put_many_operation(entries)?;
+        let reply = self.request_until(&op, None, Instant::now() + self.options.timeout)?;
+        expect_null(reply)
+    }
+
     /// Open a sequential session. Failure does not fall back to another
     /// protocol or send any application request.
     pub fn open_session(&self) -> Result<Session<'_>, Error> {
@@ -461,6 +474,12 @@ impl Session<'_> {
         decode_many(reply, keys.len()).inspect_err(|_| self.stream = None)
     }
 
+    /// Like [Client::kv_put_many], using this session without a retry.
+    pub fn kv_put_many(&mut self, entries: &[(&str, &[u8])]) -> Result<(), Error> {
+        let reply = self.send(&put_many_operation(entries)?)?;
+        expect_null(reply).inspect_err(|_| self.stream = None)
+    }
+
     fn send(&mut self, operation: &impl Serialize) -> Result<Value, Error> {
         let stream = self.stream.as_mut().ok_or_else(|| {
             Error::Connect(io::Error::new(
@@ -500,6 +519,60 @@ fn many_operation<'a>(keys: &'a [&'a str]) -> Result<ManyOperation<'a>, Error> {
         op: "kv_get_many",
         keys,
     })
+}
+
+#[derive(Serialize)]
+struct PutManyOperation {
+    op: &'static str,
+    entries: Vec<KvPutEntry>,
+}
+
+fn put_many_operation(entries: &[(&str, &[u8])]) -> Result<PutManyOperation, Error> {
+    let mut seen = HashSet::new();
+    if !(1..=64).contains(&entries.len())
+        || !entries
+            .iter()
+            .all(|(key, _)| (1..=1023).contains(&key.len()) && seen.insert(*key))
+    {
+        return Err(Error::InvalidInput("invalid KV entry list"));
+    }
+    // Refuse values that cannot fit before encoding any of them. The frame
+    // writer then checks the exact size, including JSON escapes in the keys.
+    entries
+        .iter()
+        .try_fold(MAX_FRAME_BYTES / 2, |left, (_, value)| {
+            left.checked_sub(value.len())
+        })
+        .ok_or(Error::Limit)?;
+    Ok(PutManyOperation {
+        op: "kv_put_many",
+        entries: entries
+            .iter()
+            .map(|(key, value)| KvPutEntry {
+                key: (*key).to_owned(),
+                value_hex: to_hex(value),
+            })
+            .collect(),
+    })
+}
+
+fn to_hex(value: &[u8]) -> String {
+    const DIGITS: &[u8] = b"0123456789abcdef";
+    let mut hex = String::with_capacity(value.len() * 2);
+    for &byte in value {
+        hex.push(char::from(DIGITS[usize::from(byte >> 4)]));
+        hex.push(char::from(DIGITS[usize::from(byte & 15)]));
+    }
+    hex
+}
+
+// Any other acknowledgment leaves the outcome of the write unverified.
+fn expect_null(reply: Value) -> Result<(), Error> {
+    if reply.is_null() {
+        Ok(())
+    } else {
+        Err(Error::ResponseUnknown(io::ErrorKind::InvalidData.into()))
+    }
 }
 
 fn decode_many(reply: Value, count: usize) -> Result<Vec<Option<Vec<u8>>>, Error> {

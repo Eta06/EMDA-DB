@@ -6,6 +6,11 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 ### Added
 
+- [Atomic KV writes](docs/SELF_HOSTED_SERVER.md#writing-kv-pairs-atomically)
+  for up to 64 distinct keys on unsharded ordinary and economy projects
+  in Rust, Python and Node. `CheckpointStore::write_batch_detailed_until`
+  bounds submission time and reports uncertain outcomes after submission.
+
 - [Batched KV reads](docs/SELF_HOSTED_SERVER.md#reading-known-kv-keys-together)
   for unsharded ordinary and economy projects in Rust, Python and Node.
   Each call reads up to 64 keys from one state with a 127 KiB value budget.

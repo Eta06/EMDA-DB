@@ -185,7 +185,7 @@ fn detailed_transactions_preserve_unknown_outcomes_after_append_or_sync_failure(
 
 #[test]
 fn detailed_direct_mutations_keep_uncertain_outcomes_after_append_or_sync_failure() {
-    for operation in 0..6 {
+    for operation in 0..7 {
         for fault_kind in 0..6 {
             let (_dir, path, checkpoint, digest) = fixture();
             let mut store =
@@ -216,16 +216,26 @@ fn detailed_direct_mutations_keep_uncertain_outcomes_after_append_or_sync_failur
                 3 => store
                     .increment_i64_detailed(b"target", 1)
                     .map(|value| assert_eq!(value, 1)),
-                4 => store.write_batch_detailed(&[
-                    crate::BatchOperation::Put {
-                        key: b"target",
-                        value: b"new",
-                    },
-                    crate::BatchOperation::Put {
-                        key: b"peer",
-                        value: b"new",
-                    },
-                ]),
+                4 | 6 => {
+                    let batch = [
+                        crate::BatchOperation::Put {
+                            key: b"target",
+                            value: b"new",
+                        },
+                        crate::BatchOperation::Put {
+                            key: b"peer",
+                            value: b"new",
+                        },
+                    ];
+                    if operation == 4 {
+                        store.write_batch_detailed(&batch)
+                    } else {
+                        store.write_batch_detailed_until(
+                            &batch,
+                            std::time::Instant::now() + std::time::Duration::from_secs(5),
+                        )
+                    }
+                }
                 _ => store
                     .compare_exchange_batch_detailed(
                         &[(b"target", Some(&0_i64.to_le_bytes()))],

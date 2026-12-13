@@ -30,6 +30,20 @@ bytes. The result preserves order and duplicates, with `bytes` for each hit
 and `None` for a missing key. Empty values stay empty. All returned values together
 must fit within 127 KiB (130,048 bytes), counting duplicates.
 
+## Writing multiple KV values
+
+On an unsharded `Client` or `Session` (never on `ShardedKv`), `kv_put_many(entries)`
+atomically writes an ordered list or tuple of 1–64 `(key, value)` pairs in one request.
+Each key must be a unique nonempty UTF-8 string of 1–1,023 bytes, and each
+value must be `bytes` or `bytearray` (empty values are allowed). The full
+encoded request must fit within the 256 KiB frame limit. Returns `None` on a
+JSON `null` acknowledgement and never retries or falls back to single puts. A
+malformed acknowledgement raises `ResponseUnknownError` and closes the session.
+
+Upgrade ingress and workers together. All keys require write permission.
+Reconcile the whole batch after an uncertain result. Splitting it into
+individual writes would lose atomicity.
+
 ## Listing KV keys (`kv_keys`)
 
 `Client.kv_keys(prefix="", after=None, limit=64)` and
@@ -99,10 +113,10 @@ with db.open_session() as session:
   `prefix`/`after` bounds, `limit`, unsigned UTF-8 byte order, or `next_after`
   invariant raise `ResponseUnknownError` (and retire the active `Session`).
 
-## Running offline `kv_keys` tests
+## Running offline KV tests
 
 ```sh
-python3.15 -m unittest -v test_kv_keys.py
+python3.15 -m unittest -v test_kv_keys.py test_kv_put_many.py
 ```
 
 ## Conditional edits (0.8 development)
@@ -117,8 +131,8 @@ write or automatically retry an ambiguous result.
 
 ### Write acknowledgements
 
-KV puts and deletes (including conditional edits) and document creates,
-inserts and replacements require a JSON null result. Document deletion
+KV puts and deletes (including `kv_put_many` and conditional edits) and document
+creates, inserts and replacements require a JSON null result. Document deletion
 returns a boolean. A malformed success raises `ResponseUnknownError`
 and closes the session. The write may have committed. Read the current
 state before deciding what to do next. These checks apply to the typed

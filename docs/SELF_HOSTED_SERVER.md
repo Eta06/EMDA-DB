@@ -689,6 +689,7 @@ ambiguous write before retrying.
 | `kv_get_many` | `keys` | `read` for every key |
 | `kv_keys` | `prefix`, optional `after`, `limit` | `read` for the entire prefix |
 | `kv_put` | `key`, lowercase `value_hex` | `write` |
+| `kv_put_many` | `entries` containing `key` and lowercase `value_hex` | `write` for every key |
 | `kv_compare_put` | `key`, `expected_sha256`, lowercase `value_hex` | `write` |
 | `kv_compare_delete` | `key`, `expected_sha256` | `write` |
 | `kv_delete` | `key` | `write` |
@@ -757,6 +758,32 @@ before hex encoding, counting duplicate results. Larger results return
 its own read state. Fixed shards and Harbor KV groups are unsupported.
 Upgrade the server and ingress before using this operation. Older
 versions may reject it with `invalid_request` and close the session.
+
+### Writing KV pairs atomically
+
+Use one `kv_put_many` when all inserts or replacements belong to one commit.
+For example, this operation stores two binary values, the second empty.
+
+```json
+{"op":"kv_put_many","entries":[{"key":"app/a","value_hex":"00ff"},{"key":"app/b","value_hex":""}]}
+```
+
+Supply 1–64 distinct keys, each 1–1,023 UTF-8 bytes. The entire serialized
+request, including credentials and hex expansion, must fit 256 KiB.
+Ingress and worker each require write access to every key. A write-only
+prefix is sufficient. A forbidden key or invalid value rejects the whole
+batch. The operation overwrites without comparing prior values. Use
+`kv_get_many` for a consistent read of the group within its response limit.
+
+A successful reply has a single null result after synchronization. A lost
+reply or `outcome_unknown` leaves the entire commit uncertain. Reconcile
+before taking further action. Concurrent writers may already have changed
+the keys. Splitting a batch loses atomicity. Upgrade both ingress and
+worker first. Older releases can reject the operation with `invalid_request`
+and retire the session. Fixed shards and Harbor KV groups are unsupported.
+
+Rust and Python expose `kv_put_many` on clients and sessions. Node exposes
+`kvPutMany`. Each accepts ordered pairs of keys and byte values.
 
 ### Browsing KV keys
 

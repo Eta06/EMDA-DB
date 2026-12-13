@@ -4,7 +4,7 @@ The v0.7 fixture contains request bodies captured from both v0.7.0 SDKs, in wire
 order. Replies follow that revision's src/bin/emda_server/protocol.rs, where
 parse_request maps an unknown operation to Failure::InvalidRequest.
 The additive v0.8 fixture checks parsed requests, replies and error codes.
-The post-v0.9 RC fixture covers kv_get_many and project_wake wire contracts.
+The post-v0.9 RC fixture covers kv_get_many, project_wake and atomic kv_put_many.
 """
 import hashlib
 import io
@@ -121,7 +121,8 @@ assert.deepEqual(await s.projectWake(), {storage: 'open'});
 s.close();
 assert.deepEqual(sent, exchanges.map(x => JSON.stringify(x.request)));
 for (const run of [s => s.kvComparePut(key, null, value), s => s.kvComparePut(key, value, value),
-                   s => s.kvCompareDelete(key, value), s => s.kvGetMany([key, 'missing'])]) {
+                   s => s.kvCompareDelete(key, value), s => s.kvGetMany([key, 'missing']),
+                   s => s.kvPutMany([[key, value]])]) {
   const session = await client.openSession();
   replies.push(rejection);
   await assert.rejects(run(session), e => e instanceof ServerError && e.code === 'invalid_request');
@@ -174,9 +175,10 @@ const results = [
   await s.kvGetMany(batchKeys),
   await s.kvGetMany(['missing']),
   await s.projectWake(),
+  await s.kvPutMany([[key, value], ['empty', Buffer.alloc(0)]]),
 ];
 s.close();
-assert.deepEqual(results, [expectedBatch, [null], {storage: 'open'}]);
+assert.deepEqual(results, [expectedBatch, [null], {storage: 'open'}, null]);
 assert.deepEqual(sent, exchanges.map(x => JSON.stringify(x.request)));
 
 // Verify one-shot Client calls match the same frozen wire contract.
@@ -230,6 +232,7 @@ class WireCompatibility(unittest.TestCase):
                                        value_hex=VALUE.hex())},
             {**base, "operation": dict(op="kv_compare_delete", key=KEY, expected_sha256=digest)},
             {**base, "operation": dict(op="kv_get_many", keys=[KEY, "missing"])},
+            {**base, "operation": dict(op="kv_put_many", entries=[dict(key=KEY, value_hex=VALUE.hex())])},
         ]
 
     def python_client(self):
@@ -247,7 +250,8 @@ class WireCompatibility(unittest.TestCase):
         for expected, run in zip(self.post_v07, (lambda s: s.kv_compare_put(KEY, None, VALUE),
                                                  lambda s: s.kv_compare_put(KEY, VALUE, VALUE),
                                                  lambda s: s.kv_compare_delete(KEY, VALUE),
-                                                 lambda s: s.kv_get_many([KEY, "missing"])), strict=True):
+                                                 lambda s: s.kv_get_many([KEY, "missing"]),
+                                                 lambda s: s.kv_put_many([(KEY, VALUE)])), strict=True):
             session, stream = replay(client, [self.fixture["rejection"]])
             with self.assertRaises(sdk.ServerError) as error:
                 run(session)
@@ -323,7 +327,7 @@ class WireCompatibility(unittest.TestCase):
 
     def expected_rc_requests(self, fixture):
         exchanges = fixture["exchanges"]
-        batch_req, single_req, wake_req = [x["request"] for x in exchanges]
+        batch_req, single_req, wake_req, _ = [x["request"] for x in exchanges]
         expected = list(x["request"] for x in exchanges)
         expected.extend([batch_req, wake_req])  # one-shot Client calls
         for reply in fixture["rejections"]:
@@ -346,8 +350,9 @@ class WireCompatibility(unittest.TestCase):
                 s.kv_get_many(BATCH_KEYS),
                 s.kv_get_many(["missing"]),
                 s.project_wake(),
+                s.kv_put_many([(KEY, VALUE), ("empty", b"")]),
             ]
-        self.assertEqual(results, [[VALUE, None, b"", VALUE], [None], WAKE_RESULT])
+        self.assertEqual(results, [[VALUE, None, b"", VALUE], [None], WAKE_RESULT, None])
         frames = [call.args[0] for call in stream.sendall.call_args_list]
         self.assertEqual(frames, [frame(x["request"]) for x in exchanges])
 

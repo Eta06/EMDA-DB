@@ -1253,6 +1253,51 @@ fn project_usage_is_admin_only_and_measures_closed_stores_without_waking() {
 }
 
 #[test]
+fn atomic_put_ack_survives_immediate_process_loss_in_both_profiles() {
+    use std::os::unix::process::ExitStatusExt;
+    for economy in [false, true] {
+        let fixture = Fixture::new();
+        let path = fixture.dir.path().join("server.json");
+        let mut config: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+        let alpha = &mut config["projects"][0];
+        alpha["data_log_bytes"] = json!(8 << 20);
+        if economy {
+            alpha["economy_data_bytes"] = json!(64 << 20);
+        }
+        fs::write(path, config.to_string()).unwrap();
+        let mut server = fixture.start();
+        let keys: Vec<_> = (0..64).map(|i| format!("ack/{i}")).collect();
+        let values: Vec<_> = (0..64).map(|i| format!("{i:02x}00ff")).collect();
+        let entries: Vec<_> = keys
+            .iter()
+            .zip(&values)
+            .map(|(key, value)| json!({"key":key,"value_hex":value}))
+            .collect();
+        let ack = fixture.send(
+            &server,
+            "alpha",
+            "admin",
+            ADMIN,
+            json!({"op":"kv_put_many","entries":entries}),
+        );
+        server.child.kill().unwrap();
+        assert_eq!(server.child.wait().unwrap().signal(), Some(9));
+        assert_eq!(ack, json!({"ok":true,"result":null}));
+        let reopened = fixture.start();
+        assert_eq!(
+            fixture.send(
+                &reopened,
+                "alpha",
+                "admin",
+                ADMIN,
+                json!({"op":"kv_get_many","keys":keys})
+            ),
+            json!({"ok":true,"result":values})
+        );
+    }
+}
+
+#[test]
 fn only_authorized_operations_wake_projects_and_idle_stores_reopen() {
     use fs2::FileExt;
 
@@ -2719,6 +2764,10 @@ fn rust_client_routes_kv_to_distinct_shards() {
     assert!(
         matches!(left_client.request(&list), Err(database_engine::remote::Error::Server(code)) if code == "invalid_operation")
     );
+    assert!(
+        matches!(left_client.kv_put_many(&[("alpha", b"a"), ("beta", b"b")]),
+        Err(database_engine::remote::Error::Server(code)) if code == "invalid_operation")
+    );
     let client = ShardedKv::new("partition-1".into(), vec![left_client, right_client]).unwrap();
     assert!(matches!(
         client.request(&list),
@@ -2944,6 +2993,21 @@ fn rust_client_verifies_the_peer_and_round_trips_all_data_models() {
         Err(Error::InvalidInput(_))
     ));
     assert_eq!(session.kv_get_many(&keys).unwrap(), expected);
+    client
+        .kv_put_many(&[("pair/a", b"1"), ("pair/b", b"")])
+        .unwrap();
+    let pair = ["pair/a", "pair/b"];
+    assert_eq!(
+        session.kv_get_many(&pair).unwrap(),
+        [Some(vec![49]), Some(vec![])]
+    );
+    session
+        .kv_put_many(&[("pair/a", &[0, 255]), ("pair/b", b"2")])
+        .unwrap();
+    assert_eq!(
+        client.kv_get_many(&pair).unwrap(),
+        [Some(vec![0, 255]), Some(vec![50])]
+    );
     let first = session
         .request(&Operation::KvKeys {
             prefix: "bin",

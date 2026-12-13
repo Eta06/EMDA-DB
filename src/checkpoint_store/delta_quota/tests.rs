@@ -66,6 +66,53 @@ fn an_append_beyond_the_quota_is_refused_before_it_is_written() {
 }
 
 #[test]
+fn timed_batch_rejects_a_busy_gate_and_over_quota_without_partial_writes() {
+    use std::time::{Duration, Instant};
+    let root = tempfile::tempdir().unwrap();
+    let path = managed(root.path());
+    let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+    let batch = [
+        BatchOperation::Put {
+            key: b"k00001",
+            value: b"changed",
+        },
+        BatchOperation::Put {
+            key: b"second",
+            value: &[42; 8192],
+        },
+    ];
+    let before = store.log.len().unwrap();
+    std::thread::scope(|scope| {
+        let gate = store.write().unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let db = &store;
+        scope.spawn(move || {
+            let result =
+                db.write_batch_detailed_until(&batch, Instant::now() + Duration::from_millis(25));
+            tx.send(result).unwrap();
+        });
+        let result = rx.recv_timeout(Duration::from_secs(5)).unwrap();
+        drop(gate);
+        assert!(
+            matches!(result, Err(crate::MutationFailure::Rejected(e)) if e.kind() == io::ErrorKind::TimedOut)
+        );
+    });
+    store.set_delta_quota(Some(used(&store) + 4096)).unwrap();
+    let until = || Instant::now() + Duration::from_secs(5);
+    assert!(matches!(store.write_batch_detailed_until(&batch, until()),
+        Err(crate::MutationFailure::Rejected(e)) if is_quota(&e)));
+    assert_eq!(store.log.len().unwrap(), before);
+    assert_eq!(store.get(b"k00001").unwrap().as_deref(), Some(&b"base"[..]));
+    assert_eq!(store.get(b"second").unwrap(), None);
+    store.set_delta_quota(None).unwrap();
+    store.write_batch_detailed_until(&batch, until()).unwrap();
+    drop(store);
+    let db = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+    assert_eq!(db.get(b"k00001").unwrap().unwrap(), b"changed");
+    assert_eq!(db.get(b"second").unwrap().unwrap(), [42; 8192]);
+}
+
+#[test]
 fn a_run_that_cannot_fit_is_refused_with_its_append() {
     let root = tempfile::tempdir().unwrap();
     let path = managed(root.path());

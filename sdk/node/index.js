@@ -183,6 +183,10 @@ class OperationMethods {
     return this.#writeRequest({ op: 'kv_put', key, value_hex: Buffer.from(value).toString('hex') }, kvLayout);
   }
 
+  async kvPutMany(entries) {
+    return this.#writeRequest(kvPutManyOperation(entries));
+  }
+
   async kvComparePut(key, expected, value) {
     if (!(value instanceof Uint8Array)) throw new TypeError('KV value must be bytes');
     if (value.byteLength > MAX_FRAME_BYTES / 2) throw new RangeError('KV value exceeds the frame limit');
@@ -498,6 +502,32 @@ function encodeKvUtf8(value, { allowEmpty, label }) {
     throw new RangeError(`Invalid ${label} length`);
   }
   return encoded;
+}
+
+function kvPutManyOperation(entries) {
+  if (!Array.isArray(entries)) throw new TypeError('KV entries must be an array');
+  const count = entries.length;
+  if (count < 1 || count > 64) throw new RangeError('Expected 1–64 KV entries');
+  const seen = new Set();
+  const wireEntries = [];
+  let totalValueBytes = 0;
+  for (let index = 0; index < count; index += 1) {
+    const entry = entries[index];
+    if (!Array.isArray(entry)) throw new TypeError('Each KV entry must be a [key, value] pair');
+    if (entry.length !== 2) throw new RangeError('Each KV entry must contain a key and value');
+    const key = entry[0];
+    const value = entry[1];
+    encodeKvUtf8(key, { allowEmpty: false, label: 'KV key' });
+    if (seen.has(key)) throw new RangeError('Duplicate KV key');
+    seen.add(key);
+    if (!(value instanceof Uint8Array)) throw new TypeError('KV value must be bytes');
+    totalValueBytes += value.byteLength;
+    if (totalValueBytes > MAX_FRAME_BYTES / 2) {
+      throw new RangeError('EMDA-DB request exceeds the frame limit');
+    }
+    wireEntries.push({ key, value_hex: Buffer.from(value).toString('hex') });
+  }
+  return { op: 'kv_put_many', entries: wireEntries };
 }
 
 function validateKvKeysQuery(prefix, after, limit) {

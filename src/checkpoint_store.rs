@@ -2334,7 +2334,7 @@ impl CheckpointStore {
     /// Applies a blind ordered batch atomically as one synchronized record.
     /// This is not a read-modify-write transaction.
     pub fn write_batch(&self, operations: &[BatchOperation<'_>]) -> io::Result<()> {
-        self.with_delta_capacity(|| self.write_batch_tracked(operations, None))
+        self.with_delta_capacity(|| self.write_batch_tracked(operations, None, None))
     }
 
     /// Applies a blind atomic batch with structured mutation failures.
@@ -2342,9 +2342,28 @@ impl CheckpointStore {
         &self,
         operations: &[BatchOperation<'_>],
     ) -> Result<(), crate::MutationFailure> {
-        self.with_delta_capacity_detailed(|| {
+        self.write_batch_controlled(operations, None)
+    }
+
+    /// Apply one atomic batch with a submission deadline. Capacity waits,
+    /// writer admission and the final pre-append check share the deadline.
+    /// Once submitted, wait for the durable outcome even if time expires.
+    pub fn write_batch_detailed_until(
+        &self,
+        operations: &[BatchOperation<'_>],
+        deadline: std::time::Instant,
+    ) -> Result<(), crate::MutationFailure> {
+        self.write_batch_controlled(operations, Some(deadline))
+    }
+
+    fn write_batch_controlled(
+        &self,
+        operations: &[BatchOperation<'_>],
+        deadline: Option<std::time::Instant>,
+    ) -> Result<(), crate::MutationFailure> {
+        self.with_delta_capacity_detailed_until(deadline, || {
             crate::transaction_outcome::mutation(|tracker| {
-                self.write_batch_tracked(operations, Some(tracker))
+                self.write_batch_tracked(operations, deadline, Some(tracker))
             })
         })
     }
@@ -2352,12 +2371,24 @@ impl CheckpointStore {
     fn write_batch_tracked(
         &self,
         operations: &[BatchOperation<'_>],
+        deadline: Option<std::time::Instant>,
         tracker: Option<&crate::transaction_outcome::Tracker>,
     ) -> io::Result<()> {
         let _admission = self.direct_writes.acquire()?;
-        let state = self.write()?;
+        let state = self
+            .write_until(deadline, None)
+            .map_err(crate::TimedTransactionError::into_io)?;
         let batch = BatchLayout::new(operations)?;
-        self.commit(state, Mutation::Batch(batch), tracker)
+        self.commit_until(
+            state,
+            Mutation::Batch(batch),
+            crate::cancellation::CommitControl {
+                deadline,
+                tracker,
+                cancellation: None,
+            },
+        )
+        .map_err(crate::TimedTransactionError::into_io)
     }
 
     /// Atomically applies a blind batch if all point-value conditions match.

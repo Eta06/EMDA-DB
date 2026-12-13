@@ -172,6 +172,16 @@ fn wire_v07_and_v08_fixtures_parse_and_frame_with_historical_semantics() {
                     assert_eq!(from_hex(value_hex), Some(vec![0x00, 0xff]));
                     "kv_put"
                 }
+                Operation::KvPutMany { entries } => {
+                    assert!(valid_put_many(entries));
+                    assert!(
+                        entries
+                            .iter()
+                            .all(|entry| from_hex(&entry.value_hex).is_some())
+                    );
+                    assert_eq!(reply_value["result"], Value::Null);
+                    "kv_put_many"
+                }
                 Operation::KvDelete { key } => {
                     assert_eq!(key, "old/🐈");
                     "kv_delete"
@@ -316,7 +326,7 @@ fn wire_v07_and_v08_fixtures_parse_and_frame_with_historical_semantics() {
 
     assert_eq!(
         seen_ops.len(),
-        19,
+        20,
         "v07 + v08 + rc fixtures cover every Operation"
     );
 }
@@ -433,6 +443,108 @@ fn wire_historical_rejections_and_frame_semantics() {
         (SqlOutcome::TableAltered, json!({"status": "table_altered"})),
     ] {
         assert_eq!(sql_result(outcome).unwrap(), expected);
+    }
+}
+
+#[test]
+fn put_many_requests_have_a_strict_bounded_shape() {
+    let entry = |key: &str| json!({"key": key, "value_hex": "00ff"});
+    let wire = |entries: &[Value]| json!({"op": "kv_put_many", "entries": entries}).to_string();
+
+    // Order, empty values and escapes survive. Duplicate keys parse and are
+    // then refused by valid_put_many.
+    let sent = json!([
+        {"key": "é\"\n", "value_hex": ""},
+        {"value_hex": "00ff", "key": "a"},
+    ]);
+    let parsed = request(&wire(sent.as_array().unwrap())).unwrap();
+    assert_eq!(
+        serde_json::to_value(&parsed.operation).unwrap(),
+        json!({"op": "kv_put_many", "entries": sent})
+    );
+
+    let max_key = format!("{}x", "é".repeat(511));
+    let full: Vec<_> = (0..65).map(|i| entry(&format!("k{i}"))).collect();
+    for good in [&full[..1], &full[..64], &[entry(&max_key)]] {
+        assert!(request(&wire(good)).is_ok());
+    }
+    for bad in [
+        &[][..],
+        &full,
+        &[entry("")],
+        &[entry("k"), entry(&format!("{max_key}y"))],
+    ] {
+        assert_eq!(request(&wire(bad)).err(), Some(Failure::InvalidRequest));
+    }
+
+    for entries in [
+        r#"null"#,
+        r#"{}"#,
+        r#""k""#,
+        r#"[null]"#,
+        r#"["k"]"#,
+        r#"[["k","00"]]"#,
+        r#"[{"key":"k"}]"#,
+        r#"[{"value_hex":"00"}]"#,
+        r#"[{"key":1,"value_hex":"00"}]"#,
+        r#"[{"key":"k","value_hex":null}]"#,
+        r#"[{"key":"k","value_hex":[0]}]"#,
+        r#"[{"key":"k","value_hex":"00","extra":1}]"#,
+        r#"[{"key":"k","key":"j","value_hex":"00"}]"#,
+        r#"[{"key":"k","value_hex":"00"},0]"#,
+    ] {
+        let op = format!(r#"{{"op":"kv_put_many","entries":{entries}}}"#);
+        assert_eq!(request(&op).err(), Some(Failure::InvalidRequest), "{op}");
+    }
+    for op in [
+        r#"{"op":"kv_put_many"}"#,
+        r#"{"op":"kv_put_many","entries":[{"key":"k","value_hex":"00"}],"extra":1}"#,
+        r#"{"op":"kv_put_many","entries":[{"key":"k","value_hex":"00"}],"entries":[]}"#,
+        r#"["kv_put_many",[{"key":"k","value_hex":"00"}]]"#,
+    ] {
+        assert_eq!(request(op).err(), Some(Failure::InvalidRequest), "{op}");
+    }
+}
+
+#[test]
+fn put_many_list_is_bounded_while_streaming_and_under_escaped_names() {
+    // The bound fires at entry 65, so a syntax error after it is never read.
+    let entry = r#"{"key":"k","value_hex":""},"#;
+    let check = |text: &str| {
+        check_entries(&mut serde_json::Deserializer::from_str(text))
+            .unwrap_err()
+            .to_string()
+    };
+    assert!(check(&format!("[{}!", entry.repeat(65))).starts_with("invalid KV entry list"));
+    assert!(!check(&format!("[{}!", entry.repeat(64))).starts_with("invalid KV entry list"));
+
+    let list = entry.repeat(5000);
+    let op = format!(
+        r#"{{"\u0065ntries":[{}],"op":"kv_put_many"}}"#,
+        list.trim_end_matches(',')
+    );
+    assert_eq!(request(&op).err(), Some(Failure::InvalidRequest));
+}
+
+#[test]
+fn put_many_validation_covers_count_key_bytes_and_uniqueness_only() {
+    let list = |keys: &[&str]| -> Vec<KvPutEntry> {
+        keys.iter()
+            .map(|key| KvPutEntry {
+                key: (*key).into(),
+                value_hex: "not hex".into(),
+            })
+            .collect()
+    };
+    let names: Vec<_> = (0..65).map(|i| format!("k{i}")).collect();
+    let names: Vec<_> = names.iter().map(String::as_str).collect();
+    let longest = format!("{}x", "é".repeat(511));
+    for good in [&names[..1], &names[..64], &[&longest, "a", "A"]] {
+        assert!(valid_put_many(&list(good)));
+    }
+    let too_long = "é".repeat(512);
+    for bad in [&[][..], &names, &[""], &["a", &too_long], &["a", "b", "a"]] {
+        assert!(!valid_put_many(&list(bad)));
     }
 }
 

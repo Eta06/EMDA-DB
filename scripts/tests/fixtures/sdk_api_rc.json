@@ -27,10 +27,22 @@
       "positional_or_keyword": [
         "keys"
       ]
+    },
+    "Client.kv_put_many": {
+      "positional_or_keyword": [
+        "entries"
+      ]
+    },
+    "Session.kv_put_many": {
+      "positional_or_keyword": [
+        "entries"
+      ]
     }
   },
   "node": {
     "Client.kvGetMany": 1,
-    "Session.kvGetMany": 1
+    "Session.kvGetMany": 1,
+    "Client.kvPutMany": 1,
+    "Session.kvPutMany": 1
   }
 }

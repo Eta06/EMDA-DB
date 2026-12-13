@@ -110,10 +110,9 @@ server. Never fall back to an unconditional edit on rejection. Key paging
 and conditional writes do not apply to fixed-layout KV shards.
 
 After 0.9.0, unsharded ordinary and economy projects also support
-`kv_get_many`. Upgrade every worker and ingress on the route first.
-Older releases reject the operation with `invalid_request`. Retire the
-session and preserve the single-state read guarantee by avoiding a
-retry as separate reads. See [mixed-version checks](UPGRADE_DRILL.md#batched-kv-and-mixed-versions).
+`kv_get_many` and [atomic `kv_put_many`](SELF_HOSTED_SERVER.md#writing-kv-pairs-atomically). Upgrade every worker and ingress on the route first.
+Older releases reject these operations with `invalid_request`. Retire the
+session. Never split either operation into separate requests as a fallback. See [mixed-version checks](UPGRADE_DRILL.md#batched-kv-and-mixed-versions).
 
 SQL over TLS does not support standalone CREATE INDEX, DROP INDEX or DROP TABLE.
 Check [SQL coverage](SQL_ORACLE.md) before moving a schema.
@@ -144,7 +143,7 @@ Results apply to the named formats and operations only.
 | Optional layouts | [Packed projections and fixed shard witnesses](../tests/fixtures/optional-v09/README.md) cover authentication, appends, rebuild, reshard and refusal of retired sources | Synthetic V2 data. Repeat real service cutover with the candidate. |
 | Returning to 0.9.0 | For the fixture workload the current engine writes the log, witness, base and run bytes that 0.9.0 wrote, including edits after an upgrade | Other operations, encrypted writes and reclaim output are not compared byte for byte |
 | Older formats | [Legacy, V2, V3, retained, 0.8 economy and 0.8 archive files](../tests/fixtures/README.md). [Unknown log markers](../tests/future_log_format_guard.rs) are refused without changes | [Mixed V3 stores](../tests/fixtures/mixed-v3/README.md) include documents and SQL. Metadata tests require Linux with xattr support |
-| Wire protocol 1 | [0.7, 0.8 and candidate examples](VERSIONING.md#client-compatibility-fixtures) through the Rust parser and both SDKs | `kv_get_many` is newer than 0.9.0 and has no released baseline |
+| Wire protocol 1 | [0.7, 0.8 and candidate examples](VERSIONING.md#client-compatibility-fixtures) through the Rust parser and both SDKs | `kv_get_many` and `kv_put_many` have no released baseline |
 | Python and Node calls | [0.8 signature baseline](../scripts/tests/fixtures/sdk_api_v08.json). The 0.9.0 SDKs have the same public calls. [Node consumer checks](../scripts/tests/test_node_consumer.py) cover option names, argument validation and optional parameters | Unknown option names may be ignored. The offline transport cannot prove live revocation enforcement |
 | Rust source | [0.9 literals and exhaustive matches](../tests/public_consumer/v09.rs) | Most public symbols and trait implementations |
 

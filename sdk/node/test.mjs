@@ -116,6 +116,16 @@ extendedKeyUsage=serverAuth
   assert.ok((await client.projectUsage()).data.records_file_bytes > 0);
   assert.deepEqual(await client.kvGet('key'), bytes);
   assert.deepEqual(await client.kvGetMany(['key', 'missing', 'key']), [bytes, null, bytes]);
+  assert.equal(await client.kvPutMany([['key', Buffer.alloc(0)], ['peer', bytes]]), null);
+  const batchSession = await client.openSession();
+  try {
+    assert.deepEqual(await batchSession.kvGetMany(['key', 'peer']), [Buffer.alloc(0), bytes]);
+    assert.equal(await batchSession.kvPutMany([['key', bytes], ['peer', Buffer.alloc(0)]]), null);
+    assert.deepEqual(await batchSession.kvGetMany(['key', 'peer']), [bytes, Buffer.alloc(0)]);
+  } finally {
+    batchSession.close();
+  }
+  await client.kvDelete('peer');
   await client.kvDelete('key');
   assert.equal(await client.kvGet('key'), null);
   await client.documentCreate('people', { fields: [] });

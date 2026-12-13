@@ -1,7 +1,10 @@
+use database_engine::remote::KvPutEntry;
 use database_engine::{CollectionSchema, SqlOutcome, SqlValue};
-use serde::de::{IgnoredAny, SeqAccess, Visitor};
+use serde::de::value::MapAccessDeserializer;
+use serde::de::{IgnoredAny, MapAccess, SeqAccess, Visitor};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Value, json};
+use std::collections::HashSet;
 use std::io::{self, Read, Write};
 
 #[path = "../../remote/wire_hex.rs"]
@@ -74,6 +77,10 @@ pub enum Operation {
     KvPut {
         key: String,
         value_hex: String,
+    },
+    /// Write every entry atomically. Keys must be distinct.
+    KvPutMany {
+        entries: Vec<KvPutEntry>,
     },
     KvDelete {
         key: String,
@@ -175,6 +182,8 @@ struct ParameterCheck {
     over_limit: bool,
     #[serde(default, rename = "keys", deserialize_with = "check_keys")]
     _keys: (),
+    #[serde(default, rename = "entries", deserialize_with = "check_entries")]
+    _entries: (),
 }
 
 // Bound the array before serde buffers the internally tagged operation.
@@ -202,6 +211,63 @@ fn check_keys<'de, D: Deserializer<'de>>(decoder: D) -> Result<(), D::Error> {
         }
     }
     decoder.deserialize_seq(Keys)
+}
+
+// Derived structs also accept positional arrays. Require an object, then
+// leave missing, repeated and unknown fields to the entry's own decoder.
+struct CheckedEntry(KvPutEntry);
+
+impl<'de> Deserialize<'de> for CheckedEntry {
+    fn deserialize<D: Deserializer<'de>>(decoder: D) -> Result<Self, D::Error> {
+        struct Entry;
+        impl<'de> Visitor<'de> for Entry {
+            type Value = CheckedEntry;
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("a KV entry object")
+            }
+
+            fn visit_map<A: MapAccess<'de>>(self, map: A) -> Result<CheckedEntry, A::Error> {
+                KvPutEntry::deserialize(MapAccessDeserializer::new(map)).map(CheckedEntry)
+            }
+        }
+        decoder.deserialize_map(Entry)
+    }
+}
+
+// Like check_keys, holding at most one decoded entry at a time.
+fn check_entries<'de, D: Deserializer<'de>>(decoder: D) -> Result<(), D::Error> {
+    struct Entries;
+    impl<'de> Visitor<'de> for Entries {
+        type Value = ();
+        fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("one to 64 KV entries")
+        }
+
+        fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<(), A::Error> {
+            let mut count = 0;
+            while let Some(CheckedEntry(entry)) = seq.next_element()? {
+                count += 1;
+                if count > 64 || !(1..=1023).contains(&entry.key.len()) {
+                    return Err(serde::de::Error::custom("invalid KV entry list"));
+                }
+            }
+            if count == 0 {
+                return Err(serde::de::Error::custom("empty KV entry list"));
+            }
+            Ok(())
+        }
+    }
+    decoder.deserialize_seq(Entries)
+}
+
+/// Checks the entry count, key lengths and key uniqueness of a `kv_put_many`
+/// request. Values are not decoded here.
+pub(super) fn valid_put_many(entries: &[KvPutEntry]) -> bool {
+    let mut seen = HashSet::new();
+    (1..=64).contains(&entries.len())
+        && entries
+            .iter()
+            .all(|entry| (1..=1023).contains(&entry.key.len()) && seen.insert(entry.key.as_str()))
 }
 
 struct Scalar;

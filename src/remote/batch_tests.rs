@@ -57,3 +57,80 @@ fn malformed_batches_are_unknown_even_after_a_valid_value() {
         ));
     }
 }
+
+#[test]
+fn put_entries_enforce_count_key_bytes_and_uniqueness() {
+    let longest = "é".repeat(511) + "x";
+    let entries: [(&str, &[u8]); 3] = [(&longest, &[0, 15, 255]), ("b", b""), ("a", b"z")];
+    assert_eq!(
+        serde_json::to_value(put_many_operation(&entries).unwrap()).unwrap(),
+        json!({"op": "kv_put_many", "entries": [
+            {"key": longest, "value_hex": "000fff"},
+            {"key": "b", "value_hex": ""},
+            {"key": "a", "value_hex": "7a"},
+        ]})
+    );
+
+    let names: Vec<_> = (0..65).map(|i| format!("k{i}")).collect();
+    let many: Vec<(&str, &[u8])> = names.iter().map(|k| (k.as_str(), &b"v"[..])).collect();
+    assert_eq!(put_many_operation(&many[..64]).unwrap().entries.len(), 64);
+    let too_long = "é".repeat(512);
+    for bad in [
+        &[][..],
+        &many,
+        &[("", b"v")],
+        &[("k", b"v"), (&too_long, b"v")],
+        &[("k", b"1"), ("other", b"2"), ("k", b"1")],
+    ] {
+        assert!(matches!(
+            put_many_operation(bad),
+            Err(Error::InvalidInput(_))
+        ));
+    }
+}
+
+#[test]
+fn put_entries_share_one_exact_frame_limit() {
+    let client = Client::new(
+        ClientOptions {
+            address: "127.0.0.1:1".parse().unwrap(),
+            server_name: "localhost".into(),
+            project: "app".into(),
+            credential: "writer".into(),
+            token: "00".repeat(32),
+            timeout: Duration::from_secs(1),
+        },
+        RootCertStore::empty(),
+    )
+    .unwrap();
+    let encode = |key: &str, size: usize| {
+        let value = vec![0xab; size];
+        let op = put_many_operation(&[(key, &value), ("b", b"")])?;
+        client.encode_request(&op, None)
+    };
+    // Pad the key so the largest request is exactly one full frame.
+    let spare = MAX_FRAME_BYTES + 4 - encode("a", 0).unwrap().len();
+    let key = "a".repeat(1 + spare % 2);
+    let size = spare / 2;
+    assert_eq!(encode(&key, size).unwrap().len(), MAX_FRAME_BYTES + 4);
+    assert!(matches!(encode(&key, size + 1), Err(Error::Limit)));
+    assert!(matches!(
+        encode(&format!("{key}x"), size),
+        Err(Error::Limit)
+    ));
+    // Each value fits alone. Their sum is refused before encoding, and the
+    // public call reports it without connecting.
+    let half = vec![0; MAX_FRAME_BYTES / 4 + 1];
+    assert!(matches!(
+        client.kv_put_many(&[("a", &half), ("b", &half)]),
+        Err(Error::Limit)
+    ));
+}
+
+#[test]
+fn put_acknowledgment_must_be_null() {
+    assert!(expect_null(Value::Null).is_ok());
+    for bad in [json!(true), json!([]), json!({}), json!(""), json!(0)] {
+        assert!(matches!(expect_null(bad), Err(Error::ResponseUnknown(_))));
+    }
+}
