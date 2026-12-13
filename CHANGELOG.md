@@ -31,6 +31,9 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 ### Changed
 
+- Checkpoint point reads, including size-limited server reads, let
+  writers append during log payload I/O. See the [mixed workload results](benchmarks/results/2026-12-13-point-concurrency).
+
 - `CheckpointStore::get_many` releases its state read lock once all keys
   are resolved. Writers can append while the batch reads committed log
   values. See the [concurrent trials](benchmarks/results/2026-12-13-bulk-concurrency).

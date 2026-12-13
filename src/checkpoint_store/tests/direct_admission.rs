@@ -145,6 +145,45 @@ fn direct_limit_covers_state_lock_wait_and_releases_after_recovery() {
 
 #[test]
 fn paused_bulk_io_keeps_admission_but_allows_writes_and_rollover() {
+    paused_read(|store, keys| {
+        assert_eq!(
+            store.get_many(keys).unwrap(),
+            [
+                Some(b"acknowledged".to_vec()),
+                Some(b"old".to_vec()),
+                None,
+                Some(b"acknowledged".to_vec()),
+            ]
+        );
+    });
+}
+
+#[test]
+fn paused_point_io_keeps_admission_but_allows_writes_and_rollover() {
+    paused_read(|store, _| {
+        assert_eq!(
+            store.get(b"base").unwrap().as_deref(),
+            Some(&b"acknowledged"[..])
+        );
+    });
+}
+
+#[cfg(feature = "server")]
+#[test]
+fn bounded_point_checks_size_before_io_and_preserves_deleted_suffix() {
+    paused_read(|store, _| {
+        assert_eq!(
+            store.get_bounded(b"suffix", 2).unwrap_err().kind(),
+            io::ErrorKind::QuotaExceeded
+        );
+        assert_eq!(
+            store.get_bounded(b"suffix", 3).unwrap().as_deref(),
+            Some(&b"old"[..])
+        );
+    });
+}
+
+fn paused_read(read: impl FnOnce(&CheckpointStore, &[&[u8]]) + Send) {
     let (dir, path, checkpoint, digest) = fixture();
     let mut store = retry_lock(|| CheckpointStore::open(&path, &checkpoint, &digest)).unwrap();
     store.enable_direct_read_limit(1).unwrap();
@@ -161,7 +200,7 @@ fn paused_bulk_io_keeps_admission_but_allows_writes_and_rollover() {
         }));
     let keys: &[&[u8]] = &[b"base", b"suffix", b"absent", b"base"];
     thread::scope(|scope| {
-        let reader = scope.spawn(|| store.get_many(keys));
+        let reader = scope.spawn(|| read(&store, keys));
         reading.recv_timeout(Duration::from_secs(10)).unwrap();
         assert_eq!(store.direct_read_status().active, Some(1));
         assert_eq!(
@@ -181,15 +220,7 @@ fn paused_bulk_io_keeps_admission_but_allows_writes_and_rollover() {
         let early = written.recv_timeout(Duration::from_secs(5));
         resume.send(()).unwrap();
         early.expect("writes and rollover waited for the value read");
-        assert_eq!(
-            reader.join().unwrap().unwrap(),
-            [
-                Some(b"acknowledged".to_vec()),
-                Some(b"old".to_vec()),
-                None,
-                Some(b"acknowledged".to_vec()),
-            ]
-        );
+        reader.join().unwrap();
     });
     assert_eq!(store.direct_read_status().active, Some(0));
     assert_eq!(

@@ -1175,9 +1175,7 @@ impl CheckpointStore {
 
     /// Reads a key from the verified checkpoint and committed overlay.
     pub fn get(&self, key: &[u8]) -> io::Result<Option<Vec<u8>>> {
-        record::validate_key(key)?;
-        let _admission = self.direct_reads.acquire()?;
-        self.read()?.view.get(key)
+        self.read_point(key, usize::MAX)
     }
 
     /// Server point read. Refuse a value that cannot fit the response
@@ -1185,14 +1183,34 @@ impl CheckpointStore {
     #[cfg(feature = "server")]
     #[doc(hidden)]
     pub fn get_bounded(&self, key: &[u8], max_bytes: usize) -> io::Result<Option<Vec<u8>>> {
+        self.read_point(key, max_bytes)
+    }
+
+    fn read_point(&self, key: &[u8], max_bytes: usize) -> io::Result<Option<Vec<u8>>> {
         record::validate_key(key)?;
         let _admission = self.direct_reads.acquire()?;
-        self.read()?.view.get_admitted(key, |length| {
-            if length > max_bytes {
+        let (log, location) = {
+            let state = self.read()?;
+            let view = &state.view;
+            let mut lookup = view.base.lookup();
+            let (location, inline) = match view.suffix_location(key)? {
+                Some(location) => (location, None),
+                None => lookup.point_entry(key)?,
+            };
+            let Some(location) = location else {
+                return Ok(None);
+            };
+            if location.length() > max_bytes {
                 return Err(io::ErrorKind::QuotaExceeded.into());
             }
-            Ok(())
-        })
+            if let Some(bytes) = inline {
+                return Ok(Some(bytes.to_vec()));
+            }
+            (Arc::clone(&view.base.log), location)
+        };
+        // A later append cannot change these committed bytes. Keep the
+        // direct read permit while checking the value in the captured log.
+        log.read(location).map(Some)
     }
 
     /// Reads up to 1,024 keys from one captured state, preserving input order

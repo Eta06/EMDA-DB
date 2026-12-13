@@ -104,6 +104,10 @@ before making another change.
   shortening the state lock reduced writer p99 by 34–36% at 64 MiB while
   median single GET latency increased 5–12%. Check sustained contention
   and server workloads before generalizing.
+  With [four point readers and one writer](../benchmarks/results/2026-12-13-point-concurrency),
+  dropping the guard before payload reads cut elapsed time 12% at 64 MiB.
+  At 256 MiB writer p99 increased 5.3%. Measure server latency across
+  client counts before assuming the same trade-off through TLS.
   The [wide mixed workload](../benchmarks/results/2026-12-12-kv-wide)
   measured a single timed round. Repeat with pinned builds, equal
   durability, matched data and client resource accounting before making
