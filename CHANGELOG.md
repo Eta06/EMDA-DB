@@ -21,7 +21,9 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 - Reuse two short `sql_read` statements within the existing 512-byte text
   budget. Economy projects can retain two plans for one table generation.
-  See [alternating query measurements](benchmarks/results/2026-12-13-sql-alternating).
+  Give both entries a second chance when a third query arrives.
+  See [alternating queries](benchmarks/results/2026-12-13-sql-alternating)
+  and [rotating queries](benchmarks/results/2026-12-13-sql-admission).
 
 - Reduced checkpoint directory memory for [fixed-width blocks](benchmarks/results/2026-12-13-fixed-stride).
   Readers derive the stride at open without rewriting existing files.

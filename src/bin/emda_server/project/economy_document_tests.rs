@@ -1000,15 +1000,35 @@ fn alternating_sql_reads_recheck_scope_and_bound_retained_text() {
         assert!(Arc::ptr_eq(&second, &storage.cached_statement(b).unwrap()));
 
         let c = "SELECT id FROM notes WHERE tenant = 'İ'";
-        server.owner(query(c)).unwrap();
-        assert!(storage.cached_statement(a).is_none());
+        // The third statement is executed without evicting a reused pair.
+        // Only real requests touch the two cached entries during this cycle.
+        for _ in 0..4 {
+            assert_eq!(server.owner(query(c)).unwrap()["rows"], json!([]));
+            assert!(storage.cached_statement(c).is_none());
+            check(a, json!([[1], [2]]), json!([[1]]));
+            check(b, json!([["red"], ["blue"]]), json!([["red"]]));
+        }
+        assert!(Arc::ptr_eq(&first, &storage.cached_statement(a).unwrap()));
         assert!(Arc::ptr_eq(&second, &storage.cached_statement(b).unwrap()));
+
+        // Change the hot pair to A/C. The newer but unused B must yield.
+        server.owner(query(c)).unwrap();
+        check(a, json!([[1], [2]]), json!([[1]]));
+        server.owner(query(c)).unwrap();
+        assert!(Arc::ptr_eq(&first, &storage.cached_statement(a).unwrap()));
+        assert!(storage.cached_statement(b).is_none());
+        assert!(storage.cached_statement(c).is_some());
+
         let padded = format!("{a:width$}", width = MAX_CACHED_STATEMENT_BYTES - c.len());
         server.owner(query(&padded)).unwrap();
-        assert!(storage.cached_statement(b).is_none());
+        assert!(storage.cached_statement(&padded).is_none());
+        server.owner(query(&padded)).unwrap();
+        assert!(storage.cached_statement(a).is_none());
         assert!(storage.cached_statement(c).is_some());
         assert!(storage.cached_statement(&padded).is_some());
         let over = format!("{padded} ");
+        server.owner(query(&over)).unwrap();
+        assert!(storage.cached_statement(&over).is_none());
         server.owner(query(&over)).unwrap();
         assert!(storage.cached_statement(&padded).is_none());
         assert!(storage.cached_statement(c).is_none());

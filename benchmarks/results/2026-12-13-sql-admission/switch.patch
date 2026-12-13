@@ -1,0 +1,36 @@
+--- a/scripts/benchmarks/economy_sql_point.py
++++ b/scripts/benchmarks/economy_sql_point.py
+@@ -64 +64 @@
+-MODES = ("repeated", "alternating", "rotating_three")
++MODES = ("four", "switch", "rare", "stream")
+@@ -179,5 +179,17 @@
+-    if mode == "rotating_three":
+-        # Exceed a two-entry syntax cache. Each query recurs after two others.
+-        slot = step_idx % 3
+-        mode = "repeated" if slot == 0 else "alternating"
+-        step_idx = slot - 1
++    if mode in MODES:
++        if mode == "four":
++            slot = step_idx % 4
++        elif mode == "switch":
++            # Change one of two hot statements every 32 requests.
++            slot = 0 if step_idx % 2 == 0 else 1 + (step_idx // 32) % 2
++        elif mode == "rare":
++            slot = 2 if step_idx % 17 == 16 else step_idx % 2
++        else:
++            slot = step_idx
++        # Keep the projection and parameter types identical, varying
++        # only an integer literal that is always below the seeded IDs.
++        spec = REPEATED_SPEC
++        sql = spec["statement"] + f" AND id >= -{slot + 1:05d}"
++        return sql, [row["id"]], spec["columns"], [
++            row["id"], row["bucket"], row["tag"], row["payload"]
++        ]
+@@ -648,5 +660,2 @@
+-            "queries": {
+-                "repeated": REPEATED_SPEC,
+-                "alternating": list(ALTERNATING_SPECS),
+-                "rotating_three": [REPEATED_SPEC, *ALTERNATING_SPECS],
+-            },
++            "queries": {name: REPEATED_SPEC["statement"] + " AND id >= -{slot + 1:05d}"
++                        for name in MODES},

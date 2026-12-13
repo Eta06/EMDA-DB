@@ -888,6 +888,7 @@ fn economy_sql_limits() -> SqlLimits {
 const MAX_CACHED_STATEMENT_BYTES: usize = 512;
 
 struct CachedStatement {
+    referenced: bool,
     text: String,
     parsed: Arc<SqlStatement>,
 }
@@ -903,17 +904,29 @@ impl ProjectStores {
         if recent.iter().any(|entry| entry.text == text) {
             return;
         }
-        // Keep at most the previous insertion alongside this one. The
-        // combined text budget is unchanged, including for UTF-8 queries.
+        // Give a busy pair a second chance. Otherwise a cycle of three
+        // queries evicts the next query on every request. The next miss
+        // can displace either entry that has not been looked up again.
+        if recent.len() == 2 {
+            let Some(victim) = recent.iter().position(|entry| !entry.referenced) else {
+                for entry in recent.iter_mut() {
+                    entry.referenced = false;
+                }
+                return;
+            };
+            recent.remove(victim);
+        }
         if recent
             .last()
             .is_some_and(|prev| prev.text.len() + text.len() > MAX_CACHED_STATEMENT_BYTES)
         {
             recent.clear();
-        } else if recent.len() == 2 {
-            recent.remove(0);
         }
-        recent.push(CachedStatement { text, parsed });
+        recent.push(CachedStatement {
+            referenced: true,
+            text,
+            parsed,
+        });
     }
 }
 
@@ -1194,10 +1207,13 @@ impl ProjectStorage {
         stores
             .recent_statements
             .lock()
-            .iter()
+            .iter_mut()
             .rev()
             .find(|entry| entry.text == text)
-            .map(|entry| Arc::clone(&entry.parsed))
+            .map(|entry| {
+                entry.referenced = true;
+                Arc::clone(&entry.parsed)
+            })
     }
 
     fn open_stores(&self, deadline: Option<Instant>) -> io::Result<Arc<ProjectStores>> {

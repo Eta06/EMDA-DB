@@ -56,7 +56,10 @@ before making another change.
   2.10% with CPU affinity. A [later run with a same-binary control](../benchmarks/results/2026-12-13-sql-response/linux)
   did not consistently reproduce that slowdown. Three-query throughput
   changed by −6.31% with default placement and +6.35% with affinity.
-  Recheck both controls on the release candidate.
+  The [second-chance policy](../benchmarks/results/2026-12-13-sql-admission)
+  reduced CPU for three queries across all series. Two-query throughput
+  varied with run order and pinned p99 rose 1.85% overall. Repeat the
+  controls under concurrent load on the release candidate.
 - **Read speed and cost.** The [million-key embedded comparison](../benchmarks/results/2026-12-12-embedded-reads)
   found slower repeated reads for default economy than SQLite at 64 MiB.
   A [continuing random stream](../benchmarks/results/2026-12-13-residency)
