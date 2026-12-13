@@ -164,3 +164,77 @@ successful trial. Require six reports and exit status zero. A failed
 trial can leave a partial evidence set. Inspect it before starting a
 new run in a different directory. This tests process loss with the
 server host and its page cache still running.
+
+## Paired Pi power-loss evidence
+
+This procedure is for an operator-supervised trial on authorized disposable
+hardware. It covers conditional KV edits on direct NVMe ext4 only. It does
+not qualify other media, encrypted volumes, SQL, documents or maintenance.
+Use a separate surviving client and durable storage with independent power.
+Retain an independent copy of each report as it arrives. Keep operator notes
+with UTC times, hardware identity, worker PID, endpoint, storage mapping,
+candidate build provenance and the actual interruption and recovery events.
+Keep secrets out of the notes. Preserve failed images before repair or retry.
+
+On the observer, create a fresh private root and use one empty project per
+profile. Set the endpoint and CA variables as above. Repeat the per-profile
+steps with `profile=economy` and its own target settings.
+
+```bash
+umask 077
+set -C
+root=$(mktemp -d "$OBSERVER_DIR/pi.XXXXXXXX")
+profile=ordinary
+dir="$root/$profile"
+mkdir "$dir"
+target=(--disposable-target --host "$TEST_IP" --port "$TEST_PORT"
+        --server-name "$TEST_TLS_NAME" --ca-file "$TEST_CA"
+        --project "durability-test-$profile" --profile "$profile"
+        --credential observer --oracle "$dir/oracle.log")
+```
+
+On the Pi, run `python3 -B scripts/power_cut_capture.py SERVER_PID STORE_DIRECTORY`
+with the actual live server PID and its data store directory. Save its stdout
+unchanged as `$dir/before.json` **on the observer** using an authenticated
+channel. Require exit 0. Run in the worker's mount namespace with access to
+its executable, procfs, device tree and sysfs. The tool records the executable
+digest, boot ID, kernel, machine, device, model, firmware, reported write-cache
+policy and mount settings. Compare the digest to the independently retained
+SHA-256 of the Pi executable before proceeding. Check that the process serves
+the specified endpoint and directory.
+
+```bash
+python3.15 -B scripts/durability_observer.py record "${target[@]}" --groups 2048 \
+    --host-capture "$dir/before.json" > "$dir/record.json"
+```
+
+During recording the supervising operator coordinates the physical event.
+The tools never initiate it. For this drill require recorder exit 1 with
+positive ACKs, `stop=unknown` and `record_reason=transport`. Investigate any
+other result and preserve the entire attempt. Set `RECORDED_SHA256` from
+that recorder report's `journal_sha256`. After recovery repeat host capture
+against the new process, saving `$dir/after.json`. Verify with no other writers.
+
+```bash
+python3.15 -B scripts/durability_observer.py verify "${target[@]}" \
+    --journal-sha256 "$RECORDED_SHA256" --host-capture "$dir/after.json" \
+    > "$dir/verify.json"
+```
+
+Require exit 0. The observer hashes each supplied private capture before
+connecting and reports whether verification used the pinned journal digest.
+After both profiles, use the independently retained executable digest.
+
+```bash
+python3.15 -B scripts/power_cut_evidence.py "$root" --binary-sha256 "$PI_BINARY_SHA256"
+```
+
+The offline check requires distinct projects and runs, the same candidate
+and reported stack throughout, changed boot IDs within each trial, explicit
+terminal transport outcomes, matching journal and capture hashes and exact
+recovered counts for either possible final write outcome. Archive the output
+hashes separately. `consistent_requires_manual_review` means the files agree.
+A reboot and a lost connection cannot establish the cause of the outage.
+The reports are unsigned. Review the independent records, process and
+directory mapping, physical event, observer isolation and any failed attempts
+before drawing conclusions. The check never closes a release gate.

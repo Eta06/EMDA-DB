@@ -18,6 +18,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "sdk/python"))
 import emda_db as sdk
 
 MAX_GROUPS = 2048
+MAX_ORACLE_BYTES = 256 + 3 * MAX_GROUPS * 2 * 128
+MAX_REPORT_BYTES = 16384
 PROJECT = re.compile(r"durability-test-[a-z0-9-]{1,32}")
 PROFILES = ("ordinary", "economy")
 
@@ -79,6 +81,13 @@ def oracle(path, *, create):
             yield journal
     finally:
         os.close(directory)
+
+
+def private_bytes(path, maximum=MAX_REPORT_BYTES):
+    with oracle(path, create=False) as stream:
+        data = stream.read(maximum + 1)
+        require(0 < len(data) <= maximum, "empty or oversized evidence file")
+        return data
 
 
 def append(journal, line):
@@ -223,6 +232,7 @@ def parse_args(argv=None):
     parser.add_argument("--port", type=int, required=True)
     parser.add_argument("--ca-file", type=Path, required=True)
     parser.add_argument("--oracle", type=Path, required=True)
+    parser.add_argument("--host-capture", type=Path, help="private host metadata file to hash before connecting")
     parser.add_argument("--groups", type=int, help=f"record only, 1–{MAX_GROUPS} groups of three writes")
     parser.add_argument("--journal-sha256", help="verify only, expected digest from the independent record report")
     args = parser.parse_args(argv)
@@ -240,6 +250,7 @@ def parse_args(argv=None):
 
 def main(argv=None):
     args = parse_args(argv)
+    capture = private_bytes(args.host_capture) if args.host_capture else None
     token = os.environ.pop("EMDA_OBSERVER_TOKEN", None) or getpass.getpass("Disposable project token: ")
     client = sdk.Client(host=args.host, port=args.port, server_name=args.server_name,
                         project=args.project, credential=args.credential, token=token,
@@ -255,7 +266,7 @@ def main(argv=None):
     else:
         with oracle(args.oracle, create=False) as journal:
             # Parse exactly the bytes we hash. Bound memory even for a damaged file.
-            maximum = 256 + 3 * MAX_GROUPS * 2 * 128
+            maximum = MAX_ORACLE_BYTES
             data = journal.read(maximum + 1)
             require(len(data) <= maximum, "oversize oracle")
             digest.update(data)
@@ -266,7 +277,10 @@ def main(argv=None):
             require((args.project, args.profile) == (run.project, run.profile), "wrong project or profile")
             with client.open_session() as session:
                 details = verify(session, history)
+        details["journal_digest_pinned"] = args.journal_sha256 is not None
         success = history.acks > 0
+    if capture is not None:
+        details["host_capture_sha256"] = hashlib.sha256(capture).hexdigest()
     print(json.dumps(dict(action=args.action, project=run.project, profile=run.profile,
                           run_id=run.run_id, journal_sha256=digest.hexdigest(),
                           planned=3 * run.groups, acknowledged=history.acks,

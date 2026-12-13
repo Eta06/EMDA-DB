@@ -288,6 +288,7 @@ class ObserverTest(unittest.TestCase):
                         runs[profile] = report["run_id"]
                     else:
                         self.assertEqual(report["run_id"], runs[profile])
+                        self.assertIs(report["journal_digest_pinned"], True)
                         self.assertEqual((report["present"], report["absent"]), (4, 4))
                 if action == "record":
                     # No graceful shutdown may flush the candidate's ACKs.
