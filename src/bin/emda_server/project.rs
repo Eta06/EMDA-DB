@@ -1343,20 +1343,12 @@ impl ProjectStorage {
     /// Experimental, operator-triggered: reclaims this project's economy
     /// data into a compacted generation. Data requests get retryable
     /// `Busy` unless the project opts into a bounded wait.
-    /// Requests holding the stores are drained until `drain`; if they do
-    /// not finish, the stores are restored and nothing is staged.
+    /// The original request deadline bounds draining, including lock
+    /// acquisition. On expiry restore the stores without staging anything.
     fn reclaim_economy_data(
         &self,
         grant: u64,
-        drain: Duration,
-    ) -> Result<database_engine::DeltaReclaimReport, ReclaimError> {
-        self.reclaim_economy_data_inner(grant, drain)
-    }
-
-    fn reclaim_economy_data_inner(
-        &self,
-        grant: u64,
-        drain: Duration,
+        deadline: Instant,
     ) -> Result<database_engine::DeltaReclaimReport, ReclaimError> {
         use ReclaimError::{NotStarted, Uncertain};
         let (Some(quota), Some(max_grant)) = (
@@ -1374,8 +1366,18 @@ impl ProjectStorage {
                 "reclaim grant exceeds the configured maximum",
             )));
         }
-        // Close admission before draining any outstanding leases.
-        let mut state = self.state.lock();
+        // A timed lock may succeed immediately even for an expired deadline.
+        // In that case leave admission and the idle timer untouched.
+        let expired = || {
+            NotStarted(io::Error::new(
+                io::ErrorKind::TimedOut,
+                "reclaim deadline expired before closing admission",
+            ))
+        };
+        let mut state = self.state.try_lock_until(deadline).ok_or_else(expired)?;
+        if Instant::now() >= deadline {
+            return Err(expired());
+        }
         let stores = match std::mem::replace(&mut state.lifecycle, Lifecycle::Transitioning) {
             Lifecycle::Open(stores) => stores,
             other => {
@@ -1400,16 +1402,23 @@ impl ProjectStorage {
         drop(state);
         let transition = Transition::new(self);
         // Drain leases (in-flight requests) with a deadline.
-        let until = Instant::now() + drain;
-        while Arc::strong_count(&stores) > 1 {
-            if Instant::now() >= until {
+        // Check short leases promptly, then back off on slow I/O. Check the
+        // deadline again after sleeping, even if the last lease just ended.
+        let mut delay = Duration::from_micros(100);
+        loop {
+            let remaining = deadline.saturating_duration_since(Instant::now());
+            if remaining.is_zero() {
                 transition.finish(Lifecycle::Open(stores));
                 return Err(NotStarted(io::Error::new(
                     io::ErrorKind::WouldBlock,
                     "requests did not drain before the reclaim deadline; nothing was staged",
                 )));
             }
-            std::thread::sleep(Duration::from_millis(5));
+            if Arc::strong_count(&stores) == 1 {
+                break;
+            }
+            std::thread::sleep(delay.min(remaining));
+            delay = (delay * 2).min(Duration::from_millis(5));
         }
         let ProjectStores { kind, .. } = Arc::into_inner(stores).expect("sole stores handle");
         let StoreKind::Economy(economy) = kind else {
@@ -2174,8 +2183,7 @@ impl Project {
         let _release = Release;
         // Open the project if it is closed; the lease is released at once.
         drop(self.storage.lease(deadline)?);
-        let drain = deadline.saturating_duration_since(Instant::now());
-        match self.storage.reclaim_economy_data(grant, drain) {
+        match self.storage.reclaim_economy_data(grant, deadline) {
             Ok(report) => Ok(json!({
                 "old_bytes": report.old_bytes,
                 "new_bound_bytes": report.new_bound_bytes,
@@ -3755,17 +3763,28 @@ mod tests {
         };
         let before = size(&a.directory.join("data"));
         assert_eq!(
-            a.reclaim_economy_data(65 << 20, Duration::from_secs(1))
+            a.reclaim_economy_data(65 << 20, deadline())
                 .unwrap_err()
                 .kind(),
             io::ErrorKind::InvalidInput
         );
+        // Even an already drained project must not stage if time ran out
+        // before the storage lock was acquired.
+        let last_use = a.state.lock().last_use;
+        let expired = a.reclaim_economy_data(0, Instant::now()).unwrap_err();
+        assert!(matches!(expired, ReclaimError::NotStarted(_)));
+        assert_eq!(expired.kind(), io::ErrorKind::TimedOut);
+        assert_eq!(a.state.lock().last_use, last_use);
+        assert!(!a.directory.join("data.reclaim").exists());
+        assert_eq!(size(&a.directory.join("data")), before);
+        assert!(!a.directory.join("data.emda-reclaim").exists());
+        assert!(matches!(a.state.lock().lifecycle, Lifecycle::Open(_)));
         // A request holding the stores past the drain deadline: nothing is
         // staged and the project is served again.
         let lease = a.lease(deadline()).unwrap();
         assert!(reaper.wait(Some(Instant::now())));
         let error = a
-            .reclaim_economy_data(0, Duration::from_millis(100))
+            .reclaim_economy_data(0, Instant::now() + Duration::from_millis(100))
             .unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::WouldBlock, "{error:?}");
         assert!(!a.directory.join("data.reclaim").exists());
@@ -3775,7 +3794,7 @@ mod tests {
         // Drained in time: while waiting, this project answers Busy and the
         // other project keeps serving.
         let report = std::thread::scope(|scope| {
-            let reclaim = scope.spawn(|| a.reclaim_economy_data(0, Duration::from_secs(10)));
+            let reclaim = scope.spawn(|| a.reclaim_economy_data(0, deadline()));
             let until = Instant::now() + Duration::from_secs(10);
             while !matches!(a.state.lock().lifecycle, Lifecycle::Transitioning) {
                 assert!(Instant::now() < until);

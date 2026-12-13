@@ -69,6 +69,13 @@ A larger `grant_bytes` needs `economy_reclaim_max_grant_bytes` in the
 project's configuration. Optional overrides, normally left unset:
 `economy_group_commit`, `economy_reclaim_reserve` (both default `true`).
 
+The admin request uses its original deadline when it closes admission
+and waits for active requests to finish. If that deadline expires before
+admission closes, the server returns `timeout`. If it expires while
+draining, the server restores admission and returns `busy`. In either case
+no new generation is staged. Once staging starts the operation can finish
+after the client disconnects. Check the resulting state before retrying.
+
 ### Waiting for reclaim
 
 By default a data request that reaches storage during a reclaim gets
