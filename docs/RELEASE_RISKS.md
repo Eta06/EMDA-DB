@@ -31,7 +31,10 @@ before making another change.
   reduced the median publication wait for ordered 64-byte inserts from
   27 to 17 ms. The 4 KiB stall remains. At 64 MiB shared memory the
   4 KiB p99 rose 17.3% across four pairs with substantial variation
-  outside publication. Isolate this on a quiet host. Repeat p99 and maximum checks on the pinned build
+  outside publication. In the [same-binary control](../benchmarks/results/2026-12-14-replay-control/),
+  reversing launch order reversed the p99 shift even before the changed
+  code ran. Publication took a median 171 ms with 4 KiB values, including
+  a replay walk with a median of 153 ms. Repeat p99 and maximum checks on the pinned build
   and controlled host load before claiming a tail latency improvement.
 
 - **Memory and service availability.** In [mixed trials](../benchmarks/results/2026-12-12-mixed-soak)
