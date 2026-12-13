@@ -46,7 +46,7 @@ pub(crate) const INLINE_VALUE_COMPARE_BYTES: usize = 256;
 pub(crate) const SCAN_READ_AHEAD_BYTES: usize = 64 * 1024;
 pub(crate) const SCAN_READ_AHEAD_MAX_GAP: u64 = 4 * 1024;
 const SCAN_READ_AHEAD_MAX_SKIPPED: usize = 8;
-const SCAN_READ_AHEAD_MAX_PEEK: usize = 512;
+pub(crate) const SCAN_READ_AHEAD_MAX_PEEK: usize = 512;
 
 pub(crate) type LocationPeek<'a> = &'a mut dyn FnMut(&mut dyn FnMut(ValueLocation) -> bool);
 

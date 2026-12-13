@@ -258,6 +258,7 @@ mod block_cache;
 mod commit_faults;
 mod compaction;
 mod deferred_prefix;
+mod delta_read_ahead;
 mod detailed_document_fault_tests;
 mod direct_admission;
 mod document_faults;

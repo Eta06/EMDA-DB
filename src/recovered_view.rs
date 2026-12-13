@@ -149,6 +149,23 @@ impl Clone for MergedChanges<'_> {
 }
 
 impl MergedChanges<'_> {
+    // The merge has already sought every run past the lower bound before
+    // yielding a change. Stop hints when any run needs its next block:
+    // loading it here would decode it again on the real cursor, and ignoring
+    // that run could expose an older location. Count tombstones too.
+    fn read_ahead(&self) -> impl Iterator<Item = Change> + '_ {
+        let mut hints = self.clone();
+        std::iter::from_fn(move || {
+            if hints.runs.iter().any(|cursor| {
+                cursor.position == cursor.entries.len() && cursor.block < cursor.run.block_count()
+            }) {
+                return None;
+            }
+            hints.next()
+        })
+        .take(crate::log::SCAN_READ_AHEAD_MAX_PEEK)
+    }
+
     pub(crate) fn take_error(&mut self) -> io::Result<()> {
         self.error.take().map_or(Ok(()), Err)
     }
@@ -803,7 +820,7 @@ impl RecoveredCheckpointView {
                     let (key, location) = updates.next().expect("peeked change");
                     if let Some(location) = location {
                         let mut peek = |push: &mut dyn FnMut(ValueLocation) -> bool| {
-                            for (next_key, next_loc) in updates.clone() {
+                            for (next_key, next_loc) in updates.read_ahead() {
                                 if next_key.as_ref() >= base_key {
                                     break;
                                 }
@@ -838,7 +855,7 @@ impl RecoveredCheckpointView {
                 if let Some(location) = chosen {
                     let mut peek = |push: &mut dyn FnMut(ValueLocation) -> bool| {
                         if from_suffix {
-                            for (_, next_loc) in updates.clone() {
+                            for (_, next_loc) in updates.read_ahead() {
                                 if let Some(next_loc) = next_loc {
                                     if !push(next_loc) {
                                         return;
@@ -863,7 +880,7 @@ impl RecoveredCheckpointView {
             while let Some((key, location)) = updates.next() {
                 if let Some(location) = location {
                     let mut peek = |push: &mut dyn FnMut(ValueLocation) -> bool| {
-                        for (_, next_loc) in updates.clone() {
+                        for (_, next_loc) in updates.read_ahead() {
                             if let Some(next_loc) = next_loc {
                                 if !push(next_loc) {
                                     break;
