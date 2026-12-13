@@ -845,12 +845,25 @@ Build `emda-server` with the `server` Cargo feature. Start its ingress
 mode with `emda-server harbor-ingress /etc/emda/harbor/ingress.json`.
 Clients use the ordinary EMDA-DB SDKs, with the ingress address, DNS name
 and CA. The ingress checks the version, project, credential digest and
-expiry before opening a router socket. It then verifies the worker's
-certificate and name through the router and sends the original request.
+expiry before opening a router socket. For project KV and document requests
+it also checks the role and dataset scope before taking a route permit.
+A denied key anywhere in a batch rejects the whole read with `forbidden`
+without connecting to the worker. A conditional KV mutation requires read
+and write access. Fixed KV groups still accept only get, put and delete.
+SQL and project administration permissions are checked at the worker.
+
+For admitted requests the ingress verifies the worker's certificate and
+name through the router and sends the original request.
 Both TLS legs require X25519MLKEM768 and AES-256-GCM. The worker checks the
 original credential and enforces its role and dataset grants on every
 operation. Configure the same project credentials at the ingress and
 workers. The routing probe credential may stay worker-only.
+When upgrading from 0.9.0, check both policy copies before switching
+ingress. A narrower ingress grant can now reject project KV or document
+requests that an older ingress forwarded. A narrower worker grant can
+still reject a forwarded request after wake. For a grant, update workers
+first. For a revocation, remove ingress access first and update workers
+too, including those reachable directly.
 
 Reusing an SDK session saves client handshakes. Ingress still opens
 a worker connection per request so idle clients cannot pin a worker.

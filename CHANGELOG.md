@@ -30,6 +30,11 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 ### Fixed
 
+- Harbor checks project KV and document roles and scopes before contacting
+  a worker. Align ingress and worker grants before upgrading. A narrower
+  ingress policy now rejects those requests even if the worker allows them.
+  Worker-side authorization remains in force.
+
 - Harbor rejects late worker readiness and local service confirmations.
   A route that finishes draining after its deadline no longer starts a
   transfer. The relay rechecks the time remaining after socket selection

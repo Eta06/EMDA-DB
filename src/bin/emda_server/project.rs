@@ -391,11 +391,53 @@ pub(crate) struct Credential {
 }
 
 impl Credential {
-    pub(crate) fn authorize_kv(&self, operation: &Operation) -> Result<(), Failure> {
+    pub(crate) fn authorize_route(
+        &self,
+        operation: &Operation,
+        group: bool,
+    ) -> Result<(), Failure> {
+        if group
+            && !matches!(
+                operation,
+                Operation::KvGet { .. } | Operation::KvPut { .. } | Operation::KvDelete { .. }
+            )
+        {
+            return Err(Failure::InvalidOperation);
+        }
+        self.authorize_data(operation).map(|_| ())
+    }
+
+    // Harbor and the worker each check their own policy. SQL and project
+    // operations have separate authorization in the worker.
+    fn authorize_data(&self, operation: &Operation) -> Result<Option<Role>, Failure> {
+        if let Operation::KvGetMany { keys } = operation {
+            // Bound the number of prefix lookups before evaluating scopes.
+            if !(1..=64).contains(&keys.len()) {
+                return Err(Failure::InvalidRequest);
+            }
+        }
         let required = match operation {
-            Operation::KvGet { .. } => Role::Read,
-            Operation::KvPut { .. } | Operation::KvDelete { .. } => Role::Write,
-            _ => return Err(Failure::InvalidOperation),
+            Operation::KvKeys { .. }
+            | Operation::KvGetMany { .. }
+            | Operation::KvGet { .. }
+            | Operation::DocumentGet { .. } => Role::Read,
+            Operation::DocumentCreate { .. } => Role::Admin,
+            Operation::KvPut { .. }
+            | Operation::KvComparePut { .. }
+            | Operation::KvCompareDelete { .. }
+            | Operation::KvDelete { .. }
+            | Operation::DocumentInsert { .. }
+            | Operation::DocumentReplace { .. }
+            | Operation::DocumentDelete { .. } => Role::Write,
+            Operation::Sql { .. }
+            | Operation::SqlRead { .. }
+            | Operation::ProjectPing
+            | Operation::ProjectWake
+            | Operation::ProjectStatus
+            | Operation::ProjectUsage
+            | Operation::EconomyReclaim { .. } => {
+                return Ok(None);
+            }
         };
         if self.role < required
             || self
@@ -405,7 +447,7 @@ impl Credential {
         {
             return Err(Failure::Forbidden);
         }
-        Ok(())
+        Ok(Some(required))
     }
 }
 
@@ -2427,37 +2469,9 @@ impl Project {
                 .map(ProjectReply::Json);
         }
 
-        let required = match &request.operation {
-            Operation::KvKeys { .. }
-            | Operation::KvGetMany { .. }
-            | Operation::KvGet { .. }
-            | Operation::DocumentGet { .. } => Role::Read,
-            Operation::DocumentCreate { .. } => Role::Admin,
-            Operation::KvPut { .. }
-            | Operation::KvComparePut { .. }
-            | Operation::KvCompareDelete { .. }
-            | Operation::KvDelete { .. }
-            | Operation::DocumentInsert { .. }
-            | Operation::DocumentReplace { .. }
-            | Operation::DocumentDelete { .. } => Role::Write,
-            Operation::Sql { .. }
-            | Operation::SqlRead { .. }
-            | Operation::ProjectPing
-            | Operation::ProjectWake
-            | Operation::ProjectStatus
-            | Operation::ProjectUsage
-            | Operation::EconomyReclaim { .. } => {
-                unreachable!("handled before data access")
-            }
-        };
-        if role < required
-            || credential
-                .scope
-                .as_ref()
-                .is_some_and(|scope| !scope.allows(&request.operation, required))
-        {
-            return Err(Failure::Forbidden);
-        }
+        let required = credential
+            .authorize_data(&request.operation)?
+            .expect("other operations handled before data access");
         if let Some(shard) = &self.storage.kv_shard {
             let key = match &request.operation {
                 Operation::KvGet { key }
@@ -2473,9 +2487,6 @@ impl Project {
             }
         }
         if let Operation::KvGetMany { keys } = &request.operation {
-            if !(1..=64).contains(&keys.len()) {
-                return Err(Failure::InvalidRequest);
-            }
             let encoded = keys
                 .iter()
                 .map(|key| kv_key(key))

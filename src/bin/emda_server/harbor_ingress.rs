@@ -170,15 +170,18 @@ impl Ingress {
         if request.version != protocol::VERSION {
             return Err(Failure::UnsupportedVersion);
         }
-        {
+        let credential = {
             let book = self.credentials.read();
-            let credential =
-                authenticate(&book, &request.project, &request.credential, &request.token)?;
-            if self.groups.contains_key(&request.project) {
-                credential.authorize_kv(&request.operation)?;
-            }
-        }
-        if let Some(group) = self.groups.get(&request.project) {
+            Arc::clone(authenticate(
+                &book,
+                &request.project,
+                &request.credential,
+                &request.token,
+            )?)
+        };
+        let group = self.groups.get(&request.project);
+        credential.authorize_route(&request.operation, group.is_some())?;
+        if let Some(group) = group {
             return group.admit(request);
         }
         let route = Arc::clone(
