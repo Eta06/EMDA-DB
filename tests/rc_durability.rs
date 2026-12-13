@@ -132,7 +132,7 @@ fn run_economy_round(
     )
     .unwrap();
 
-    if round.is_multiple_of(4) {
+    if round % 4 == 0 {
         store.publish_delta().unwrap();
         loop {
             match store.run_delta_maintenance().unwrap() {
@@ -215,7 +215,7 @@ fn verify_recovered_economy_rounds(
     }
 
     for &r in acked_rounds {
-        let deleted = kv_batches_applied.contains(&(r + 6)) && (r + 6).is_multiple_of(3);
+        let deleted = kv_batches_applied.contains(&(r + 6)) && (r + 6) % 3 == 0;
         let observed_kv = store.get(&kv_key(r)).unwrap();
         if deleted {
             assert_eq!(observed_kv, None, "deleted round {r} must stay deleted");
