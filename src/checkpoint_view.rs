@@ -70,8 +70,31 @@ impl From<CheckpointViewLimits> for ViewOptions {
     }
 }
 
-fn point_groups_fit(file_bytes: u64, max_blocks: usize) -> bool {
-    file_bytes.div_ceil(POINT_PAGE as u64) <= (max_blocks.min(MAX_POINT_BLOCKS) / 2) as u64
+fn point_group_limit(file_bytes: u64, max_blocks: usize) -> Option<usize> {
+    let pages = file_bytes.div_ceil(POINT_PAGE as u64);
+    if pages > (max_blocks.min(MAX_POINT_BLOCKS) / 2) as u64 {
+        return None;
+    }
+    Some(2 * pages as usize)
+}
+
+// The verified ordering guarantees previous < first. Any separator in
+// (previous, first] routes all existing keys correctly. A missing key in
+// the gap can land on either side and is checked against real entries.
+// Keep the actual key length for the full-block fallback when a 256-byte
+// prefix cannot separate these neighbors.
+fn point_separator_len(previous: &[u8], first: &[u8]) -> usize {
+    let common = previous
+        .iter()
+        .zip(first)
+        .take(MAX_FIRST_KEY_PREFIX_BYTES)
+        .take_while(|(a, b)| a == b)
+        .count();
+    if common == MAX_FIRST_KEY_PREFIX_BYTES {
+        first.len()
+    } else {
+        common + 1
+    }
 }
 
 // A cloned fd shares read-ahead state with scans. Reopen the pinned inode
@@ -229,6 +252,7 @@ const _: () = {
 };
 
 struct Block {
+    // The routing separator can be a proper prefix of the first key.
     first_key_start: u32,
     first_key_len: u16,
     offset: u32,
@@ -765,7 +789,12 @@ impl CheckpointView {
         };
         let checkpoint = checkpoint::open_index_file(checkpoint)?;
         let file_bytes = checkpoint.metadata()?.len();
-        let aligned = point_reads && point_groups_fit(file_bytes, limits.max_blocks);
+        let point_limit = if point_reads {
+            point_group_limit(file_bytes, limits.max_blocks)
+        } else {
+            None
+        };
+        let aligned = point_limit.is_some();
         let target = if aligned {
             POINT_PAGE
         } else if point_reads {
@@ -794,7 +823,7 @@ impl CheckpointView {
                 max_view_blocks: Some(limits.max_blocks),
                 read_budget: read_budget.as_ref(),
             },
-            |offset, key_len, key, tail, location, inline| {
+            |offset, key_len, key, tail, location, inline, previous| {
                 let inline = inline.unwrap_or(&[]);
                 let size = key_len.len() + key.len() + tail.len() + inline.len();
                 if current.as_ref().is_some_and(|block| {
@@ -813,7 +842,7 @@ impl CheckpointView {
                 if current.is_none() {
                     reserve_directory_slot(
                         &mut blocks,
-                        limits.max_blocks,
+                        point_limit.unwrap_or(limits.max_blocks),
                         file_bytes.saturating_sub(offset),
                         if aligned {
                             MIN_ENTRY_BYTES
@@ -822,7 +851,12 @@ impl CheckpointView {
                         },
                         checkpoint::block_limit_error,
                     )?;
-                    let prefix_len = key.len().min(MAX_FIRST_KEY_PREFIX_BYTES);
+                    let separator_len = if aligned && !previous.is_empty() {
+                        point_separator_len(previous, key)
+                    } else {
+                        key.len()
+                    };
+                    let prefix_len = separator_len.min(MAX_FIRST_KEY_PREFIX_BYTES);
                     reserve_directory_bytes(
                         &mut first_keys,
                         prefix_len,
@@ -837,7 +871,7 @@ impl CheckpointView {
                         record::invalid_data("checkpoint block prefix directory overflow")
                     })?;
                     first_keys.extend_from_slice(&key[..prefix_len]);
-                    let first_key_len = u16::try_from(key.len()).map_err(|_| {
+                    let first_key_len = u16::try_from(separator_len).map_err(|_| {
                         record::invalid_data("checkpoint block key length overflow")
                     })?;
                     current = Some(BlockBuilder {
@@ -1052,7 +1086,7 @@ impl CheckpointView {
                 recovery_scan: scan,
                 ..Default::default()
             },
-            |_, _, key, _, _, _| {
+            |_, _, key, _, _, _, _| {
                 count += 1;
                 visit_entry(key);
                 Ok(())
@@ -1282,7 +1316,7 @@ impl CheckpointView {
             let bytes = lookup.block(position)?;
             // Blocks after the first are strictly above the lower bound.
             let lower = after.take();
-            // When the next verified block starts strictly below `before`,
+            // When the next separator is strictly below `before`,
             // every key in this block is strictly below `before` as well.
             let block_before = before.filter(|bound| {
                 position + 1 >= self.index.blocks.len()
@@ -1408,7 +1442,7 @@ impl CheckpointLookup<'_> {
             };
             match comparison {
                 std::cmp::Ordering::Greater => high = middle,
-                // Block first keys are strictly increasing, so no later
+                // Block separators are strictly increasing, so no later
                 // block can contain this key.
                 std::cmp::Ordering::Equal => return Ok(Some(middle)),
                 std::cmp::Ordering::Less => low = middle + 1,
@@ -1779,11 +1813,117 @@ mod tests {
     }
 
     #[test]
+    fn point_separators_handle_prefixes_and_fallback_at_256_bytes() {
+        for common in [1, 2, 16, 255, 256, 257, 1022] {
+            let mut previous = vec![0xff; common];
+            let mut first = previous.clone();
+            first.extend_from_slice(&[0, 0xff]);
+            for byte in [0, 0xff] {
+                first[common] = byte;
+                if byte != 0 {
+                    previous.push(0xfe);
+                }
+                let len = point_separator_len(&previous, &first);
+                assert_eq!(
+                    len,
+                    if common < 256 {
+                        common + 1
+                    } else {
+                        first.len()
+                    }
+                );
+                assert!(previous.as_slice() < &first[..len]);
+            }
+        }
+    }
+
+    #[test]
+    fn point_separator_gaps_preserve_exclusive_ranges_and_verify_selected_block() {
+        let tmp = tempfile::tempdir().unwrap();
+        let path = tmp.path().join("store");
+        let file = tmp.path().join("base");
+        let store = crate::Store::open(&path).unwrap();
+        let keys: Vec<_> = (0..800u16)
+            .map(|i| {
+                let mut key = (i * 2).to_be_bytes().to_vec();
+                key.extend_from_slice(&[0xff; 64]);
+                key
+            })
+            .collect();
+        let ops: Vec<_> = keys
+            .iter()
+            .map(|k| crate::BatchOperation::Put { key: k, value: k })
+            .collect();
+        store.write_batch(&ops).unwrap();
+        let digest = store.checkpoint_to(&file).unwrap();
+        store.close_private_store().unwrap();
+        let original = CheckpointView::open(&path, &file, &digest).unwrap();
+        let view = CheckpointView::open_locked_with_limits(
+            &path,
+            &file,
+            &digest,
+            original.share_store_lock().unwrap(),
+            ViewOptions {
+                point_reads: true,
+                ..CheckpointViewLimits::default().into()
+            },
+        )
+        .unwrap();
+        view.set_block_cache_limit(0).unwrap();
+        let index = &view.index;
+        let pages = file.metadata().unwrap().len().div_ceil(POINT_PAGE as u64);
+        assert!(index.blocks.capacity() <= 2 * pages as usize);
+        assert!(index.blocks.len() > 20);
+        let mut bytes = Vec::new();
+        for block in &index.blocks[1..] {
+            view.read_block(&index.file, block, &mut bytes).unwrap();
+            let first = BlockCursor::new(&bytes, view.prefix)
+                .next()
+                .unwrap()
+                .unwrap()
+                .0;
+            let pos = keys.binary_search_by(|k| k.as_slice().cmp(first)).unwrap();
+            let start = block.first_key_start as usize;
+            let sep = &index.first_keys[start..start + usize::from(block.first_key_len)];
+            let last = &keys[pos - 1];
+            assert!(last.as_slice() < sep && sep < first);
+            let mut below = last.clone();
+            below.push(0);
+            let mut above = sep.to_vec();
+            above.push(0);
+            for gap in [below.as_slice(), sep, &above] {
+                assert!(last.as_slice() < gap && gap < first);
+                assert_eq!(view.get(gap).unwrap(), None);
+                assert_eq!(view.scan(Some(gap), None, 1).unwrap()[0].0, first);
+                assert_eq!(view.scan(Some(last), Some(gap), 2).unwrap(), vec![]);
+                assert_eq!(
+                    view.scan(Some(&keys[pos - 2]), Some(gap), 2).unwrap(),
+                    vec![(last.clone(), last.clone())]
+                );
+                assert_eq!(view.scan(Some(gap), Some(first), 2).unwrap(), vec![]);
+            }
+            assert_eq!(view.get(first).unwrap().unwrap(), first);
+        }
+        let block = &index.blocks[1];
+        let start = block.first_key_start as usize;
+        let sep = &index.first_keys[start..start + usize::from(block.first_key_len)];
+        let disk = std::fs::OpenOptions::new().write(true).open(&file).unwrap();
+        disk.write_all_at(&[0], u64::from(block.offset)).unwrap();
+        assert_eq!(
+            view.get(sep).unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+    }
+
+    #[test]
     fn point_groups_limit_directory_expansion() {
         let max = 128 << 20;
-        assert!(point_groups_fit(max, MAX_CHECKPOINT_VIEW_BLOCKS));
-        assert!(!point_groups_fit(max + 1, MAX_CHECKPOINT_VIEW_BLOCKS));
-        assert!(!point_groups_fit(max, MAX_POINT_BLOCKS - 1));
+        assert_eq!(
+            point_group_limit(max, MAX_CHECKPOINT_VIEW_BLOCKS),
+            Some(MAX_POINT_BLOCKS)
+        );
+        assert_eq!(point_group_limit(max + 1, MAX_CHECKPOINT_VIEW_BLOCKS), None);
+        assert_eq!(point_group_limit(max, MAX_POINT_BLOCKS - 1), None);
     }
 
     #[test]

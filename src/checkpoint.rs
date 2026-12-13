@@ -769,7 +769,7 @@ pub(crate) fn create_encrypted(
         prefix,
         &digest,
         IndexAdmission::default(),
-        |_, _, key, _, location, _| {
+        |_, _, key, _, location, _, _| {
             if expected.next().is_none_or(|(live_key, live_location)| {
                 live_key.as_ref() != key || *live_location != location
             }) {
@@ -814,7 +814,7 @@ pub(crate) fn load_encrypted(
             max_live_keys,
             ..Default::default()
         },
-        |_, _, key, _, location, _| {
+        |_, _, key, _, location, _, _| {
             index.insert(LiveKey::from(key), location);
             Ok(())
         },
@@ -929,7 +929,7 @@ pub(crate) fn verify_published_rebuild(
             max_view_blocks: Some(limits.max_blocks),
             ..IndexAdmission::default()
         },
-        |_, _, key, _, _, _| {
+        |_, _, key, _, _, _, _| {
             let size = ENTRY_FIXED_BYTES as usize + key.len();
             if size > block_room {
                 blocks_left = blocks_left.checked_sub(1).ok_or_else(block_limit_error)?;
@@ -987,7 +987,14 @@ pub(crate) fn visit_file(
     max_live_keys: Option<usize>,
     trusted_digest: &[u8; 32],
     max_file_bytes: Option<u64>,
-    visit: impl FnMut(u64, &[u8; 2], &[u8], &[u8; 16], ValueLocation, Option<&[u8]>) -> io::Result<()>,
+    mut visit: impl FnMut(
+        u64,
+        &[u8; 2],
+        &[u8],
+        &[u8; 16],
+        ValueLocation,
+        Option<&[u8]>,
+    ) -> io::Result<()>,
 ) -> io::Result<(VerifiedCheckpoint, Sha256)> {
     let verified = visit_index_file(
         file,
@@ -999,7 +1006,9 @@ pub(crate) fn visit_file(
             max_file_bytes,
             ..IndexAdmission::default()
         },
-        visit,
+        |offset, len, key, tail, location, inline, _| {
+            visit(offset, len, key, tail, location, inline)
+        },
     )?;
     let hasher = verify_log_prefix(log, &verified)?;
     Ok((verified, hasher))
@@ -1303,13 +1312,22 @@ pub(crate) fn block_limit_error() -> io::Error {
 
 // Verify the independently trusted index file and its declared log binding.
 // Use this only when the caller verifies the actual log range separately.
+// The last visitor argument borrows the preceding key (empty for entry zero).
 pub(crate) fn visit_index_file(
     file: &File,
     log_length: u64,
     witness_boundary: u64,
     trusted_digest: &[u8; 32],
     admission: IndexAdmission<'_>,
-    visit: impl FnMut(u64, &[u8; 2], &[u8], &[u8; 16], ValueLocation, Option<&[u8]>) -> io::Result<()>,
+    visit: impl FnMut(
+        u64,
+        &[u8; 2],
+        &[u8],
+        &[u8; 16],
+        ValueLocation,
+        Option<&[u8]>,
+        &[u8],
+    ) -> io::Result<()>,
 ) -> io::Result<VerifiedCheckpoint> {
     let length = file.metadata()?.len();
     visit_index_reader(
@@ -1337,6 +1355,7 @@ fn visit_index_reader(
         &[u8; 16],
         ValueLocation,
         Option<&[u8]>,
+        &[u8],
     ) -> io::Result<()>,
 ) -> io::Result<VerifiedCheckpoint> {
     if admission.max_file_bytes.is_some_and(|max| length > max) {
@@ -1496,6 +1515,7 @@ fn visit_index_reader(
             &tail,
             ValueLocation::new(offset, value_len, checksum),
             is_inline.then_some(&inline[..]),
+            &previous[..previous_len],
         )?;
         previous_len = key_len;
         std::mem::swap(&mut previous, &mut current);
@@ -1668,7 +1688,7 @@ mod tests {
             boundary,
             &digest,
             IndexAdmission::default(),
-            |_, _, key, _, _, _| {
+            |_, _, key, _, _, _, _| {
                 if seen == 0 {
                     let mut nested = 0;
                     visit_index_file(
@@ -1677,7 +1697,7 @@ mod tests {
                         boundary,
                         &digest,
                         IndexAdmission::default(),
-                        |_, _, key, _, _, _| {
+                        |_, _, key, _, _, _, _| {
                             assert_eq!(key, keys[nested]);
                             nested += 1;
                             Ok(())

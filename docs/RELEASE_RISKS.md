@@ -40,6 +40,10 @@ before making another change.
   cut read volume on an inline fixture. It required a larger directory,
   an extra file descriptor and more disk than compacted SQLite. Its
   throughput still trailed that control.
+  [Short separators](../benchmarks/results/2026-12-13-point-separators)
+  reduced the opt-in directory capacity by 38% on that key distribution.
+  Investigate macOS write stalls over one second and retest full scans
+  before considering this mode as a default.
   The [wide mixed workload](../benchmarks/results/2026-12-12-kv-wide)
   measured a single timed round. Repeat with pinned builds, equal
   durability, matched data and client resource accounting before making
