@@ -1,0 +1,4 @@
+phase=prepare engine=economy-point keys=100000 seconds=0.72 rss_mib=0.0 peak_mib=0.0
+phase=reclaim engine=economy-point seconds=0.27 old_bytes=10102815 new_bytes=19900319 live_keys=100000 disk_read_mib=0.0 disk_write_mib=0.0 rss_mib=0.0 peak_mib=0.0
+phase=maint engine=economy-point keys=100000 ops=40000 seconds=157.60 ops_per_s=254 p10_us=3881.29 p25_us=3971.92 p50_us=3995.83 p75_us=4016.38 p90_us=4037.33 p99_us=4166.71 max_us=227342.0 mean_us=3939.54 rollovers=2 app_mib=2.81 disk_write_mib=0.0 write_amp=0.0 disk_read_mib=0.0 rss_mib=0.0 peak_mib=0.0 blocks=4736 directory_kib=256 cache_hits=0 cache_misses=0 cached_mib=0.0 requested_block_bytes=4096 effective_block_bytes=4096
+phase=verify engine=economy-point keys=100000 open_s=0.063 rss_after_open_mib=0.0 verify_s=0.3 present=116000 deleted=4000 rss_mib=0.0 peak_mib=0.0 result=exact

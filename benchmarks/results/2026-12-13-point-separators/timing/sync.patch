@@ -1,0 +1,29 @@
+--- a/src/witness.rs
++++ b/src/witness.rs
+@@ -92 +92,7 @@
+-        crate::log_io::macos_sync::fullfsync(self)
++        {
++            let begin = std::time::Instant::now();
++            let result = crate::log_io::macos_sync::fullfsync(self);
++            let us = begin.elapsed().as_micros();
++            if us >= 10000 { eprintln!("witness {us} {:?}", std::thread::current().id()); }
++            result
++        }
+--- a/src/log_io.rs
++++ b/src/log_io.rs
+@@ -599 +599,7 @@
+-        macos_sync::barrier_fsync_or_fullfsync(self)
++        {
++            let begin = std::time::Instant::now();
++            let result = macos_sync::barrier_fsync_or_fullfsync(self);
++            let us = begin.elapsed().as_micros();
++            if us >= 10000 { eprintln!("log {us} {:?}", std::thread::current().id()); }
++            result
++        }
+--- a/examples/economy_index_bench.rs
++++ b/examples/economy_index_bench.rs
+@@ -922 +922,3 @@
+-        d.push(t.elapsed().as_nanos() as f64 / 1000.0);
++        let us = t.elapsed().as_nanos() as f64 / 1000.0;
++        if us >= 10000.0 { eprintln!("op {} {us} {:?} {:?}",d.len(),std::thread::current().id(), last_overlay); }
++        d.push(us);

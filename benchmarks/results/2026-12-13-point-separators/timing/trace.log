@@ -1,0 +1,8 @@
+op 5661 11003.625 ThreadId(1) Some(5661)
+op 15235 10006.542 ThreadId(1) Some(15235)
+op 16384 50018.458 ThreadId(1) Some(16384)
+witness 226726 ThreadId(1)
+op 24448 227342 ThreadId(1) Some(8064)
+op 24512 10035.083 ThreadId(1) Some(8128)
+op 32768 53020.25 ThreadId(1) Some(16384)
+op 33301 10014.791 ThreadId(1) Some(533)
