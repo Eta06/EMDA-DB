@@ -1,0 +1,499 @@
+candidate.tar.gz: OK
+BUILD-INFO.json: OK
+LICENSE: OK
+NOTICE: OK
+README.md: OK
+THIRD_PARTY_LICENSES.txt: OK
+bin/emda-server: OK
+Python 3.15.3
+v24.19.0
+OpenSSL 3.5.10 1 Dec 2026 (Library: OpenSSL 3.5.10 1 Dec 2026)
+fa9b728bb9b28f228c15f32c3913d9132743b86c696f7c0e4b5b0118819f6498  /usr/local/bin/emda-server
+Python 3.15.3 / OpenSSL 3.5.10 1 Dec 2026
+/usr/bin/openssl: OpenSSL 3.5.10 1 Dec 2026 (Library: OpenSSL 3.5.10 1 Dec 2026)
+/usr/local/bin/emda-server: emda-server 0.9.0
+server_sha256=fa9b728bb9b28f228c15f32c3913d9132743b86c696f7c0e4b5b0118819f6498
+PASSED ECDSA P-256 certificate chain: OpenSSL strict server verification for localhost
+PASSED ECDSA P-256 memory BIO: TLSv1.3 X25519MLKEM768 TLS_AES_256_GCM_SHA384, server_sigalg=ecdsa_secp256r1_sha256, client_to_server=1496 B, server_to_client=1936 B
+REJECTED ECDSA P-256 memory BIO wrong root (expected): 20 unable to get local issuer certificate
+REJECTED ECDSA P-256 memory BIO wrong name (expected): 62 Hostname mismatch, certificate is not valid for 'wrong-name.invalid'.
+PASSED ECDSA P-256 emda-server startup: READY 127.0.0.1:44637
+PASSED ECDSA P-256 Python SDK handshake: TLSv1.3 X25519MLKEM768 TLS_AES_256_GCM_SHA384, server_sigalg=ecdsa_secp256r1_sha256, authenticated project_status=open
+REJECTED ECDSA P-256 direct classical only (expected): SSLV3_ALERT_HANDSHAKE_FAILURE
+REJECTED ECDSA P-256 direct AES-128 only (expected): SSLV3_ALERT_HANDSHAKE_FAILURE
+REJECTED ECDSA P-256 Python SDK wrong root (expected): 20 unable to get local issuer certificate
+REJECTED ECDSA P-256 Python SDK wrong name (expected): 62 Hostname mismatch, certificate is not valid for 'wrong-name.invalid'.
+Node v24.19.0 / OpenSSL 3.5.7
+PASSED ECDSA P-256 Node SDK authenticated project_status=open
+REJECTED ECDSA P-256 Node SDK wrong root (expected): UNABLE_TO_VERIFY_LEAF_SIGNATURE
+REJECTED ECDSA P-256 Node SDK wrong name (expected): ERR_TLS_CERT_ALTNAME_INVALID
+PASSED ECDSA P-256 Rust client authenticated project_status=open
+REJECTED ECDSA P-256 Rust client wrong root (expected)
+REJECTED ECDSA P-256 Rust client wrong name (expected)
+REJECTED ECDSA P-256 Python SDK expired leaf (expected): 10
+Node v24.19.0 / OpenSSL 3.5.7
+REJECTED ECDSA P-256 Node SDK expired leaf (expected): CERT_HAS_EXPIRED
+REJECTED ECDSA P-256 Rust client expired leaf (expected)
+PASSED ECDSA P-256 Node sibling other/current CRL request and session: UNABLE_TO_GET_CRL
+PASSED ECDSA P-256 Node sibling before CRL request and session: open
+PASSED ECDSA P-256 Node sibling current CRL request and session: open
+PASSED ECDSA P-256 Node sibling stale CRL request and session: CRL_HAS_EXPIRED
+PASSED ECDSA P-256 Node sibling damaged CRL request and session: CRL_SIGNATURE_FAILURE
+PASSED ECDSA P-256 Rust "sibling" before CRL request and session
+PASSED ECDSA P-256 Rust "sibling" current CRL request and session
+PASSED ECDSA P-256 Rust "sibling" other/current CRL request and session
+PASSED ECDSA P-256 Rust "sibling" damaged CRL request and session
+PASSED ECDSA P-256 Rust "sibling" stale CRL request and session
+PASSED ECDSA P-256 Node revoked other/current CRL request and session: UNABLE_TO_GET_CRL
+PASSED ECDSA P-256 Node revoked before CRL request and session: open
+PASSED ECDSA P-256 Node revoked current CRL request and session: CERT_REVOKED
+PASSED ECDSA P-256 Node revoked stale CRL request and session: CRL_HAS_EXPIRED
+PASSED ECDSA P-256 Node revoked damaged CRL request and session: CRL_SIGNATURE_FAILURE
+PASSED ECDSA P-256 Rust "revoked" before CRL request and session
+PASSED ECDSA P-256 Rust "revoked" current CRL request and session
+PASSED ECDSA P-256 Rust "revoked" other/current CRL request and session
+PASSED ECDSA P-256 Rust "revoked" damaged CRL request and session
+PASSED ECDSA P-256 Rust "revoked" stale CRL request and session
+PASSED ECDSA P-256 server sibling, missing CRL, request and session: 3
+PASSED ECDSA P-256 server sibling, stale CRL, request and session: 12
+PASSED ECDSA P-256 server sibling, damaged CRL, request and session: 8
+PASSED ECDSA P-256 server sibling, before CRL, request and session: open
+PASSED ECDSA P-256 server sibling, current CRL, request and session: open
+PASSED ECDSA P-256 server revoked, missing CRL, request and session: 3
+PASSED ECDSA P-256 server revoked, stale CRL, request and session: 12
+PASSED ECDSA P-256 server revoked, damaged CRL, request and session: 8
+PASSED ECDSA P-256 server revoked, before CRL, request and session: open
+PASSED ECDSA P-256 server revoked, current CRL, request and session: 23
+REJECTED ECDSA P-256 management stale CRL (expected): TLSV1_ALERT_UNKNOWN_CA
+REJECTED ECDSA P-256 management tampered CRL (expected): SSLV3_ALERT_HANDSHAKE_FAILURE
+REJECTED ECDSA P-256 management foreign/current CRL (expected): TLSV1_ALERT_UNKNOWN_CA
+PASSED ECDSA P-256 live CRL reload, revoked serial refused, sibling retained
+PASSED ECDSA P-256 mismatched key and malformed CRL retained previous TLS policy
+PASSED ECDSA P-256 live server identity and client CA rotation, retired trust refused
+PASSED ECDSA P-256 management mTLS: TLSv1.3 X25519MLKEM768 TLS_AES_256_GCM_SHA384, server_sigalg=ecdsa_secp256r1_sha256, client_sigalg=ecdsa_secp256r1_sha256, list
+REJECTED ECDSA P-256 management revoked serial (expected): SSLV3_ALERT_CERTIFICATE_REVOKED
+REJECTED ECDSA P-256 management no certificate (expected): TLSV13_ALERT_CERTIFICATE_REQUIRED
+REJECTED ECDSA P-256 management untrusted issuer (expected): TLSV1_ALERT_UNKNOWN_CA
+REJECTED ECDSA P-256 management expired leaf (expected): SSLV3_ALERT_CERTIFICATE_EXPIRED
+REJECTED ECDSA P-256 management classical only (expected): SSLV3_ALERT_HANDSHAKE_FAILURE
+REJECTED ECDSA P-256 management AES-128 only (expected): SSLV3_ALERT_HANDSHAKE_FAILURE
+REJECTED ECDSA P-256 management invalid token, other project and writer grant (expected)
+PASSED ECDSA P-256 live data-key issue, read-only access, rotation and revocation
+PASSED ECDSA P-256 management grants, live token rotation and revocation, data-key policy preserved
+PASSED ECDSA P-256 Harbor Python SDK: TLSv1.3 X25519MLKEM768 TLS_AES_256_GCM_SHA384, server_sigalg=ecdsa_secp256r1_sha256, authenticated KV round trip
+REJECTED ECDSA P-256 Harbor ingress classical only (expected): SSLV3_ALERT_HANDSHAKE_FAILURE
+REJECTED ECDSA P-256 Harbor ingress AES-128 only (expected): SSLV3_ALERT_HANDSHAKE_FAILURE
+REJECTED ECDSA P-256 Harbor Python SDK wrong root (expected): 20 unable to get local issuer certificate
+REJECTED ECDSA P-256 Harbor Python SDK wrong name (expected): 62 Hostname mismatch, certificate is not valid for 'wrong-name.invalid'.
+Node v24.19.0 / OpenSSL 3.5.7
+PASSED ECDSA P-256 Harbor Node SDK authenticated project_status=open
+REJECTED ECDSA P-256 Harbor Node SDK wrong root (expected): UNABLE_TO_VERIFY_LEAF_SIGNATURE
+REJECTED ECDSA P-256 Harbor Node SDK wrong name (expected): ERR_TLS_CERT_ALTNAME_INVALID
+PASSED ECDSA P-256 Harbor Rust client authenticated project_status=open
+REJECTED ECDSA P-256 Harbor Rust client wrong root (expected)
+REJECTED ECDSA P-256 Harbor Rust client wrong name (expected)
+REJECTED ECDSA P-256 Harbor Python SDK expired leaf (expected): 10
+Node v24.19.0 / OpenSSL 3.5.7
+REJECTED ECDSA P-256 Harbor Node SDK expired leaf (expected): CERT_HAS_EXPIRED
+REJECTED ECDSA P-256 Harbor Rust client expired leaf (expected)
+REJECTED ECDSA P-256 Harbor worker wrong root (expected): unavailable
+REJECTED ECDSA P-256 Harbor worker wrong name (expected): unavailable
+PASSED ECDSA P-256 Harbor restored route readback with current.der
+REJECTED ECDSA P-256 Harbor worker stale CRL (expected): unavailable
+REJECTED ECDSA P-256 Harbor worker damaged CRL (expected): unavailable
+REJECTED ECDSA P-256 Harbor worker other/current CRL (expected): unavailable
+PASSED ECDSA P-256 Harbor restored route readback with before.der
+REJECTED ECDSA P-256 Harbor worker revoked serial (expected): unavailable
+PASSED ECDSA P-256 Harbor ingress to test worker: TLSv1.3 X25519MLKEM768 TLS_AES_256_GCM_SHA384, server_sigalg=ecdsa_secp256r1_sha256, framed KV read
+REJECTED ECDSA P-256 Harbor worker classical only (expected): unavailable
+REJECTED worker-side classical only (expected): NO_SUITABLE_KEY_SHARE
+REJECTED ECDSA P-256 Harbor worker AES-128 only (expected): unavailable
+REJECTED worker-side AES-128 only (expected): NO_SHARED_CIPHER
+REJECTED ECDSA P-256 worker control Python SDK expired leaf (expected): 10
+REJECTED ECDSA P-256 Harbor worker expired leaf (expected): unavailable
+PASSED ECDSA P-256 Harbor worker original marker after restart
+PASSED ECDSA P-256 Harbor restored route readback
+PASSED ECDSA P-256 Harbor KV stale CRL held old route, current CRL activated and reopened
+PASSED ML-DSA-65 certificate chain: OpenSSL strict server verification for localhost
+PASSED ML-DSA-65 memory BIO: TLSv1.3 X25519MLKEM768 TLS_AES_256_GCM_SHA384, server_sigalg=mldsa65, client_to_server=1496 B, server_to_client=10300 B
+REJECTED ML-DSA-65 memory BIO wrong root (expected): 20 unable to get local issuer certificate
+REJECTED ML-DSA-65 memory BIO wrong name (expected): 62 Hostname mismatch, certificate is not valid for 'wrong-name.invalid'.
+PASSED ML-DSA-65 emda-server startup: READY 127.0.0.1:42639
+PASSED ML-DSA-65 Python SDK handshake: TLSv1.3 X25519MLKEM768 TLS_AES_256_GCM_SHA384, server_sigalg=mldsa65, authenticated project_status=open
+REJECTED ML-DSA-65 direct classical only (expected): SSLV3_ALERT_HANDSHAKE_FAILURE
+REJECTED ML-DSA-65 direct AES-128 only (expected): SSLV3_ALERT_HANDSHAKE_FAILURE
+REJECTED ML-DSA-65 Python SDK wrong root (expected): 20 unable to get local issuer certificate
+REJECTED ML-DSA-65 Python SDK wrong name (expected): 62 Hostname mismatch, certificate is not valid for 'wrong-name.invalid'.
+Node v24.19.0 / OpenSSL 3.5.7
+PASSED ML-DSA-65 Node SDK authenticated project_status=open
+REJECTED ML-DSA-65 Node SDK wrong root (expected): UNABLE_TO_VERIFY_LEAF_SIGNATURE
+REJECTED ML-DSA-65 Node SDK wrong name (expected): ERR_TLS_CERT_ALTNAME_INVALID
+PASSED ML-DSA-65 Rust client authenticated project_status=open
+REJECTED ML-DSA-65 Rust client wrong root (expected)
+REJECTED ML-DSA-65 Rust client wrong name (expected)
+REJECTED ML-DSA-65 Python SDK expired leaf (expected): 10
+Node v24.19.0 / OpenSSL 3.5.7
+REJECTED ML-DSA-65 Node SDK expired leaf (expected): CERT_HAS_EXPIRED
+REJECTED ML-DSA-65 Rust client expired leaf (expected)
+PASSED ML-DSA-65 Node sibling other/current CRL request and session: UNABLE_TO_GET_CRL
+PASSED ML-DSA-65 Node sibling before CRL request and session: open
+PASSED ML-DSA-65 Node sibling current CRL request and session: open
+PASSED ML-DSA-65 Node sibling stale CRL request and session: CRL_HAS_EXPIRED
+PASSED ML-DSA-65 Node sibling damaged CRL request and session: CRL_SIGNATURE_FAILURE
+PASSED ML-DSA-65 Rust "sibling" before CRL request and session
+PASSED ML-DSA-65 Rust "sibling" current CRL request and session
+PASSED ML-DSA-65 Rust "sibling" other/current CRL request and session
+PASSED ML-DSA-65 Rust "sibling" damaged CRL request and session
+PASSED ML-DSA-65 Rust "sibling" stale CRL request and session
+PASSED ML-DSA-65 Node revoked other/current CRL request and session: UNABLE_TO_GET_CRL
+PASSED ML-DSA-65 Node revoked before CRL request and session: open
+PASSED ML-DSA-65 Node revoked current CRL request and session: CERT_REVOKED
+PASSED ML-DSA-65 Node revoked stale CRL request and session: CRL_HAS_EXPIRED
+PASSED ML-DSA-65 Node revoked damaged CRL request and session: CRL_SIGNATURE_FAILURE
+PASSED ML-DSA-65 Rust "revoked" before CRL request and session
+PASSED ML-DSA-65 Rust "revoked" current CRL request and session
+PASSED ML-DSA-65 Rust "revoked" other/current CRL request and session
+PASSED ML-DSA-65 Rust "revoked" damaged CRL request and session
+PASSED ML-DSA-65 Rust "revoked" stale CRL request and session
+PASSED ML-DSA-65 server sibling, missing CRL, request and session: 3
+PASSED ML-DSA-65 server sibling, stale CRL, request and session: 12
+PASSED ML-DSA-65 server sibling, damaged CRL, request and session: 8
+PASSED ML-DSA-65 server sibling, before CRL, request and session: open
+PASSED ML-DSA-65 server sibling, current CRL, request and session: open
+PASSED ML-DSA-65 server revoked, missing CRL, request and session: 3
+PASSED ML-DSA-65 server revoked, stale CRL, request and session: 12
+PASSED ML-DSA-65 server revoked, damaged CRL, request and session: 8
+PASSED ML-DSA-65 server revoked, before CRL, request and session: open
+PASSED ML-DSA-65 server revoked, current CRL, request and session: 23
+REJECTED ML-DSA-65 management stale CRL (expected): TLSV1_ALERT_UNKNOWN_CA
+REJECTED ML-DSA-65 management tampered CRL (expected): SSLV3_ALERT_HANDSHAKE_FAILURE
+REJECTED ML-DSA-65 management foreign/current CRL (expected): TLSV1_ALERT_UNKNOWN_CA
+PASSED ML-DSA-65 live CRL reload, revoked serial refused, sibling retained
+PASSED ML-DSA-65 mismatched key and malformed CRL retained previous TLS policy
+PASSED ML-DSA-65 live server identity and client CA rotation, retired trust refused
+PASSED ML-DSA-65 management mTLS: TLSv1.3 X25519MLKEM768 TLS_AES_256_GCM_SHA384, server_sigalg=mldsa65, client_sigalg=mldsa65, list
+REJECTED ML-DSA-65 management revoked serial (expected): SSLV3_ALERT_CERTIFICATE_REVOKED
+REJECTED ML-DSA-65 management no certificate (expected): TLSV13_ALERT_CERTIFICATE_REQUIRED
+REJECTED ML-DSA-65 management untrusted issuer (expected): TLSV1_ALERT_UNKNOWN_CA
+REJECTED ML-DSA-65 management expired leaf (expected): SSLV3_ALERT_CERTIFICATE_EXPIRED
+REJECTED ML-DSA-65 management classical only (expected): SSLV3_ALERT_HANDSHAKE_FAILURE
+REJECTED ML-DSA-65 management AES-128 only (expected): SSLV3_ALERT_HANDSHAKE_FAILURE
+REJECTED ML-DSA-65 management invalid token, other project and writer grant (expected)
+PASSED ML-DSA-65 live data-key issue, read-only access, rotation and revocation
+PASSED ML-DSA-65 management grants, live token rotation and revocation, data-key policy preserved
+PASSED ML-DSA-65 Harbor Python SDK: TLSv1.3 X25519MLKEM768 TLS_AES_256_GCM_SHA384, server_sigalg=mldsa65, authenticated KV round trip
+REJECTED ML-DSA-65 Harbor ingress classical only (expected): SSLV3_ALERT_HANDSHAKE_FAILURE
+REJECTED ML-DSA-65 Harbor ingress AES-128 only (expected): SSLV3_ALERT_HANDSHAKE_FAILURE
+REJECTED ML-DSA-65 Harbor Python SDK wrong root (expected): 20 unable to get local issuer certificate
+REJECTED ML-DSA-65 Harbor Python SDK wrong name (expected): 62 Hostname mismatch, certificate is not valid for 'wrong-name.invalid'.
+Node v24.19.0 / OpenSSL 3.5.7
+PASSED ML-DSA-65 Harbor Node SDK authenticated project_status=open
+REJECTED ML-DSA-65 Harbor Node SDK wrong root (expected): UNABLE_TO_VERIFY_LEAF_SIGNATURE
+REJECTED ML-DSA-65 Harbor Node SDK wrong name (expected): ERR_TLS_CERT_ALTNAME_INVALID
+PASSED ML-DSA-65 Harbor Rust client authenticated project_status=open
+REJECTED ML-DSA-65 Harbor Rust client wrong root (expected)
+REJECTED ML-DSA-65 Harbor Rust client wrong name (expected)
+REJECTED ML-DSA-65 Harbor Python SDK expired leaf (expected): 10
+Node v24.19.0 / OpenSSL 3.5.7
+REJECTED ML-DSA-65 Harbor Node SDK expired leaf (expected): CERT_HAS_EXPIRED
+REJECTED ML-DSA-65 Harbor Rust client expired leaf (expected)
+REJECTED ML-DSA-65 Harbor worker wrong root (expected): unavailable
+REJECTED ML-DSA-65 Harbor worker wrong name (expected): unavailable
+PASSED ML-DSA-65 Harbor restored route readback with current.der
+REJECTED ML-DSA-65 Harbor worker stale CRL (expected): unavailable
+REJECTED ML-DSA-65 Harbor worker damaged CRL (expected): unavailable
+REJECTED ML-DSA-65 Harbor worker other/current CRL (expected): unavailable
+PASSED ML-DSA-65 Harbor restored route readback with before.der
+REJECTED ML-DSA-65 Harbor worker revoked serial (expected): unavailable
+PASSED ML-DSA-65 Harbor ingress to test worker: TLSv1.3 X25519MLKEM768 TLS_AES_256_GCM_SHA384, server_sigalg=mldsa65, framed KV read
+REJECTED ML-DSA-65 Harbor worker classical only (expected): unavailable
+REJECTED worker-side classical only (expected): NO_SUITABLE_KEY_SHARE
+REJECTED ML-DSA-65 Harbor worker AES-128 only (expected): unavailable
+REJECTED worker-side AES-128 only (expected): NO_SHARED_CIPHER
+REJECTED ML-DSA-65 worker control Python SDK expired leaf (expected): 10
+REJECTED ML-DSA-65 Harbor worker expired leaf (expected): unavailable
+PASSED ML-DSA-65 Harbor worker original marker after restart
+PASSED ML-DSA-65 Harbor restored route readback
+PASSED ML-DSA-65 Harbor KV stale CRL held old route, current CRL activated and reopened
+test_ml_dsa_65 (scripts.tests.test_crl_rollout.RolloutTest.test_ml_dsa_65) ... ok
+test_p256 (scripts.tests.test_crl_rollout.RolloutTest.test_p256) ... ok
+test_cli_check_only_json_and_exit_codes (scripts.tests.test_publish_crl.PublishCrlTest.test_cli_check_only_json_and_exit_codes) ... ok
+test_ecdsa_p256_lifecycle_and_preflight (scripts.tests.test_publish_crl.PublishCrlTest.test_ecdsa_p256_lifecycle_and_preflight) ... ok
+test_leaf_expectation_refusals (scripts.tests.test_publish_crl.PublishCrlTest.test_leaf_expectation_refusals) ... ok
+test_live_management_gateway_crl_reload_and_rollback_refusal (scripts.tests.test_publish_crl.PublishCrlTest.test_live_management_gateway_crl_reload_and_rollback_refusal) ... ok
+test_mldsa65_lifecycle_and_preflight (scripts.tests.test_publish_crl.PublishCrlTest.test_mldsa65_lifecycle_and_preflight) ... ok
+test_rejects_backdated_lastupdate_and_min_crl_number (scripts.tests.test_publish_crl.PublishCrlTest.test_rejects_backdated_lastupdate_and_min_crl_number) ... ok
+test_rejects_ca_without_crlsign_non_ca_and_expired_ca (scripts.tests.test_publish_crl.PublishCrlTest.test_rejects_ca_without_crlsign_non_ca_and_expired_ca) ... ok
+test_rejects_stale_future_missing_number_delta_indirect_and_malformed (scripts.tests.test_publish_crl.PublishCrlTest.test_rejects_stale_future_missing_number_delta_indirect_and_malformed) ... ok
+test_rejects_symlink_target_corrupt_target_fifo_and_world_writable_mode (scripts.tests.test_publish_crl.PublishCrlTest.test_rejects_symlink_target_corrupt_target_fifo_and_world_writable_mode) ... ok
+test_rejects_tampered_foreign_and_issuer_switch (scripts.tests.test_publish_crl.PublishCrlTest.test_rejects_tampered_foreign_and_issuer_switch) ... ok
+test_revocation_requires_leaf_diagnostic (scripts.tests.test_publish_crl.PublishCrlTest.test_revocation_requires_leaf_diagnostic) ... ok
+test_sync_failure_before_and_after_rename (scripts.tests.test_publish_crl.PublishCrlTest.test_sync_failure_before_and_after_rename) ... ok
+test_three_level_chain_with_explicit_issuer (scripts.tests.test_publish_crl.PublishCrlTest.test_three_level_chain_with_explicit_issuer) ... ok
+test_broken_paths_have_distinct_errors (scripts.tests.test_tls_chain_rotation.ChainTest.test_broken_paths_have_distinct_errors) ... ok
+test_broken_paths_keeps_its_three_cases (scripts.tests.test_tls_chain_rotation.ChainTest.test_broken_paths_keeps_its_three_cases) ... ok
+test_complete_chain (scripts.tests.test_tls_chain_rotation.ChainTest.test_complete_chain) ... ok
+test_expired_issuers_change_only_serial_and_dates (scripts.tests.test_tls_chain_rotation.ChainTest.test_expired_issuers_change_only_serial_and_dates) ... ok
+test_listener_preflight_checks_revocation_at_both_levels (scripts.tests.test_tls_chain_rotation.ChainTest.test_listener_preflight_checks_revocation_at_both_levels) ... ok
+test_listener_rejects_unused_out_of_date_overlap_anchor (scripts.tests.test_tls_chain_rotation.ChainTest.test_listener_rejects_unused_out_of_date_overlap_anchor) ... ok
+test_mismatched_key_is_refused_at_startup (scripts.tests.test_tls_chain_rotation.ChainTest.test_mismatched_key_is_refused_at_startup) ... ok
+test_staged_files_require_every_client_trust_bundle (scripts.tests.test_tls_chain_rotation.ChainTest.test_staged_files_require_every_client_trust_bundle) ... ok
+test_trust_dates_cover_unused_roots (scripts.tests.test_tls_chain_rotation.ChainTest.test_trust_dates_cover_unused_roots) ... ok
+test_unusable_worker_trust_stops_ingress_startup (scripts.tests.test_tls_chain_rotation.ChainTest.test_unusable_worker_trust_stops_ingress_startup) ... ok
+test_worker_restart_timing_includes_launch_once (scripts.tests.test_tls_chain_rotation.ChainTest.test_worker_restart_timing_includes_launch_once) ... ok
+test_expiry_uses_the_helpers_own_case (scripts.tests.test_tls_chain_rotation.ClientReceiptTest.test_expiry_uses_the_helpers_own_case) ... ok
+test_successful_exit_requires_matching_stage_and_result (scripts.tests.test_tls_chain_rotation.ClientReceiptTest.test_successful_exit_requires_matching_stage_and_result) ... ok
+test_replaces_the_file_privately (scripts.tests.test_tls_chain_rotation.PublishTest.test_replaces_the_file_privately) ... ok
+test_acceptance_fails (scripts.tests.test_tls_chain_rotation.RefusalTest.test_acceptance_fails) ... ok
+test_requires_the_exact_verification_error (scripts.tests.test_tls_chain_rotation.RefusalTest.test_requires_the_exact_verification_error) ... ok
+test_joins_partial_lines (scripts.tests.test_tls_chain_rotation.ReloadTest.test_joins_partial_lines) ... ok
+test_policy_reload_alone_is_not_an_acknowledgement (scripts.tests.test_tls_chain_rotation.ReloadTest.test_policy_reload_alone_is_not_an_acknowledgement) ... ok
+test_rejects_the_opposite_outcome (scripts.tests.test_tls_chain_rotation.ReloadTest.test_rejects_the_opposite_outcome) ... ok
+test_reports_exit (scripts.tests.test_tls_chain_rotation.ReloadTest.test_reports_exit) ... ok
+test_skips_policy_lines_and_keeps_later_results (scripts.tests.test_tls_chain_rotation.ReloadTest.test_skips_policy_lines_and_keeps_later_results) ... ok
+test_forwarding_fails (scripts.tests.test_tls_chain_rotation.UnavailableTest.test_forwarding_fails) ... ok
+test_requires_one_worker_connection (scripts.tests.test_tls_chain_rotation.UnavailableTest.test_requires_one_worker_connection) ... ok
+test_requires_the_exact_error (scripts.tests.test_tls_chain_rotation.UnavailableTest.test_requires_the_exact_error) ... ok
+test_broken_client_paths_have_distinct_errors (scripts.tests.test_tls_management_rotation.ChainTest.test_broken_client_paths_have_distinct_errors) ... ok
+test_complete_client_chain (scripts.tests.test_tls_management_rotation.ChainTest.test_complete_client_chain) ... ok
+test_management_cost_compares_both_identities (scripts.tests.test_tls_management_rotation.ChainTest.test_management_cost_compares_both_identities) ... ok
+test_unusable_files_stop_gateway_startup (scripts.tests.test_tls_management_rotation.ChainTest.test_unusable_files_stop_gateway_startup) ... ok
+test_requires_success_and_exact_keys (scripts.tests.test_tls_management_rotation.ListTest.test_requires_success_and_exact_keys) ... ok
+test_acceptance_fails (scripts.tests.test_tls_management_rotation.RefusalTest.test_acceptance_fails) ... ok
+test_alert_accepts_both_openssl_spellings (scripts.tests.test_tls_management_rotation.RefusalTest.test_alert_accepts_both_openssl_spellings) ... ok
+test_alert_requires_the_exact_reason (scripts.tests.test_tls_management_rotation.RefusalTest.test_alert_requires_the_exact_reason) ... ok
+test_untrusted_requires_the_exact_code (scripts.tests.test_tls_management_rotation.RefusalTest.test_untrusted_requires_the_exact_code) ... ok
+
+----------------------------------------------------------------------
+Ran 48 tests in 31.911s
+
+OK
+Python 3.15.3 / OpenSSL 3.5.10 1 Dec 2026
+/usr/bin/openssl: OpenSSL 3.5.10 1 Dec 2026 (Library: OpenSSL 3.5.10 1 Dec 2026)
+/usr/local/bin/emda-server: emda-server 0.9.0
+server_sha256=fa9b728bb9b28f228c15f32c3913d9132743b86c696f7c0e4b5b0118819f6498
+PASSED ML-DSA-65 root -> intermediate -> leaf: 3 hierarchies, OpenSSL strict verification
+Node v24.19.0 / OpenSSL 3.5.7
+PASSED direct old Node SDK marker read
+PASSED direct old Rust client marker read
+Node v24.19.0 / OpenSSL 3.5.7
+PASSED direct old overlap Node SDK marker read
+PASSED direct old overlap Rust client marker read
+Node v24.19.0 / OpenSSL 3.5.7
+REJECTED direct premature new trust Node SDK untrusted (expected): UNABLE_TO_GET_ISSUER_CERT_LOCALLY
+REJECTED direct premature new trust Rust client untrusted (expected)
+REJECTED direct old chain classical only (expected): SSLV3_ALERT_HANDSHAKE_FAILURE
+REJECTED direct old chain AES-128 only (expected): SSLV3_ALERT_HANDSHAKE_FAILURE
+PASSED direct old chain: TLSv1.3 X25519MLKEM768 TLS_AES_256_GCM_SHA384, server_sigalg=mldsa65; old and overlap trust read, new-only trust refused (20)
+Node v24.19.0 / OpenSSL 3.5.7
+REJECTED direct missing intermediate Node SDK missing (expected): UNABLE_TO_VERIFY_LEAF_SIGNATURE
+REJECTED direct missing intermediate Rust client missing (expected)
+REJECTED direct missing intermediate (expected): 20; server reload accepted it, repaired chain reads
+Node v24.19.0 / OpenSSL 3.5.7
+REJECTED direct unrelated intermediate Node SDK missing (expected): UNABLE_TO_VERIFY_LEAF_SIGNATURE
+REJECTED direct unrelated intermediate Rust client missing (expected)
+REJECTED direct unrelated intermediate (expected): 20; server reload accepted it, repaired chain reads
+Node v24.19.0 / OpenSSL 3.5.7
+REJECTED direct lookalike intermediate Node SDK signature (expected): CERT_SIGNATURE_FAILURE
+REJECTED direct lookalike intermediate Rust client signature (expected)
+REJECTED direct lookalike intermediate (expected): 7; server reload accepted it, repaired chain reads
+Node v24.19.0 / OpenSSL 3.5.7
+REJECTED direct expired intermediate Node SDK expired (expected): CERT_HAS_EXPIRED
+REJECTED direct expired intermediate Rust client expired (expected)
+REJECTED direct expired intermediate (expected): 10; server reload accepted it, repaired chain reads
+Node v24.19.0 / OpenSSL 3.5.7
+REJECTED direct expired root Node SDK expired (expected): CERT_HAS_EXPIRED
+PASSED direct expired root Rust client marker read
+REJECTED direct expired trust anchor by Python (expected): 10; valid root of the same key reads
+REJECTED direct retained chain classical only (expected): SSLV3_ALERT_HANDSHAKE_FAILURE
+REJECTED direct retained chain AES-128 only (expected): SSLV3_ALERT_HANDSHAKE_FAILURE
+Node v24.19.0 / OpenSSL 3.5.7
+PASSED direct retained Node SDK marker read
+PASSED direct retained Rust client marker read
+PASSED direct mismatched key reload failed, old chain retained
+PASSED direct rotated: TLSv1.3 X25519MLKEM768 TLS_AES_256_GCM_SHA384, server_sigalg=mldsa65; overlap trust read, open session kept its old identity
+Node v24.19.0 / OpenSSL 3.5.7
+PASSED direct new overlap Node SDK marker read
+PASSED direct new overlap Rust client marker read
+Node v24.19.0 / OpenSSL 3.5.7
+PASSED direct new Node SDK marker read
+PASSED direct new Rust client marker read
+Node v24.19.0 / OpenSSL 3.5.7
+REJECTED direct retired old trust Node SDK untrusted (expected): UNABLE_TO_GET_ISSUER_CERT_LOCALLY
+REJECTED direct retired old trust Rust client untrusted (expected)
+REJECTED direct new chain classical only (expected): SSLV3_ALERT_HANDSHAKE_FAILURE
+REJECTED direct new chain AES-128 only (expected): SSLV3_ALERT_HANDSHAKE_FAILURE
+PASSED direct retirement: new-only trust read, retired root refused (20)
+Node v24.19.0 / OpenSSL 3.5.7
+PASSED Harbor ingress old Node SDK marker read
+PASSED Harbor ingress old Rust client marker read
+Node v24.19.0 / OpenSSL 3.5.7
+PASSED Harbor ingress old overlap Node SDK marker read
+PASSED Harbor ingress old overlap Rust client marker read
+Node v24.19.0 / OpenSSL 3.5.7
+REJECTED Harbor ingress premature new trust Node SDK untrusted (expected): UNABLE_TO_GET_ISSUER_CERT_LOCALLY
+REJECTED Harbor ingress premature new trust Rust client untrusted (expected)
+REJECTED Harbor ingress old chain classical only (expected): SSLV3_ALERT_HANDSHAKE_FAILURE
+REJECTED Harbor ingress old chain AES-128 only (expected): SSLV3_ALERT_HANDSHAKE_FAILURE
+PASSED Harbor ingress old chain: TLSv1.3 X25519MLKEM768 TLS_AES_256_GCM_SHA384, server_sigalg=mldsa65; old and overlap trust read, new-only trust refused (20)
+Node v24.19.0 / OpenSSL 3.5.7
+REJECTED Harbor ingress missing intermediate Node SDK missing (expected): UNABLE_TO_VERIFY_LEAF_SIGNATURE
+REJECTED Harbor ingress missing intermediate Rust client missing (expected)
+REJECTED Harbor ingress missing intermediate (expected): 20; server reload accepted it, repaired chain reads
+Node v24.19.0 / OpenSSL 3.5.7
+REJECTED Harbor ingress unrelated intermediate Node SDK missing (expected): UNABLE_TO_VERIFY_LEAF_SIGNATURE
+REJECTED Harbor ingress unrelated intermediate Rust client missing (expected)
+REJECTED Harbor ingress unrelated intermediate (expected): 20; server reload accepted it, repaired chain reads
+Node v24.19.0 / OpenSSL 3.5.7
+REJECTED Harbor ingress lookalike intermediate Node SDK signature (expected): CERT_SIGNATURE_FAILURE
+REJECTED Harbor ingress lookalike intermediate Rust client signature (expected)
+REJECTED Harbor ingress lookalike intermediate (expected): 7; server reload accepted it, repaired chain reads
+Node v24.19.0 / OpenSSL 3.5.7
+REJECTED Harbor ingress expired intermediate Node SDK expired (expected): CERT_HAS_EXPIRED
+REJECTED Harbor ingress expired intermediate Rust client expired (expected)
+REJECTED Harbor ingress expired intermediate (expected): 10; server reload accepted it, repaired chain reads
+Node v24.19.0 / OpenSSL 3.5.7
+REJECTED Harbor ingress expired root Node SDK expired (expected): CERT_HAS_EXPIRED
+PASSED Harbor ingress expired root Rust client marker read
+REJECTED Harbor ingress expired trust anchor by Python (expected): 10; valid root of the same key reads
+REJECTED Harbor ingress retained chain classical only (expected): SSLV3_ALERT_HANDSHAKE_FAILURE
+REJECTED Harbor ingress retained chain AES-128 only (expected): SSLV3_ALERT_HANDSHAKE_FAILURE
+Node v24.19.0 / OpenSSL 3.5.7
+PASSED Harbor ingress retained Node SDK marker read
+PASSED Harbor ingress retained Rust client marker read
+PASSED Harbor ingress mismatched key reload failed, old chain retained
+PASSED Harbor ingress rotated: TLSv1.3 X25519MLKEM768 TLS_AES_256_GCM_SHA384, server_sigalg=mldsa65; overlap trust read, open session kept its old identity
+Node v24.19.0 / OpenSSL 3.5.7
+PASSED Harbor ingress new overlap Node SDK marker read
+PASSED Harbor ingress new overlap Rust client marker read
+Node v24.19.0 / OpenSSL 3.5.7
+PASSED Harbor ingress new Node SDK marker read
+PASSED Harbor ingress new Rust client marker read
+Node v24.19.0 / OpenSSL 3.5.7
+REJECTED Harbor ingress retired old trust Node SDK untrusted (expected): UNABLE_TO_GET_ISSUER_CERT_LOCALLY
+REJECTED Harbor ingress retired old trust Rust client untrusted (expected)
+REJECTED Harbor ingress new chain classical only (expected): SSLV3_ALERT_HANDSHAKE_FAILURE
+REJECTED Harbor ingress new chain AES-128 only (expected): SSLV3_ALERT_HANDSHAKE_FAILURE
+PASSED Harbor ingress retirement: new-only trust read, retired root refused (20)
+PASSED Harbor worker old chain: TLSv1.3 X25519MLKEM768 TLS_AES_256_GCM_SHA384, server_sigalg=mldsa65; old trust read
+REJECTED Harbor worker missing intermediate with old trust (expected): 20, ingress unavailable; repaired worker reads without an ingress restart
+REJECTED Harbor worker unrelated intermediate with old trust (expected): 20, ingress unavailable; repaired worker reads without an ingress restart
+REJECTED Harbor worker lookalike intermediate with old trust (expected): 7, ingress unavailable; repaired worker reads without an ingress restart
+REJECTED Harbor worker expired intermediate with old trust (expected): 10, ingress unavailable; repaired worker reads without an ingress restart
+PASSED Harbor worker overlap trust ignored on SIGHUP, ingress restart required
+REJECTED Harbor worker missing intermediate with overlap trust (expected): 20, ingress unavailable; repaired worker reads without an ingress restart
+REJECTED Harbor worker unrelated intermediate with overlap trust (expected): 20, ingress unavailable; repaired worker reads without an ingress restart
+REJECTED Harbor worker lookalike intermediate with overlap trust (expected): 7, ingress unavailable; repaired worker reads without an ingress restart
+REJECTED Harbor worker expired intermediate with overlap trust (expected): 10, ingress unavailable; repaired worker reads without an ingress restart
+PASSED Harbor worker rotated: TLSv1.3 X25519MLKEM768 TLS_AES_256_GCM_SHA384, server_sigalg=mldsa65; overlap trust read old and new without an ingress restart, open client session kept reading
+PASSED Harbor worker retired root still trusted after SIGHUP, ingress restart required
+REJECTED Harbor worker missing intermediate with new trust (expected): 20, ingress unavailable; repaired worker reads without an ingress restart
+REJECTED Harbor worker unrelated intermediate with new trust (expected): 20, ingress unavailable; repaired worker reads without an ingress restart
+REJECTED Harbor worker lookalike intermediate with new trust (expected): 7, ingress unavailable; repaired worker reads without an ingress restart
+REJECTED Harbor worker expired intermediate with new trust (expected): 10, ingress unavailable; repaired worker reads without an ingress restart
+PASSED Harbor worker retirement: new-only trust read, retired worker refused (20)
+ACCEPTED Harbor worker expired trust anchor (known gap): direct OpenSSL client 10, ingress still reads and writes
+REJECTED Harbor ingress to test worker, old trust, missing intermediate (expected): TLSV1_ALERT_UNKNOWN_CA
+REJECTED Harbor ingress to test worker, old trust, unrelated intermediate (expected): TLSV1_ALERT_UNKNOWN_CA
+REJECTED Harbor ingress to test worker, old trust, lookalike intermediate (expected): TLSV1_ALERT_DECRYPT_ERROR
+REJECTED Harbor ingress to test worker, old trust, expired intermediate (expected): TLS_ALERT_CERTIFICATE_EXPIRED
+REJECTED Harbor ingress to test worker, old trust, untrusted root (expected): TLSV1_ALERT_UNKNOWN_CA
+REJECTED Harbor ingress to test worker, overlap trust, missing intermediate (expected): TLSV1_ALERT_UNKNOWN_CA
+REJECTED Harbor ingress to test worker, overlap trust, unrelated intermediate (expected): TLSV1_ALERT_UNKNOWN_CA
+REJECTED Harbor ingress to test worker, overlap trust, lookalike intermediate (expected): TLSV1_ALERT_DECRYPT_ERROR
+REJECTED Harbor ingress to test worker, overlap trust, expired intermediate (expected): TLS_ALERT_CERTIFICATE_EXPIRED
+REJECTED Harbor ingress to test worker, new trust, missing intermediate (expected): TLSV1_ALERT_UNKNOWN_CA
+REJECTED Harbor ingress to test worker, new trust, unrelated intermediate (expected): TLSV1_ALERT_UNKNOWN_CA
+REJECTED Harbor ingress to test worker, new trust, lookalike intermediate (expected): TLSV1_ALERT_DECRYPT_ERROR
+REJECTED Harbor ingress to test worker, new trust, expired intermediate (expected): TLS_ALERT_CERTIFICATE_EXPIRED
+REJECTED Harbor ingress to test worker, new trust, untrusted root (expected): TLSV1_ALERT_UNKNOWN_CA
+PASSED Harbor ingress to test worker: complete chains read under old, overlap and new trust
+PASSED direct, Harbor ingress and Harbor worker chain rotation
+Python 3.15.3 / OpenSSL 3.5.10 1 Dec 2026
+/usr/bin/openssl: OpenSSL 3.5.10 1 Dec 2026 (Library: OpenSSL 3.5.10 1 Dec 2026)
+/usr/local/bin/emda-server: emda-server 0.9.0
+server_sha256=fa9b728bb9b28f228c15f32c3913d9132743b86c696f7c0e4b5b0118819f6498
+PASSED ML-DSA-65 root -> intermediate -> leaf: 2 server and 2 client hierarchies, OpenSSL strict verification
+REJECTED management old chain classical only (expected): SSLV3_ALERT_HANDSHAKE_FAILURE
+REJECTED management old chain AES-128 only (expected): SSLV3_ALERT_HANDSHAKE_FAILURE
+PASSED old identities: TLSv1.3 X25519MLKEM768 TLS_AES_256_GCM_SHA384, server_sigalg=mldsa65, client_sigalg=mldsa65; new-only server trust refused (20), new client refused
+REJECTED expired management server root by OpenSSL
+ACCEPTED expired management client trust anchor by rustls (known gap)
+PASSED authenticated issue and list; bad token, ungranted project and role refused
+REJECTED missing client certificate and serverAuth-only client leaf (expected)
+REJECTED old client CA, old client missing intermediate (expected): TLSV1_ALERT_UNKNOWN_CA
+REJECTED old client CA, old client unrelated intermediate (expected): TLSV1_ALERT_UNKNOWN_CA
+REJECTED old client CA, old client lookalike intermediate (expected): TLSV1_ALERT_DECRYPT_ERROR
+REJECTED old client CA, old client expired intermediate (expected): TLS_ALERT_CERTIFICATE_EXPIRED
+REJECTED gateway missing intermediate (expected): 20; reload accepted it, repaired chain lists
+REJECTED gateway unrelated intermediate (expected): 20; reload accepted it, repaired chain lists
+REJECTED gateway lookalike intermediate (expected): 7; reload accepted it, repaired chain lists
+REJECTED gateway expired intermediate (expected): 10; reload accepted it, repaired chain lists
+PASSED mismatched key: reload failed, old server identity and old client CA both retained
+PASSED empty client CA: reload failed, old server identity and old client CA both retained
+PASSED truncated client CA: reload failed, old server identity and old client CA both retained
+REJECTED overlap client CA, old client missing intermediate (expected): TLSV1_ALERT_UNKNOWN_CA
+REJECTED overlap client CA, old client unrelated intermediate (expected): TLSV1_ALERT_UNKNOWN_CA
+REJECTED overlap client CA, old client lookalike intermediate (expected): TLSV1_ALERT_DECRYPT_ERROR
+REJECTED overlap client CA, old client expired intermediate (expected): TLS_ALERT_CERTIFICATE_EXPIRED
+REJECTED overlap client CA, new client missing intermediate (expected): TLSV1_ALERT_UNKNOWN_CA
+REJECTED overlap client CA, new client unrelated intermediate (expected): TLSV1_ALERT_UNKNOWN_CA
+REJECTED overlap client CA, new client lookalike intermediate (expected): TLSV1_ALERT_DECRYPT_ERROR
+REJECTED overlap client CA, new client expired intermediate (expected): TLS_ALERT_CERTIFICATE_EXPIRED
+PASSED client CA overlap: old and new clients list, server identity unchanged
+REJECTED management new chain classical only (expected): SSLV3_ALERT_HANDSHAKE_FAILURE
+REJECTED management new chain AES-128 only (expected): SSLV3_ALERT_HANDSHAKE_FAILURE
+PASSED server identity rotated: TLSv1.3 X25519MLKEM768 TLS_AES_256_GCM_SHA384, server_sigalg=mldsa65; overlap and new-only trust list, retired server root refused (20), admitted connection kept its old identity
+REJECTED gateway missing intermediate (expected): 20; reload accepted it, repaired chain lists
+REJECTED gateway unrelated intermediate (expected): 20; reload accepted it, repaired chain lists
+REJECTED gateway lookalike intermediate (expected): 7; reload accepted it, repaired chain lists
+REJECTED gateway expired intermediate (expected): 10; reload accepted it, repaired chain lists
+REJECTED new client CA, new client missing intermediate (expected): TLSV1_ALERT_UNKNOWN_CA
+REJECTED new client CA, new client unrelated intermediate (expected): TLSV1_ALERT_UNKNOWN_CA
+REJECTED new client CA, new client lookalike intermediate (expected): TLSV1_ALERT_DECRYPT_ERROR
+REJECTED new client CA, new client expired intermediate (expected): TLS_ALERT_CERTIFICATE_EXPIRED
+PASSED client CA retirement: new client lists, retired client root refused, admitted old client finished one request
+PASSED restart on rotated files: key survived, new client revoked it, old roots refused
+PASSED management server and client root rotation
+test_cli_refusals_have_no_sensitive_paths (scripts.tests.test_power_cut_capture.CaptureTests.test_cli_refusals_have_no_sensitive_paths) ... ok
+test_invalid_mounts_and_ambiguous_devices (scripts.tests.test_power_cut_capture.CaptureTests.test_invalid_mounts_and_ambiguous_devices) ... ok
+test_live_descriptor_access_and_mount (scripts.tests.test_power_cut_capture.CaptureTests.test_live_descriptor_access_and_mount) ... ok
+test_partition_and_escaped_mount_point (scripts.tests.test_power_cut_capture.CaptureTests.test_partition_and_escaped_mount_point) ... ok
+test_process_executable_changed_mid_capture (scripts.tests.test_power_cut_capture.CaptureTests.test_process_executable_changed_mid_capture) ... ok
+test_reject_closed_wrong_or_aliased_log (scripts.tests.test_power_cut_capture.CaptureTests.test_reject_closed_wrong_or_aliased_log) ... ok
+test_reject_log_replaced_between_snapshots (scripts.tests.test_power_cut_capture.CaptureTests.test_reject_log_replaced_between_snapshots) ... ok
+test_reject_malformed_capture (scripts.tests.test_power_cut_capture.CaptureTests.test_reject_malformed_capture) ... ok
+test_reject_mismatched_partition_device_missing_firmware_and_other_namespace (scripts.tests.test_power_cut_capture.CaptureTests.test_reject_mismatched_partition_device_missing_firmware_and_other_namespace) ... ok
+test_reject_virtual_controller_and_missing_firmware (scripts.tests.test_power_cut_capture.CaptureTests.test_reject_virtual_controller_and_missing_firmware) ... ok
+test_requires_writable_descriptor_on_captured_mount (scripts.tests.test_power_cut_capture.CaptureTests.test_requires_writable_descriptor_on_captured_mount) ... ok
+test_whole_device_and_root_alias (scripts.tests.test_power_cut_capture.CaptureTests.test_whole_device_and_root_alias) ... ok
+test_each_interrupted_operation (scripts.tests.test_power_cut_evidence.EvidenceTest.test_each_interrupted_operation) ... ok
+test_missing_explicit_transport_event_even_if_rehashed (scripts.tests.test_power_cut_evidence.EvidenceTest.test_missing_explicit_transport_event_even_if_rehashed) ... ok
+test_no_interruption_or_no_ack (scripts.tests.test_power_cut_evidence.EvidenceTest.test_no_interruption_or_no_ack) ... ok
+test_observer_mismatch (scripts.tests.test_power_cut_evidence.EvidenceTest.test_observer_mismatch) ... ok
+test_one_reboot_cannot_count_as_two_sequential_trials (scripts.tests.test_power_cut_evidence.EvidenceTest.test_one_reboot_cannot_count_as_two_sequential_trials) ... ok
+test_pinned_preflight_detects_replacement_of_otherwise_valid_evidence (scripts.tests.test_power_cut_evidence.EvidenceTest.test_pinned_preflight_detects_replacement_of_otherwise_valid_evidence) ... ok
+test_preflight_stops_before_credentials_or_writes (scripts.tests.test_power_cut_evidence.EvidenceTest.test_preflight_stops_before_credentials_or_writes) ... ok
+test_rehashed_capture_changes (scripts.tests.test_power_cut_evidence.EvidenceTest.test_rehashed_capture_changes) ... ok
+test_reused_log_rejected_even_with_matching_capture_hashes (scripts.tests.test_power_cut_evidence.EvidenceTest.test_reused_log_rejected_even_with_matching_capture_hashes) ... ok
+test_second_trial_preflight (scripts.tests.test_power_cut_evidence.EvidenceTest.test_second_trial_preflight) ... ok
+test_sequential_boot_boundaries (scripts.tests.test_power_cut_evidence.EvidenceTest.test_sequential_boot_boundaries) ... ok
+test_unsafe_or_malformed_evidence (scripts.tests.test_power_cut_evidence.EvidenceTest.test_unsafe_or_malformed_evidence) ... ok
+test_cli_guard (scripts.tests.test_durability_observer.ObserverTest.test_cli_guard) ... ok
+test_control_pipe_deadline_includes_partial_lines (scripts.tests.test_durability_observer.ObserverTest.test_control_pipe_deadline_includes_partial_lines) ... ok
+test_digest_rejects_loss_of_whole_records_before_opening_session (scripts.tests.test_durability_observer.ObserverTest.test_digest_rejects_loss_of_whole_records_before_opening_session) ... ok
+test_durable_order_and_verification (scripts.tests.test_durability_observer.ObserverTest.test_durable_order_and_verification) ... ok
+test_failed_ack_write_stops_before_next_dispatch (scripts.tests.test_durability_observer.ObserverTest.test_failed_ack_write_stops_before_next_dispatch) ... ok
+test_no_existing_data_or_oracle_reuse (scripts.tests.test_durability_observer.ObserverTest.test_no_existing_data_or_oracle_reuse) ... ok
+test_oracle_lock_and_sync_failure (scripts.tests.test_durability_observer.ObserverTest.test_oracle_lock_and_sync_failure) ... ok
+test_paged_listing_matches_point_reads (scripts.tests.test_durability_observer.ObserverTest.test_paged_listing_matches_point_reads) ... ok
+test_process_drill_requires_transport_loss_and_complete_outcome (scripts.tests.test_durability_observer.ObserverTest.test_process_drill_requires_transport_loss_and_complete_outcome) ... ok
+test_refusal_and_unstarted_keys_must_be_absent (scripts.tests.test_durability_observer.ObserverTest.test_refusal_and_unstarted_keys_must_be_absent) ... ok
+test_tls_restart (scripts.tests.test_durability_observer.ObserverTest.test_tls_restart) ... ok
+test_truncated_records (scripts.tests.test_durability_observer.ObserverTest.test_truncated_records) ... ok
+test_unknown_delete_allows_only_the_two_whole_states (scripts.tests.test_durability_observer.ObserverTest.test_unknown_delete_allows_only_the_two_whole_states) ... ok
+
+----------------------------------------------------------------------
+Ran 37 tests in 1.310s
+
+OK

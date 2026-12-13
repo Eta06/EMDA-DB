@@ -60,6 +60,7 @@ box. Repeat affected checks after any candidate change.
 - [ ] **Upgrade · release owner.** On clean supported hosts install the
   packaged binary, run 0.8 and 0.9 upgrade, SDK skew, old-reader, rollback
   and encrypted restore checks. Confirm provenance and wrong-identity refusal.
+  The [7d16ac5f unsigned package](../benchmarks/results/2026-12-13-pinned-linux/) passed both upgrade paths and cross-host restores.
   See [Linux release](LINUX_RELEASE.md) and [upgrade drill](UPGRADE_DRILL.md).
 
 ## External evidence and decision

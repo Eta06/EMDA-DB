@@ -1,0 +1,1552 @@
+candidate.tar.gz: OK
+BUILD-INFO.json: OK
+LICENSE: OK
+NOTICE: OK
+README.md: OK
+THIRD_PARTY_LICENSES.txt: OK
+bin/emda-server: OK
+fa9b728bb9b28f228c15f32c3913d9132743b86c696f7c0e4b5b0118819f6498  /usr/local/bin/emda-server
+..
+----------------------------------------------------------------------
+Ran 2 tests in 3.233s
+
+OK
+test_binary_empty_missing_and_stale_expectations (test_conditional_kv.ConditionalKvIntegrationTest.test_binary_empty_missing_and_stale_expectations) ... ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":65751}
+ok
+test_overlapping_get_sees_one_committed_value_and_fresh_get_sees_ack (test_conditional_kv.ConditionalKvIntegrationTest.test_overlapping_get_sees_one_committed_value_and_fresh_get_sees_ack) ... ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":69861}
+ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":74128}
+ok
+test_reclaim_and_restart_preserve_conditional_kv (test_conditional_kv.ConditionalKvIntegrationTest.test_reclaim_and_restart_preserve_conditional_kv) ... ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":69619}
+ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":69690}
+ok
+test_roles_and_prefix_boundaries_leave_data_unchanged (test_conditional_kv.ConditionalKvIntegrationTest.test_roles_and_prefix_boundaries_leave_data_unchanged) ... ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":66018}
+ok
+test_write_only_grant_does_not_authorize_comparisons (test_conditional_kv.ConditionalKvIntegrationTest.test_write_only_grant_does_not_authorize_comparisons) ... ECONOMY_STATS {"group_commit":true,"group_syncs":2,"grouped_records":2,"largest_group":1,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":65664}
+ok
+test_all_models_and_peer_checks (test_emda_db.ClientTest.test_all_models_and_peer_checks) ... emda-server credential policy reloaded
+emda-server credential reload rejected; ingress access disabled
+emda-server credential policy reloaded
+ok
+test_ordinary_and_economy_documents_idle_wake_reclaim_and_restart (test_emda_db.ClientTest.test_ordinary_and_economy_documents_idle_wake_reclaim_and_restart)
+Verify ordinary and economy_documents stores across idle close, concurrent wake, grant-0 reclaim, and restart. ... ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":74679}
+ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":74679}
+ECONOMY_STATS {"group_commit":true,"group_syncs":1,"grouped_records":1,"largest_group":1,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":74872}
+ok
+test_sharded_kv_survives_a_shard_loss_and_rejects_a_changed_layout (test_emda_db.ClientTest.test_sharded_kv_survives_a_shard_loss_and_rejects_a_changed_layout) ... ok
+test_sql_fanout_bounds_pending_reads_and_keeps_partition_order (test_emda_db.ClientTest.test_sql_fanout_bounds_pending_reads_and_keeps_partition_order) ... ok
+test_harbor_denies_before_routing_and_relays_exact_batch_limit (test_harbor_grants.HarborGrantsTest.test_harbor_denies_before_routing_and_relays_exact_batch_limit) ... ECONOMY_STATS {"group_commit":true,"group_syncs":4,"grouped_records":4,"largest_group":1,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":98661}
+ok
+test_harbor_sql_and_admin_grants_before_worker_connect (test_harbor_grants.HarborGrantsTest.test_harbor_sql_and_admin_grants_before_worker_connect) ... ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":66523}
+ok
+test_adjacent_replies_preserve_boundaries_and_json_fallback (test_kv_frames.FrameTest.test_adjacent_replies_preserve_boundaries_and_json_fallback) ... ok
+test_canonical_get_and_raw_string_results (test_kv_frames.FrameTest.test_canonical_get_and_raw_string_results) ... ok
+test_concurrent_clients_match_independent_json_frames (test_kv_frames.FrameTest.test_concurrent_clients_match_independent_json_frames) ... ok
+test_crl_policy_requires_explicit_boolean (test_kv_frames.FrameTest.test_crl_policy_requires_explicit_boolean) ... ok
+test_get_still_rejects_noncanonical_hex_without_retry (test_kv_frames.FrameTest.test_get_still_rejects_noncanonical_hex_without_retry) ... ok
+test_invalid_ack_closes_session_without_retry (test_kv_frames.FrameTest.test_invalid_ack_closes_session_without_retry) ... ok
+test_invalid_operations_never_sent_and_next_frame_is_clean (test_kv_frames.FrameTest.test_invalid_operations_never_sent_and_next_frame_is_clean) ... ok
+test_partial_frame_uses_one_absolute_deadline (test_kv_frames.FrameTest.test_partial_frame_uses_one_absolute_deadline) ... ok
+test_string_envelopes_match_json_for_all_single_bytes_and_escapes (test_kv_frames.FrameTest.test_string_envelopes_match_json_for_all_single_bytes_and_escapes) ... ok
+test_entire_batch_requires_read_access_before_wake (test_kv_get_many_tls.KvGetManyTlsTest.test_entire_batch_requires_read_access_before_wake) ... ECONOMY_STATS {"group_commit":true,"group_syncs":2,"grouped_records":2,"largest_group":1,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":65805}
+ok
+test_full_page_of_maximum_byte_keys (test_kv_get_many_tls.KvGetManyTlsTest.test_full_page_of_maximum_byte_keys) ... ECONOMY_STATS {"group_commit":true,"group_syncs":43,"grouped_records":43,"largest_group":1,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":155448}
+ok
+test_order_duplicates_binary_empty_and_missing (test_kv_get_many_tls.KvGetManyTlsTest.test_order_duplicates_binary_empty_and_missing) ... ECONOMY_STATS {"group_commit":true,"group_syncs":3,"grouped_records":3,"largest_group":1,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":68007}
+ok
+test_oversized_result_counts_duplicates_and_keeps_session_usable (test_kv_get_many_tls.KvGetManyTlsTest.test_oversized_result_counts_duplicates_and_keeps_session_usable) ... ECONOMY_STATS {"group_commit":true,"group_syncs":2,"grouped_records":2,"largest_group":1,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":98275}
+ok
+test_raw_request_requires_bounded_array_of_valid_keys (test_kv_get_many_tls.KvGetManyTlsTest.test_raw_request_requires_bounded_array_of_valid_keys) ... ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":65664}
+ok
+test_absent_from_sharded_and_partitioned_clients (test_kv_keys.KvKeysOfflineTest.test_absent_from_sharded_and_partitioned_clients) ... ok
+test_batch_validates_bounded_snapshot_before_transmission (test_kv_keys.KvKeysOfflineTest.test_batch_validates_bounded_snapshot_before_transmission) ... ok
+test_get_many_order_and_input_limits (test_kv_keys.KvKeysOfflineTest.test_get_many_order_and_input_limits) ... ok
+test_get_many_retires_malformed_sessions (test_kv_keys.KvKeysOfflineTest.test_get_many_retires_malformed_sessions) ... ok
+test_get_only_accepts_canonical_hex_and_retires_malformed_sessions (test_kv_keys.KvKeysOfflineTest.test_get_only_accepts_canonical_hex_and_retires_malformed_sessions) ... ok
+test_input_validation_never_sends_requests_or_breaks_session (test_kv_keys.KvKeysOfflineTest.test_input_validation_never_sends_requests_or_breaks_session) ... ok
+test_large_batch_requires_exact_count_delimiters_and_lowercase_hex (test_kv_keys.KvKeysOfflineTest.test_large_batch_requires_exact_count_delimiters_and_lowercase_hex) ... ok
+test_large_session_batch_and_generic_request_have_distinct_results (test_kv_keys.KvKeysOfflineTest.test_large_session_batch_and_generic_request_have_distinct_results) ... ok
+test_large_session_batch_json_fallback (test_kv_keys.KvKeysOfflineTest.test_large_session_batch_json_fallback) ... ok
+test_no_retries_on_connect_server_and_transport_errors (test_kv_keys.KvKeysOfflineTest.test_no_retries_on_connect_server_and_transport_errors) ... ok
+test_protocol_refusal_closes_session_before_next_send (test_kv_keys.KvKeysOfflineTest.test_protocol_refusal_closes_session_before_next_send) ... ok
+test_short_page_with_next_after_and_boundary_lengths (test_kv_keys.KvKeysOfflineTest.test_short_page_with_next_after_and_boundary_lengths) ... ok
+test_strict_response_validation_rejects_malformed_pages (test_kv_keys.KvKeysOfflineTest.test_strict_response_validation_rejects_malformed_pages) ... ok
+test_unsigned_utf8_ordering_and_live_keyspace_changes_between_pages (test_kv_keys.KvKeysOfflineTest.test_unsigned_utf8_ordering_and_live_keyspace_changes_between_pages) ... ok
+test_wire_format_defaults_and_session (test_kv_keys.KvKeysOfflineTest.test_wire_format_defaults_and_session) ... ok
+test_write_refusal_and_document_delete_booleans_keep_session_open (test_kv_keys.KvKeysOfflineTest.test_write_refusal_and_document_delete_booleans_keep_session_open) ... ok
+test_write_results_are_strict_and_retire_sessions_without_retry (test_kv_keys.KvKeysOfflineTest.test_write_results_are_strict_and_retire_sessions_without_retry) ... ok
+test_frame_limit_and_invalid_inputs_do_not_consume_session (test_kv_put_frames.PutFrameTest.test_frame_limit_and_invalid_inputs_do_not_consume_session) ... ok
+test_malformed_ack_retires_without_retry (test_kv_put_frames.PutFrameTest.test_malformed_ack_retires_without_retry) ... ok
+test_unicode_binary_and_layout_frames (test_kv_put_frames.PutFrameTest.test_unicode_binary_and_layout_frames) ... ok
+test_untrusted_raw_operations_retain_order_and_escaping (test_kv_put_frames.PutFrameTest.test_untrusted_raw_operations_retain_order_and_escaping) ... ok
+test_constraints_and_referential_actions_match_sqlite (test_sql_oracle.SqlOracleTest.test_constraints_and_referential_actions_match_sqlite)
+Compare PK, UNIQUE, NOT NULL, CHECK, FK actions, atomicity, and server boundaries. ... ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":76409}
+ok
+test_deterministic_crud_updates_sort_grouping_and_alter_match_sqlite (test_sql_oracle.SqlOracleTest.test_deterministic_crud_updates_sort_grouping_and_alter_match_sqlite)
+Compare seeded CRUD, PK moves, sorting, grouping, subqueries, and ALTER TABLE. ... ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":92895}
+ok
+test_joins_ctes_and_recursive_queries_match_sqlite (test_sql_oracle.SqlOracleTest.test_joins_ctes_and_recursive_queries_match_sqlite)
+Compare INNER/LEFT/RIGHT/FULL joins, grouped joins, derived tables, and CTEs. ... ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":73202}
+ok
+test_point_reads_mixed_reclaim_wake_restart_and_restore (test_sql_oracle.SqlOracleTest.test_point_reads_mixed_reclaim_wake_restart_and_restore) ... ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":76616}
+ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":76616}
+ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":76054}
+ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":76054}
+ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":76054}
+ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":76054}
+ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":76054}
+{"verified_log_bytes":8035}
+ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":76655}
+ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":76655}
+ok
+test_same_name_isolation_reclaim_idle_wake_and_restart_exact_oracle (test_sql_oracle.SqlOracleTest.test_same_name_isolation_reclaim_idle_wake_and_restart_exact_oracle)
+Verify same-name SQL/Document/KV isolation and exact oracle parity across reclaim, idle wake, and restarts. ... ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":75866}
+ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":75866}
+ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":75416}
+ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":75416}
+ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":75416}
+ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":75416}
+{"verified_log_bytes":8035}
+ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":76009}
+ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":76009}
+ok
+test_text_pk_3vl_scoped_filters_and_interleaved_reclaim_fuzz (test_sql_oracle.SqlOracleTest.test_text_pk_3vl_scoped_filters_and_interleaved_reclaim_fuzz)
+Compare TEXT PKs, 64-bit integer precision, 3VL NOT IN, row filters, and interleaved reclaim/restart fuzz. ... ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":75808}
+ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":74276}
+ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":74276}
+ok
+
+----------------------------------------------------------------------
+Ran 52 tests in 23.748s
+
+OK
+✔ an explicit server CRL cannot silently disable revocation checks (3.284246ms)
+✔ Node client exercises all service models over hybrid TLS (307.396629ms)
+✔ kvKeys is absent from ShardedKv and PartitionedProject (4.916009ms)
+✔ kvKeys wire format, defaults, and Session reuse (6.840729ms)
+✔ kvKeys enforces unsigned UTF-8 byte ordering and reflects live keyspace changes between pages (2.702078ms)
+✔ kvKeys supports frame-truncated short pages and exact byte boundaries (5.892486ms)
+✔ kvKeys validates inputs before sending and keeps Session open on invalid arguments (4.9222ms)
+✔ kvKeys strictly validates responses and retires Session on malformed pages (35.04237ms)
+✔ kvKeys never retries on ConnectError, ServerError, or truncated frames (2.914043ms)
+✔ kvGet accepts large canonical values and retires malformed sessions without retry (23.793087ms)
+✔ protocol refusals preserve the error code and close before another send (2.130581ms)
+✔ write results are strict and retire malformed sessions without retry (11.490712ms)
+✔ write refusal and document delete booleans keep the session open (1.83536ms)
+✔ a malformed write closes the session before the next microtask can send (1.586788ms)
+✔ kvGetMany preserves order and validates inputs before sending (3.372384ms)
+✔ kvGetMany retires malformed sessions without retry (11.672016ms)
+✔ partition ordering and bounded sockets at width 1 (26.94445ms)
+✔ partition ordering and bounded sockets at width 4 (3.840573ms)
+✔ invalid concurrency opens no connections (2.382881ms)
+✔ failed batch drains in partition order and stops further dispatch (2.043175ms)
+✔ UTF-8 budget includes array delimiters and commas across batches (4.940816ms)
+✔ a later batch inherits the first deadline (2.71363ms)
+✔ late TLS completion cannot send a failed or expired write (2.228448ms)
+✔ synchronous write failure is indeterminate and never retried (11.684319ms)
+✔ budget or schema failure stops before the next batch (1.791507ms)
+ℹ tests 25
+ℹ suites 0
+ℹ pass 25
+ℹ fail 0
+ℹ cancelled 0
+ℹ skipped 0
+ℹ todo 0
+ℹ duration_ms 770.898495
+Harbor connection could not be routed or completed
+Harbor connection could not be routed or completed
+Harbor connection could not be routed or completed
+Harbor connection could not be routed or completed
+Harbor connection could not be routed or completed
+Harbor connection could not be routed or completed
+ECONOMY_STATS {"group_commit":true,"group_syncs":2,"grouped_records":2,"largest_group":1,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":67393}
+Harbor connection could not be routed or completed
+ECONOMY_STATS {"group_commit":true,"group_syncs":2,"grouped_records":2,"largest_group":1,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":67393}
+ECONOMY_STATS {"group_commit":true,"group_syncs":2,"grouped_records":2,"largest_group":1,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":67393}
+Harbor connection could not be routed or completed
+ECONOMY_STATS {"group_commit":true,"group_syncs":2,"grouped_records":2,"largest_group":1,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":67393}
+Harbor connection could not be routed or completed
+Harbor connection could not be routed or completed
+Harbor connection could not be routed or completed
+Harbor connection could not be routed or completed
+Harbor connection could not be routed or completed
+Harbor connection could not be routed or completed
+Harbor connection could not be routed or completed
+Harbor connection could not be routed or completed
+ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":67446}
+ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":67446}
+ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":67446}
+ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":67446}
+Harbor connection could not be routed or completed
+Harbor connection could not be routed or completed
+Harbor connection could not be routed or completed
+Harbor connection could not be routed or completed
+Harbor connection could not be routed or completed
+Harbor connection could not be routed or completed
+Harbor connection could not be routed or completed
+Harbor connection could not be routed or completed
+ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":67446}
+ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":67446}
+ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":67446}
+ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":67446}
+ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":67446}
+ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":67446}
+ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":67446}
+ECONOMY_STATS {"group_commit":true,"group_syncs":0,"grouped_records":0,"largest_group":0,"single_commits":0,"refused":0,"queue_waits":0,"queue_rejections":0,"failed_groups":0,"capacity_waits":0,"capacity_rejections":0,"merges":0,"folds":0,"longest_step_ms":0,"longest_fold_ms":0,"worker_errors":0,"reclaim_reserve_bytes":67446}
+{
+  "binary": "fa9b728bb9b28f228c15f32c3913d9132743b86c696f7c0e4b5b0118819f6498",
+  "peak_bytes": 174125056,
+  "memory_events": {
+    "low": "0",
+    "high": "0",
+    "max": "0",
+    "oom": "0",
+    "oom_kill": "0",
+    "oom_group_kill": "0"
+  },
+  "results": [
+    {
+      "project": "t0",
+      "cold_seed_ms": 545.85,
+      "starts": [
+        [
+          "alpha",
+          1,
+          434
+        ],
+        [
+          "beta",
+          2,
+          626
+        ],
+        [
+          "alpha",
+          3,
+          811
+        ],
+        [
+          "alpha",
+          3,
+          1002
+        ],
+        [
+          "alpha",
+          3,
+          1149
+        ]
+      ],
+      "audit": [
+        [
+          "t0",
+          1,
+          "alpha",
+          "transfer_intent",
+          "recorded"
+        ],
+        [
+          "t0",
+          1,
+          "alpha",
+          "claim",
+          "confirmed"
+        ],
+        [
+          "t0",
+          1,
+          "alpha",
+          "route",
+          "ready"
+        ],
+        [
+          "t0",
+          2,
+          "beta",
+          "transfer_intent",
+          "recorded"
+        ],
+        [
+          "t0",
+          2,
+          "beta",
+          "claim",
+          "uncertain"
+        ],
+        [
+          "t0",
+          2,
+          "beta",
+          "claim",
+          "uncertain"
+        ],
+        [
+          "t0",
+          2,
+          "beta",
+          "claim",
+          "confirmed"
+        ],
+        [
+          "t0",
+          2,
+          "beta",
+          "route",
+          "ready"
+        ],
+        [
+          "t0",
+          2,
+          "beta",
+          "route",
+          "ready"
+        ],
+        [
+          "t0",
+          3,
+          "alpha",
+          "transfer_intent",
+          "recorded"
+        ],
+        [
+          "t0",
+          3,
+          "alpha",
+          "claim",
+          "confirmed"
+        ],
+        [
+          "t0",
+          3,
+          "alpha",
+          "route",
+          "ready"
+        ],
+        [
+          "t0",
+          3,
+          "alpha",
+          "route",
+          "ready"
+        ],
+        [
+          "t0",
+          3,
+          "alpha",
+          "route",
+          "ready"
+        ]
+      ],
+      "scope_checks": [
+        {
+          "owner": "alpha",
+          "epoch": 1,
+          "revision": 0,
+          "generation": 1,
+          "handoff_read": true
+        },
+        {
+          "owner": "beta",
+          "epoch": 2,
+          "revision": 1,
+          "generation": 2,
+          "handoff_read": false
+        },
+        {
+          "owner": "alpha",
+          "epoch": 3,
+          "revision": 1,
+          "generation": 3,
+          "handoff_read": true
+        },
+        {
+          "owner": "alpha",
+          "epoch": 3,
+          "revision": 2,
+          "generation": 4,
+          "handoff_read": true
+        },
+        {
+          "owner": "alpha",
+          "epoch": 3,
+          "revision": 2,
+          "generation": 5,
+          "handoff_read": true
+        }
+      ]
+    },
+    {
+      "project": "t1",
+      "cold_seed_ms": 583.25,
+      "starts": [
+        [
+          "alpha",
+          1,
+          433
+        ],
+        [
+          "beta",
+          2,
+          648
+        ],
+        [
+          "alpha",
+          3,
+          841
+        ],
+        [
+          "alpha",
+          3,
+          1034
+        ],
+        [
+          "alpha",
+          3,
+          1155
+        ]
+      ],
+      "audit": [
+        [
+          "t1",
+          1,
+          "alpha",
+          "transfer_intent",
+          "recorded"
+        ],
+        [
+          "t1",
+          1,
+          "alpha",
+          "claim",
+          "confirmed"
+        ],
+        [
+          "t1",
+          1,
+          "alpha",
+          "route",
+          "ready"
+        ],
+        [
+          "t1",
+          2,
+          "beta",
+          "transfer_intent",
+          "recorded"
+        ],
+        [
+          "t1",
+          2,
+          "beta",
+          "claim",
+          "uncertain"
+        ],
+        [
+          "t1",
+          2,
+          "beta",
+          "claim",
+          "uncertain"
+        ],
+        [
+          "t1",
+          2,
+          "beta",
+          "claim",
+          "confirmed"
+        ],
+        [
+          "t1",
+          2,
+          "beta",
+          "route",
+          "ready"
+        ],
+        [
+          "t1",
+          2,
+          "beta",
+          "route",
+          "ready"
+        ],
+        [
+          "t1",
+          3,
+          "alpha",
+          "transfer_intent",
+          "recorded"
+        ],
+        [
+          "t1",
+          3,
+          "alpha",
+          "claim",
+          "confirmed"
+        ],
+        [
+          "t1",
+          3,
+          "alpha",
+          "route",
+          "ready"
+        ],
+        [
+          "t1",
+          3,
+          "alpha",
+          "route",
+          "ready"
+        ],
+        [
+          "t1",
+          3,
+          "alpha",
+          "route",
+          "ready"
+        ]
+      ],
+      "scope_checks": [
+        {
+          "owner": "alpha",
+          "epoch": 1,
+          "revision": 0,
+          "generation": 1,
+          "handoff_read": true
+        },
+        {
+          "owner": "beta",
+          "epoch": 2,
+          "revision": 1,
+          "generation": 2,
+          "handoff_read": false
+        },
+        {
+          "owner": "alpha",
+          "epoch": 3,
+          "revision": 1,
+          "generation": 3,
+          "handoff_read": true
+        },
+        {
+          "owner": "alpha",
+          "epoch": 3,
+          "revision": 2,
+          "generation": 4,
+          "handoff_read": true
+        },
+        {
+          "owner": "alpha",
+          "epoch": 3,
+          "revision": 2,
+          "generation": 5,
+          "handoff_read": true
+        }
+      ]
+    },
+    {
+      "project": "t2",
+      "cold_seed_ms": 484.81,
+      "starts": [
+        [
+          "alpha",
+          1,
+          431
+        ],
+        [
+          "beta",
+          2,
+          616
+        ],
+        [
+          "alpha",
+          3,
+          771
+        ],
+        [
+          "alpha",
+          3,
+          936
+        ],
+        [
+          "alpha",
+          3,
+          1150
+        ]
+      ],
+      "audit": [
+        [
+          "t2",
+          1,
+          "alpha",
+          "transfer_intent",
+          "recorded"
+        ],
+        [
+          "t2",
+          1,
+          "alpha",
+          "claim",
+          "confirmed"
+        ],
+        [
+          "t2",
+          1,
+          "alpha",
+          "route",
+          "ready"
+        ],
+        [
+          "t2",
+          2,
+          "beta",
+          "transfer_intent",
+          "recorded"
+        ],
+        [
+          "t2",
+          2,
+          "beta",
+          "claim",
+          "uncertain"
+        ],
+        [
+          "t2",
+          2,
+          "beta",
+          "claim",
+          "uncertain"
+        ],
+        [
+          "t2",
+          2,
+          "beta",
+          "claim",
+          "confirmed"
+        ],
+        [
+          "t2",
+          2,
+          "beta",
+          "route",
+          "ready"
+        ],
+        [
+          "t2",
+          2,
+          "beta",
+          "route",
+          "ready"
+        ],
+        [
+          "t2",
+          3,
+          "alpha",
+          "transfer_intent",
+          "recorded"
+        ],
+        [
+          "t2",
+          3,
+          "alpha",
+          "claim",
+          "confirmed"
+        ],
+        [
+          "t2",
+          3,
+          "alpha",
+          "route",
+          "ready"
+        ],
+        [
+          "t2",
+          3,
+          "alpha",
+          "route",
+          "ready"
+        ],
+        [
+          "t2",
+          3,
+          "alpha",
+          "route",
+          "ready"
+        ]
+      ],
+      "scope_checks": [
+        {
+          "owner": "alpha",
+          "epoch": 1,
+          "revision": 0,
+          "generation": 1,
+          "handoff_read": true
+        },
+        {
+          "owner": "beta",
+          "epoch": 2,
+          "revision": 1,
+          "generation": 2,
+          "handoff_read": false
+        },
+        {
+          "owner": "alpha",
+          "epoch": 3,
+          "revision": 1,
+          "generation": 3,
+          "handoff_read": true
+        },
+        {
+          "owner": "alpha",
+          "epoch": 3,
+          "revision": 2,
+          "generation": 4,
+          "handoff_read": true
+        },
+        {
+          "owner": "alpha",
+          "epoch": 3,
+          "revision": 2,
+          "generation": 5,
+          "handoff_read": true
+        }
+      ]
+    },
+    {
+      "project": "t3",
+      "cold_seed_ms": 590.42,
+      "starts": [
+        [
+          "alpha",
+          1,
+          435
+        ],
+        [
+          "beta",
+          2,
+          641
+        ],
+        [
+          "alpha",
+          3,
+          830
+        ],
+        [
+          "alpha",
+          3,
+          1024
+        ],
+        [
+          "alpha",
+          3,
+          1152
+        ]
+      ],
+      "audit": [
+        [
+          "t3",
+          1,
+          "alpha",
+          "transfer_intent",
+          "recorded"
+        ],
+        [
+          "t3",
+          1,
+          "alpha",
+          "claim",
+          "confirmed"
+        ],
+        [
+          "t3",
+          1,
+          "alpha",
+          "route",
+          "ready"
+        ],
+        [
+          "t3",
+          2,
+          "beta",
+          "transfer_intent",
+          "recorded"
+        ],
+        [
+          "t3",
+          2,
+          "beta",
+          "claim",
+          "uncertain"
+        ],
+        [
+          "t3",
+          2,
+          "beta",
+          "claim",
+          "uncertain"
+        ],
+        [
+          "t3",
+          2,
+          "beta",
+          "claim",
+          "confirmed"
+        ],
+        [
+          "t3",
+          2,
+          "beta",
+          "route",
+          "ready"
+        ],
+        [
+          "t3",
+          2,
+          "beta",
+          "route",
+          "ready"
+        ],
+        [
+          "t3",
+          3,
+          "alpha",
+          "transfer_intent",
+          "recorded"
+        ],
+        [
+          "t3",
+          3,
+          "alpha",
+          "claim",
+          "confirmed"
+        ],
+        [
+          "t3",
+          3,
+          "alpha",
+          "route",
+          "ready"
+        ],
+        [
+          "t3",
+          3,
+          "alpha",
+          "route",
+          "ready"
+        ],
+        [
+          "t3",
+          3,
+          "alpha",
+          "route",
+          "ready"
+        ]
+      ],
+      "scope_checks": [
+        {
+          "owner": "alpha",
+          "epoch": 1,
+          "revision": 0,
+          "generation": 1,
+          "handoff_read": true
+        },
+        {
+          "owner": "beta",
+          "epoch": 2,
+          "revision": 1,
+          "generation": 2,
+          "handoff_read": false
+        },
+        {
+          "owner": "alpha",
+          "epoch": 3,
+          "revision": 1,
+          "generation": 3,
+          "handoff_read": true
+        },
+        {
+          "owner": "alpha",
+          "epoch": 3,
+          "revision": 2,
+          "generation": 4,
+          "handoff_read": true
+        },
+        {
+          "owner": "alpha",
+          "epoch": 3,
+          "revision": 2,
+          "generation": 5,
+          "handoff_read": true
+        }
+      ]
+    },
+    {
+      "project": "t4",
+      "cold_seed_ms": 557.49,
+      "starts": [
+        [
+          "alpha",
+          1,
+          438
+        ],
+        [
+          "beta",
+          2,
+          631
+        ],
+        [
+          "alpha",
+          3,
+          817
+        ],
+        [
+          "alpha",
+          3,
+          1016
+        ],
+        [
+          "alpha",
+          3,
+          1151
+        ]
+      ],
+      "audit": [
+        [
+          "t4",
+          1,
+          "alpha",
+          "transfer_intent",
+          "recorded"
+        ],
+        [
+          "t4",
+          1,
+          "alpha",
+          "claim",
+          "confirmed"
+        ],
+        [
+          "t4",
+          1,
+          "alpha",
+          "route",
+          "ready"
+        ],
+        [
+          "t4",
+          2,
+          "beta",
+          "transfer_intent",
+          "recorded"
+        ],
+        [
+          "t4",
+          2,
+          "beta",
+          "claim",
+          "uncertain"
+        ],
+        [
+          "t4",
+          2,
+          "beta",
+          "claim",
+          "uncertain"
+        ],
+        [
+          "t4",
+          2,
+          "beta",
+          "claim",
+          "confirmed"
+        ],
+        [
+          "t4",
+          2,
+          "beta",
+          "route",
+          "ready"
+        ],
+        [
+          "t4",
+          2,
+          "beta",
+          "route",
+          "ready"
+        ],
+        [
+          "t4",
+          3,
+          "alpha",
+          "transfer_intent",
+          "recorded"
+        ],
+        [
+          "t4",
+          3,
+          "alpha",
+          "claim",
+          "confirmed"
+        ],
+        [
+          "t4",
+          3,
+          "alpha",
+          "route",
+          "ready"
+        ],
+        [
+          "t4",
+          3,
+          "alpha",
+          "route",
+          "ready"
+        ],
+        [
+          "t4",
+          3,
+          "alpha",
+          "route",
+          "ready"
+        ]
+      ],
+      "scope_checks": [
+        {
+          "owner": "alpha",
+          "epoch": 1,
+          "revision": 0,
+          "generation": 1,
+          "handoff_read": true
+        },
+        {
+          "owner": "beta",
+          "epoch": 2,
+          "revision": 1,
+          "generation": 2,
+          "handoff_read": false
+        },
+        {
+          "owner": "alpha",
+          "epoch": 3,
+          "revision": 1,
+          "generation": 3,
+          "handoff_read": true
+        },
+        {
+          "owner": "alpha",
+          "epoch": 3,
+          "revision": 2,
+          "generation": 4,
+          "handoff_read": true
+        },
+        {
+          "owner": "alpha",
+          "epoch": 3,
+          "revision": 2,
+          "generation": 5,
+          "handoff_read": true
+        }
+      ]
+    },
+    {
+      "project": "t5",
+      "cold_seed_ms": 592.69,
+      "starts": [
+        [
+          "alpha",
+          1,
+          432
+        ],
+        [
+          "beta",
+          2,
+          640
+        ],
+        [
+          "alpha",
+          3,
+          822
+        ],
+        [
+          "alpha",
+          3,
+          1014
+        ],
+        [
+          "alpha",
+          3,
+          1156
+        ]
+      ],
+      "audit": [
+        [
+          "t5",
+          1,
+          "alpha",
+          "transfer_intent",
+          "recorded"
+        ],
+        [
+          "t5",
+          1,
+          "alpha",
+          "claim",
+          "confirmed"
+        ],
+        [
+          "t5",
+          1,
+          "alpha",
+          "route",
+          "ready"
+        ],
+        [
+          "t5",
+          2,
+          "beta",
+          "transfer_intent",
+          "recorded"
+        ],
+        [
+          "t5",
+          2,
+          "beta",
+          "claim",
+          "uncertain"
+        ],
+        [
+          "t5",
+          2,
+          "beta",
+          "claim",
+          "uncertain"
+        ],
+        [
+          "t5",
+          2,
+          "beta",
+          "claim",
+          "confirmed"
+        ],
+        [
+          "t5",
+          2,
+          "beta",
+          "route",
+          "ready"
+        ],
+        [
+          "t5",
+          2,
+          "beta",
+          "route",
+          "ready"
+        ],
+        [
+          "t5",
+          3,
+          "alpha",
+          "transfer_intent",
+          "recorded"
+        ],
+        [
+          "t5",
+          3,
+          "alpha",
+          "claim",
+          "confirmed"
+        ],
+        [
+          "t5",
+          3,
+          "alpha",
+          "route",
+          "ready"
+        ],
+        [
+          "t5",
+          3,
+          "alpha",
+          "route",
+          "ready"
+        ],
+        [
+          "t5",
+          3,
+          "alpha",
+          "route",
+          "ready"
+        ]
+      ],
+      "scope_checks": [
+        {
+          "owner": "alpha",
+          "epoch": 1,
+          "revision": 0,
+          "generation": 1,
+          "handoff_read": true
+        },
+        {
+          "owner": "beta",
+          "epoch": 2,
+          "revision": 1,
+          "generation": 2,
+          "handoff_read": false
+        },
+        {
+          "owner": "alpha",
+          "epoch": 3,
+          "revision": 1,
+          "generation": 3,
+          "handoff_read": true
+        },
+        {
+          "owner": "alpha",
+          "epoch": 3,
+          "revision": 2,
+          "generation": 4,
+          "handoff_read": true
+        },
+        {
+          "owner": "alpha",
+          "epoch": 3,
+          "revision": 2,
+          "generation": 5,
+          "handoff_read": true
+        }
+      ]
+    },
+    {
+      "project": "t6",
+      "cold_seed_ms": 554.66,
+      "starts": [
+        [
+          "alpha",
+          1,
+          437
+        ],
+        [
+          "beta",
+          2,
+          628
+        ],
+        [
+          "alpha",
+          3,
+          804
+        ],
+        [
+          "alpha",
+          3,
+          971
+        ],
+        [
+          "alpha",
+          3,
+          1153
+        ]
+      ],
+      "audit": [
+        [
+          "t6",
+          1,
+          "alpha",
+          "transfer_intent",
+          "recorded"
+        ],
+        [
+          "t6",
+          1,
+          "alpha",
+          "claim",
+          "confirmed"
+        ],
+        [
+          "t6",
+          1,
+          "alpha",
+          "route",
+          "ready"
+        ],
+        [
+          "t6",
+          2,
+          "beta",
+          "transfer_intent",
+          "recorded"
+        ],
+        [
+          "t6",
+          2,
+          "beta",
+          "claim",
+          "uncertain"
+        ],
+        [
+          "t6",
+          2,
+          "beta",
+          "claim",
+          "uncertain"
+        ],
+        [
+          "t6",
+          2,
+          "beta",
+          "claim",
+          "confirmed"
+        ],
+        [
+          "t6",
+          2,
+          "beta",
+          "route",
+          "ready"
+        ],
+        [
+          "t6",
+          2,
+          "beta",
+          "route",
+          "ready"
+        ],
+        [
+          "t6",
+          3,
+          "alpha",
+          "transfer_intent",
+          "recorded"
+        ],
+        [
+          "t6",
+          3,
+          "alpha",
+          "claim",
+          "confirmed"
+        ],
+        [
+          "t6",
+          3,
+          "alpha",
+          "route",
+          "ready"
+        ],
+        [
+          "t6",
+          3,
+          "alpha",
+          "route",
+          "ready"
+        ],
+        [
+          "t6",
+          3,
+          "alpha",
+          "route",
+          "ready"
+        ]
+      ],
+      "scope_checks": [
+        {
+          "owner": "alpha",
+          "epoch": 1,
+          "revision": 0,
+          "generation": 1,
+          "handoff_read": true
+        },
+        {
+          "owner": "beta",
+          "epoch": 2,
+          "revision": 1,
+          "generation": 2,
+          "handoff_read": false
+        },
+        {
+          "owner": "alpha",
+          "epoch": 3,
+          "revision": 1,
+          "generation": 3,
+          "handoff_read": true
+        },
+        {
+          "owner": "alpha",
+          "epoch": 3,
+          "revision": 2,
+          "generation": 4,
+          "handoff_read": true
+        },
+        {
+          "owner": "alpha",
+          "epoch": 3,
+          "revision": 2,
+          "generation": 5,
+          "handoff_read": true
+        }
+      ]
+    },
+    {
+      "project": "t7",
+      "cold_seed_ms": 595.38,
+      "starts": [
+        [
+          "alpha",
+          1,
+          436
+        ],
+        [
+          "beta",
+          2,
+          647
+        ],
+        [
+          "alpha",
+          3,
+          835
+        ],
+        [
+          "alpha",
+          3,
+          1037
+        ],
+        [
+          "alpha",
+          3,
+          1157
+        ]
+      ],
+      "audit": [
+        [
+          "t7",
+          1,
+          "alpha",
+          "transfer_intent",
+          "recorded"
+        ],
+        [
+          "t7",
+          1,
+          "alpha",
+          "claim",
+          "confirmed"
+        ],
+        [
+          "t7",
+          1,
+          "alpha",
+          "route",
+          "ready"
+        ],
+        [
+          "t7",
+          2,
+          "beta",
+          "transfer_intent",
+          "recorded"
+        ],
+        [
+          "t7",
+          2,
+          "beta",
+          "claim",
+          "uncertain"
+        ],
+        [
+          "t7",
+          2,
+          "beta",
+          "claim",
+          "uncertain"
+        ],
+        [
+          "t7",
+          2,
+          "beta",
+          "claim",
+          "confirmed"
+        ],
+        [
+          "t7",
+          2,
+          "beta",
+          "route",
+          "ready"
+        ],
+        [
+          "t7",
+          2,
+          "beta",
+          "route",
+          "ready"
+        ],
+        [
+          "t7",
+          3,
+          "alpha",
+          "transfer_intent",
+          "recorded"
+        ],
+        [
+          "t7",
+          3,
+          "alpha",
+          "claim",
+          "confirmed"
+        ],
+        [
+          "t7",
+          3,
+          "alpha",
+          "route",
+          "ready"
+        ],
+        [
+          "t7",
+          3,
+          "alpha",
+          "route",
+          "ready"
+        ],
+        [
+          "t7",
+          3,
+          "alpha",
+          "route",
+          "ready"
+        ]
+      ],
+      "scope_checks": [
+        {
+          "owner": "alpha",
+          "epoch": 1,
+          "revision": 0,
+          "generation": 1,
+          "handoff_read": true
+        },
+        {
+          "owner": "beta",
+          "epoch": 2,
+          "revision": 1,
+          "generation": 2,
+          "handoff_read": false
+        },
+        {
+          "owner": "alpha",
+          "epoch": 3,
+          "revision": 1,
+          "generation": 3,
+          "handoff_read": true
+        },
+        {
+          "owner": "alpha",
+          "epoch": 3,
+          "revision": 2,
+          "generation": 4,
+          "handoff_read": true
+        },
+        {
+          "owner": "alpha",
+          "epoch": 3,
+          "revision": 2,
+          "generation": 5,
+          "handoff_read": true
+        }
+      ]
+    }
+  ]
+}
