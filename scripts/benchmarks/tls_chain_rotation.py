@@ -3,20 +3,25 @@
 
 Run with Homebrew Python 3.15 and EMDA_SERVER set to an existing build. The
 same sequence runs against a direct server, then the client-facing identity of
-a real Harbor ingress. All keys and data are disposable. Any unexpected
-outcome, including missing ML-DSA-65 support, fails the run.
+a real Harbor ingress. A last phase keeps that identity fixed and rotates the
+worker behind it, restarting ingress for each worker trust change. All keys and
+data are disposable. Any unexpected outcome, including missing ML-DSA-65
+support, fails the run.
 """
 
 from __future__ import annotations
 
 import argparse
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 from dataclasses import dataclass
 import hashlib
+import json
 import os
 from pathlib import Path
 import selectors
 import signal
+import socket
 import ssl
 import subprocess
 import sys
@@ -33,6 +38,8 @@ SIGALG = "mldsa65"
 PROJECT = "chain"
 # OpenSSL X509_V_ERR_CERT_SIGNATURE_FAILURE and UNABLE_TO_GET_ISSUER_CERT_LOCALLY.
 BAD_SIGNATURE, UNKNOWN_ISSUER = 7, 20
+# The alerts ingress sends its worker for the same two faults.
+WORKER_ALERTS = {BAD_SIGNATURE: "TLSV1_ALERT_DECRYPT_ERROR", UNKNOWN_ISSUER: "TLSV1_ALERT_UNKNOWN_CA"}
 CHAIN_CONFIG = pilot.CERT_CONFIG.replace("pathlen:0", "pathlen:1") + """\
 [intermediate]
 basicConstraints = critical,CA:TRUE,pathlen:0
@@ -162,6 +169,15 @@ def expect_refusal(sdk, client, code):
         raise RuntimeError(f"Client accepted the listener, expected verification error {code}")
 
 
+def broken_paths(chain, other):
+    """Presentations whose leaf matches the key but whose path cannot verify."""
+    return (
+        ("missing intermediate", (chain.leaf,), UNKNOWN_ISSUER),
+        ("unrelated intermediate", (chain.leaf, other.intermediate), UNKNOWN_ISSUER),
+        ("lookalike intermediate", (chain.leaf, chain.lookalike), BAD_SIGNATURE),
+    )
+
+
 def rotate(sdk, listener, token, old, new, trust):
     """Every accept and refusal below opens a new TLS connection."""
     label = listener.label
@@ -187,11 +203,7 @@ def rotate(sdk, listener, token, old, new, trust):
 
     # The listener cannot judge a client's trust path, so these reloads succeed.
     # The key still matches the leaf and only the peer can detect the fault.
-    for case, presented, code in (
-        ("missing intermediate", (old.leaf,), UNKNOWN_ISSUER),
-        ("unrelated intermediate", (old.leaf, new.intermediate), UNKNOWN_ISSUER),
-        ("lookalike intermediate", (old.leaf, old.lookalike), BAD_SIGNATURE),
-    ):
+    for case, presented, code in broken_paths(old, new):
         publish(listener.cert, bundle(*presented))
         listener.reload(success=True)
         for name in ("old", "overlap"):
@@ -232,6 +244,208 @@ def install(root, chain):
     return cert, key
 
 
+def expect_unavailable(sdk, client, contacts, operation):
+    """Require one refused worker handshake, not a missing route or lost reply."""
+    before = len(contacts)
+    with client.open_session() as session:
+        try:
+            operation(session)
+        except sdk.ServerError as error:
+            if error.code != "unavailable":
+                raise
+        else:
+            raise RuntimeError("Ingress forwarded a request to an untrusted worker")
+    if len(contacts) != before + 1:
+        raise RuntimeError(f"Ingress made {len(contacts) - before} worker connections, expected 1")
+
+
+class WorkerRoute:
+    """One ingress process. Its front identity is fixed, its worker trust is read once."""
+
+    def __init__(self, stack, binary, sdk, home, front, token, spec, worker_port, ca):
+        self.sdk, self.front, self.token, self.contacts = sdk, front, token, []
+        drill.make_private_dir(home)
+        cert, key = install(home, front)
+        routes = start_routes(stack, home, worker_port, ca, [spec],
+                              on_connect=lambda: self.contacts.append(None))
+        proc, port = launch_ingress_process(stack, binary, home, cert, [spec], routes, tls_key=key)
+        self.listener = Listener("Harbor ingress", proc, port, cert, key)
+
+    def client(self):
+        return drill.make_client(self.sdk, port=self.listener.port, project=PROJECT,
+                                 token=self.token, ca_file=self.front.root)
+
+    def read(self, marker):
+        before = len(self.contacts)
+        with self.client().open_session() as session:
+            check_session(session, self.front, marker)
+        if len(self.contacts) != before + 1:
+            raise RuntimeError("Ingress read did not use one fresh worker connection")
+
+    def refuse(self):
+        # The write must not reach storage. The next accepted read checks that.
+        for operation in (lambda session: session.kv_get("marker"),
+                          lambda session: session.kv_put("marker", b"unexpected")):
+            expect_unavailable(self.sdk, self.client(), self.contacts, operation)
+        if self.listener.proc.poll() is not None:
+            raise RuntimeError("Ingress exited after refusing its worker")
+
+
+def rotate_worker(binary, sdk, root, worker, token, spec, front, old, new, trust):
+    """Rotate the identity and the trust of the connection behind ingress.
+
+    Clients only see `unavailable`, so each refusal is paired with a direct
+    client that uses the same trust and must report the exact OpenSSL error.
+    """
+    ca = root / "worker-ca.pem"  # The path in every ingress configuration.
+    marker = os.urandom(16)
+
+    def direct(name):
+        return drill.make_client(sdk, port=worker.port, project=PROJECT, token=token,
+                                 ca_file=trust[name])
+
+    def present(chain, certs=None):
+        publish(worker.key, chain.key.read_bytes())
+        publish(worker.cert, bundle(*(certs or (chain.leaf, chain.intermediate))))
+        worker.reload(success=True)
+
+    def restart(stack, stage, name):
+        publish(ca, trust[name].read_bytes())
+        return WorkerRoute(stack, binary, sdk, root / stage, front, token, spec, worker.port, ca)
+
+    def accept(route, chain):
+        """Read the retained value, then one fresh value in each direction."""
+        nonlocal marker
+        route.read(marker)
+        with direct("overlap").open_session() as session:
+            details = check_session(session, chain, marker)
+            marker = os.urandom(16)
+            session.kv_put("marker", marker)
+        route.read(marker)
+        marker = os.urandom(16)
+        route.client().kv_put("marker", marker)
+        with direct("overlap").open_session() as session:
+            check_session(session, chain, marker)
+        return details
+
+    def refuse(route, name, code=UNKNOWN_ISSUER):
+        expect_refusal(sdk, direct(name), code)
+        route.refuse()
+
+    def refuse_broken(route, name, chain, other):
+        for case, certs, code in broken_paths(chain, other):
+            present(chain, certs)
+            refuse(route, name, code)
+            present(chain)
+            accept(route, chain)
+            print(f"REJECTED Harbor worker {case} with {name} trust (expected): {code}, "
+                  "ingress unavailable; repaired worker reads without an ingress restart")
+
+    with direct("old").open_session() as session:
+        session.kv_put("marker", marker)
+
+    with ExitStack() as stack:
+        route = restart(stack, "w1", "old")
+        details = accept(route, old)
+        print(f"PASSED Harbor worker old chain: {details}; old trust read")
+        refuse_broken(route, "old", old, new)
+        # SIGHUP reloads the ingress listener only, so staged trust stays inert.
+        publish(ca, trust["overlap"].read_bytes())
+        route.listener.reload(success=True)
+        present(new)
+        refuse(route, "old")
+        present(old)
+        accept(route, old)
+        print("PASSED Harbor worker overlap trust ignored on SIGHUP, ingress restart required")
+
+    with ExitStack() as stack:
+        route = restart(stack, "w2", "overlap")
+        accept(route, old)
+        refuse_broken(route, "overlap", old, new)
+        with route.client().open_session() as existing:
+            check_session(existing, front, marker)
+            present(new)
+            check_session(existing, front, marker)
+            details = accept(route, new)
+            check_session(existing, front, marker)
+        print(f"PASSED Harbor worker rotated: {details}; overlap trust read old and new "
+              "without an ingress restart, open client session kept reading")
+        publish(ca, trust["new"].read_bytes())
+        route.listener.reload(success=True)
+        present(old)
+        accept(route, old)
+        present(new)
+        accept(route, new)
+        print("PASSED Harbor worker retired root still trusted after SIGHUP, ingress restart required")
+
+    with ExitStack() as stack:
+        route = restart(stack, "w3", "new")
+        accept(route, new)
+        present(old)
+        refuse(route, "new")
+        present(new)
+        accept(route, new)
+        refuse_broken(route, "new", new, old)
+        print(f"PASSED Harbor worker retirement: new-only trust read, retired worker refused ({UNKNOWN_ISSUER})")
+    if worker.proc.poll() is not None:
+        raise RuntimeError("Harbor worker exited during rotation")
+
+
+def observe_worker_alerts(binary, sdk, root, spec, token, front, old, new, trust):
+    """Confirm why the real ingress refuses, using a TLS test peer as its worker."""
+    challenge = os.urandom(16)
+
+    def serve(listener, chain, certs):
+        path = root / "observed.pem"
+        path.write_bytes(bundle(*certs))
+        context = pilot.tls_context(ssl.PROTOCOL_TLS_SERVER)
+        context.num_tickets = 0
+        context.load_cert_chain(path, chain.key)
+        connection, _ = listener.accept()
+        with connection:
+            connection.settimeout(5)
+            with context.wrap_socket(connection, server_side=True) as peer:
+                pilot.tls_details(peer, SIGALG)
+                deadline = time.monotonic() + 5
+                length = int.from_bytes(sdk._read_exact(peer, 4, deadline), "big")
+                if not 0 < length <= sdk.MAX_FRAME_BYTES:
+                    raise RuntimeError("Invalid Harbor worker request size")
+                request = json.loads(sdk._read_exact(peer, length, deadline))
+                if request["operation"] != dict(op="kv_get", key="marker") or request["token"] != token:
+                    raise RuntimeError("Unexpected Harbor worker request")
+                reply = json.dumps(dict(ok=True, result=challenge.hex())).encode()
+                peer.sendall(len(reply).to_bytes(4, "big") + reply)
+
+    for index, (name, chain, other) in enumerate(
+            (("old", old, new), ("overlap", old, new), ("new", new, old))):
+        with (ExitStack() as stack, socket.create_server(("127.0.0.1", 0)) as listener,
+              ThreadPoolExecutor(1) as pool):
+            listener.settimeout(10)
+            route = WorkerRoute(stack, binary, sdk, root / f"o{index}", front, token, spec,
+                                listener.getsockname()[1], trust[name])
+            cases = [*broken_paths(chain, other)]
+            if name != "overlap":
+                cases.append(("untrusted root", (other.leaf, other.intermediate), UNKNOWN_ISSUER))
+            for case, certs, code in cases:
+                owner = other if case == "untrusted root" else chain
+                result = pool.submit(serve, listener, owner, certs)
+                expect_unavailable(sdk, route.client(), route.contacts,
+                                   lambda session: session.kv_get("marker"))
+                try:
+                    result.result()
+                except ssl.SSLError as error:
+                    if error.reason != WORKER_ALERTS[code]:
+                        raise
+                else:
+                    raise RuntimeError(f"Ingress completed a worker handshake with {case}")
+                print(f"REJECTED Harbor ingress to test worker, {name} trust, {case} (expected): {WORKER_ALERTS[code]}")
+            # The same peer with a complete chain proves the faults were isolated.
+            result = pool.submit(serve, listener, chain, (chain.leaf, chain.intermediate))
+            route.read(challenge)
+            result.result()
+    print("PASSED Harbor ingress to test worker: complete chains read under old, overlap and new trust")
+
+
 def probe(binary, sdk, openssl, root):
     old, new, worker = (issue_chain(openssl, root / name, name) for name in ("old", "new", "worker"))
     print("PASSED ML-DSA-65 root -> intermediate -> leaf: 3 hierarchies, OpenSSL strict verification")
@@ -264,6 +478,13 @@ def probe(binary, sdk, openssl, root):
         proc, port = launch_ingress_process(stack, binary, home, cert, [spec], routes, tls_key=key)
         rotate(sdk, Listener("Harbor ingress", proc, port, cert, key), token, old, new, trust)
 
+    token = os.urandom(32).hex()
+    with ExitStack() as stack:
+        spec = drill.build_project_spec(PROJECT, token, economy_bytes=32 << 20)
+        live = Listener("Harbor worker", *serve(stack, "rotating", old, spec))
+        rotate_worker(binary, sdk, root, live, token, spec, worker, old, new, trust)
+    observe_worker_alerts(binary, sdk, root, spec, token, worker, old, new, trust)
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -283,7 +504,7 @@ def main():
     # A short path keeps the Harbor route socket within macOS sockaddr_un.
     with tempfile.TemporaryDirectory(prefix="emda-chain-", dir="/tmp") as scratch:
         probe(binary, drill.load_sdk(pilot.ROOT), openssl, Path(scratch).resolve())
-    print("PASSED direct and Harbor ingress chain rotation")
+    print("PASSED direct, Harbor ingress and Harbor worker chain rotation")
 
 
 if __name__ == "__main__":

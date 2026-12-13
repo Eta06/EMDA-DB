@@ -2,7 +2,7 @@
 
 The [Linux package](../README.md) and the arm64 macOS build from
 `2ba662ff` passed the [live probe](../../../../scripts/benchmarks/tls_chain_rotation.py)
-and all 12 focused tests. The [Linux](linux-rotation.log) and
+and all 16 focused tests. The [Linux](linux-rotation.log) and
 [Mac](mac-rotation.log) logs include binary hashes and library versions.
 
 Run [rotation.sh](rotation.sh) in a checkout with the unpacked Linux
@@ -22,7 +22,17 @@ intermediate case loaded successfully but clients rejected it until
 repair. Use the [offline preflight](../../../../docs/SELF_HOSTED_SERVER.md#live-listener-certificate-rotation)
 before replacing either file.
 
-The Harbor worker kept a fixed identity behind a local relay. These tests
-exclude worker trust replacement, systemd, management, revoked or expired
+In a separate phase the ingress identity stayed fixed. The worker rotated
+under overlapping trust while an existing front session continued to read.
+Changing the worker CA on disk and sending SIGHUP failed to add the new
+root or retire the old one. Restarting ingress applied each trust change.
+The probe required one fresh worker connection per read. It checked
+writes in both directions and verified that refused writes left the marker
+unchanged. Broken chains produced `unavailable`. A separate TLS peer
+also observed the alerts emitted by ingress.
+
+Each ingress restart used a fresh loopback port with a fixed local relay.
+These tests exclude continuous availability across restarts, KV groups,
+systemd credential copies, management, revoked or expired
 intermediates, deployed issuers and other SDKs. The Linux probe shared
 the host with an endurance run. No timing conclusions are drawn.

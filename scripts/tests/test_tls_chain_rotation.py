@@ -86,6 +86,42 @@ class RefusalTest(unittest.TestCase):
             rotation.expect_refusal(SimpleNamespace(ConnectError=self.ConnectError), client, 20)
 
 
+class UnavailableTest(unittest.TestCase):
+    """A refused worker must be contacted once and reported as `unavailable`."""
+
+    class ServerError(Exception):
+        def __init__(self, code):
+            super().__init__(code)
+            self.code = code
+
+    def expect(self, code, connections=1):
+        contacts = [None]
+
+        def operation(_session):
+            contacts.extend([None] * connections)
+            if code:
+                raise self.ServerError(code)
+
+        rotation.expect_unavailable(SimpleNamespace(ServerError=self.ServerError),
+                                    SimpleNamespace(open_session=tempfile.SpooledTemporaryFile),
+                                    contacts, operation)
+
+    def test_requires_the_exact_error(self):
+        self.expect("unavailable")
+        for code in ("outcome_unknown", "unauthorized", "busy"):
+            with self.subTest(code), self.assertRaises(self.ServerError):
+                self.expect(code)
+
+    def test_forwarding_fails(self):
+        with self.assertRaisesRegex(RuntimeError, "forwarded"):
+            self.expect(None)
+
+    def test_requires_one_worker_connection(self):
+        for connections in (0, 2):
+            with self.subTest(connections), self.assertRaisesRegex(RuntimeError, "expected 1"):
+                self.expect("unavailable", connections)
+
+
 class PublishTest(unittest.TestCase):
     def test_replaces_the_file_privately(self):
         with tempfile.TemporaryDirectory() as scratch:
@@ -182,6 +218,33 @@ class ChainTest(unittest.TestCase):
         result = subprocess.run([binary, config], capture_output=True, text=True, timeout=10)
         self.assertNotEqual(result.returncode, 0)
         self.assertNotIn("READY", result.stdout)
+
+    @unittest.skipUnless("EMDA_SERVER" in os.environ, "EMDA_SERVER is not set")
+    def test_unusable_worker_trust_stops_ingress_startup(self):
+        binary = Path(os.environ["EMDA_SERVER"]).resolve(strict=True)
+        root = self.old.root.read_bytes()
+        spec = rotation.drill.build_project_spec("chain", os.urandom(32).hex())
+        # A short path keeps the route socket within macOS sockaddr_un.
+        with tempfile.TemporaryDirectory(dir="/tmp") as scratch:
+            for name, data in (("good", root), ("empty", b""), ("cut", root[:len(root) // 2]),
+                               ("half", root + self.new.root.read_bytes()[:-200]), ("missing", None)):
+                with self.subTest(name):
+                    home = rotation.drill.make_private_dir(Path(scratch).resolve() / name)
+                    cert, key = rotation.install(home, self.old)
+                    ca = home / "ca.pem"
+                    if data is not None:
+                        ca.write_bytes(data)
+                    route = dict(id="chain", socket=str(home / "chain"), server_name="localhost", ca_file=str(ca))
+
+                    def launch():
+                        with rotation.ExitStack() as stack:
+                            rotation.launch_ingress_process(stack, binary, home, cert, [spec], [route], tls_key=key)
+
+                    if name == "good":
+                        launch()
+                    else:
+                        with self.assertRaisesRegex(RuntimeError, "exited with status 1"):
+                            launch()
 
 
 if __name__ == "__main__":

@@ -931,6 +931,23 @@ independently of policy. Check both log results. Polling leaves TLS alone.
 Restart ingress to change its trusted worker CA. Restart systemd workers
 to refresh their TLS credential copies.
 
+### Worker root rotation
+
+For a planned change with both roots still trusted, stage the new worker
+chain and [check its name and key](../../docs/SELF_HOSTED_SERVER.md#live-listener-certificate-rotation)
+against the overlap and new-only bundles. Update both router readiness
+and ingress trust to accept both roots. Restart the services that cache
+those files and verify a read through ingress with the old worker.
+Deploy the new chain and key, restart workers that use systemd credential
+copies and confirm a fresh read through each route. Then remove the old
+root from both trust policies, restart again and repeat the reads.
+Plan for interruptions during restarts.
+
+[Rotation tests](../../benchmarks/results/2026-12-13-package-recovery/rotation/README.md)
+showed that sending SIGHUP to ingress alone left the retired worker
+root trusted. A successful worker reload could still leave routes
+returning `unavailable` when an intermediate was missing.
+
 ### Worker certificate revocation
 
 In each ingress project entry, optionally add

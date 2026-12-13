@@ -29,4 +29,30 @@ PASSED Harbor ingress rotated: TLSv1.3 X25519MLKEM768 TLS_AES_256_GCM_SHA384, se
 REJECTED Harbor ingress new chain classical only (expected): TLS_ALERT_HANDSHAKE_FAILURE
 REJECTED Harbor ingress new chain AES-128 only (expected): TLS_ALERT_HANDSHAKE_FAILURE
 PASSED Harbor ingress retirement: new-only trust read, retired root refused (20)
-PASSED direct and Harbor ingress chain rotation
+PASSED Harbor worker old chain: TLSv1.3 X25519MLKEM768 TLS_AES_256_GCM_SHA384, server_sigalg=mldsa65; old trust read
+REJECTED Harbor worker missing intermediate with old trust (expected): 20, ingress unavailable; repaired worker reads without an ingress restart
+REJECTED Harbor worker unrelated intermediate with old trust (expected): 20, ingress unavailable; repaired worker reads without an ingress restart
+REJECTED Harbor worker lookalike intermediate with old trust (expected): 7, ingress unavailable; repaired worker reads without an ingress restart
+PASSED Harbor worker overlap trust ignored on SIGHUP, ingress restart required
+REJECTED Harbor worker missing intermediate with overlap trust (expected): 20, ingress unavailable; repaired worker reads without an ingress restart
+REJECTED Harbor worker unrelated intermediate with overlap trust (expected): 20, ingress unavailable; repaired worker reads without an ingress restart
+REJECTED Harbor worker lookalike intermediate with overlap trust (expected): 7, ingress unavailable; repaired worker reads without an ingress restart
+PASSED Harbor worker rotated: TLSv1.3 X25519MLKEM768 TLS_AES_256_GCM_SHA384, server_sigalg=mldsa65; overlap trust read old and new without an ingress restart, open client session kept reading
+PASSED Harbor worker retired root still trusted after SIGHUP, ingress restart required
+REJECTED Harbor worker missing intermediate with new trust (expected): 20, ingress unavailable; repaired worker reads without an ingress restart
+REJECTED Harbor worker unrelated intermediate with new trust (expected): 20, ingress unavailable; repaired worker reads without an ingress restart
+REJECTED Harbor worker lookalike intermediate with new trust (expected): 7, ingress unavailable; repaired worker reads without an ingress restart
+PASSED Harbor worker retirement: new-only trust read, retired worker refused (20)
+REJECTED Harbor ingress to test worker, old trust, missing intermediate (expected): TLSV1_ALERT_UNKNOWN_CA
+REJECTED Harbor ingress to test worker, old trust, unrelated intermediate (expected): TLSV1_ALERT_UNKNOWN_CA
+REJECTED Harbor ingress to test worker, old trust, lookalike intermediate (expected): TLSV1_ALERT_DECRYPT_ERROR
+REJECTED Harbor ingress to test worker, old trust, untrusted root (expected): TLSV1_ALERT_UNKNOWN_CA
+REJECTED Harbor ingress to test worker, overlap trust, missing intermediate (expected): TLSV1_ALERT_UNKNOWN_CA
+REJECTED Harbor ingress to test worker, overlap trust, unrelated intermediate (expected): TLSV1_ALERT_UNKNOWN_CA
+REJECTED Harbor ingress to test worker, overlap trust, lookalike intermediate (expected): TLSV1_ALERT_DECRYPT_ERROR
+REJECTED Harbor ingress to test worker, new trust, missing intermediate (expected): TLSV1_ALERT_UNKNOWN_CA
+REJECTED Harbor ingress to test worker, new trust, unrelated intermediate (expected): TLSV1_ALERT_UNKNOWN_CA
+REJECTED Harbor ingress to test worker, new trust, lookalike intermediate (expected): TLSV1_ALERT_DECRYPT_ERROR
+REJECTED Harbor ingress to test worker, new trust, untrusted root (expected): TLSV1_ALERT_UNKNOWN_CA
+PASSED Harbor ingress to test worker: complete chains read under old, overlap and new trust
+PASSED direct, Harbor ingress and Harbor worker chain rotation
