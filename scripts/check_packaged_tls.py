@@ -1,7 +1,5 @@
 """Require all certificate rotation and revocation tests on the packaged server."""
-import os
-from pathlib import Path
-import unittest
+from scripts.packaged_tests import run_required
 
 MODULES = (
     "scripts.tests.test_crl_rollout",
@@ -12,15 +10,7 @@ MODULES = (
 
 
 def main():
-    if not Path(os.environ.get("EMDA_SERVER", "")).is_file():
-        raise SystemExit("EMDA_SERVER must point to the extracted server")
-    suites = [unittest.defaultTestLoader.loadTestsFromName(name) for name in MODULES]
-    if any(not suite.countTestCases() for suite in suites):
-        raise SystemExit("Missing mandatory TLS tests")
-    suite = unittest.TestSuite(suites)
-    expected = suite.countTestCases()
-    result = unittest.TextTestRunner(verbosity=2).run(suite)
-    return int(not result.wasSuccessful() or bool(result.skipped) or result.testsRun != expected)
+    return run_required("TLS", MODULES)
 
 
 if __name__ == "__main__":

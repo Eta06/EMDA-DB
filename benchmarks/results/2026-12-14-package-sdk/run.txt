@@ -1,0 +1,9 @@
+2ebe83a5d642ed5fbfed171210af8f7623309698cc25ef89ccbcceadf55349e3  package/emda-db-0.9.0-x86_64-unknown-linux-gnu.tar.gz
+b608ed8e81836f2caa41a1b31b480657cfd1b18bc46042d17113d6b37513bd79  target/release/emda-server
+b721659058c761659e76d9cefcb25ad2d5fe199a0a43179498e7fbf2c55f671f  scripts/check_packaged_sdk.py
+8961dcf2eea9aba7d46355e5a5f8d0055221af653cd170a6e95c3d3778467cd8  scripts/packaged_tests.py
+Python 3.15.3 (main, Dec  8 2026, 22:14:25) [GCC 14.2.0]
+----------------------------------------------------------------------
+Ran 70 tests in 23.033s
+
+OK

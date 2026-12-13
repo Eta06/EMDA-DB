@@ -470,6 +470,41 @@ raise SystemExit(gate.main())
                 if kind == "missing":
                     self.assertIn("Missing mandatory TLS tests", result.stderr)
 
+    def test_packaged_sdk_requires_atomic_tests_and_discovers_new_modules(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            program = """
+from pathlib import Path
+import sys
+from scripts import check_packaged_sdk as gate
+gate.SDK = Path(sys.argv[1])
+assert {"test_atomic_kv", "test_kv_put_many"} <= gate.REQUIRED
+gate.REQUIRED = {"test_atomic_kv", "test_kv_put_many"}
+raise SystemExit(gate.main())
+"""
+            example = """import unittest
+class Case(unittest.TestCase):
+    def test_example(self):
+        pass
+"""
+            (root / "test_kv_put_many.py").write_text(example)
+            for case in ("absent", "empty", "passed", "added_skip", "added_failure", "no_server"):
+                with self.subTest(case=case):
+                    if case != "absent":
+                        (root / "test_atomic_kv.py").write_text("" if case == "empty" else example)
+                    body = {"added_skip": 'self.skipTest("missing fixture")',
+                            "added_failure": "self.fail()"}.get(case, "pass")
+                    (root / "test_future.py").write_text(example.replace("pass", body))
+                    result = subprocess.run(
+                        [sys.executable, "-B", "-c", program, tmp], cwd=REPOSITORY,
+                        env={} if case == "no_server" else {"EMDA_SERVER": sys.executable},
+                        capture_output=True, text=True, timeout=10)
+                    self.assertEqual(result.returncode, int(case != "passed"), result.stderr)
+                    if case == "passed":
+                        self.assertIn("Ran 3 tests", result.stderr)
+                    if case == "added_skip":
+                        self.assertIn("missing fixture", result.stderr)
+
     def test_tls_runs_on_extracted_server_before_upload(self):
         packaging = self.verify_job.split("Package Linux x86_64 release", 1)[1]
         self.assertIn("cargo +stable build --release --locked --features server,packed-sql --example tls_identity_client --example kv_upgrade_client", self.verify_job)
@@ -490,7 +525,7 @@ raise SystemExit(gate.main())
                  "--rust-client target/release/examples/kv_upgrade_client",
                  'create "$EMDA_RELEASED_SERVER" "$restore/$version" "$restore/$version-key"',
                  'verify "$EMDA_SERVER" "$restore/$version" "$restore/$version-key"',
-                 "test_emda_db.ClientTest.test_ordinary_and_economy_documents_idle_wake_reclaim_and_restart",
+                 "python -B -m scripts.check_packaged_sdk",
                  "docker run --rm --network=none", '-v "$EMDA_SERVER:/server:ro"',
                  '-v "$GITHUB_WORKSPACE/target/release/examples/tls_identity_client:/rust-client:ro"',
                  '-v "$(command -v node):/node:ro"', '-v "$GITHUB_WORKSPACE/sdk/node:/repo/sdk/node:ro"',
@@ -507,7 +542,8 @@ raise SystemExit(gate.main())
     @unittest.skipUnless(shutil.which("sha256sum"), "requires the Linux checksum tool")
     def test_released_archive_upgrade_gate(self):
         step = self.verify_job.split("Exercise the packaged server over TLS", 1)[1]
-        gate = step[step.index('          candidate_version='):step.index('          cd sdk/python')]
+        sdk_command = "          uv run --managed-python --no-project --python 3.15 python -B -m scripts.check_packaged_sdk"
+        gate = step[step.index("          candidate_version="):step.index(sdk_command)]
         mocks = r"""
 curl() {
   printf 'download %s\n' "$version"

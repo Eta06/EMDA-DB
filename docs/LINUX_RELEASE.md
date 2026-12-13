@@ -168,6 +168,16 @@ The candidate must also restore archives created by each baseline. The SDK
 matrix exercises released and current Python and Node clients, direct
 and proxied connections, an old reader on disposable upgraded and
 reclaimed copies, and rollback to a preserved generation.
+
+Before upload, the [Python SDK gate](../scripts/check_packaged_sdk.py)
+runs every top-level `test_*.py` module in `sdk/python`. Live tests use
+the extracted binary, including atomic writes across both profiles,
+concurrent reads, refusal without partial writes, reclaim, restart and
+shard loss. The gate rejects missing required modules, empty modules,
+skips and incomplete execution. To replay from the checkout root, set
+`EMDA_SERVER` to the absolute path of the unpacked executable and run
+`python3.15 -B -m scripts.check_packaged_sdk`.
+
 These checks do not establish hardware power-loss behaviour or cross-host
 compatibility.
 
