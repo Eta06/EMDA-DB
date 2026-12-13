@@ -26,6 +26,11 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 ### Fixed
 
+- A request waiting for a project to wake can only join that exact opening.
+  A replacement or expired 100 ms wait returns `busy`. The request deadline
+  includes acquiring the project state lock and takes precedence over the
+  shared wake budget.
+
 - Node single requests no longer send after a failed or expired TLS handshake.
   A synchronous socket write failure reports an unknown outcome without retry.
 

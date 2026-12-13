@@ -1754,8 +1754,12 @@ The optional `economy_admission_wait_ms` accepts 1–500 ms and defaults to
 Once a wake slot is held and the stores
 are opening, other admitted requests can share the result. Each waits
 up to 100 ms or its own deadline. A wait that reaches the request deadline
-returns `timeout`. A longer open returns `busy` to followers. Followers
-do not start another open on failure. A queued request that reaches its connection deadline
+returns `timeout`. The 100 ms budget includes reacquiring the project lock
+after notification. A follower returns `busy` if that budget expires first
+or if another open or reclaim replaced the stores before it acquired a
+lease. It can only use the stores published by the opening it joined.
+Followers do not start another open on failure.
+A queued request that reaches its connection deadline
 returns `timeout` and releases its queue slot without opening storage.
 Each queued request still holds one connection and one project admission
 slot. Size the queue with those limits in mind. Warm operations bypass the

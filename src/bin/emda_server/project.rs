@@ -1105,16 +1105,16 @@ impl Drop for QueuePermit<'_> {
 enum Lifecycle {
     Closed { retry_at: Option<Instant> },
     Transitioning,
-    Opening(Arc<Condvar>),
-    Reclaiming(Arc<ReclaimWait>),
+    Opening(Arc<TransitionWait>),
+    Reclaiming(Arc<TransitionWait>),
     Open(Arc<ProjectStores>),
 }
 
-// Only a successful reclaim may release waiting data requests. A weak
-// reference identifies its generation without keeping storage awake or
-// preventing a subsequent reclaim from draining.
+// Only the generation published by the joined open or successful reclaim
+// may serve its followers. A weak reference neither keeps storage awake
+// nor prevents a subsequent reclaim from draining.
 #[derive(Default)]
-struct ReclaimWait {
+struct TransitionWait {
     ready: Condvar,
     published: std::sync::OnceLock<std::sync::Weak<ProjectStores>>,
 }
@@ -1154,11 +1154,8 @@ impl Transition<'_> {
     fn complete(mut self, lifecycle: Lifecycle, reclaimed: bool) {
         let mut state = self.storage.state.lock();
         let opened = matches!(lifecycle, Lifecycle::Open(_));
-        if let Lifecycle::Opening(ready) = &state.lifecycle {
-            ready.notify_all();
-        }
-        if let Lifecycle::Reclaiming(wait) = &state.lifecycle {
-            if reclaimed {
+        if let Lifecycle::Opening(wait) | Lifecycle::Reclaiming(wait) = &state.lifecycle {
+            if reclaimed || matches!(state.lifecycle, Lifecycle::Opening(_)) {
                 if let Lifecycle::Open(stores) = &lifecycle {
                     let _ = wait.published.set(Arc::downgrade(stores));
                 }
@@ -1185,10 +1182,7 @@ impl Drop for Transition<'_> {
             return;
         }
         let mut state = self.storage.state.lock();
-        if let Lifecycle::Opening(ready) = &state.lifecycle {
-            ready.notify_all();
-        }
-        if let Lifecycle::Reclaiming(wait) = &state.lifecycle {
+        if let Lifecycle::Opening(wait) | Lifecycle::Reclaiming(wait) = &state.lifecycle {
             wait.ready.notify_all();
         }
         if matches!(
@@ -1290,10 +1284,13 @@ impl ProjectStorage {
         deadline: Instant,
         wait_limit: Duration,
     ) -> Result<StoreLease<'_>, Failure> {
+        let mut state = self
+            .state
+            .try_lock_until(deadline)
+            .ok_or(Failure::Timeout)?;
         if Instant::now() >= deadline {
             return Err(Failure::Timeout);
         }
-        let mut state = self.state.lock();
         let idle_state = self.idle_timeout.map(|_| &self.state);
         match &state.lifecycle {
             Lifecycle::Open(stores) => {
@@ -1302,68 +1299,52 @@ impl ProjectStorage {
                     idle_state,
                 });
             }
-            Lifecycle::Opening(ready) => {
-                // Join only this already-admitted open. Never join a later wake
-                // or initiate a second attempt on behalf of a waiting request.
-                let ready = Arc::clone(ready);
-                let until = deadline.min(Instant::now() + Duration::from_millis(100));
-                while matches!(&state.lifecycle, Lifecycle::Opening(current) if Arc::ptr_eq(current, &ready))
-                {
-                    if Instant::now() >= until {
-                        return Err(if Instant::now() >= deadline {
-                            Failure::Timeout
-                        } else {
-                            Failure::Busy
-                        });
+            Lifecycle::Opening(active) | Lifecycle::Reclaiming(active) => {
+                let opening = matches!(state.lifecycle, Lifecycle::Opening(_));
+                let budget = if opening {
+                    Duration::from_millis(100)
+                } else {
+                    // One lifecycle owner and one Arc per admitted waiter.
+                    // The state lock serializes admission. No waiter owns a lease.
+                    if wait_limit.is_zero() || Arc::strong_count(active) > MAX_RECLAIM_WAITERS {
+                        return Err(Failure::Busy);
                     }
-                    ready.wait_until(&mut state, until);
-                }
-                if Instant::now() >= deadline {
-                    return Err(Failure::Timeout);
-                }
-                return match &state.lifecycle {
-                    Lifecycle::Open(stores) => Ok(StoreLease {
-                        stores: Arc::clone(stores),
-                        idle_state,
-                    }),
-                    Lifecycle::Closed { retry_at: Some(_) } => Err(Failure::Unavailable),
-                    _ => Err(Failure::Busy),
+                    wait_limit
                 };
-            }
-            Lifecycle::Reclaiming(active) => {
-                // One owner in lifecycle, one Arc per waiting request. The
-                // state lock serializes admission. No waiter owns a lease.
-                if wait_limit.is_zero() || Arc::strong_count(active) > MAX_RECLAIM_WAITERS {
-                    return Err(Failure::Busy);
-                }
                 let wait = Arc::clone(active);
-                let until = deadline.min(Instant::now() + wait_limit);
-                while matches!(&state.lifecycle, Lifecycle::Reclaiming(current) if Arc::ptr_eq(current, &wait))
+                let until = deadline.min(Instant::now() + budget);
+                while matches!(&state.lifecycle,
+                    Lifecycle::Opening(current) | Lifecycle::Reclaiming(current)
+                    if Arc::ptr_eq(current, &wait))
                 {
                     if Instant::now() >= until {
                         break;
                     }
                     wait.ready.wait_until(&mut state, until);
                 }
+                // Notification does not reserve a lease. Idle close, a new
+                // wake or reclaim may win the mutex before this follower.
                 let now = Instant::now();
                 if now >= deadline {
                     return Err(Failure::Timeout);
                 }
-                if now < until {
-                    if let Lifecycle::Open(stores) = &state.lifecycle {
-                        if wait
-                            .published
-                            .get()
-                            .is_some_and(|generation| generation.ptr_eq(&Arc::downgrade(stores)))
-                        {
-                            return Ok(StoreLease {
-                                stores: Arc::clone(stores),
-                                idle_state,
-                            });
-                        }
-                    }
+                if now >= until {
+                    return Err(Failure::Busy);
                 }
-                return Err(Failure::Busy);
+                return match &state.lifecycle {
+                    Lifecycle::Open(stores)
+                        if wait.published.get().is_some_and(|generation| {
+                            generation.ptr_eq(&Arc::downgrade(stores))
+                        }) =>
+                    {
+                        Ok(StoreLease {
+                            stores: Arc::clone(stores),
+                            idle_state,
+                        })
+                    }
+                    Lifecycle::Closed { retry_at: Some(_) } if opening => Err(Failure::Unavailable),
+                    _ => Err(Failure::Busy),
+                };
             }
             Lifecycle::Transitioning => return Err(Failure::Busy),
             Lifecycle::Closed {
@@ -1377,7 +1358,7 @@ impl ProjectStorage {
         drop(state);
         let transition = Transition::new(self);
         let _wake = self.waking.enter(self.wake_weight, deadline)?;
-        self.state.lock().lifecycle = Lifecycle::Opening(Arc::new(Condvar::new()));
+        self.state.lock().lifecycle = Lifecycle::Opening(Arc::default());
         match self.open_stores(Some(deadline)) {
             Ok(stores) => {
                 transition.finish(Lifecycle::Open(Arc::clone(&stores)));
@@ -4235,6 +4216,72 @@ mod tests {
     }
 
     #[test]
+    fn lease_deadline_includes_the_initial_state_lock() {
+        let (_root, path) = economy_project();
+        let storage = economy_storage(&path, 64 << 20);
+        std::thread::scope(|scope| {
+            let state = storage.state.lock();
+            let (tx, rx) = std::sync::mpsc::channel();
+            let shared = &storage;
+            scope.spawn(move || {
+                let result = shared.lease(Instant::now() + Duration::from_millis(5));
+                let _ = tx.send(matches!(result, Err(Failure::Timeout)));
+            });
+            let timed_out = rx.recv_timeout(Duration::from_secs(3));
+            assert!(matches!(state.lifecycle, Lifecycle::Closed { .. }));
+            drop(state);
+            assert_eq!(timed_out, Ok(true));
+        });
+    }
+
+    #[test]
+    fn wake_follower_cannot_use_a_later_open_or_exceed_its_budget() {
+        enum Race {
+            Cancelled,
+            Replaced,
+            Late,
+        }
+        let (_root, path) = economy_project();
+        let storage = economy_storage(&path, 64 << 20);
+        let deadline = Instant::now() + Duration::from_secs(5);
+        let original = storage.open_stores(Some(deadline)).unwrap();
+        let retired = Arc::downgrade(&original);
+        drop(original);
+        let current = storage.open_stores(Some(deadline)).unwrap();
+
+        for race in [Race::Cancelled, Race::Replaced, Race::Late] {
+            let wait = Arc::new(TransitionWait::default());
+            storage.state.lock().lifecycle = Lifecycle::Opening(Arc::clone(&wait));
+            std::thread::scope(|scope| {
+                let follower = scope.spawn(|| storage.lease(deadline));
+                while Arc::strong_count(&wait) != 3 {
+                    assert!(Instant::now() < deadline);
+                    std::thread::yield_now();
+                }
+                // Model the lifecycle observed when the notified follower
+                // finally reacquires the mutex. No scheduler race is needed.
+                let mut state = storage.state.lock();
+                match race {
+                    Race::Cancelled => {}
+                    Race::Replaced => wait.published.set(retired.clone()).unwrap(),
+                    Race::Late => wait.published.set(Arc::downgrade(&current)).unwrap(),
+                }
+                state.lifecycle = Lifecycle::Open(Arc::clone(&current));
+                wait.ready.notify_all();
+                if matches!(race, Race::Late) {
+                    std::thread::sleep(Duration::from_millis(110));
+                }
+                drop(state);
+                assert!(matches!(follower.join().unwrap(), Err(Failure::Busy)));
+            });
+            assert!(Arc::ptr_eq(
+                &storage.lease(deadline).unwrap().stores,
+                &current
+            ));
+        }
+    }
+
+    #[test]
     fn wake_admission_and_leases_bound_lifecycle_transitions() {
         let directory = tempfile::tempdir().unwrap();
         fs::set_permissions(directory.path(), fs::Permissions::from_mode(0o700)).unwrap();
@@ -4284,7 +4331,7 @@ mod tests {
         let transitioning = Transition::new(&storage);
         assert!(matches!(storage.lease(deadline), Err(Failure::Busy)));
         drop(transitioning);
-        let ready = Arc::new(Condvar::new());
+        let ready = Arc::new(TransitionWait::default());
         storage.state.lock().lifecycle = Lifecycle::Opening(Arc::clone(&ready));
         let opening = Transition::new(&storage);
         assert!(matches!(
