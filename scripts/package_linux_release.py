@@ -73,8 +73,8 @@ def check_source(commit: str, epoch: int) -> None:
         raise ValueError("source date epoch is out of range")
 
 
-def third_party_licenses(metadata_path: Path, version: str) -> bytes:
-    """Collect license texts of normal and build dependencies, excluding dev-only paths."""
+def release_crates(metadata_path: Path, version: str) -> list[dict]:
+    """Walk normal and build dependencies, excluding dev-only paths."""
     metadata = json.loads(read_input(metadata_path, "cargo metadata"))
     packages = {package["id"]: package for package in metadata["packages"]}
     nodes = {node["id"]: node for node in metadata["resolve"]["nodes"]}
@@ -94,8 +94,12 @@ def third_party_licenses(metadata_path: Path, version: str) -> bytes:
     if not reached:
         raise ValueError("cargo metadata lists no dependencies")
 
+    return sorted((packages[key] for key in reached), key=lambda p: (p["name"], p["version"]))
+
+
+def third_party_licenses(metadata_path: Path, version: str) -> bytes:
     output = [b"Normal and build dependencies from the emda-server Cargo metadata graph.\n"]
-    for package in sorted((packages[key] for key in reached), key=lambda p: (p["name"], p["version"])):
+    for package in release_crates(metadata_path, version):
         label = f"{package['name']} {package['version']}"
         directory = Path(package["manifest_path"]).parent
         files = {path for path in directory.iterdir() if LICENSE_NAME.match(path.name) and path.is_file()}

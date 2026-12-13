@@ -33,7 +33,8 @@ box. Repeat affected checks after any candidate change.
 ## One pinned build after integration
 
 - [ ] **Release owner.** Record clean source SHA, toolchains, features and
-  artifact hashes. Run all CI suites and the dependency review. Record
+  artifact hashes. Run all CI suites and the [dependency review](#dependency-review).
+  Record
   blocking and high-impact regressions with owners and reproducers.
 - [ ] **Production · performance owner.** Run matched SQLite, PostgreSQL,
   Redis and MongoDB workloads using the [comparison harness](../scripts/benchmarks/kv_competitors/README.md).
@@ -66,3 +67,35 @@ box. Repeat affected checks after any candidate change.
   [acceptance items](RELEASE_PLAN.md), run
   `python3.15 scripts/check_versions.py --check-1-0` and hold promotion on
   any missing evidence or unresolved blocker.
+
+## Dependency review
+
+Use a clean checkout at the candidate commit with Python 3.11+ and
+the stable Rust toolchain. Record the commit, Cargo version and output
+together. CI checks the inventory offline after resolving the locked
+Linux graph. Repeat with current advisories for the release decision.
+
+```sh
+set -eu
+lab=$(mktemp -d)
+git rev-parse HEAD > "$lab/commit"
+cargo +stable --version > "$lab/cargo-version"
+cargo +stable metadata --locked --format-version 1 --features server,packed-sql \
+  --filter-platform x86_64-unknown-linux-gnu > "$lab/metadata.json"
+echo "$lab"
+python3 scripts/dependency_review.py --cargo-metadata "$lab/metadata.json" \
+  --query-osv > "$lab/dependencies.json"
+```
+
+The optional network step sends public registry package names, ecosystems
+and versions to [OSV](https://google.github.io/osv.dev/post-v1-querybatch/).
+Omit `--query-osv` for inventory only. Exit 1 reports advisory matches.
+Review each ID, affected version, deployed or tooling scope, fix and owner.
+Rerun after changes. Exit 2 means incomplete evidence, including partial
+responses. Require the report's `osv.checked` to equal the package count.
+Keep the report and provenance. Raw Cargo metadata contains local paths.
+
+The [development rehearsal](../benchmarks/results/2026-12-13-dependencies/)
+lists scope limits. Also review toolchains, CI actions, native and vendored
+libraries, system packages, SDK build requirements, the installed Python
+and TLS runtime, license obligations and the actual signed artifacts.

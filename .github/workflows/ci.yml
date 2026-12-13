@@ -85,6 +85,8 @@ jobs:
           version = tomllib.loads(Path("Cargo.toml").read_text())["package"]["version"]
           print(len(third_party_licenses(Path(sys.argv[1]), version)), "bytes of dependency notices")
           PYTHON
+          python3 scripts/dependency_review.py --cargo-metadata "$RUNNER_TEMP/cargo-metadata.json" \
+            > "$RUNNER_TEMP/dependencies.json"
       - name: Check standalone encrypted backups
         if: matrix.toolchain == 'stable'
         run: cargo +${{ matrix.toolchain }} check --locked --lib --features encrypted-backup
