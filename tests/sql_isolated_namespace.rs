@@ -394,3 +394,55 @@ fn isolated_tables_survive_delta_publication_fold_and_reopen() {
         }
     }
 }
+
+#[test]
+fn filtered_aggregates_rebind_each_scope_and_recheck_the_current_column() {
+    fn check(db: SqlDatabase<'_>) {
+        run(
+            &db,
+            "CREATE TABLE sales (id INTEGER PRIMARY KEY, tenant TEXT, amount INTEGER)",
+        );
+        run(
+            &db,
+            "INSERT INTO sales VALUES (1,'red',4),(2,'blue',7),(3,'red',8),(4,NULL,100)",
+        );
+        let stmt = db
+            .prepare("SELECT COUNT(*), SUM(amount) FROM sales WHERE amount > ?")
+            .unwrap();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let read = |value: &str| {
+            let scoped = stmt
+                .authorize_query(|_| SqlQueryAccess::TextEquals {
+                    column: "tenant",
+                    value,
+                })
+                .unwrap();
+            db.execute_scoped_query_until(scoped, &[int(0)], deadline)
+        };
+        for (tenant, count, sum) in [
+            ("red", 2, int(12)),
+            ("blue", 1, int(7)),
+            ("absent", 0, SqlValue::Null),
+            ("red", 2, int(12)),
+        ] {
+            let result = read(tenant).unwrap();
+            assert!(matches!(result, SqlOutcome::Rows { rows, .. } if rows == [[int(count), sum]]));
+        }
+        // A prepared statement must not retain either a predicate or its former column type.
+        let unrestricted = stmt.authorize_query(|_| SqlQueryAccess::AllRows).unwrap();
+        let all = db
+            .execute_scoped_query_until(unrestricted, &[int(0)], deadline)
+            .unwrap();
+        assert!(matches!(all, SqlOutcome::Rows { rows, .. } if rows == [[int(4), int(119)]]));
+        run(&db, "ALTER TABLE sales RENAME COLUMN tenant TO owner");
+        run(&db, "ALTER TABLE sales ADD COLUMN tenant INTEGER");
+        assert!(
+            matches!(read("red"), Err(SqlError::Io(e)) if e.kind() == std::io::ErrorKind::PermissionDenied)
+        );
+    }
+    let root = tempfile::tempdir().unwrap();
+    let ordinary = Store::open(root.path().join("ordinary")).unwrap();
+    check(SqlDatabase::new(DocumentDatabase::new(&ordinary)));
+    let economy = open(&managed(root.path()));
+    check(isolated(&economy));
+}

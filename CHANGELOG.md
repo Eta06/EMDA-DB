@@ -27,6 +27,9 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
   Allocate the shared statement only after cache admission.
   Denied requests and SQL execution errors no longer count as cache reuse.
   See [concurrent reads](benchmarks/results/2026-12-13-sql-scope-load).
+- [Row-filtered SELECTs](benchmarks/results/2026-12-13-sql-scope-load/filtered)
+  reuse the table definition checked in the same transaction and no longer
+  retain single-use plans containing row-filter values.
 
 - Reduced checkpoint directory memory for [fixed-width blocks](benchmarks/results/2026-12-13-fixed-stride).
   Readers derive the stride at open without rewriting existing files.

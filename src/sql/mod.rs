@@ -827,13 +827,13 @@ impl<'a> SqlDatabase<'a> {
                 let restricted = stmt
                     .with_text_row_filter(column, value)
                     .ok_or_else(dataset_denied)?;
-                exec::execute_statement_in_tx(
+                exec::execute_filtered_select(
                     tx,
                     &restricted,
                     params,
                     &self.limits,
                     &self.cache,
-                    false,
+                    &cached,
                 )
             },
         )

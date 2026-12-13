@@ -3408,6 +3408,48 @@ fn exec_select(
 ) -> Result<SqlOutcome, SqlError> {
     let cached_table = catalog::load_table_cached(tx, &stmt.table, &cache.tables)?;
     let plan = get_or_build_select_plan(stmt_id, stmt, &cached_table, limits, cache)?;
+    run_select_plan(
+        tx,
+        stmt,
+        params,
+        limits,
+        cache,
+        force_full_scan,
+        &cached_table,
+        &plan,
+    )
+}
+
+// The caller checked the text filter against this table in the same
+// read-set transaction. The injected predicate has a fresh statement ID
+// and carries a credential value, so its plan must stay request-local.
+pub(super) fn execute_filtered_select(
+    tx: &DocumentTransaction<'_, '_>,
+    restricted: &SqlStatement,
+    params: &[SqlValue],
+    limits: &SqlLimits,
+    cache: &SqlCache,
+    table: &CachedTable,
+) -> Result<SqlOutcome, SqlError> {
+    validate_params(restricted, params, limits)?;
+    let Statement::Select(select) = &restricted.inner else {
+        return Err(super::dataset_denied());
+    };
+    let plan = build_select_plan(select, table, &[], limits)?;
+    run_select_plan(tx, select, params, limits, cache, false, table, &plan)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn run_select_plan(
+    tx: &DocumentTransaction<'_, '_>,
+    stmt: &SelectStmt,
+    params: &[SqlValue],
+    limits: &SqlLimits,
+    cache: &SqlCache,
+    force_full_scan: bool,
+    cached_table: &CachedTable,
+    plan: &SelectPlan,
+) -> Result<SqlOutcome, SqlError> {
     plan.validate_params(params)?;
     let limit = resolve_limit_value(stmt.limit, params, "LIMIT")?;
     let _ = resolve_limit_value(stmt.offset, params, "OFFSET")?;
@@ -3434,7 +3476,7 @@ fn exec_select(
     }
 
     if prepared.iter().any(|sub| !sub.outer_bindings.is_empty()) {
-        let SelectPlan::Simple(plan) = plan.as_ref() else {
+        let SelectPlan::Simple(plan) = plan else {
             return Err(SqlError::Unsupported {
                 feature: "correlated subquery outside a simple SELECT".into(),
                 offset: None,
@@ -3476,7 +3518,7 @@ fn exec_select(
     let res = exec_select_plan_into(
         tx,
         &cached_table.def,
-        &plan,
+        plan,
         stmt,
         params,
         &sub_values,
@@ -8582,4 +8624,63 @@ fn single_read_cache_reuses_two_plans_and_evicts_on_schema_change() {
     let rebound = read(&first);
     assert!(!Arc::ptr_eq(&before_switch, &rebound));
     assert!(!Arc::ptr_eq(&new, &rebound));
+}
+
+#[test]
+fn scoped_select_does_not_retain_tenant_plans() {
+    let dir = tempfile::tempdir().unwrap();
+    let store = crate::Store::open(dir.path().join("store")).unwrap();
+    let db = super::SqlDatabase::new(DocumentDatabase::new(&store));
+    db.execute(
+        "CREATE TABLE items (id INTEGER PRIMARY KEY, tenant TEXT)",
+        &[],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO items VALUES (1,'red'),(2,'blue'),(3,'red')",
+        &[],
+    )
+    .unwrap();
+    let stmt = db
+        .prepare("SELECT id FROM items WHERE id > ? ORDER BY id LIMIT 1")
+        .unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    let read = |tenant: &str, params: &[SqlValue]| {
+        let query = stmt
+            .authorize_query(|_| super::SqlQueryAccess::TextEquals {
+                column: "tenant",
+                value: tenant,
+            })
+            .unwrap();
+        db.execute_scoped_query_until(query, params, deadline)
+    };
+    let params = [SqlValue::Integer(1)];
+    let unrestricted = || db.execute_read_until(&stmt, &params, deadline).unwrap();
+    let original = unrestricted();
+    let cached_plan = || {
+        let plans = db.cache.select_plans.read();
+        assert_eq!(plans.len(), 1);
+        let (&(id, _), plan) = plans.iter().next().unwrap();
+        assert_eq!(id, stmt.stmt_id);
+        Arc::clone(plan)
+    };
+    let before = cached_plan();
+    for (tenant, expected) in [("red", 3), ("blue", 2), ("red", 3)] {
+        let result = read(tenant, &params).unwrap();
+        assert!(
+            matches!(result, SqlOutcome::Rows { rows, .. } if rows == [[SqlValue::Integer(expected)]])
+        );
+        assert!(Arc::ptr_eq(&cached_plan(), &before));
+    }
+    assert_eq!(unrestricted(), original);
+    assert!(Arc::ptr_eq(&cached_plan(), &before));
+    assert!(matches!(
+        read("red", &[]),
+        Err(SqlError::ParameterCount { .. })
+    ));
+    db.execute("ALTER TABLE items RENAME COLUMN tenant TO owner", &[])
+        .unwrap();
+    assert!(
+        matches!(read("red", &params), Err(SqlError::Io(e)) if e.kind() == io::ErrorKind::PermissionDenied)
+    );
 }
