@@ -44,7 +44,10 @@ before making another change.
   opt-in. In a [32-connection burst test](../benchmarks/results/2026-12-13-queue-bursts)
   the longer budget still left 720 of 960 writes refused at full width.
   Limiting callers to four concurrent writes avoided refusals with the
-  longer budget. Qualify sustained load and larger stores on Linux.
+  longer budget. A [one-hour mixed run](../benchmarks/results/2026-12-13-admission-endurance)
+  with both waits at 250 ms recorded six economy busy replies across 120
+  reclaims. One successful KV delete took 1.02 seconds. Investigate tail
+  latency under matched load and repeat with larger stores on Linux.
   Periodically resuming grouped reads after a scattered prefix improved mixed medians but showed
   long Linux stalls. The experimental patch remains outside the engine.
 - **Read speed and cost.** The [million-key embedded comparison](../benchmarks/results/2026-12-12-embedded-reads)
