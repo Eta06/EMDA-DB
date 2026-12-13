@@ -3,6 +3,7 @@
 from collections import deque
 from concurrent.futures import ThreadPoolExecutor
 from itertools import islice
+import binascii
 import hashlib
 import ipaddress
 import json
@@ -66,11 +67,50 @@ def _read_exact(stream, length, deadline):
     return body
 
 
-def _decode_response(stream, deadline):
+def _canonical_batch(body, count):
+    # Only accept the server's exact compact array. Any other spelling goes
+    # through JSON, including escaped hex, whitespace and reordered fields.
+    prefix = b'{"ok":true,"result":['
+    if not 1 <= count <= 64 or not body.startswith(prefix) or not body.endswith(b']}'):
+        return None
+    start = len(prefix)
+    view = memoryview(body)
+    values = []
+    for i in range(count):
+        end = body.find(b',', start) if i + 1 < count else len(body) - 2
+        if end - start == 4 and body.startswith(b'null', start):
+            values.append(None)
+        elif end - start >= 2 and body[start] == body[end - 1] == ord('"'):
+            try:
+                value = binascii.unhexlify(view[start + 1:end - 1])
+            except binascii.Error:
+                return None
+            # unhexlify consumes exactly two digits per byte, but also
+            # accepts uppercase. Compare the entire field without slicing.
+            if not body.startswith(binascii.hexlify(value), start + 1):
+                return None
+            values.append(value)
+        else:
+            return None
+        start = end + 1
+    return values
+
+
+def _decode_response(stream, deadline, batch=None):
     (length,) = struct.unpack("!I", _read_exact(stream, 4, deadline))
     if not 0 < length <= MAX_FRAME_BYTES:
         raise ValueError("Invalid EMDA-DB response size")
     body = _read_exact(stream, length, deadline)
+    if batch is not None:
+        if length >= 32768:
+            values = _canonical_batch(body, len(batch["keys"]))
+            if values is not None:
+                return _check_batch_size(values)
+        return _kv_batch_result(batch, _decode_envelope(body))
+    return _decode_envelope(body)
+
+
+def _decode_envelope(body):
     # Match only the complete canonical write ACK or missing-key reply.
     if body == b'{"ok":true,"result":null}':
         return None
@@ -120,10 +160,10 @@ def _prepare_exchange(stream, deadline):
         raise ConnectError("EMDA-DB deadline expired before transmission") from error
 
 
-def _exchange(stream, frame, deadline):
+def _exchange(stream, frame, deadline, batch=None):
     try:
         stream.sendall(frame)
-        return _decode_response(stream, deadline)
+        return _decode_response(stream, deadline, batch)
     except (EOFError, OSError, ValueError, RecursionError) as error:
         raise ResponseUnknownError("EMDA-DB response unknown") from error
 
@@ -153,7 +193,10 @@ def _decode_kv_value(result):
 def _kv_batch_result(operation, result):
     if not isinstance(result, list) or len(result) != len(operation["keys"]):
         raise ResponseUnknownError("Invalid EMDA-DB KV batch response")
-    values = [_decode_kv_value(value) for value in result]
+    return _check_batch_size([_decode_kv_value(value) for value in result])
+
+
+def _check_batch_size(values):
     if sum(len(v) for v in values if v is not None) > 127 * 1024:
         raise ResponseUnknownError("Oversized EMDA-DB KV batch response")
     return values
@@ -415,6 +458,8 @@ class Session(_OperationMethods):
             _prepare_exchange(self._stream, deadline)
             self._remaining_requests -= 1
             try:
+                if validate is _kv_batch_result:
+                    return _exchange(self._stream, frame, deadline, operation)
                 result = _exchange(self._stream, frame, deadline)
                 # Retire a malformed session before another caller can acquire the lock.
                 return validate(operation, result) if validate else result

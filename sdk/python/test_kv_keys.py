@@ -161,6 +161,37 @@ class KvKeysOfflineTest(unittest.TestCase):
             self.assertEqual(session.kv_get_many(("é" * 511 + "x",) * 64), [None] * 64)
             self.assertEqual(len(seen), 2)
 
+    def test_large_session_batch_and_generic_request_have_distinct_results(self):
+        block = bytes(range(256)) * 254
+        keys = ["k", "missing", "empty", "k"]
+        result = [block.hex(), None, "", block.hex()]
+        client = _StubClient(lambda *_: _frame_json({"ok": True, "result": result}))
+        with client.open_session() as session:
+            self.assertEqual(session.kv_get_many(keys), [block, None, b"", block])
+            self.assertEqual(session.request({"op": "kv_get_many", "keys": keys}), result)
+
+    def test_large_session_batch_json_fallback(self):
+        block = "ff" * 16384
+        for body in ('{"result":["' + block + '","00"],"ok":true}',
+                     '{"ok":true,"result":["' + block + '","\\u00300"]}',
+                     '{"ok":true,"result":["' + block + '", null]}'):
+            client = _StubClient(lambda *_: _frame_raw_json(body))
+            with client.open_session() as session:
+                expected = None if "null" in body else bytes(1)
+                self.assertEqual(session.kv_get_many(["a", "b"]), [bytes.fromhex(block), expected])
+
+    def test_large_batch_requires_exact_count_delimiters_and_lowercase_hex(self):
+        prefix = '{"ok":true,"result":["' + "ab" * 16384
+        for tail in ('"]}', '","00","00"]}', '",null0]}', '","0"]}', '","aA"]}',
+                     '","  "]}', '","00"]}x', '","00"]}{}', '","]}', '",,]}', '",0]}',
+                     'AA","00"]}', '","00\\u0000"]}', '","é"]}'):
+            with self.subTest(tail=tail):
+                client = _StubClient(lambda *_: _frame_raw_json(prefix + tail))
+                with client.open_session() as session:
+                    with self.assertRaises(ResponseUnknownError):
+                        session.kv_get_many(["a", "b"])
+                    self.assertTrue(client.streams[0].closed)
+
     def test_get_many_retires_malformed_sessions(self):
         for bad in (None, "ff", [], [None], [None] * 3, [None, 1], ["", "FF"],
                     ["a", None], ["ff ", None], ["ff" * 130048, "00"]):
