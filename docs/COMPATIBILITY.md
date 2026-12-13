@@ -152,8 +152,7 @@ On 2026-12-13 the mixed test passed on macOS arm64 with the source trees
 of v0.8.0, v0.9.0 and `41ce2e16`. Debug builds of v0.9.0 and `41ce2e16`
 also read each other's stores after later edits and after economy
 reclaim. Native encrypted stores passed the same exchange without reclaim.
-These were source builds, not the published archives. The Linux run of
-this test is pending. For released Linux servers see the
+These were source builds, not the published archives. For the subsequent Linux source run see below. For released Linux servers see the
 [package rehearsal](../benchmarks/results/2026-12-13-linux-package-rehearsal).
 
 On engine revision `e6d9ba15` the following suite passed 20 tests on
@@ -175,12 +174,37 @@ cargo test --locked --features server,packed-sql --test public_consumer \
 cargo test --locked --features server,packed-sql --test metadata_witness
 ```
 
-Before freezing the contract:
+## Pre-freeze inventory at 64810519
 
-1. Audit the public API diff and supported configurations against the
-   [1.0 compatibility decisions](VERSIONING.md#10-compatibility-decisions).
-2. Add released files for each remaining layout, or exclude it from support.
-3. Repeat the old-reader checks with the final release archives, and list
-   every intentional break.
+Relative to v0.9.0, the Rust library adds `get_many_bounded` to both stores
+and, with
+`remote-client`, `Client::with_server_crl` and `kv_get_many` on the client
+and session. The doc-hidden
+`CheckpointStore::open_managed_with_delta_point_reads` is an internal tuning
+entry point excluded from the supported API. Python exposes `kv_get_many` and Node exposes `kvGetMany` on
+unsharded clients and sessions. The Cargo feature declarations are unchanged.
+The removed `from_hex` helper belonged to the server binary's internal
+protocol module. The [1.0 decisions](VERSIONING.md#10-compatibility-decisions)
+preserve exhaustive matches and complete public literals.
+
+On macOS arm64 all ten feature combinations compiled, 35 Rust tests passed
+across the consumer and seven fixture suites, and all 11 SDK checks passed
+with Node and Python. Only the digest check runs for the mixed V3 fixture
+on macOS. Use Linux for xattr behaviour.
+
+```sh
+bash scripts/check_feature_matrix.sh 1.85.0
+cargo test --locked --features server,packed-sql --test public_consumer \
+  --test archive_v09_fixture --test economy_v08_fixture --test encrypted_v08_fixture \
+  --test mixed_v09_fixture --test mixed_v3_fixture --test optional_v09_fixture \
+  --test retained_format_fixture
+python3.15 -m unittest scripts.tests.test_sdk_api_contract \
+  scripts.tests.test_sdk_wire_compat scripts.tests.test_sdk_frame_parity
+```
+
+Require Node on PATH and check for zero skips. Before freezing, review the
+final API diff including trait implementations, list intentional breaks,
+and repeat old-reader and rollback checks with the exact candidate archives.
+The inventory alone does not certify the candidate.
 
 Track acceptance in the [release plan](RELEASE_PLAN.md).
