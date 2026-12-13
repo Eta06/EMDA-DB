@@ -147,6 +147,88 @@ class EvidenceTest(unittest.TestCase):
                     self.reject()
             save(path, original)
 
+    def set_economy_boot(self, phase, boot):
+        directory = self.root / "economy"
+        capture = directory / (phase + ".json")
+        save(capture, dict(json.loads(capture.read_bytes()), boot_id=boot))
+        report = directory / ("record.json" if phase == "before" else "verify.json")
+        save(report, dict(json.loads(report.read_bytes()),
+                          host_capture_sha256=evidence.digest(capture.read_bytes())))
+
+    def test_one_reboot_cannot_count_as_two_sequential_trials(self):
+        for phase in ("before", "after"):
+            boot = json.loads((self.directory / (phase + ".json")).read_bytes())["boot_id"]
+            self.set_economy_boot(phase, boot)
+        self.reject()
+
+    def test_sequential_boot_boundaries(self):
+        first = json.loads((self.directory / "before.json").read_bytes())["boot_id"]
+        recovered = json.loads((self.directory / "after.json").read_bytes())["boot_id"]
+        self.set_economy_boot("before", first)
+        self.reject()
+        self.set_economy_boot("before", recovered)
+        self.assertEqual(evidence.verify(self.root, BINARY)["status"], "consistent_requires_manual_review")
+        self.set_economy_boot("after", first)
+        self.reject()
+        self.set_economy_boot("before", str(uuid.uuid4()))
+        self.set_economy_boot("after", recovered)
+        self.reject()
+
+    def test_pinned_preflight_detects_replacement_of_otherwise_valid_evidence(self):
+        path = self.root / "economy-preflight.json"
+        directory = self.root / "economy"
+        retained = {f: f.read_bytes() for f in directory.iterdir() if f.name != "before.json"}
+        for f in retained:
+            f.unlink()
+        save(path, evidence.verify(self.root, BINARY, preflight_economy=True))
+        pin = evidence.digest(path.read_bytes())
+        for f, raw in retained.items():
+            save(f, raw)
+        result = evidence.verify(self.root, BINARY, preflight_sha256=pin)
+        self.assertEqual(result["preflight_sha256"], pin)
+        with self.assertRaisesRegex(ValueError, "unexpected preflight digest"):
+            evidence.verify(self.root, BINARY, preflight_sha256="0" * 64)
+        self.set_economy_boot("before", str(uuid.uuid4()))
+        evidence.verify(self.root, BINARY)
+        with self.assertRaisesRegex(ValueError, "evidence changed"):
+            evidence.verify(self.root, BINARY, preflight_sha256=pin)
+
+    def test_second_trial_preflight(self):
+        def preflight(ok):
+            out, err = io.StringIO(), io.StringIO()
+            with redirect_stdout(out), redirect_stderr(err):
+                code = evidence.main([str(self.root), "--binary-sha256", BINARY, "--preflight-economy"])
+            self.assertEqual(code, 0 if ok else 1)
+            if ok:
+                return json.loads(out.getvalue())
+            self.assertEqual(out.getvalue(), "")
+            self.assertNotIn(str(self.root), err.getvalue())
+
+        preflight(False)  # existing trial
+        directory = self.root / "economy"
+        path = directory / "before.json"
+        for file in directory.iterdir():
+            if file != path:
+                file.unlink()
+        original = json.loads(path.read_bytes())
+        ordinary = json.loads((self.directory / "before.json").read_bytes())
+        recovered = json.loads((self.directory / "after.json").read_bytes())
+        for key, value in (("boot_id", ordinary["boot_id"]), ("log_inode", ordinary["log_inode"]),
+                           ("binary_sha256", "f" * 64), ("firmware", "other")):
+            save(path, dict(original, **{key: value}))
+            preflight(False)
+        save(path, dict(original, boot_id=recovered["boot_id"]))
+        path.chmod(0o644)
+        preflight(False)
+        path.chmod(0o600)
+        result = preflight(True)
+        self.assertEqual(result["status"], "economy_preflight_only")
+        self.assertEqual(result["economy_before_sha256"], evidence.digest(path.read_bytes()))
+        self.assertEqual(result["ordinary"]["acknowledged"], 2)
+        self.reject()  # preflight is never sufficient for the paired check
+        (self.directory / "verify.json").unlink()
+        preflight(False)
+
     def test_reused_log_rejected_even_with_matching_capture_hashes(self):
         for phase, action in (("before", "record"), ("after", "verify")):
             path = self.directory / (phase + ".json")

@@ -184,8 +184,10 @@ The Linux x86-64 release archive has a different target and digest.
 Keep the Pi result scoped to the tested build and hardware.
 
 On the observer, create a fresh private root and use one empty project per
-profile. Set the endpoint and CA variables as above. Repeat the per-profile
-steps with `profile=economy` and its own target settings.
+profile. Set the endpoint and CA variables as above. Complete the ordinary
+trial and its recovery verification first. Then keep the same `root`
+and repeat from the profile assignment with `profile=economy` and its
+own target settings. Each trial requires a separate supervised cut.
 
 ```bash
 umask 077
@@ -223,6 +225,29 @@ trial. Keep both projects on disk throughout the paired trial. Each needs
 a distinct log inode on the same filesystem. Earlier captures missing
 `log_access` cannot qualify. Collect fresh captures before starting.
 
+For the second trial, run this offline check **before recording**.
+The economy directory should contain only the new `before.json`. Keep
+the output outside that directory. Require exit zero and status
+`economy_preflight_only`. A failure means stop and preserve the attempt.
+
+```bash
+python3.15 -B scripts/power_cut_evidence.py "$root" --binary-sha256 "$PI_BINARY_SHA256" \
+    --preflight-economy > "$root/economy-preflight.json"
+shasum -a 256 "$root/economy-preflight.json"
+```
+
+Record the printed SHA-256 independently before recording the economy
+trial. Set `PREFLIGHT_SHA256` from that retained digest during final review.
+Keep the root directory private and the receipt mode 0600.
+
+The check validates the complete ordinary trial and compares the new
+capture against its binary, storage stack, log inode and initial boot.
+It allows the ordinary recovery boot to be the economy starting boot.
+It cannot determine whether a capture is current or whether the operator
+selected the correct project. Confirm those details independently.
+
+For each profile, run the recorder once after its preparation steps.
+
 ```bash
 python3.15 -B scripts/durability_observer.py record "${target[@]}" --groups 2048 \
     --binary-sha256 "$PI_BINARY_SHA256" --host-capture "$dir/before.json" > "$dir/record.json"
@@ -248,15 +273,21 @@ connecting and reports whether verification used the pinned journal digest.
 After both profiles, use the independently retained executable digest.
 
 ```bash
-python3.15 -B scripts/power_cut_evidence.py "$root" --binary-sha256 "$PI_BINARY_SHA256"
+python3.15 -B scripts/power_cut_evidence.py "$root" --binary-sha256 "$PI_BINARY_SHA256" \
+    --preflight-sha256 "${PREFLIGHT_SHA256:?use the independently retained digest}"
 ```
 
 The offline check requires distinct projects and runs, the same candidate
 and reported stack throughout, the same log inode and changed boot ID
-within each trial, explicit
-terminal transport outcomes, matching journal and capture hashes and exact
-recovered counts for either possible final write outcome. Archive the output
-hashes separately. `consistent_requires_manual_review` means the files agree.
+within each trial, separate boot transitions in ordinary then economy
+order, explicit terminal transport outcomes, matching journal and capture
+hashes and exact recovered counts for either possible final write outcome.
+The economy recovery boot must differ from both ordinary boot IDs.
+Require `preflight_sha256` in the result. Supplying the pin verifies the
+receipt itself and compares the ordinary file hashes and the economy
+`before.json` hash against it. Omitting it skips that comparison.
+Archive the output hashes separately. `consistent_requires_manual_review`
+means the files agree.
 A reboot and a lost connection cannot establish the cause of the outage.
 The reports are unsigned. Review the independent records, process and
 directory mapping, physical event, observer isolation and any failed attempts

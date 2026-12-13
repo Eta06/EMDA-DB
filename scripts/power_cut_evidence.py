@@ -80,34 +80,66 @@ def inspect_profile(directory, profile, binary):
                             present=live, absent=2 * run.groups - live)
         matches(actual, expected)
     check(boots[0] != boots[1], "unchanged boot ID")
-    return stack, dict(project=run.project, run_id=run.run_id, acknowledged=history.acks,
+    return stack, boots, dict(project=run.project, run_id=run.run_id, acknowledged=history.acks,
                        log_inode=original_inode,
                        ambiguous_state=state, sha256=hashes)
 
 
-def verify(root, binary):
+def check_second_start(stack, boots, ordinary, current, boot, inode):
+    check(stack == current, "different storage stacks")
+    check(ordinary["log_inode"] != inode, "reused data log")
+    # The first recovery boot may also host the start of trial two.
+    check(boot != boots[0], "second trial started on the first trial's original boot")
+
+
+def receipt(binary, ordinary, before_digest):
+    return dict(status="economy_preflight_only", binary_sha256=binary,
+                ordinary=ordinary, economy_before_sha256=before_digest)
+
+
+def verify(root, binary, *, preflight_economy=False, preflight_sha256=None):
     check(re.fullmatch("[a-f0-9]{64}", binary), "invalid candidate digest")
-    profiles = {}
-    stack = None
-    for profile in observer.PROFILES:
-        current, summary = inspect_profile(root / profile, profile, binary)
-        check(stack is None or stack == current, "different storage stacks")
-        stack = current
-        for previous in profiles.values():
-            check(previous["log_inode"] != summary["log_inode"], "reused data log")
-            check(previous["project"] != summary["project"] and previous["run_id"] != summary["run_id"],
-                  "reused project or run")
-        profiles[profile] = summary
-    return dict(status="consistent_requires_manual_review", binary_sha256=binary, profiles=profiles)
+    stack, boots, ordinary = inspect_profile(root / "ordinary", "ordinary", binary)
+    directory = root / "economy"
+    if preflight_economy:
+        # Never mistake an existing or interrupted run for a fresh trial.
+        check({p.name for p in directory.iterdir()} == {"before.json"}, "expected fresh economy capture")
+        raw = observer.private_bytes(directory / "before.json")
+        current = parse_capture(raw)
+        boot = current.pop("boot_id")
+        inode = current.pop("log_inode")
+        check_second_start(stack, boots, ordinary, current, boot, inode)
+        return receipt(binary, ordinary, digest(raw))
+
+    current, second_boots, economy = inspect_profile(directory, "economy", binary)
+    check_second_start(stack, boots, ordinary, current, second_boots[0], economy["log_inode"])
+    check(second_boots[1] not in boots, "reused recovery boot")
+    check(ordinary["project"] != economy["project"] and ordinary["run_id"] != economy["run_id"],
+          "reused project or run")
+    result = dict(status="consistent_requires_manual_review", binary_sha256=binary,
+                  profiles=dict(ordinary=ordinary, economy=economy))
+    if preflight_sha256 is not None:
+        raw = observer.private_bytes(root / "economy-preflight.json")
+        check(digest(raw) == preflight_sha256, "unexpected preflight digest")
+        expected = receipt(binary, ordinary, economy["sha256"]["before.json"])
+        check(json.dumps(report(raw), sort_keys=True) == json.dumps(expected, sort_keys=True),
+              "evidence changed after preflight")
+        result["preflight_sha256"] = preflight_sha256
+    return result
 
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("root", type=Path)
     parser.add_argument("--binary-sha256", required=True)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--preflight-sha256", help="pin the independent economy-preflight.json digest")
+    mode.add_argument("--preflight-economy", action="store_true",
+                      help="check completed ordinary trial and fresh economy before.json only")
     args = parser.parse_args(argv)
     try:
-        result = verify(args.root, args.binary_sha256)
+        result = verify(args.root, args.binary_sha256, preflight_economy=args.preflight_economy,
+                        preflight_sha256=args.preflight_sha256)
     except (ValueError, OSError, RecursionError, observer.ObserverError):
         print("Incomplete, unsafe or inconsistent evidence. Preserve originals for review.", file=sys.stderr)
         return 1
