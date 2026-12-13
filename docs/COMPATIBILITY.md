@@ -145,7 +145,7 @@ Results apply to the named formats and operations only.
 | Returning to 0.9.0 | For the fixture workload the current engine writes the log, witness, base and run bytes that 0.9.0 wrote, including edits after an upgrade | Other operations, encrypted writes and reclaim output are not compared byte for byte |
 | Older formats | [Legacy, V2, V3, retained, 0.8 economy and 0.8 archive files](../tests/fixtures/README.md). [Unknown log markers](../tests/future_log_format_guard.rs) are refused without changes | [Mixed V3 stores](../tests/fixtures/mixed-v3/README.md) include documents and SQL. Metadata tests require Linux with xattr support |
 | Wire protocol 1 | [0.7, 0.8 and candidate examples](VERSIONING.md#client-compatibility-fixtures) through the Rust parser and both SDKs | `kv_get_many` is newer than 0.9.0 and has no released baseline |
-| Python and Node calls | [0.8 signature baseline](../scripts/tests/fixtures/sdk_api_v08.json). The 0.9.0 SDKs have the same public calls | JavaScript option names and argument types |
+| Python and Node calls | [0.8 signature baseline](../scripts/tests/fixtures/sdk_api_v08.json). The 0.9.0 SDKs have the same public calls. [Node consumer checks](../scripts/tests/test_node_consumer.py) cover option names, argument validation and optional parameters | Unknown option names may be ignored. The offline transport cannot prove live revocation enforcement |
 | Rust source | [0.9 literals and exhaustive matches](../tests/public_consumer/v09.rs) | Most public symbols and trait implementations |
 
 On 2026-12-13 the mixed test passed on macOS arm64 with the source trees
@@ -202,7 +202,11 @@ python3.15 -m unittest scripts.tests.test_sdk_api_contract \
   scripts.tests.test_sdk_wire_compat scripts.tests.test_sdk_frame_parity
 ```
 
-Require Node on PATH and check for zero skips. Before freezing, review the
+Require Node on PATH and check for zero skips. Also run
+`python3.15 -m unittest scripts.tests.test_node_consumer` for four additional
+offline checks, including the newer `serverCrl`, `kvGetMany` and
+`sqlReadAll` concurrency options.
+Before freezing, review the
 final API diff including trait implementations, list intentional breaks,
 and repeat old-reader and rollback checks with the exact candidate archives.
 The inventory alone does not certify the candidate.
