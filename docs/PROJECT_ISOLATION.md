@@ -126,7 +126,8 @@ covers same-issuer client revocation. The [management reload trial](../benchmark
 also covers server and client trust replacement on SIGHUP. The service tests
 cover [data and ingress certificate reload](SELF_HOSTED_SERVER.md#live-listener-certificate-rotation),
 including mismatched keys and independent policy failures. The [Python server CRL test](../benchmarks/results/2026-12-13-tls-identity/README.md#python-server-certificate-revocation)
-covers optional leaf checks for direct connections. Other clients,
+and [Node server CRL test](../benchmarks/results/2026-12-13-tls-identity/README.md#node-server-certificate-revocation)
+cover optional leaf checks for direct connections. Other clients,
 the ingress-to-worker hop and revocation of intermediate issuers
 remain outside that result.
 The [0.9.0 release exercises](../benchmarks/results/2026-12-13-09-shipped/tls)

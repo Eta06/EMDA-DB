@@ -3,6 +3,26 @@
 Node.js client for the EMDA-DB version 1 service protocol over TLS 1.3
 (`X25519MLKEM768` + `TLS_AES_256_GCM_SHA384`). See also [../README.md](../README.md).
 
+## Checking server certificate revocation
+
+Set `serverCrl` on the client alongside `ca` to supply a signed PEM
+revocation list. Pass a string or Buffer per list, or a nonempty array
+for several issuers. Use one PEM list per element. For example, add
+`serverCrl: readFileSync('issuer.crl')` to the client below. Omit the
+option if no CRL policy is in use. Explicit `undefined`, null and empty
+entries are invalid.
+
+The SDK passes these lists to [Node TLS](https://nodejs.org/api/tls.html#tlscreatesecurecontextoptions)
+when it constructs the shared context for requests and sessions.
+Provision current lists for your issuer chain and test your chain before
+deployment. The [direct connection tests](../../benchmarks/results/2026-12-13-tls-identity/README.md#node-server-certificate-revocation)
+use a root that signs the server leaf directly.
+
+The SDK does not download or refresh lists. Distribute updates through
+a trusted channel, recreate clients and close existing sessions on
+each change. A still-valid list from before a revocation can continue
+to accept that certificate.
+
 ## Listing KV keys (`kvKeys`)
 
 `client.kvKeys(prefix = '', after = null, limit = 64)` and

@@ -565,13 +565,18 @@ default_crl_days = 1
     return cert, key
 
 
-def probe_server_crl(binary, sdk, openssl, directory, identity, key_args, label, sigalg):
+def probe_server_crl(binary, sdk, openssl, directory, identity, key_args, label, sigalg, node):
     """Exercise the SDK's leaf policy with fresh connections and a shared issuer."""
     ca, cert, key = identity
     root = drill.make_private_dir(directory / "server-crl")
     revoked = revocation_fixture(openssl, root, directory.parent / "cert.cnf", ca, key_args)
     token = os.urandom(32).hex()
     project = "server-crl"
+    if node:
+        # A well-formed list from an unrelated issuer must not satisfy the check.
+        other = drill.make_private_dir(root / "other")
+        other_ca, _ = issue_root(openssl, directory.parent / "cert.cnf", other / "other", key_args)
+        revocation_fixture(openssl, other, directory.parent / "cert.cnf", other_ca, key_args)
     # Corrupt only the signature, preserving the issuer, dates and serial list.
     damaged = bytearray((root / "current.der").read_bytes())
     damaged[-1] ^= 1
@@ -589,6 +594,13 @@ def probe_server_crl(binary, sdk, openssl, directory, identity, key_args, label,
         )
         with ExitStack() as stack:
             _, port = drill.start_server(stack, binary, config, name, [])
+            if node:
+                subprocess.run(
+                    [node, Path(__file__).with_name("tls_server_crl_node.mjs")],
+                    input=json.dumps(dict(port=port, project=project, token=token, ca=str(ca),
+                                          directory=str(root), label=label, leaf=name)),
+                    text=True, check=True, stderr=subprocess.PIPE, timeout=25,
+                )
             # OpenSSL verification errors for missing CRL, expiry, bad signature and revoked leaf.
             for bundle, expected in (("missing", 3), ("stale", 12), ("damaged", 8),
                                      ("before", None),
@@ -909,7 +921,7 @@ def main():
             server_ok = probe_server(binary, sdk, label, case_dir, identity, wrong_ca, sigalg, experimental, clients)
             if server_ok:
                 check_expiry(binary, sdk, label, case_dir, identity, clients)
-                probe_server_crl(binary, sdk, openssl, case_dir, identity, key_args, label, sigalg)
+                probe_server_crl(binary, sdk, openssl, case_dir, identity, key_args, label, sigalg, args.node)
                 if args.management:
                     probe_management(binary, sdk, openssl, case_dir, identity, key_args, label, sigalg)
                 if args.harbor:

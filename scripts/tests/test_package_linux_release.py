@@ -378,8 +378,9 @@ gh() {
                  'verify "$EMDA_SERVER" "$restore/$version" "$restore/$version-key"',
                  "test_emda_db.ClientTest.test_ordinary_and_economy_documents_idle_wake_reclaim_and_restart",
                  "docker run --rm --network=none", '-v "$EMDA_SERVER:/server:ro"',
+                 '-v "$(command -v node):/node:ro"', '-v "$GITHUB_WORKSPACE/sdk/node:/repo/sdk/node:ro"',
                  "sh -ec '", "EMDA_SERVER=/server python -B scripts/benchmarks/tls_identity_pilot.py",
-                 "--openssl /usr/bin/openssl --management --harbor --require-ml-dsa",
+                 "--openssl /usr/bin/openssl --management --harbor --require-ml-dsa --node /node",
                  "scripts/harbor_transfer_drill.py /server --tenants 8",
                  "actions/upload-artifact@")
         positions = [packaging.index(step) for step in steps]

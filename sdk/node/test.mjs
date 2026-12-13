@@ -13,6 +13,15 @@ import {
   documentPartitionIndex,
 } from './index.js';
 
+test('an explicit server CRL cannot silently disable revocation checks', () => {
+  const options = { host: 'localhost', port: 7443, project: 'app', credential: 'reader',
+    token: 'a'.repeat(64), ca: 'unused' };
+  for (const serverCrl of [undefined, null, false, 0, '', Buffer.alloc(0), [], Array(1), [''], [{}]]) {
+    assert.throws(() => new Client({ ...options, serverCrl }), /nonempty PEM server CRL/);
+  }
+  assert.throws(() => new Client({ ...options, serverCrl: 'malformed' }));
+});
+
 test('Node client exercises all service models over hybrid TLS', { timeout: 20_000 }, async (t) => {
   const directory = mkdtempSync(join(tmpdir(), 'emda-node-'));
   let process;

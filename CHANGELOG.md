@@ -6,6 +6,9 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 ### Added
 
+- Node `Client` accepts [`serverCrl`](sdk/node/README.md#checking-server-certificate-revocation)
+  for server revocation checks on requests and sessions.
+
 - Python `Client` accepts `check_server_crl=True` for server leaf
   revocation checks using an [operator-maintained PEM bundle](sdk/python/README.md#checking-the-server-certificate-against-a-revocation-list).
 

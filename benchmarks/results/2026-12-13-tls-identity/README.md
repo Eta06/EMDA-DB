@@ -169,3 +169,30 @@ Run from the repository root with the Python SDK from this revision.
 EMDA_SERVER="${CARGO_TARGET_DIR:-target}/debug/emda-server" python3.15 -B \
   scripts/benchmarks/tls_identity_pilot.py --management --harbor --require-ml-dsa
 ```
+
+## Node server certificate revocation
+
+The [macOS arm64](mac-server-crl.log) and [Linux x86-64](linux-server-crl.log)
+excerpts record 40 Node and 40 Python checks per platform. Each result
+line covers both a single request and a fresh session. Both SDKs used
+this revision. The Mac ran the debug server described above. Linux ran
+the [published 0.9.0 server](../2026-12-13-09-shipped) on Atlas with
+the release workflow's isolated Python image, 2 CPUs, 512 MiB, no swap
+and no external network. Both used Node 24.19.0. The Linux Node executable
+had SHA-256 `bc17c508ffeed0ec622934f9b7fa72f8e78da65350e63c3eceb56fa688aa5e12`.
+
+For both ECDSA P-256 and ML-DSA-65, Node accepted both leaves with
+the earlier signed list. With the current list alongside an unrelated
+issuer's list, only the sibling could read status. The listed leaf
+returned `CERT_REVOKED`. The unrelated list alone returned
+`UNABLE_TO_GET_CRL`, the expired list `CRL_HAS_EXPIRED`, and the
+damaged list `CRL_SIGNATURE_FAILURE`. All refusals required a
+`ConnectError` with the expected cause code.
+
+Repeat the command above with `--node node` and Node on PATH. Linux
+also used `--openssl /usr/bin/openssl`. The updated release Docker
+block passed separately on Atlas including the eight-tenant Harbor
+transfer drill. Rerun on the next release artifact in GitHub Actions.
+These checks use direct connections and a root issuing leaves without
+intermediates. They do not test list distribution or revocation on
+the ingress-to-worker connection.

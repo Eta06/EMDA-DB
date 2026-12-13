@@ -218,8 +218,18 @@ export class Client extends OperationMethods {
   #options;
   #tls;
 
-  constructor({ host, port, serverName = host, project, credential, token, ca, timeoutMs = 3000 }) {
+  constructor(options) {
     super();
+    const { host, port, serverName = host, project, credential, token, ca, timeoutMs = 3000 } = options;
+    let crl;
+    if ('serverCrl' in options) {
+      const value = options.serverCrl;
+      crl = Array.isArray(value) ? Array.from(value) : [value];
+      if (!crl.length || crl.some(item =>
+        !(typeof item === 'string' || Buffer.isBuffer(item)) || !item.length)) {
+        throw new TypeError('Expected a nonempty PEM server CRL or array of CRLs');
+      }
+    }
     if (typeof host !== 'string' || !host || typeof serverName !== 'string' || !serverName
         || !Number.isInteger(port) || port < 1 || port > 65535
         || !Number.isInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 60_000
@@ -229,7 +239,7 @@ export class Client extends OperationMethods {
     }
     this.#options = { host, port, serverName, project, credential, token, timeoutMs };
     this.#tls = createSecureContext({
-      ca,
+      ca, crl,
       minVersion: 'TLSv1.3',
       maxVersion: 'TLSv1.3',
       ecdhCurve: 'X25519MLKEM768',

@@ -201,11 +201,13 @@ jobs:
           docker run --rm --network=none --cpus=2 --memory=512m --memory-swap=512m \
             -e MALLOC_ARENA_MAX=2 -v "$EMDA_SERVER:/server:ro" \
             -v "$GITHUB_WORKSPACE/scripts:/repo/scripts:ro" \
+            -v "$(command -v node):/node:ro" \
+            -v "$GITHUB_WORKSPACE/sdk/node:/repo/sdk/node:ro" \
             -v "$GITHUB_WORKSPACE/sdk/python:/repo/sdk/python:ro" \
             -v "$GITHUB_WORKSPACE/deploy/harbor:/repo/deploy/harbor:ro" -w /repo \
             python@sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d \
             sh -ec '
-              EMDA_SERVER=/server python -B scripts/benchmarks/tls_identity_pilot.py --openssl /usr/bin/openssl --management --harbor --require-ml-dsa
+              EMDA_SERVER=/server python -B scripts/benchmarks/tls_identity_pilot.py --openssl /usr/bin/openssl --management --harbor --require-ml-dsa --node /node
               python -B scripts/harbor_transfer_drill.py /server --tenants 8
             '
       - name: Upload Linux x86_64 release
