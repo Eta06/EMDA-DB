@@ -22,6 +22,12 @@ before making another change.
 
 ## High impact
 
+- **Economy atomic write p99.** In [paired Linux TLS trials](../benchmarks/results/2026-12-14-paired-tls/)
+  with 16 × 4 KiB inserts, median p99 rose 27.4% and 13.0% against
+  c4ade235. The crossed test did not isolate a consistent regression
+  to either component. Repeat on the pinned build with sync timing
+  and controlled host load before claiming a tail latency improvement.
+
 - **Memory and service availability.** In [mixed trials](../benchmarks/results/2026-12-12-mixed-soak)
   an ordinary worker using tmpfs exhausted 64 MiB. A disk-backed workload
   has a different memory budget. Qualify the documented disk, concurrency
