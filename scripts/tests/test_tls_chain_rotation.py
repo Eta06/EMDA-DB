@@ -183,6 +183,64 @@ class ChainTest(unittest.TestCase):
         cls.root, cls.openssl = Path(scratch.name).resolve(), openssl
         cls.old, cls.new = (rotation.issue_chain(openssl, cls.root / name, name) for name in ("old", "new"))
 
+    def test_listener_preflight_checks_revocation_at_both_levels(self):
+        check = Path(__file__).resolve().parents[1] / "check_listener_tls.py"
+        chain = self.root / "crl-chain.pem"
+        chain.write_bytes(rotation.bundle(self.old.leaf, self.old.intermediate))
+        overlap = self.root / "crl-overlap.pem"
+        overlap.write_bytes(rotation.bundle(self.old.root, self.new.root))
+
+        def lists(issuer, subject):
+            directory = self.root / (issuer.stem + "-crls")
+            directory.mkdir()
+            index = directory / "index"
+            index.touch()
+            config = directory / "ca.cnf"
+            config.write_text(f"""[ca]
+default_ca = test
+[test]
+certificate = {issuer}
+private_key = {issuer.with_suffix(".key")}
+database = {index}
+default_md = default
+default_crl_days = 1
+""")
+            command = (self.openssl, "ca", "-config", config, "-batch")
+            valid, revoked, stale = (directory / name for name in ("valid", "revoked", "stale"))
+            rotation.pilot.run(*command, "-gencrl", "-out", valid)
+            rotation.pilot.run(*command, "-gencrl", "-out", stale,
+                               "-crl_lastupdate", "200101000000Z", "-crl_nextupdate", "200102000000Z")
+            rotation.pilot.run(*command, "-revoke", subject)
+            rotation.pilot.run(*command, "-gencrl", "-out", revoked)
+            return valid, revoked, stale
+
+        root, revoked_ca, stale = lists(self.old.root, self.old.intermediate)
+        issuer, revoked_leaf, _ = lists(self.old.intermediate, self.old.leaf)
+        combined = self.root / "combined.crl"
+        combined.write_bytes(rotation.bundle(root, issuer))
+        for paths, error in (
+            ([root, issuer], None), ([combined], None),
+            ([root, revoked_leaf], "certificate revoked"),
+            ([revoked_ca, issuer], "certificate revoked"),
+            ([stale, issuer], "CRL has expired"),
+            ([issuer], "unable to get certificate CRL"),
+            ([root], "unable to get certificate CRL"),
+            ([combined, self.new.root], "expected only X509 CRL"),
+        ):
+            with self.subTest(paths=paths):
+                command = [sys.executable, check, "--hostname", "localhost", "--chain", chain,
+                           "--key", self.old.key, "--ca", overlap, "--ca", self.old.root]
+                for path in paths:
+                    command.extend(["--crl", path])
+                result = subprocess.run(command, text=True, capture_output=True)
+                if error:
+                    self.assertEqual(result.returncode, 1, result.stderr)
+                    self.assertIn(error, result.stderr)
+                    self.assertEqual(result.stdout, "")
+                else:
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertEqual(result.stdout.count("leaf_sha256="), 2)
+
     def connect(self, presented, trust):
         path = self.root / "presented.pem"
         path.write_bytes(rotation.bundle(*presented))

@@ -120,10 +120,13 @@ def tls_context(protocol):
     return context
 
 
-def handshake(server_context, ca, hostname):
+def handshake(server_context, ca, hostname, *, chain_crls=None):
     client_context = tls_context(ssl.PROTOCOL_TLS_CLIENT)
     client_context.hostname_checks_common_name = False
     client_context.load_verify_locations(cafile=ca)
+    if chain_crls is not None:
+        client_context.load_verify_locations(cafile=chain_crls)
+        client_context.verify_flags |= ssl.VERIFY_CRL_CHECK_CHAIN
     client_in, client_out, server_in, server_out = (ssl.MemoryBIO() for _ in range(4))
     client = client_context.wrap_bio(client_in, client_out, server_hostname=hostname)
     server = server_context.wrap_bio(server_in, server_out, server_side=True)

@@ -587,7 +587,25 @@ against the supplied roots with OpenSSL. It also checks the dates of every
 CA loaded into each client context, including unused overlap roots.
 It prints success only after all bundles pass. Keep the separate PEM
 check above for file contents, CA constraints and the renewal margin.
-The listener preflight does not check revocation,
+
+For revocation checks, supply current PEM CRLs from each issuer on the
+verification path, including the root that signed the intermediate.
+
+```sh
+python3.15 -B scripts/check_listener_tls.py --hostname db.example.org \
+  --chain staged/chain.pem --key staged/key.pem \
+  --ca clients/overlap.pem --ca clients/new-root.pem \
+  --crl staged/root.crl.pem --crl staged/intermediate.crl.pem
+```
+
+Each CRL file must contain only X509 CRL PEM blocks. With any `--crl`,
+OpenSSL checks the full selected chain for every client bundle. A missing
+required list, expired required list or revoked intermediate or leaf
+blocks publication under this procedure. Without `--crl`, revocation
+is unchecked. Use [CRL operations](CRL_OPERATIONS.md) separately to
+control rollback and distribution.
+
+This offline check does not change runtime verification or test
 Rust server support or deployed clients. The listener can load a matching
 leaf and key even when a missing or incorrect intermediate prevents all
 fresh clients from connecting. A reload log alone cannot confirm service.
