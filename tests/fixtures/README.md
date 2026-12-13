@@ -62,3 +62,8 @@ The [0.9.0 optional layouts](optional-v09/README.md) include an authenticated
 packed SQL projection and active and retired fixed KV shard witnesses.
 Run `cargo test --locked --features server,packed-sql --test optional_v09_fixture`
 to include both sets of checks.
+
+The [0.9.0 project and checkpoint archives](archive-v09/README.md) exercise
+coordinated recovery and authenticated index checkpoints. Run
+`cargo test --locked --features encrypted-backup --test archive_v09_fixture`.
+The fixture keys are public and only for tests.

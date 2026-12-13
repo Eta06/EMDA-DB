@@ -139,7 +139,8 @@ Results apply to the named formats and operations only.
 
 | Contract | Automated evidence | Not established |
 | --- | --- | --- |
-| Reading 0.9.0 stores | [Frozen files](../tests/fixtures/mixed-v09/README.md) for documents, SQL and KV in ordinary, economy and native encrypted stores. Later writes and economy reclaim are included | Coordinated project archives and encrypted checkpoints still need frozen release files |
+| Reading 0.9.0 stores | [Frozen files](../tests/fixtures/mixed-v09/README.md) for documents, SQL and KV in ordinary, economy and native encrypted stores. Later writes and economy reclaim are included | Synthetic fixtures cover selected schemas and workloads |
+| Encrypted recovery | [0.9 project archives and checkpoints](../tests/fixtures/archive-v09/README.md) exercise full, earlier and replica restore paths, wrong keys, swapped members and damage | Socket capture, segment shipping and candidate commands require separate drills |
 | Optional layouts | [Packed projections and fixed shard witnesses](../tests/fixtures/optional-v09/README.md) cover authentication, appends, rebuild, reshard and refusal of retired sources | Synthetic V2 data. Repeat real service cutover with the candidate. |
 | Returning to 0.9.0 | For the fixture workload the current engine writes the log, witness, base and run bytes that 0.9.0 wrote, including edits after an upgrade | Other operations, encrypted writes and reclaim output are not compared byte for byte |
 | Older formats | [Legacy, V2, V3, retained, 0.8 economy and 0.8 archive files](../tests/fixtures/README.md). [Unknown log markers](../tests/future_log_format_guard.rs) are refused without changes | [Mixed V3 stores](../tests/fixtures/mixed-v3/README.md) include documents and SQL. Metadata tests require Linux with xattr support |

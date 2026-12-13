@@ -70,7 +70,10 @@ fn released_bytes_match_archived_digests_and_format_headers() {
     assert!(EVENTS_PACK.starts_with(b"EMDASPK1"));
     let bound_end = u64::from_le_bytes(EVENTS_PACK[8..16].try_into().unwrap());
     assert_eq!(bound_end, PACKED_SQL[0].len() as u64);
-    assert_eq!(&EVENTS_PACK[16..48], Sha256::digest(PACKED_SQL[0]).as_slice());
+    assert_eq!(
+        &EVENTS_PACK[16..48],
+        Sha256::digest(PACKED_SQL[0]).as_slice()
+    );
 
     // Fixed KV shards reuse standard `EMDALOG2`/`EMDAWIT2` store files without a separate log magic.
     for [log, state] in [PACKED_SQL, SHARD0, SHARD1, SHARD0_RETIRED] {
@@ -195,12 +198,7 @@ mod packed_sql {
             let store = Store::open(&store_dir).unwrap();
             let sql = SqlDatabase::new(DocumentDatabase::new(&store));
             let err = sql
-                .attach_packed_scans(
-                    workload::packed::PACKED_TABLE,
-                    &pack_path,
-                    [99; 32],
-                    None,
-                )
+                .attach_packed_scans(workload::packed::PACKED_TABLE, &pack_path, [99; 32], None)
                 .unwrap_err();
             assert!(matches!(err, SqlError::Io(ref io) if io.kind() == ErrorKind::InvalidData));
             assert_store_unchanged(&store_dir, PACKED_SQL);
@@ -465,7 +463,11 @@ mod fixed_kv_shard {
             let root = temp.path().canonicalize().unwrap();
             let placement = workload::shards::shard(0);
             for non_empty_sql in [false, true] {
-                let dir = root.join(if non_empty_sql { "sql-dirty" } else { "data-dirty" });
+                let dir = root.join(if non_empty_sql {
+                    "sql-dirty"
+                } else {
+                    "data-dirty"
+                });
                 workload::install_empty(&dir.join("data"));
                 workload::install_empty(&dir.join("sql"));
                 let mut data = Store::open(dir.join("data")).unwrap();
@@ -499,7 +501,9 @@ mod fixed_kv_shard {
             let witness_json: serde_json::Value = serde_json::from_slice(&raw_witness).unwrap();
             assert!(witness_json.get("retired_by").is_some());
             assert_eq!(witness_json["source_index"], 0);
-            assert!(kv_shard::bind(&mut data, &mut sql, Some(&workload::shards::shard(0))).is_err());
+            assert!(
+                kv_shard::bind(&mut data, &mut sql, Some(&workload::shards::shard(0))).is_err()
+            );
             assert!(kv_shard::bind(&mut data, &mut sql, None).is_err());
             drop(data);
             drop(sql);
@@ -571,7 +575,10 @@ mod fixed_kv_shard {
             bytes[mid] ^= 1;
             fs::write(&log_path, &bytes).unwrap();
             assert_eq!(
-                Store::open(root.join("shard-000/data")).err().unwrap().kind(),
+                Store::open(root.join("shard-000/data"))
+                    .err()
+                    .unwrap()
+                    .kind(),
                 ErrorKind::InvalidData
             );
             assert_eq!(fs::read(&log_path).unwrap(), bytes);
