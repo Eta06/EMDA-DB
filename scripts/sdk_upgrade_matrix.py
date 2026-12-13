@@ -106,19 +106,20 @@ def start_routes(stack, root, worker_port, ca, projects, *,
     return routes
 
 
-def launch_ingress(stack, binary, root, ca, projects, routes, *, tls_key=None, groups=None):
+def launch_ingress(stack, binary, root, ca, projects, routes, *, tls_key=None, groups=None, max_connections=16):
     return launch_ingress_process(stack, binary, root, ca, projects, routes,
-                                  tls_key=tls_key, groups=groups)[1]
+                                  tls_key=tls_key, groups=groups, max_connections=max_connections)[1]
 
 
-def launch_ingress_process(stack, binary, root, ca, projects, routes, *, tls_key=None, groups=None):
+def launch_ingress_process(stack, binary, root, ca, projects, routes, *, tls_key=None, groups=None,
+                           max_connections=16):
     credentials = root / "credentials"
     credentials.write_text(json.dumps(dict(projects=[
         dict(id=p["id"], credentials=p["credentials"]) for p in projects])))
     credentials.chmod(0o600)
     config = root / "ingress.json"
     settings = dict(bind="127.0.0.1:0", tls_cert=str(ca),
-        tls_key=str(tls_key or root / "tls/key.pem"), max_connections=16, timeout_ms=5000,
+        tls_key=str(tls_key or root / "tls/key.pem"), max_connections=max_connections, timeout_ms=5000,
         credentials_file=str(credentials), credentials_poll_ms=1000, projects=routes)
     if groups is not None:
         settings["kv_groups"] = groups

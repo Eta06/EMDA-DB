@@ -14,6 +14,30 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import harbor_transfer_drill as transfer
 
 
+class IsolationTest(unittest.TestCase):
+    def test_only_explicit_forbidden_counts_as_a_scope_refusal(self):
+        transfer.forbidden(MagicMock(side_effect=transfer.SDK.ServerError("forbidden")))
+        for code in ("unauthorized", "busy", "unavailable", "conflict", "outcome_unknown"):
+            with self.subTest(code=code), self.assertRaisesRegex(RuntimeError, "expected forbidden"):
+                transfer.forbidden(MagicMock(side_effect=transfer.SDK.ServerError(code)))
+        with self.assertRaisesRegex(RuntimeError, "unexpectedly succeeded"):
+            transfer.forbidden(lambda: None)
+
+    def test_scope_probe_rejects_extra_row_and_stale_destination_grant(self):
+        tenant = object.__new__(transfer.Tenant)
+        tenant.name, tenant.owner = "t0", "beta"
+        reader = MagicMock()
+        reader.kv_get_many.return_value = [b"t0/1", None, b"t0/1"]
+        reader.document_get.return_value = {"tag": "t0/1"}
+        reader.sql_read.return_value = {"rows": [["t0/1"], ["hidden"]]}
+        with self.assertRaisesRegex(RuntimeError, "SQL row filter mismatch"):
+            tenant.verify_scope(reader, None, 1, "beta")
+        reader.sql_read.return_value = {"rows": [["t0/1"]]}
+        reader.kv_get_many.side_effect = [[b"t0/1", None, b"t0/1"], [b"t0/1", b"t0"]]
+        with self.assertRaisesRegex(RuntimeError, "unexpectedly succeeded"):
+            tenant.verify_scope(reader, None, 1, "beta")
+
+
 class BurstTest(unittest.TestCase):
     def test_no_silent_starvation_or_incomplete_accounting(self):
         tenant = MagicMock()
@@ -58,6 +82,9 @@ class BurstTest(unittest.TestCase):
             port = transfer.launch_ingress(stack, binary, root, ca, [t.spec for t in tenants], routes)
             with ThreadPoolExecutor(8) as pool:
                 list(pool.map(lambda t: t.write(t.client(port), 0), tenants))
+            for t in tenants[:2]:
+                with t.reader(port).open_session() as session:
+                    t.verify_scope(session, t.client(port), 0, "alpha")
             time.sleep(1.1)
             for t in tenants:
                 t.router.sleep_if_idle()

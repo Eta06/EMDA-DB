@@ -49,6 +49,13 @@ class Tenant:
         self.control = self.dir / "control"
         self.cert = root / "tls/cert.pem"
         self.spec = drill.build_project_spec(self.name, self.token)
+        self.reader_token = secrets.token_hex(32)
+        self.spec["credentials"].append(dict(
+            id="restricted", role="read", expires_unix_seconds=drill.EXPIRES_FAR_FUTURE,
+            token_sha256=hashlib.sha256(bytes.fromhex(self.reader_token)).hexdigest(),
+            scope=dict(kv_prefixes={"items": "read", "handoff/": "read"},
+                       document_collections={"items": "read"}, sql_tables={"items": "read"},
+                       sql_row_filters={"items": {"column": "tenant", "equals": self.name}})))
         if index % 2:
             self.spec.update(economy_data_bytes=16 << 20, economy_sql=True, economy_documents=True)
         self.workers = {"alpha": f"127.1.{index}.1", "beta": f"127.1.{index}.2"}
@@ -59,6 +66,7 @@ class Tenant:
         self.wake_gate = None
         self.fault = None
         self.audit = []
+        self.scope_checks = []
         self.config = dict(project=self.name, workers=self.workers, timeout_seconds=8)
         self.settings = dict(preferred_worker="alpha", port=PORT, max_connections=12,
                              connection_seconds=8, ready_timeout_seconds=3, idle_seconds=1)
@@ -96,6 +104,10 @@ class Tenant:
             data_root=drill.make_private_dir(self.dir / "data"), tls_cert=self.cert,
             tls_key=self.root / "tls/key.pem", projects=[self.spec])
         settings = json.loads(config.read_text())
+        if worker == "beta":
+            # Only the destination drops this grant. Ingress continues to permit it.
+            reader = next(c for c in settings["projects"][0]["credentials"] if c["id"] == "restricted")
+            del reader["scope"]["kv_prefixes"]["handoff/"]
         settings["bind"] = f"{self.workers[worker]}:{self.settings['port']}"
         config.write_text(json.dumps(settings))
         self.proc = subprocess.Popen([self.binary, config], stdout=subprocess.PIPE,
@@ -139,6 +151,41 @@ class Tenant:
         return drill.make_client(SDK, port=port, project=self.name,
                                  token=token or self.token, ca_file=self.cert)
 
+    def reader(self, port):
+        return SDK.Client(host="127.0.0.1", port=port, server_name="localhost",
+                          project=self.name, credential="restricted", token=self.reader_token,
+                          ca_file=str(self.cert), timeout=5)
+
+    def verify_scope(self, session, admin, rev, owner):
+        require(self.owner == owner, "unexpected owner during scope check")
+        tag = f"{self.name}/{rev}"
+        require(session.kv_get_many(["items", "items/missing", "items"]) ==
+                [tag.encode(), None, tag.encode()], "scoped KV mismatch")
+        require(session.document_get("items", "1") == {"tag": tag}, "scoped document mismatch")
+        require(session.sql_read("SELECT tag FROM items")["rows"] == [[tag]], "SQL row filter mismatch")
+        handoff = ["items", "handoff/marker"]
+        if owner == "beta":
+            forbidden(lambda: session.kv_get_many(handoff))
+        else:
+            require(session.kv_get_many(handoff) == [tag.encode(), self.name.encode()],
+                    "original worker grant missing")
+        forbidden(lambda: session.kv_get_many(["items"] * 63 + ["private"]))
+        forbidden(lambda: session.document_get("private", "1"))
+        forbidden(lambda: session.kv_compare_put("items", tag.encode(), b"denied"))
+        forbidden(lambda: session.document_replace("items", "1", {"tag": "denied"}))
+        forbidden(lambda: session.sql("UPDATE items SET tag='denied' WHERE id=1"))
+        require(session.kv_get("items") == tag.encode(), "session failed after refusals")
+        hidden = f"{self.name}/hidden"
+        with admin.open_session() as full:
+            require(full.sql_read("SELECT tag FROM items ORDER BY id")["rows"] ==
+                    [[tag], [hidden]], "missing control row or unauthorized SQL change")
+            require(full.document_get("items", "1") == {"tag": tag}, "unauthorized document change")
+            require(full.kv_get_many(["items", "handoff/marker", "private"]) ==
+                    [tag.encode(), self.name.encode(), hidden.encode()], "unauthorized KV change")
+            require(full.document_get("private", "1") == {"tag": hidden}, "missing private document")
+        self.scope_checks.append(dict(owner=owner, epoch=self.epoch, revision=rev,
+                                      generation=len(self.starts), handoff_read=owner != "beta"))
+
     def move(self, target):
         return request_routed_move(self.control, self.name, target, 12)
 
@@ -156,14 +203,28 @@ class Tenant:
             if rev == 0:
                 s.document_create("items", {"fields": []})
                 s.document_insert("items", "1", {"tag": tag})
-                s.sql("CREATE TABLE items (id INTEGER PRIMARY KEY, tag TEXT)")
-                s.sql("INSERT INTO items VALUES (1, ?)", [tag])
+                hidden = f"{self.name}/hidden"
+                s.document_create("private", {"fields": []})
+                s.document_insert("private", "1", {"tag": hidden})
+                s.sql("CREATE TABLE items (id INTEGER PRIMARY KEY, tenant TEXT, tag TEXT)")
+                s.sql("INSERT INTO items VALUES (1, ?, ?), (2, 'other', ?)", [self.name, tag, hidden])
+                s.kv_put("private", hidden.encode())
+                s.kv_put("handoff/marker", self.name.encode())
                 s.kv_compare_put("items", None, tag.encode())
             else:
                 s.document_replace("items", "1", {"tag": tag})
                 s.sql("UPDATE items SET tag=? WHERE id=1", [tag])
                 s.kv_compare_put("items", f"{self.name}/{rev-1}".encode(), tag.encode())
         self.verify(client, rev)
+
+
+def forbidden(operation):
+    try:
+        operation()
+    except SDK.ServerError as exc:
+        require(exc.code == "forbidden", f"expected forbidden, received {exc.code}")
+        return
+    raise RuntimeError("restricted operation unexpectedly succeeded")
 
 
 def refused_move(tenant, target):
@@ -181,6 +242,15 @@ def exercise(tenant, port, gate):
     tenant.write(client, 0)
     cold_ms = round((time.monotonic() - start) * 1000, 2)
     require(tenant.owner == "alpha" and tenant.epoch == 1, "initial claim")
+    # Hold the same ingress session through both moves and process loss.
+    with tenant.reader(port).open_session() as reader:
+        tenant.verify_scope(reader, client, 0, "alpha")
+        transfer(tenant, client, reader)
+    return dict(project=tenant.name, cold_seed_ms=cold_ms, starts=tenant.starts, audit=tenant.audit,
+                scope_checks=tenant.scope_checks)
+
+
+def transfer(tenant, client, reader):
     tenant.fault = "lost-claim"
     refused_move(tenant, "beta")
     require(tenant.proc is None and tenant.router.endpoint is None, "stale endpoint")
@@ -196,6 +266,13 @@ def exercise(tenant, port, gate):
         require(exc.code == "unavailable", "ambiguous refusal")
     else:
         raise RuntimeError("routed traffic without a confirmed claim")
+    # The ingress session opened under the old owner must not bypass a pending claim.
+    try:
+        reader.kv_get_many(["items", "handoff/marker"])
+    except SDK.ServerError as exc:
+        require(exc.code == "unavailable", "wrong pending-claim read refusal")
+    else:
+        raise RuntimeError("scoped read before claim confirmation")
     require(tenant.proc is None, "worker started before confirmation")
     tenant.fault = None
     for _ in range(2):
@@ -203,6 +280,7 @@ def exercise(tenant, port, gate):
     require(len(tenant.starts) == 2, "duplicate worker start")
     tenant.verify(client, 0)
     tenant.write(client, 1)
+    tenant.verify_scope(reader, client, 1, "beta")
     # The admitted connection must drain before a planned move can stop beta.
     with ThreadPoolExecutor(1) as pool:
         # Hold an authenticated request channel to the router across the
@@ -223,6 +301,7 @@ def exercise(tenant, port, gate):
             session.kv_compare_put("drain", None, tenant.name.encode())
         require(future.result(timeout=12) == dict(owner="alpha", epoch=3), "return move")
     tenant.verify(client, 1)
+    tenant.verify_scope(reader, client, 1, "alpha")
     require(client.kv_get("drain") == tenant.name.encode(), "drain lost a committed write")
     tenant.write(client, 2)
     tenant.crash()
@@ -235,7 +314,7 @@ def exercise(tenant, port, gate):
     require(tenant.router.endpoint is None, "dead endpoint retained")
     tenant.verify(client, 2)
     require(client.kv_get("drain") == tenant.name.encode(), "process loss lost the drain write")
-    return dict(project=tenant.name, cold_seed_ms=cold_ms, starts=tenant.starts, audit=tenant.audit)
+    tenant.verify_scope(reader, client, 2, "alpha")
 
 
 def burst(tenant, port, noisy, lane, gate):
@@ -386,7 +465,10 @@ def main():
         if args.stalled_replies or args.overload:
             for spec in routes:
                 spec["max_in_flight"] = 1
-        port = launch_ingress(stack, binary, root, ca, [t.spec for t in tenants], routes)
+        # Preserve the original 16 connection slots for operator traffic
+        # alongside a long-lived restricted session per tenant.
+        port = launch_ingress(stack, binary, root, ca, [t.spec for t in tenants], routes,
+                              max_connections=16 + len(tenants))
         for i, t in enumerate(tenants):
             try:
                 t.client(port, tenants[i-1].token).kv_get("items")
@@ -394,6 +476,10 @@ def main():
                 require(exc.code == "unauthorized", "wrong authorization result")
             else:
                 raise RuntimeError("cross-project access")
+            with t.reader(port).open_session() as reader:
+                forbidden(lambda: reader.kv_get_many(["items"] * 63 + ["private"]))
+                forbidden(lambda: reader.document_get("private", "1"))
+                forbidden(lambda: reader.sql_read("SELECT * FROM private"))
         require(not any(t.starts for t in tenants), "unexpected wake")
         gate = threading.Barrier(args.tenants)
         with ThreadPoolExecutor(args.tenants) as pool:
@@ -414,6 +500,10 @@ def main():
                     "wrong generations")
             require(t.router.project.read() == dict(owner="alpha", target=None, epoch=3),
                     "unexpected final intent")
+            with t.reader(port).open_session() as reader:
+                t.verify_scope(reader, t.client(port), 2, "alpha")
+            require([(c["generation"], c["revision"]) for c in t.scope_checks] ==
+                    [(1, 0), (2, 1), (3, 1), (4, 2), (5, 2)], "missing transfer scope check")
             require(t.client(port).kv_get("drain") == t.name.encode(), "wake lost the drain write")
         if args.stalled_replies:
             for i in (0, 1):
