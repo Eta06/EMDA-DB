@@ -305,6 +305,65 @@ class KvPutManyOfflineTest(unittest.TestCase):
         self.assertIsNone(client.kv_put_many([(SpoofKey("ok"), SpoofBytes(b"\xab\xcd"))]))
         self.assertEqual(seen[0]["operation"], {"op": "kv_put_many", "entries": [{"key": "ok", "value_hex": "abcd"}]})
 
+    def test_batch_frames_match_json_across_size_threshold_and_escaping(self):
+        client = _StubClient(lambda *_: _frame_json({"ok": True, "result": None}),
+                             project='🐈"\\', credential="ç\twriter")
+        keys = ['a"\\\n\x00', '🐈/\u2028', '","value_hex":"fa"}]', "é"]
+        with client.open_session() as session:
+            for size in (255, 256, 257, 511, 512, 513, 4096):
+                rows = [(k, bytearray([i]) * size) for i, k in enumerate(keys)]
+                rows[0] = (keys[0], b"")
+                rows[1] = (keys[1], (bytes(range(256)) * 32)[:2 * size])
+                expected = {"version": PROTOCOL_VERSION, "project": client._project,
+                            "credential": client._credential, "token": _TOKEN,
+                            "operation": {"op": "kv_put_many", "entries": [
+                                {"key": k, "value_hex": v.hex()} for k, v in rows]}}
+                session.kv_put_many(rows)
+                self.assertEqual(client.streams[0].sent_frames[-1], _frame_json(expected))
+                client.kv_put_many(rows)
+                self.assertEqual(client.streams[-1].sent_frames[-1], _frame_json(expected))
+
+    def test_last_large_entry_preserves_the_entire_small_prefix(self):
+        client = _StubClient(lambda *_: _frame_json({"ok": True, "result": None}))
+        rows = [(f"k{i}", bytearray([i]) * 511) for i in range(63)]
+        rows.append(("last", bytes(range(256)) * 2))
+        client.kv_put_many(rows)
+        expected = [{"key": k, "value_hex": v.hex()} for k, v in rows]
+        frame = _parse_frame(client.streams[0].sent_frames[0])
+        self.assertEqual(frame["operation"]["entries"], expected)
+
+    def test_mutable_input_is_copied_before_validating_next_entry(self):
+        first = bytearray(b"a" * 2048)
+
+        class Second(list):
+            def __iter__(self):
+                first.clear()
+                return super().__iter__()
+
+        client = _StubClient(lambda *_: _frame_json({"ok": True, "result": None}))
+        client.kv_put_many([("first", first), Second(["second", b""])])
+        self.assertEqual(first, b"")
+        wire = _parse_frame(client.streams[0].sent_frames[0])
+        self.assertEqual(wire["operation"]["entries"][0]["value_hex"], "61" * 2048)
+
+    def test_large_batch_preserves_encoding_error_and_sends_nothing(self):
+        client = _StubClient(lambda *_: self.fail("unexpected send"), project="invalid\ud800")
+        value = b"a" * 2048
+        op = {"op": "kv_put_many", "entries": [{"key": "k", "value_hex": value.hex()}]}
+        with self.assertRaises(UnicodeEncodeError) as raw:
+            client.request(op)
+        with self.assertRaises(UnicodeEncodeError) as grouped:
+            client.kv_put_many([("k", value)])
+        self.assertEqual(grouped.exception.args, raw.exception.args)
+        self.assertEqual(client.connect_calls, [])
+
+    def test_raw_batch_never_splices_arbitrary_text(self):
+        client = _StubClient(lambda *_: _frame_json({"ok": True, "result": None}))
+        op = {"op": "kv_put_many", "entries": [
+            {"key": "a", "value_hex": "00" * 2048 + '"}],"other":"x'}]}
+        client.request(op)
+        self.assertEqual(_parse_frame(client.streams[0].sent_frames[0])["operation"], op)
+
     def test_full_frame_limit_boundary_and_early_cap(self):
         seen = []
         client = _StubClient(lambda env, _: (seen.append(env), _frame_json({"ok": True, "result": None}))[1])

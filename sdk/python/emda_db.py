@@ -388,6 +388,17 @@ class Client(_OperationMethods):
             if not isinstance(kv_layout, str) or not _KV_LAYOUT.fullmatch(kv_layout):
                 raise ValueError("Invalid KV shard layout")
             envelope["kv_layout"] = kv_layout
+        elif type(operation) is _LargePutMany:
+            # Raw request dictionaries always take the regular JSON path.
+            envelope["operation"] = {"op": "kv_put_many", "entries": []}
+            try:
+                # Keep the opening bracket, dropping the closing ]}}.
+                prefix = _REQUEST_ENCODER.encode(envelope)[:-3].encode("utf-8")
+            except UnicodeEncodeError:
+                # Preserve the full document on a credential encoding error.
+                envelope["operation"] = _put_many_json(operation["entries"])
+            else:
+                return operation.frame(prefix)
         elif (type(operation) is dict and len(operation) == 3
               and type(value := operation.get("value_hex")) is str and len(value) >= 1024):
             # A large unsharded PUT ends in value_hex. Serialize the key and
@@ -508,6 +519,32 @@ def _encode_kv_utf8(value, *, allow_empty, label):
     return encoded
 
 
+def _put_many_json(rows):
+    return {"op": "kv_put_many", "entries": [
+        {"key": key, "value_hex": bytes.hex(value)} for key, value in rows
+    ]}
+
+
+class _LargePutMany(dict):
+    """Internal batch with validated keys and immutable byte snapshots."""
+
+    def frame(self, prefix):
+        # Only hex produced here bypasses JSON escaping. Keep large ASCII
+        # values out of Unicode buffers even for non-BMP keys.
+        parts = [prefix]
+        for key, value in self["entries"]:
+            if len(parts) > 1:
+                parts.append(b",")
+            parts.extend((b'{"key":', json.encoder.encode_basestring(key).encode("utf-8"),
+                          b',"value_hex":"', bytes.hex(value).encode("ascii"), b'"}'))
+        parts.append(b"]}}")
+        size = sum(map(len, parts))
+        if size > MAX_FRAME_BYTES:
+            raise ValueError("EMDA-DB request exceeds the frame limit")
+        parts.insert(0, struct.pack("!I", size))
+        return b"".join(parts)
+
+
 def _kv_put_many_operation(entries):
     if not isinstance(entries, (list, tuple)):
         raise TypeError("KV entries must be a list or tuple")
@@ -523,6 +560,7 @@ def _kv_put_many_operation(entries):
         raise ValueError("Expected 1–64 KV entries")
     seen = set()
     wire_entries = []
+    large = False
     total_value_bytes = 0
     for entry in entries:
         if not isinstance(entry, (list, tuple)):
@@ -545,18 +583,28 @@ def _kv_put_many_operation(entries):
             raise ValueError("Duplicate KV key")
         seen.add(key_bytes)
         if isinstance(value, bytes):
-            total_value_bytes += bytes.__len__(value)
-            if total_value_bytes > MAX_FRAME_BYTES // 2:
-                raise ValueError("EMDA-DB request exceeds the frame limit")
-            value_hex = bytes.hex(value)
+            size = bytes.__len__(value)
         elif isinstance(value, bytearray):
-            total_value_bytes += bytearray.__len__(value)
-            if total_value_bytes > MAX_FRAME_BYTES // 2:
-                raise ValueError("EMDA-DB request exceeds the frame limit")
-            value_hex = bytearray.hex(value)
+            size = bytearray.__len__(value)
         else:
             raise TypeError("KV value must be bytes")
-        wire_entries.append({"key": key, "value_hex": value_hex})
+        total_value_bytes += size
+        if total_value_bytes > MAX_FRAME_BYTES // 2:
+            raise ValueError("EMDA-DB request exceeds the frame limit")
+        if not large and size >= 512:
+            # Convert only the preceding small entries, at most 63 * 511
+            # bytes. All-small requests keep their single-pass JSON path.
+            wire_entries = [(e["key"], bytes.fromhex(e["value_hex"])) for e in wire_entries]
+            large = True
+        if large:
+            if isinstance(value, bytearray):
+                value = bytes(value) if type(value) is bytearray else bytes(bytearray.copy(value))
+            wire_entries.append((key, value))
+        else:
+            value_hex = bytes.hex(value) if isinstance(value, bytes) else bytearray.hex(value)
+            wire_entries.append({"key": key, "value_hex": value_hex})
+    if large:
+        return _LargePutMany(op="kv_put_many", entries=wire_entries)
     return {"op": "kv_put_many", "entries": wire_entries}
 
 
