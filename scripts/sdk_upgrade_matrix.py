@@ -54,7 +54,15 @@ await c.kvPut(key, Buffer.from('node'));
 
 
 def start_ingress(stack, binary, root, worker_port, ca, projects, *,
-                  worker_name="localhost", ingress_identity=None, on_connect=None):
+                  worker_name="localhost", ingress_identity=None, on_connect=None, worker_crl=None):
+    routes = start_routes(stack, root, worker_port, ca, projects, worker_name=worker_name,
+                          on_connect=on_connect, worker_crl=worker_crl)
+    cert, key = ingress_identity or (ca, root / "tls/key.pem")
+    return launch_ingress(stack, binary, root, cert, projects, routes, tls_key=key)
+
+
+def start_routes(stack, root, worker_port, ca, projects, *,
+                 worker_name="localhost", on_connect=None, worker_crl=None):
     # Use the Harbor relay against a fixed worker. No control plane or systemd.
     sys.path.insert(0, str(ROOT / "deploy/harbor"))
     try:
@@ -78,19 +86,23 @@ def start_ingress(stack, binary, root, worker_port, ca, projects, *,
         stack.callback(thread.join)
         stack.callback(proxy.shutdown)
         routes.append(dict(id=project["id"], socket=str(path), server_name=worker_name, ca_file=str(ca)))
-    cert, key = ingress_identity or (ca, root / "tls/key.pem")
-    return launch_ingress(stack, binary, root, cert, projects, routes, tls_key=key)
+        if worker_crl is not None:
+            routes[-1]["worker_crl"] = str(worker_crl)
+    return routes
 
 
-def launch_ingress(stack, binary, root, ca, projects, routes, *, tls_key=None):
+def launch_ingress(stack, binary, root, ca, projects, routes, *, tls_key=None, groups=None):
     credentials = root / "credentials"
     credentials.write_text(json.dumps(dict(projects=[
         dict(id=p["id"], credentials=p["credentials"]) for p in projects])))
     credentials.chmod(0o600)
     config = root / "ingress.json"
-    config.write_text(json.dumps(dict(bind="127.0.0.1:0", tls_cert=str(ca),
+    settings = dict(bind="127.0.0.1:0", tls_cert=str(ca),
         tls_key=str(tls_key or root / "tls/key.pem"), max_connections=16, timeout_ms=5000,
-        credentials_file=str(credentials), credentials_poll_ms=1000, projects=routes)))
+        credentials_file=str(credentials), credentials_poll_ms=1000, projects=routes)
+    if groups is not None:
+        settings["kv_groups"] = groups
+    config.write_text(json.dumps(settings))
     proc = subprocess.Popen([binary, "harbor-ingress", config], stdout=subprocess.PIPE,
                             stderr=subprocess.PIPE, text=True, umask=0o077)
     stack.callback(drill.stop_server, proc, "ingress")

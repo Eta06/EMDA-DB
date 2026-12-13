@@ -7,7 +7,7 @@ use parking_lot::RwLock;
 use rustix::event::{PollFd, PollFlags, Timespec, poll};
 use rustix::io::Errno;
 use rustix::net::{self, AddressFamily, SocketAddrUnix, SocketFlags, SocketType};
-use rustls::pki_types::{CertificateDer, ServerName, pem::PemObject};
+use rustls::pki_types::{CertificateDer, CertificateRevocationListDer, ServerName, pem::PemObject};
 use rustls::{ClientConfig, ClientConnection, RootCertStore, StreamOwned};
 use serde::Deserialize;
 use std::collections::{HashMap, HashSet};
@@ -45,6 +45,12 @@ struct ProjectConfig {
     max_in_flight: Option<usize>,
     server_name: String,
     ca_file: PathBuf,
+    #[serde(
+        default,
+        deserialize_with = "crate::configured_crl",
+        skip_serializing_if = "Option::is_none"
+    )]
+    worker_crl: Option<PathBuf>,
 }
 
 struct Route {
@@ -217,10 +223,25 @@ impl Route {
         if roots.is_empty() {
             return Err("worker CA file has no certificates".into());
         }
-        let tls = ClientConfig::builder_with_provider(Arc::new(crate::tls_provider(true)))
-            .with_protocol_versions(&[&rustls::version::TLS13])?
-            .with_root_certificates(roots)
-            .with_no_client_auth();
+        let provider = Arc::new(crate::tls_provider(true));
+        let builder = ClientConfig::builder_with_provider(Arc::clone(&provider))
+            .with_protocol_versions(&[&rustls::version::TLS13])?;
+        let tls = if let Some(path) = &config.worker_crl {
+            let bytes = crate::read_config_bytes(crate::open_config_file(path)?)?;
+            let verifier = rustls::client::WebPkiServerVerifier::builder_with_provider(
+                Arc::new(roots),
+                provider,
+            )
+            .with_crls([CertificateRevocationListDer::from(bytes)])
+            .only_check_end_entity_revocation()
+            .enforce_revocation_expiration()
+            .build()?;
+            let mut tls = builder.with_webpki_verifier(verifier).with_no_client_auth();
+            tls.resumption = rustls::client::Resumption::disabled();
+            tls
+        } else {
+            builder.with_root_certificates(roots).with_no_client_auth()
+        };
         Ok(Self {
             socket: SocketAddrUnix::new(&config.socket)?,
             server_name: ServerName::try_from(config.server_name.clone())?,
@@ -281,4 +302,31 @@ fn connect(address: &SocketAddrUnix, deadline: Instant) -> io::Result<UnixStream
         Err(error) => return Err(error.into()),
     }
     Ok(UnixStream::from(fd))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::{Value, json};
+
+    #[test]
+    fn worker_crl_round_trips_and_rejects_explicit_null() {
+        let mut route = json!({"id":"app", "socket":"/router",
+            "server_name":"localhost", "ca_file":"/ca.pem"});
+        let legacy: ProjectConfig = serde_json::from_value(route.clone()).unwrap();
+        assert!(
+            serde_json::to_value(legacy)
+                .unwrap()
+                .get("worker_crl")
+                .is_none()
+        );
+        route["worker_crl"] = Value::Null;
+        assert!(serde_json::from_value::<ProjectConfig>(route.clone()).is_err());
+        route["worker_crl"] = json!("/worker.der");
+        let configured: ProjectConfig = serde_json::from_value(route.clone()).unwrap();
+        assert_eq!(
+            serde_json::to_value(&configured).unwrap()["worker_crl"],
+            route["worker_crl"]
+        );
+    }
 }

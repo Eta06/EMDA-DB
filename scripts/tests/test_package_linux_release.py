@@ -360,6 +360,7 @@ gh() {
 
     def test_tls_runs_on_extracted_server_before_upload(self):
         packaging = self.verify_job.split("Package Linux x86_64 release", 1)[1]
+        self.assertIn("cargo +stable build --release --locked --features server,packed-sql --example tls_identity_client", self.verify_job)
         steps = ("tar -xzf", 'export EMDA_SERVER="$unpack/$package/bin/emda-server"',
                  'cmp target/release/emda-server "$EMDA_SERVER"',
                  "python -B -m scripts.tests.test_sql_scope_load",
@@ -378,9 +379,10 @@ gh() {
                  'verify "$EMDA_SERVER" "$restore/$version" "$restore/$version-key"',
                  "test_emda_db.ClientTest.test_ordinary_and_economy_documents_idle_wake_reclaim_and_restart",
                  "docker run --rm --network=none", '-v "$EMDA_SERVER:/server:ro"',
+                 '-v "$GITHUB_WORKSPACE/target/release/examples/tls_identity_client:/rust-client:ro"',
                  '-v "$(command -v node):/node:ro"', '-v "$GITHUB_WORKSPACE/sdk/node:/repo/sdk/node:ro"',
                  "sh -ec '", "EMDA_SERVER=/server python -B scripts/benchmarks/tls_identity_pilot.py",
-                 "--openssl /usr/bin/openssl --management --harbor --require-ml-dsa --node /node",
+                 "--openssl /usr/bin/openssl --management --harbor --require-ml-dsa --node /node --rust-client /rust-client --worker-crl",
                  "scripts/harbor_transfer_drill.py /server --tenants 8",
                  "actions/upload-artifact@")
         positions = [packaging.index(step) for step in steps]
@@ -486,7 +488,7 @@ uv() {
         recorded = json.loads(re.search(r"^FEATURES = (\[.*\])$", source, re.MULTILINE).group(1))
         packaging = self.verify_job[self.verify_job.index("Build and verify the release server"):]
         used = re.findall(r"--features (\S+)", packaging)
-        self.assertEqual(len(used), 3)
+        self.assertEqual(len(used), 4)
         for features in used:
             self.assertEqual(sorted(features.split(",")), recorded)
 

@@ -559,6 +559,12 @@ fn read_json_file<T: serde::de::DeserializeOwned>(
     read_json(open_config_file(path)?)
 }
 
+// Omission preserves legacy configurations. Explicit null must not turn
+// off the check when a deployment template fails to resolve a path.
+fn configured_crl<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<PathBuf>, D::Error> {
+    <PathBuf as serde::Deserialize>::deserialize(d).map(Some)
+}
+
 fn open_config_file(path: &Path) -> Result<File, Box<dyn std::error::Error>> {
     use rustix::fs::{Mode, OFlags};
     let file = File::from(rustix::fs::open(

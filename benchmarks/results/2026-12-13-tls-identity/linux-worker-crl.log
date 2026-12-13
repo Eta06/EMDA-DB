@@ -1,0 +1,79 @@
+Python 3.15.3 / OpenSSL 3.5.10 1 Dec 2026
+server_sha256=d9c778e7a7abbdc57a2275d9b19eb8c51d2c1cf5a73b4b0abd659861ca2fd08e
+Node v24.19.0 / OpenSSL 3.5.7
+PASSED ECDSA P-256 Node sibling other/current CRL request and session: UNABLE_TO_GET_CRL
+PASSED ECDSA P-256 Node sibling before CRL request and session: open
+PASSED ECDSA P-256 Node sibling current CRL request and session: open
+PASSED ECDSA P-256 Node sibling stale CRL request and session: CRL_HAS_EXPIRED
+PASSED ECDSA P-256 Node sibling damaged CRL request and session: CRL_SIGNATURE_FAILURE
+PASSED ECDSA P-256 Rust "sibling" before CRL request and session
+PASSED ECDSA P-256 Rust "sibling" current CRL request and session
+PASSED ECDSA P-256 Rust "sibling" other/current CRL request and session
+PASSED ECDSA P-256 Rust "sibling" damaged CRL request and session
+PASSED ECDSA P-256 Rust "sibling" stale CRL request and session
+PASSED ECDSA P-256 Node revoked other/current CRL request and session: UNABLE_TO_GET_CRL
+PASSED ECDSA P-256 Node revoked before CRL request and session: open
+PASSED ECDSA P-256 Node revoked current CRL request and session: CERT_REVOKED
+PASSED ECDSA P-256 Node revoked stale CRL request and session: CRL_HAS_EXPIRED
+PASSED ECDSA P-256 Node revoked damaged CRL request and session: CRL_SIGNATURE_FAILURE
+PASSED ECDSA P-256 Rust "revoked" before CRL request and session
+PASSED ECDSA P-256 Rust "revoked" current CRL request and session
+PASSED ECDSA P-256 Rust "revoked" other/current CRL request and session
+PASSED ECDSA P-256 Rust "revoked" damaged CRL request and session
+PASSED ECDSA P-256 Rust "revoked" stale CRL request and session
+PASSED ECDSA P-256 server sibling, missing CRL, request and session: 3
+PASSED ECDSA P-256 server sibling, stale CRL, request and session: 12
+PASSED ECDSA P-256 server sibling, damaged CRL, request and session: 8
+PASSED ECDSA P-256 server sibling, before CRL, request and session: open
+PASSED ECDSA P-256 server sibling, current CRL, request and session: open
+PASSED ECDSA P-256 server revoked, missing CRL, request and session: 3
+PASSED ECDSA P-256 server revoked, stale CRL, request and session: 12
+PASSED ECDSA P-256 server revoked, damaged CRL, request and session: 8
+PASSED ECDSA P-256 server revoked, before CRL, request and session: open
+PASSED ECDSA P-256 server revoked, current CRL, request and session: 23
+PASSED ECDSA P-256 Harbor restored route readback with current.der
+REJECTED ECDSA P-256 Harbor worker stale CRL (expected): unavailable
+REJECTED ECDSA P-256 Harbor worker damaged CRL (expected): unavailable
+REJECTED ECDSA P-256 Harbor worker other/current CRL (expected): unavailable
+PASSED ECDSA P-256 Harbor restored route readback with before.der
+REJECTED ECDSA P-256 Harbor worker revoked serial (expected): unavailable
+PASSED ECDSA P-256 Harbor worker original marker after restart
+PASSED ECDSA P-256 Harbor KV stale CRL held old route, current CRL activated and reopened
+PASSED ML-DSA-65 Node sibling other/current CRL request and session: UNABLE_TO_GET_CRL
+PASSED ML-DSA-65 Node sibling before CRL request and session: open
+PASSED ML-DSA-65 Node sibling current CRL request and session: open
+PASSED ML-DSA-65 Node sibling stale CRL request and session: CRL_HAS_EXPIRED
+PASSED ML-DSA-65 Node sibling damaged CRL request and session: CRL_SIGNATURE_FAILURE
+PASSED ML-DSA-65 Rust "sibling" before CRL request and session
+PASSED ML-DSA-65 Rust "sibling" current CRL request and session
+PASSED ML-DSA-65 Rust "sibling" other/current CRL request and session
+PASSED ML-DSA-65 Rust "sibling" damaged CRL request and session
+PASSED ML-DSA-65 Rust "sibling" stale CRL request and session
+PASSED ML-DSA-65 Node revoked other/current CRL request and session: UNABLE_TO_GET_CRL
+PASSED ML-DSA-65 Node revoked before CRL request and session: open
+PASSED ML-DSA-65 Node revoked current CRL request and session: CERT_REVOKED
+PASSED ML-DSA-65 Node revoked stale CRL request and session: CRL_HAS_EXPIRED
+PASSED ML-DSA-65 Node revoked damaged CRL request and session: CRL_SIGNATURE_FAILURE
+PASSED ML-DSA-65 Rust "revoked" before CRL request and session
+PASSED ML-DSA-65 Rust "revoked" current CRL request and session
+PASSED ML-DSA-65 Rust "revoked" other/current CRL request and session
+PASSED ML-DSA-65 Rust "revoked" damaged CRL request and session
+PASSED ML-DSA-65 Rust "revoked" stale CRL request and session
+PASSED ML-DSA-65 server sibling, missing CRL, request and session: 3
+PASSED ML-DSA-65 server sibling, stale CRL, request and session: 12
+PASSED ML-DSA-65 server sibling, damaged CRL, request and session: 8
+PASSED ML-DSA-65 server sibling, before CRL, request and session: open
+PASSED ML-DSA-65 server sibling, current CRL, request and session: open
+PASSED ML-DSA-65 server revoked, missing CRL, request and session: 3
+PASSED ML-DSA-65 server revoked, stale CRL, request and session: 12
+PASSED ML-DSA-65 server revoked, damaged CRL, request and session: 8
+PASSED ML-DSA-65 server revoked, before CRL, request and session: open
+PASSED ML-DSA-65 server revoked, current CRL, request and session: 23
+PASSED ML-DSA-65 Harbor restored route readback with current.der
+REJECTED ML-DSA-65 Harbor worker stale CRL (expected): unavailable
+REJECTED ML-DSA-65 Harbor worker damaged CRL (expected): unavailable
+REJECTED ML-DSA-65 Harbor worker other/current CRL (expected): unavailable
+PASSED ML-DSA-65 Harbor restored route readback with before.der
+REJECTED ML-DSA-65 Harbor worker revoked serial (expected): unavailable
+PASSED ML-DSA-65 Harbor worker original marker after restart
+PASSED ML-DSA-65 Harbor KV stale CRL held old route, current CRL activated and reopened

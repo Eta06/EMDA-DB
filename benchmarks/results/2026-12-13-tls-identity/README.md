@@ -196,3 +196,75 @@ transfer drill. Rerun on the next release artifact in GitHub Actions.
 These checks use direct connections and a root issuing leaves without
 intermediates. They do not test list distribution or revocation on
 the ingress-to-worker connection.
+
+## Rust client and Harbor worker revocation
+
+These [macOS arm64](mac-worker-crl.log) and [Linux x86-64](linux-worker-crl.log)
+excerpts exercise the code in this revision. Both servers still report
+0.9.0. The Mac used a debug build and Atlas used a local release build.
+These binaries include changes since the public 0.9.0 release.
+
+Each platform ran 40 direct connection checks per SDK with a server leaf
+issued directly by a root. Each excerpt line for a list covers a new
+request and a new session. Python and Node repeated the controls above.
+Rust required the following outcomes for both ECDSA P-256 and ML-DSA-65.
+
+| DER list | Sibling | Listed leaf |
+|---|---|---|
+| Before revocation | Authenticated status | Authenticated status |
+| Current | Authenticated status | Revoked |
+| Wrong issuer | Unknown status | Unknown status |
+| Expired | Expired list | Expired list |
+| Damaged signature | Bad list signature | Bad list signature |
+
+Rust also refused empty and malformed DER at construction. Each handshake
+failure had to match the expected rustls error inside a connection error.
+For static Harbor routes, the probe used a separate issuer at ingress.
+With the current list it read the marker from the sibling and refused a
+write to the revoked leaf. The same revoked leaf served a read with the
+pre-revocation list. Wrong issuer, expired and damaged lists refused writes.
+The probe required a worker connection, an unavailable response and the
+original marker after restart. Harbor does not expose the TLS reason to
+the caller.
+
+For a live KV group, two old and two replacement workers ran on loopback.
+The probe waited for repeated contacts with the first replacement worker
+while its CRL was expired. The original manifest and value stayed active.
+With current lists, ingress published the replacement including both CRL
+paths and read a new write through the new layout after an ingress restart.
+This used an isolated activation receipt fixture and fresh data on the
+replacement. It tests routing and trust, without migrating any keys.
+Unit tests cover explicit null, mixed shard settings and removal on reload.
+
+The [0.8.0](matrix-0.8.0.log) and [0.9.0](matrix-0.9.0.log) macOS
+compatibility runs used the existing configurations without worker CRLs.
+Each checked current and historical Python and Node SDKs with both worker
+versions directly and via both ingress versions. Each also exercised
+old-reader reopen after upgrade and reclaim, and preserved-generation
+rollback. Old binaries reject the new configuration field.
+
+To reproduce from the checkout, use a Python 3.15 runtime supporting hybrid
+TLS, Node 24.19.0 and OpenSSL with ML-DSA support. On Linux replace the
+Homebrew OpenSSL default with `--openssl /usr/bin/openssl`.
+
+```sh
+cargo build --locked --features server,packed-sql --bin emda-server --example tls_identity_client
+dir="${CARGO_TARGET_DIR:-target}/debug"
+EMDA_SERVER="$dir/emda-server" python3.15 -B scripts/benchmarks/tls_identity_pilot.py \
+  --node node --rust-client "$dir/examples/tls_identity_client" \
+  --management --harbor --worker-crl --require-ml-dsa
+```
+
+The release job builds the server and Rust probe separately and checks
+the unpacked server. Repeat on the signed candidate. This test does not
+qualify live list distribution, intermediate revocation, existing sessions,
+the independent router health probe or external proxies.
+
+Atlas used the release Docker test block with networking disabled,
+2 CPUs, 512 MiB and no swap. The input was the build output directly.
+The block also exercised the eight-tenant transfer drill. The Rust
+probe SHA-256 was
+`ab00db3712cbf9c0100e8b24cacd9bfbd312c9484a9ec9bdd5643897dd0d356b`
+on Linux and
+`3fe5e0cdf1130d31f9908d62a16e383948d15dc041d48ed0488450ca6113ceb6`
+on macOS. The server digests and runtime versions are in the excerpts.

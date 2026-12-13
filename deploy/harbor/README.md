@@ -859,6 +859,31 @@ independently of policy. Check both log results. Polling leaves TLS alone.
 Restart ingress to change its trusted worker CA. Restart systemd workers
 to refresh their TLS credential copies.
 
+### Worker certificate revocation
+
+In each ingress project entry, optionally add
+`"worker_crl": "/etc/emda/harbor/library-issuer.der"` alongside `ca_file`.
+Use one complete DER-encoded CRL signed by the issuer of that worker's
+leaf certificate. Use a regular file up to 1 MiB readable by ingress.
+Explicit null, unreadable files and malformed DER prevent route setup.
+Omitting the field keeps the previous behavior without revocation checks.
+This setting belongs to ingress. The separate router health probe in
+`route.json` does not consume this field.
+
+With a CRL configured, ingress disables worker TLS session resumption.
+A revoked leaf, unknown status, expired list or invalid list signature
+fails the worker handshake before forwarding the request. The caller
+receives `unavailable`. Check a real read through ingress after deployment.
+Startup alone cannot confirm that the list matches the worker issuer.
+
+Protect the file against rollback. Replace it atomically on every update
+and restart ingress before expiry. SIGHUP does not reload worker trust.
+For KV groups, include the path on every shard of the active and replacement
+layouts. A new layout reads its own files when activated. Rewriting a
+same-generation candidate does not refresh the running layout. Older
+ingress versions reject this field, so retain compatible configurations
+for rollback and account for the loss of revocation checks on downgrade.
+
 Connection slots, deadlines and frames are bounded. Client handshake and
 credential submission have at most five seconds. Before the ingress sends
 an application request, an unavailable route or failed worker TLS check

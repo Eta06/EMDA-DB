@@ -31,7 +31,7 @@ sys.path.insert(0, str(ROOT))
 
 sys.path.insert(0, str(ROOT / "scripts"))
 import upgrade_drill as drill  # noqa: E402
-from sdk_upgrade_matrix import start_ingress  # noqa: E402
+from sdk_upgrade_matrix import launch_ingress, start_ingress, start_routes  # noqa: E402
 
 
 CERT_CONFIG = """\
@@ -369,7 +369,7 @@ def restricted_worker(identity, exercise):
                 raise RuntimeError("Missing worker TLS refusal")
 
 
-def probe_harbor(binary, sdk, label, directory, identity, frontend, sigalg, clients):
+def probe_harbor(binary, sdk, label, directory, identity, frontend, sigalg, clients, worker_crl):
     """Keep the two issuers distinct and change one worker trust input per trial."""
     ca, cert, key = identity
     front_ca, front_cert, front_key = frontend
@@ -404,14 +404,14 @@ def probe_harbor(binary, sdk, label, directory, identity, frontend, sigalg, clie
                 peer.sendall(len(reply).to_bytes(4, "big") + reply)
                 return details
 
-    def worker(stack, leaf):
+    def worker(stack, leaf, leaf_key=key):
         config = drill.write_server_config(
-            directory / "worker.json", data_root=data, tls_cert=leaf, tls_key=key,
+            directory / "worker.json", data_root=data, tls_cert=leaf, tls_key=leaf_key,
             projects=[spec],
         )
         return drill.start_server(stack, binary, config, label, [])[1]
 
-    def exercise(port, case, trust, hostname):
+    def exercise(port, case, trust, hostname, crl=None):
         # A short private path keeps the socket within macOS sockaddr_un.
         with ExitStack() as stack:
             root = Path(stack.enter_context(tempfile.TemporaryDirectory(dir="/tmp"))).resolve()
@@ -420,7 +420,7 @@ def probe_harbor(binary, sdk, label, directory, identity, frontend, sigalg, clie
             leaf = front_cert.with_name("expired.pem") if expired_front else front_cert
             ingress = start_ingress(
                 stack, binary, root, port, trust, [spec], worker_name=hostname,
-                ingress_identity=(leaf, front_key), on_connect=connected.set,
+                ingress_identity=(leaf, front_key), on_connect=connected.set, worker_crl=crl,
             )
             if expired_front:
                 check_expired_peers(sdk, ingress, project, token, front_ca, f"{label} Harbor", clients)
@@ -437,7 +437,7 @@ def probe_harbor(binary, sdk, label, directory, identity, frontend, sigalg, clie
                 if case == "recovered":
                     if session.kv_get("proof") != marker:
                         raise RuntimeError("Harbor recovery readback mismatch")
-                    print(f"PASSED {label} Harbor restored route readback")
+                    print(f"PASSED {label} Harbor restored route readback" + (f" with {crl.name}" if crl else ""))
                     return
                 if case != "valid":
                     try:
@@ -463,6 +463,16 @@ def probe_harbor(binary, sdk, label, directory, identity, frontend, sigalg, clie
         exercise(port, "expired ingress", ca, "localhost")
         exercise(port, "wrong root", front_ca, "localhost")
         exercise(port, "wrong name", ca, "wrong-name.invalid")
+        if worker_crl:
+            lists = directory / "server-crl"
+            exercise(port, "recovered", ca, "localhost", lists / "current.der")
+            for item in ("stale", "damaged", "other/current"):
+                exercise(port, f"{item} CRL", ca, "localhost", lists / f"{item}.der")
+    if worker_crl:
+        with ExitStack() as stack:
+            port = worker(stack, lists / "second.pem", lists / "second.key")
+            exercise(port, "recovered", ca, "localhost", lists / "before.der")
+            exercise(port, "revoked serial", ca, "localhost", lists / "current.der")
     with socket.create_server(("127.0.0.1", 0)) as listener, ThreadPoolExecutor(1) as pool:
         listener.settimeout(10)
         result = pool.submit(observe_worker, listener)
@@ -480,6 +490,94 @@ def probe_harbor(binary, sdk, label, directory, identity, frontend, sigalg, clie
             raise RuntimeError("Harbor worker marker changed across rejected writes or restart")
         print(f"PASSED {label} Harbor worker original marker after restart")
         exercise(port, "recovered", ca, "localhost")
+
+
+def probe_layout_crl(binary, sdk, label, directory, identity, frontend):
+    """Hold the old group until both replacement shards pass worker TLS checks."""
+    ca, cert, key = identity
+    front_ca, front_cert, front_key = frontend
+    lists = directory / "server-crl"
+    token = os.urandom(32).hex()
+    public = drill.build_project_spec("events", token)
+    with tempfile.TemporaryDirectory(dir="/tmp") as tmp, ExitStack() as stack:
+        root = Path(tmp).resolve()
+        active, candidate = root / "active", root / "candidate"
+        secret = root / "probe.key"
+        secret.write_bytes(bytes.fromhex(token))
+        secret.chmod(0o600)
+        receipt = os.urandom(32)
+        (root / "reshard-cutover.receipt").write_bytes(receipt)
+        contacted = threading.Event()
+
+        def shards(layout, crl, callback=None):
+            routes = []
+            for index in range(2):
+                name = f"{layout}-{index}"
+                spec = drill.build_project_spec(name, token)
+                spec["kv_shard"] = dict(layout=layout, index=index, count=2)
+                config = drill.write_server_config(
+                    root / f"{name}.json", data_root=drill.make_private_dir(root / f"data-{name}"),
+                    tls_cert=cert, tls_key=key, projects=[spec],
+                )
+                _, port = drill.start_server(stack, binary, config, name, [])
+                routes.extend(start_routes(stack, root, port, ca, [spec], worker_crl=crl,
+                                           on_connect=callback if index == 0 else None))
+            return [dict(route=dict(r, router_uid=None, max_in_flight=None), probe_credential="operator", probe_token_file=str(secret))
+                    for r in routes]
+
+        def save(path, manifest):
+            stage = root / "stage"
+            stage.write_text(json.dumps(manifest))
+            stage.chmod(0o600)
+            stage.replace(path)
+
+        initial = dict(generation=0, layout="old", shards=shards("old", lists / "current.der"))
+        save(active, initial)
+        replacement = dict(generation=1, layout="next", previous_layout="old",
+                           activation=dict(directory=str(root), id=receipt.hex()),
+                           shards=shards("next", lists / "stale.der", contacted.set))
+
+        def connect(scope):
+            group = dict(id="events", active=str(active), candidate=str(candidate))
+            port = launch_ingress(scope, binary, root, front_cert, [public], [],
+                                  tls_key=front_key, groups=[group])
+            return drill.make_client(sdk, port=port, project="events", token=token, ca_file=front_ca)
+
+        with ExitStack() as scope:
+            client = connect(scope)
+            client.kv_put("marker", b"old", kv_layout="old")
+            save(candidate, replacement)
+            # One refresh can connect twice to shard zero (status and GET).
+            # A third contact requires another attempt at this candidate.
+            for _ in range(3):
+                if not contacted.wait(6):
+                    raise RuntimeError("Candidate worker was not probed")
+                contacted.clear()
+            if json.loads(active.read_text()) != initial or client.kv_get("marker", kv_layout="old") != b"old":
+                raise RuntimeError("Expired worker CRL displaced active KV routing")
+            for shard in replacement["shards"]:
+                shard["route"]["worker_crl"] = str(lists / "current.der")
+            save(candidate, replacement)
+            deadline = time.monotonic() + 8
+            while True:
+                try:
+                    value = client.kv_get("marker", kv_layout="next")
+                except sdk.ServerError as error:
+                    if error.code != "wrong_shard" or time.monotonic() >= deadline:
+                        raise
+                    time.sleep(0.05)
+                else:
+                    if value is not None:
+                        raise RuntimeError("Expected a fresh worker layout")
+                    break
+            saved = json.loads(active.read_text())
+            if saved["generation"] != 1 or saved["shards"] != replacement["shards"]:
+                raise RuntimeError("Worker CRL settings lost during layout publication")
+            client.kv_put("marker", b"next", kv_layout="next")
+        with ExitStack() as scope:
+            if connect(scope).kv_get("marker", kv_layout="next") != b"next":
+                raise RuntimeError("Activated route did not survive restart")
+        print(f"PASSED {label} Harbor KV stale CRL held old route, current CRL activated and reopened")
 
 
 def check_data_keys(sdk, port, ca, manager, request):
@@ -565,14 +663,14 @@ default_crl_days = 1
     return cert, key
 
 
-def probe_server_crl(binary, sdk, openssl, directory, identity, key_args, label, sigalg, node):
+def probe_server_crl(binary, sdk, openssl, directory, identity, key_args, label, sigalg, node, rust_client, worker_crl):
     """Exercise the SDK's leaf policy with fresh connections and a shared issuer."""
     ca, cert, key = identity
     root = drill.make_private_dir(directory / "server-crl")
     revoked = revocation_fixture(openssl, root, directory.parent / "cert.cnf", ca, key_args)
     token = os.urandom(32).hex()
     project = "server-crl"
-    if node:
+    if node or rust_client or worker_crl:
         # A well-formed list from an unrelated issuer must not satisfy the check.
         other = drill.make_private_dir(root / "other")
         other_ca, _ = issue_root(openssl, directory.parent / "cert.cnf", other / "other", key_args)
@@ -599,6 +697,13 @@ def probe_server_crl(binary, sdk, openssl, directory, identity, key_args, label,
                     [node, Path(__file__).with_name("tls_server_crl_node.mjs")],
                     input=json.dumps(dict(port=port, project=project, token=token, ca=str(ca),
                                           directory=str(root), label=label, leaf=name)),
+                    text=True, check=True, stderr=subprocess.PIPE, timeout=25,
+                )
+            if rust_client:
+                subprocess.run(
+                    [rust_client.resolve(strict=True)],
+                    input=json.dumps(dict(port=port, project=project, token=token, ca=str(ca),
+                                          crlDirectory=str(root), label=label, leaf=name)),
                     text=True, check=True, stderr=subprocess.PIPE, timeout=25,
                 )
             # OpenSSL verification errors for missing CRL, expiry, bad signature and revoked leaf.
@@ -877,8 +982,11 @@ def main():
     parser.add_argument("--node", help="also require this Node executable to pass SDK checks")
     parser.add_argument("--rust-client", type=Path, help="path to the tls_identity_client example")
     parser.add_argument("--harbor", action="store_true", help="also test a real ingress and economy worker")
+    parser.add_argument("--worker-crl", action="store_true", help="test ingress worker revocation with --harbor")
     parser.add_argument("--management", action="store_true", help="exercise the mutual TLS key gateway")
     args = parser.parse_args()
+    if args.worker_crl and not args.harbor:
+        parser.error("--worker-crl requires --harbor")
     clients = []
     if args.node:
         clients.append(("Node SDK", [args.node, Path(__file__).with_name("tls_identity_node.mjs")]))
@@ -921,13 +1029,16 @@ def main():
             server_ok = probe_server(binary, sdk, label, case_dir, identity, wrong_ca, sigalg, experimental, clients)
             if server_ok:
                 check_expiry(binary, sdk, label, case_dir, identity, clients)
-                probe_server_crl(binary, sdk, openssl, case_dir, identity, key_args, label, sigalg, args.node)
+                probe_server_crl(binary, sdk, openssl, case_dir, identity, key_args, label, sigalg,
+                                 args.node, args.rust_client, args.worker_crl)
                 if args.management:
                     probe_management(binary, sdk, openssl, case_dir, identity, key_args, label, sigalg)
                 if args.harbor:
                     front = drill.make_private_dir(case_dir / "ingress")
                     frontend = issue_identity(openssl, config, front, key_args)
-                    probe_harbor(binary, sdk, label, case_dir, identity, frontend, sigalg, clients)
+                    probe_harbor(binary, sdk, label, case_dir, identity, frontend, sigalg, clients, args.worker_crl)
+                    if args.worker_crl:
+                        probe_layout_crl(binary, sdk, label, case_dir, identity, frontend)
             if experimental:
                 ml_dsa_passed = memory_ok and server_ok
     if args.require_ml_dsa and not ml_dsa_passed:

@@ -98,7 +98,10 @@ separate workers in a loopback-only container. In the same container,
 the packaged binary must pass direct, Harbor and mutual TLS management
 checks with both ECDSA P-256 and ML-DSA-65 test identities. The probe
 requires rejection of classical-only key agreement and AES-128-only
-peers on each path. The drill injects lost claim
+peers on each path. It checks revocation with Python, Node and Rust
+clients and rejects writes through ingress to a revoked worker. The
+Rust client example is a test tool built separately from the archive.
+The drill injects lost claim
 replies and worker process loss. A local provider substitutes for physical
 volume fencing. The worker writes a fresh KV, document and SQL revision
 after transfer and must recover it after SIGKILL. The unpacked server

@@ -55,6 +55,7 @@ struct ShardConfig {
 }
 
 struct Layout {
+    worker_crls: bool,
     generation: u64,
     id: String,
     shards: Vec<(String, Arc<Route>)>,
@@ -92,7 +93,7 @@ impl Group {
         ensure_owned_file(&lock, 0o077)?;
         fs2::FileExt::try_lock_exclusive(&lock)?;
         let manifest = read_manifest(&config.active)?;
-        let layout = Layout::open(&manifest, limit)?;
+        let layout = Layout::open(&manifest, limit, false)?;
         Ok(Self {
             active: config.active.clone(),
             candidate: config.candidate.clone(),
@@ -140,7 +141,7 @@ impl Group {
 
     fn refresh(&self) -> Result<(), Error> {
         let manifest = read_manifest(&self.candidate)?;
-        {
+        let require_crls = {
             let current = self.layout.read();
             if manifest.generation <= current.generation {
                 return Ok(());
@@ -151,8 +152,9 @@ impl Group {
             {
                 return Err("KV route change must advance the current layout exactly once".into());
             }
-        }
-        let next = Layout::open(&manifest, self.limit)?;
+            current.worker_crls
+        };
+        let next = Layout::open(&manifest, self.limit, require_crls)?;
         next.probe(&manifest)?;
         let parent = self.active.parent().expect("validated active parent");
         let mut file = tempfile::NamedTempFile::new_in(parent)?;
@@ -171,7 +173,7 @@ impl Group {
 }
 
 impl Layout {
-    fn open(manifest: &Manifest, limit: usize) -> Result<Self, Error> {
+    fn open(manifest: &Manifest, limit: usize, require_crls: bool) -> Result<Self, Error> {
         let count = manifest.shards.len();
         let witness = KvShard {
             layout: manifest.layout.clone(),
@@ -180,6 +182,16 @@ impl Layout {
         };
         if !(2..=256).contains(&count) || !witness.valid() {
             return Err("invalid KV ingress layout".into());
+        }
+        // A replacement can redistribute any key to any shard.
+        let worker_crls = manifest.shards[0].route.worker_crl.is_some();
+        if (require_crls && !worker_crls)
+            || manifest
+                .shards
+                .iter()
+                .any(|s| s.route.worker_crl.is_some() != worker_crls)
+        {
+            return Err("KV layout cannot mix or remove worker CRL checks".into());
         }
         match (
             &manifest.activation,
@@ -210,6 +222,7 @@ impl Layout {
             ));
         }
         Ok(Self {
+            worker_crls,
             generation: manifest.generation,
             id: manifest.layout.clone(),
             shards,
@@ -337,5 +350,35 @@ impl Drop for Watcher {
         if let Some(join) = self.join.take() {
             let _ = join.join();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn layout_cannot_disable_or_partially_apply_worker_crls() {
+        let shard = json!({
+            "route":{"id":"demo","socket":"/router","server_name":"localhost","ca_file":"/ca"},
+            "probe_credential":"probe","probe_token_file":"/probe"
+        });
+        let mut manifest: Manifest = serde_json::from_value(json!({
+            "generation":0, "layout":"demo", "shards":[shard, shard]
+        }))
+        .unwrap();
+        let check = |manifest: &Manifest, required| {
+            let error = Layout::open(manifest, 1, required).err().unwrap();
+            assert_eq!(
+                error.to_string(),
+                "KV layout cannot mix or remove worker CRL checks"
+            );
+        };
+        check(&manifest, true);
+        manifest.shards[1].route.worker_crl = Some("/list".into());
+        check(&manifest, false);
+        manifest.shards.reverse();
+        check(&manifest, false);
     }
 }

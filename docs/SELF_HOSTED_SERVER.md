@@ -490,6 +490,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
 }
 ```
 
+### Rust server certificate revocation
+
+Use `Client::with_server_crl(options, roots, std::fs::read("issuer.der")?)`
+with a populated `rustls::RootCertStore` and one full DER-encoded certificate
+revocation list (CRL) from the server leaf issuer. This constructor disables
+session resumption and checks the leaf on each new TLS connection. It rejects
+unknown status and expired lists. It does not check intermediate revocation.
+The existing constructors leave CRL checks off.
+
+Supply trusted updates before expiry and after every revocation. Rebuild
+clients and close existing sessions when replacing the list. A still-valid
+older list can continue to accept a newly revoked leaf. The SDK does not
+download updates or prevent rollback to an earlier list.
+
 ## TLS and request protocol
 
 The default requires the `X25519MLKEM768` group and
@@ -1004,6 +1018,12 @@ its existing Unix worker router and an unscoped admin probe credential:
   "probe_token_file": "/etc/emda/harbor/events-000-probe.key"
 }
 ```
+
+For [worker revocation checks](../deploy/harbor/README.md#worker-certificate-revocation),
+supply `worker_crl` inside each `route` alongside `ca_file`. All shards in a
+layout must enable the check together or omit it together. A live layout
+replacement cannot remove an enabled check. Each candidate supplies its own
+paths. Preserve the policy when restoring a manifest offline.
 
 The token file contains the raw 32-byte probe credential and uses the
 same private permissions as other server key files. Each separately

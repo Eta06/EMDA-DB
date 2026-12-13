@@ -127,9 +127,11 @@ also covers server and client trust replacement on SIGHUP. The service tests
 cover [data and ingress certificate reload](SELF_HOSTED_SERVER.md#live-listener-certificate-rotation),
 including mismatched keys and independent policy failures. The [Python server CRL test](../benchmarks/results/2026-12-13-tls-identity/README.md#python-server-certificate-revocation)
 and [Node server CRL test](../benchmarks/results/2026-12-13-tls-identity/README.md#node-server-certificate-revocation)
-cover optional leaf checks for direct connections. Other clients,
-the ingress-to-worker hop and revocation of intermediate issuers
-remain outside that result.
+cover optional leaf checks for direct connections. The
+[Rust and Harbor checks](../benchmarks/results/2026-12-13-tls-identity/README.md#rust-client-and-harbor-worker-revocation)
+cover direct Rust connections and ingress forwarding to a static worker.
+Intermediate revocation, automatic list distribution and the independent
+router health probe remain outside those results.
 The [0.9.0 release exercises](../benchmarks/results/2026-12-13-09-shipped/tls)
 include both directions of Harbor downgrade refusal on the published Linux
 server. A [worker-side measurement](../benchmarks/results/2026-12-13-harbor-worker-tls)

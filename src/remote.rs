@@ -2,7 +2,7 @@
 
 use crate::{CollectionSchema, SqlValue};
 use rustls::crypto::aws_lc_rs;
-use rustls::pki_types::{CertificateDer, ServerName, pem::PemObject};
+use rustls::pki_types::{CertificateDer, CertificateRevocationListDer, ServerName, pem::PemObject};
 use rustls::{ClientConfig, ClientConnection, RootCertStore, StreamOwned};
 use serde::Serialize;
 use serde_json::Value;
@@ -217,6 +217,26 @@ impl Client {
     /// Requires the same hybrid key agreement and cipher as the default server.
     /// `roots` contains the trusted issuer certificates for this service.
     pub fn new(options: ClientOptions, roots: RootCertStore) -> Result<Self, Error> {
+        Self::configure(options, roots, None)
+    }
+
+    /// Check the server leaf against one complete DER-encoded issuer CRL.
+    /// Unknown status and expired lists fail the handshake. Supply a fresh
+    /// list and rebuild the client on rotation. Existing sessions must be
+    /// closed separately. Intermediate certificates are not checked for revocation.
+    pub fn with_server_crl(
+        options: ClientOptions,
+        roots: RootCertStore,
+        crl_der: Vec<u8>,
+    ) -> Result<Self, Error> {
+        Self::configure(options, roots, Some(crl_der))
+    }
+
+    fn configure(
+        options: ClientOptions,
+        roots: RootCertStore,
+        crl: Option<Vec<u8>>,
+    ) -> Result<Self, Error> {
         let server_name = ServerName::try_from(options.server_name.clone())
             .map_err(|_| Error::InvalidInput("invalid server DNS name or IP"))?;
         if options.timeout.is_zero() || options.timeout > Duration::from_secs(60) {
@@ -246,11 +266,26 @@ impl Client {
         let mut provider = aws_lc_rs::default_provider();
         provider.kx_groups = vec![aws_lc_rs::kx_group::X25519MLKEM768];
         provider.cipher_suites = vec![aws_lc_rs::cipher_suite::TLS13_AES_256_GCM_SHA384];
-        let tls = ClientConfig::builder_with_provider(Arc::new(provider))
+        let provider = Arc::new(provider);
+        let builder = ClientConfig::builder_with_provider(Arc::clone(&provider))
             .with_protocol_versions(&[&rustls::version::TLS13])
-            .map_err(|error| Error::Connect(io::Error::other(error)))?
-            .with_root_certificates(roots)
-            .with_no_client_auth();
+            .map_err(|error| Error::Connect(io::Error::other(error)))?;
+        let tls = if let Some(bytes) = crl {
+            let verifier = rustls::client::WebPkiServerVerifier::builder_with_provider(
+                Arc::new(roots),
+                provider,
+            )
+            .with_crls([CertificateRevocationListDer::from(bytes)])
+            .only_check_end_entity_revocation()
+            .enforce_revocation_expiration()
+            .build()
+            .map_err(|_| Error::InvalidInput("invalid server CRL or trust roots"))?;
+            let mut tls = builder.with_webpki_verifier(verifier).with_no_client_auth();
+            tls.resumption = rustls::client::Resumption::disabled();
+            tls
+        } else {
+            builder.with_root_certificates(roots).with_no_client_auth()
+        };
         Ok(Self {
             options,
             server_name,

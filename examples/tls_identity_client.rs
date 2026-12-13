@@ -1,27 +1,90 @@
 //! Loopback-only Rust client for scripts/benchmarks/tls_identity_pilot.py.
 use database_engine::remote::{Client, ClientOptions, Error, Operation};
-use rustls::CertificateError;
+use rustls::pki_types::{CertificateDer, pem::PemObject};
+use rustls::{CertificateError, RootCertStore};
 use serde_json::Value;
 use std::net::Ipv4Addr;
+use std::path::Path;
 use std::time::Duration;
 
 fn main() {
     let input: Value = serde_json::from_reader(std::io::stdin().lock()).unwrap();
     let label = input["label"].as_str().unwrap();
     let port = u16::try_from(input["port"].as_u64().unwrap()).unwrap();
+    let options = |name: &str| ClientOptions {
+        address: (Ipv4Addr::LOCALHOST, port).into(),
+        server_name: name.into(),
+        project: input["project"].as_str().unwrap().into(),
+        credential: "operator".into(),
+        token: input["token"].as_str().unwrap().into(),
+        timeout: Duration::from_secs(5),
+    };
+    if let Some(directory) = input["crlDirectory"].as_str() {
+        let mut roots = RootCertStore::empty();
+        for cert in CertificateDer::pem_file_iter(input["ca"].as_str().unwrap()).unwrap() {
+            roots.add(cert.unwrap()).unwrap();
+        }
+        let make = |bytes| Client::with_server_crl(options("localhost"), roots.clone(), bytes);
+        for invalid in [vec![], vec![0xff]] {
+            assert!(matches!(make(invalid), Err(Error::InvalidInput(_))));
+        }
+        let revoked = input["leaf"] == "revoked";
+        for file in ["before", "current", "other/current", "damaged", "stale"] {
+            let der = std::fs::read(Path::new(directory).join(format!("{file}.der"))).unwrap();
+            let peer = make(der).unwrap();
+            for session in [false, true] {
+                let result = if session {
+                    peer.open_session()
+                        .and_then(|mut s| s.request(&Operation::ProjectStatus))
+                } else {
+                    peer.request(&Operation::ProjectStatus)
+                };
+                if file == "before" || (file == "current" && !revoked) {
+                    assert_eq!(result.unwrap()["storage"], "open");
+                    continue;
+                }
+                let Err(Error::Connect(error)) = result else {
+                    panic!("expected a handshake refusal for {file}");
+                };
+                let reason = error
+                    .get_ref()
+                    .and_then(|e| e.downcast_ref::<rustls::Error>())
+                    .unwrap();
+                use rustls::Error::{InvalidCertRevocationList, InvalidCertificate};
+                assert!(
+                    matches!(
+                        (file, reason),
+                        ("current", InvalidCertificate(CertificateError::Revoked))
+                            | (
+                                "stale",
+                                InvalidCertificate(
+                                    CertificateError::ExpiredRevocationListContext { .. }
+                                        | CertificateError::ExpiredRevocationList
+                                )
+                            )
+                            | (
+                                "other/current",
+                                InvalidCertificate(CertificateError::UnknownRevocationStatus)
+                            )
+                            | (
+                                "damaged",
+                                InvalidCertRevocationList(
+                                    rustls::CertRevocationListError::BadSignature
+                                )
+                            )
+                    ),
+                    "{file}: {reason:?}"
+                );
+            }
+            println!(
+                "PASSED {label} Rust {} {file} CRL request and session",
+                input["leaf"]
+            );
+        }
+        return;
+    }
     let client = |name: &str, root: &str| {
-        Client::with_ca_pem(
-            ClientOptions {
-                address: (Ipv4Addr::LOCALHOST, port).into(),
-                server_name: name.into(),
-                project: input["project"].as_str().unwrap().into(),
-                credential: "operator".into(),
-                token: input["token"].as_str().unwrap().into(),
-                timeout: Duration::from_secs(5),
-            },
-            input[root].as_str().unwrap(),
-        )
-        .unwrap()
+        Client::with_ca_pem(options(name), input[root].as_str().unwrap()).unwrap()
     };
     let refuse = |peer: Client, case: &str, expected: fn(&CertificateError) -> bool| {
         let error = match peer.open_session() {

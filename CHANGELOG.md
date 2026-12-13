@@ -6,6 +6,11 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 ### Added
 
+- Rust [`Client::with_server_crl`](docs/SELF_HOSTED_SERVER.md#rust-server-certificate-revocation)
+  and Harbor [`worker_crl`](deploy/harbor/README.md#worker-certificate-revocation)
+  optionally check the server leaf against a DER revocation list.
+  Older ingress binaries reject configurations containing this field.
+
 - Node `Client` accepts [`serverCrl`](sdk/node/README.md#checking-server-certificate-revocation)
   for server revocation checks on requests and sessions.
 
