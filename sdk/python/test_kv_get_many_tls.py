@@ -27,6 +27,24 @@ class KvGetManyTlsTest(unittest.TestCase):
                         writer.kv_delete("a")
                         self.assertEqual(session.kv_get_many(["a"]), [None])
 
+    def test_full_page_of_maximum_byte_keys(self):
+        # Include the storage tag and NUL inside every key. Only the final
+        # two bytes distinguish the 64 entries in this 65,536-byte page.
+        prefix = "K\x00K" + "é" * 509
+        keys = [prefix + f"{i:02d}" for i in range(64)]
+        self.assertTrue(all(len(key.encode()) == 1023 for key in keys))
+        # Leave holes to check missing entries and stay within the fixture's 64 KiB log.
+        values = [None if i % 3 == 1 else bytes([i]) for i in range(64)]
+        with _ServerFixture() as fx:
+            for profile in _PROFILES:
+                with self.subTest(profile=profile), fx.client(profile, "admin").open_session() as session:
+                    for key, value in zip(keys, values):
+                        if value is not None:
+                            session.kv_put(key, value)
+                    self.assertEqual(session.kv_get_many(keys[::-1]), values[::-1])
+                    mixed = [keys[-1], "K", "\x00", keys[0], "K\x00K", keys[-1]]
+                    self.assertEqual(session.kv_get_many(mixed), [values[-1], None, None, values[0], None, values[-1]])
+
     def test_entire_batch_requires_read_access_before_wake(self):
         fx = _ServerFixture()
         config = json.loads(fx.config_path.read_text())

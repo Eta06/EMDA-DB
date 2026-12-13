@@ -2542,12 +2542,14 @@ impl Project {
             }
         }
         if let Operation::KvGetMany { keys } = &request.operation {
-            let encoded = keys
-                .iter()
-                .map(|key| kv_key(key))
-                .collect::<io::Result<Vec<_>>>()
-                .map_err(|_| Failure::InvalidRequest)?;
-            let refs = encoded.iter().map(Vec::as_slice).collect::<Vec<_>>();
+            let encoded = encode_kv_keys(keys).map_err(|_| Failure::InvalidRequest)?;
+            let mut rest = encoded.as_slice();
+            let mut refs = Vec::with_capacity(keys.len());
+            for key in keys {
+                let (current, remaining) = rest.split_at(key.len() + 1);
+                refs.push(current);
+                rest = remaining;
+            }
             // Two hex characters per byte plus at most 64 nulls, commas
             // and quotes fit in the 256 KiB frame, including the envelope.
             let lease = self
@@ -3232,12 +3234,25 @@ fn kv_key_page(page: &[Vec<u8>], limit: usize) -> Result<Value, Failure> {
 }
 
 fn kv_key(key: &str) -> io::Result<Vec<u8>> {
-    if !(1..=1023).contains(&key.len()) {
-        return Err(config_error("invalid KV key length"));
+    encode_kv_keys(&[key])
+}
+
+// Admission bounds batches to 64 keys. Validate byte lengths before
+// allocating one buffer for all the storage keys, including their K tags.
+fn encode_kv_keys(keys: &[impl AsRef<str>]) -> io::Result<Vec<u8>> {
+    let mut length = 0;
+    for key in keys {
+        let size = key.as_ref().len();
+        if !(1..=1023).contains(&size) {
+            return Err(config_error("invalid KV key length"));
+        }
+        length += size + 1;
     }
-    let mut bytes = Vec::with_capacity(key.len() + 1);
-    bytes.push(b'K');
-    bytes.extend_from_slice(key.as_bytes());
+    let mut bytes = Vec::with_capacity(length);
+    for key in keys {
+        bytes.push(b'K');
+        bytes.extend_from_slice(key.as_ref().as_bytes());
+    }
     Ok(bytes)
 }
 
