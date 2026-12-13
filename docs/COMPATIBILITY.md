@@ -61,7 +61,32 @@ execute the tests with the packaged feature set separately.
 
 The [Rust consumer test](../tests/public_consumer.rs) compiles downstream
 calls for conditional KV writes, document changes and parameterized SQL
-with checkpoint reopen. The same source passed on 0.8.0 and the 0.9 alpha.
+with checkpoint reopen. The original smoke test passed on 0.8.0 and the 0.9 alpha.
+The [0.9 source fixture](../tests/public_consumer/v09.rs) also compiles
+complete literals for `CollectionSchema`, `FieldRule`, `SqlLimits` and
+`remote::ClientOptions`. It matches every variant of `FieldType`, `SqlValue`,
+`SqlError`, `remote::Operation` and `remote::Error` without a catch-all.
+These forms compile on tag v0.9.0 (`dc6ed8e4`) and on the current branch.
+Adding a field or variant to these types, or marking them non-exhaustive,
+can break downstream source. Review such changes explicitly before
+updating the fixture. The test does not cover every public symbol, field
+type or trait implementation.
+
+To replay against the release, use a scratch directory outside the repository.
+
+```sh
+scratch=$(mktemp -d)
+git archive v0.9.0 Cargo.toml Cargo.lock src examples tests/fixtures scripts/tests/fixtures | tar xf - -C "$scratch"
+cp -R tests/public_consumer.rs tests/public_consumer "$scratch/tests/"
+(cd "$scratch" && cargo test --locked --test public_consumer)
+(cd "$scratch" && cargo test --locked --all-features --test public_consumer)
+```
+
+In a disposable v0.9.0 copy, adding `#[non_exhaustive]` to `SqlValue`
+and `remote::ClientOptions` produced E0004 and E0639 respectively in
+the fixture. The released source passed three default tests and seven
+with all features on macOS arm64.
+
 Each run created its own files. For compatibility with existing files,
 see the [upgrade trials](UPGRADE_DRILL.md).
 

@@ -171,3 +171,6 @@ fn encrypted_backup_verifies_and_restores() -> Result<(), Box<dyn std::error::Er
     );
     Ok(())
 }
+
+#[path = "public_consumer/v09.rs"]
+mod v09;
