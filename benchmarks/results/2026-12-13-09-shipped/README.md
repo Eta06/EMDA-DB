@@ -37,3 +37,5 @@ Both recovery drills ran. Each archive set passed ordinary and economy
 restore, with unchanged hashes and six expected authentication refusals.
 This was same-host recovery with process kills. Physical power loss,
 cross-host transfer and deployment on a clean machine remain separate checks.
+
+[One-hour simultaneous ordinary and economy endurance runs](endurance/)

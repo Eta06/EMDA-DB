@@ -1,4 +1,4 @@
-# Open release risks after 0.8
+# Open release risks after 0.9
 
 Use this register with the [release plan](RELEASE_PLAN.md). Severity
 describes the consequence of shipping a claim without evidence. A gap
@@ -11,7 +11,7 @@ in qualification does not establish that data was lost.
 | Durable writes on each advertised storage stack | [Process loss](DURABILITY_OBSERVER.md) leaves the kernel and device running. | Interrupt physical power on authorized disposable hardware with the observer on independent storage. Record device, firmware, filesystem, mount options, write-cache policy, recovery outcome and every ACK. Preserve failed images for review. |
 | Cryptography | [Hybrid key exchange](PROJECT_ISOLATION.md#post-quantum-migration-checks) protects session establishment. Certificate chains, optional RS256 federation and release signing have separate trust dependencies. | Publish per-hop test results and signer inventory, review rotation and encrypted restore drills, and qualify each advertised security profile against the shipped binaries. |
 | Public compatibility | [Compatibility baseline](COMPATIBILITY.md) covers specific builds, SDK signatures and requests. Some Rust types allow exhaustive matching. | Freeze the advertised interfaces and formats, catalogue intentional breaks, replay the consumer and old-reader checks against the final binaries. |
-| Distribution | Linux 0.8 archives carry checksums. Both [alpha assets](../benchmarks/results/2026-12-12-09-alpha#linux-release-assets) passed independent provenance checks. [Lens](../apps/lens/README.md) uses an ad-hoc signature. | Repeat both verification and identity rejection checks for each release. Before distributing a downloaded Mac app, qualify Developer ID signing, notarization and launch on a clean machine. |
+| Distribution | Linux 0.8 archives carry checksums. Both [0.9.0 assets](../benchmarks/results/2026-12-13-09-shipped) passed independent provenance checks. [Lens](../apps/lens/README.md) uses an ad-hoc signature. | Repeat both verification and identity rejection checks for each release. Before distributing a downloaded Mac app, qualify Developer ID signing, notarization and launch on a clean machine. |
 | Isolation and recovery | Process-local ownership tests cannot establish remote fencing. Automated dependency checks do not cover access-control logic. | Review authorization, tenant boundaries, recovery ownership and secret handling on the exact candidate. Keep any unqualified providers out of the support matrix. |
 
 Any confirmed loss of an acknowledged mutation, cross-project disclosure,
@@ -29,7 +29,8 @@ before making another change.
   availability results. During [the 15-minute trial](../benchmarks/results/2026-12-12-08-qualification)
   the economy worker returned 5,850 busy replies across reads and writes.
   The [hour-long 0.8.0 trial](../benchmarks/results/2026-12-12-08-shipped/endurance)
-  recorded 11,812 busy replies and 120 reclaims. Its data set fit in cache.
+  recorded 11,812 busy replies and 120 reclaims. The [0.9.0 repeat](../benchmarks/results/2026-12-13-09-shipped/endurance)
+  recorded 12,399 busy replies with 120 reclaims. Both trials used small live sets.
 - **Read speed and cost.** The [million-key embedded comparison](../benchmarks/results/2026-12-12-embedded-reads)
   found slower repeated reads for default economy than SQLite at 64 MiB.
   The [wide mixed workload](../benchmarks/results/2026-12-12-kv-wide)
