@@ -305,3 +305,32 @@ A short restart can finish before its first sample.
   same work at several levels. An empty `io_by_device` means no device
   counters were reported. Buffered writes can still be pending at the
   sample. Compare costs only across matched workloads and environments.
+
+## Economy SQL point reads under a Linux memory limit
+
+From the repository root, pass two independently built Linux executables.
+Use a disposable Docker host with cgroup v2, the pinned Python image
+from `docker_lab.py` already cached and a private disk-backed `TMPDIR`.
+The host needs Python 3.11+ and OpenSSL. The client uses the container's
+Python with hybrid TLS support. Run without competing benchmarks.
+
+```sh
+python3 -B -m scripts.benchmarks.economy_sql_linux ./base ./candidate --cycles 4 > sql.json
+```
+
+Each ABBA trial starts one isolated server with two CPUs, 64 MiB RAM,
+zero swap, two malloc arenas and a 32 MiB economy data quota. A separate
+client joins its loopback network and reads only the server's `cpu.stat`
+counter file through a read-only bind mount. It seeds and verifies 512
+rows, then exercises the same one-, two- and three-statement schedules as
+`economy_sql_point.py`. Each schedule has 128 warmups and 5,000 measured
+reads. The client rotates sessions at the SDK request cap. Mismatched
+results, CPU sampling errors, incorrect limits, OOM events or an unclean
+exit fail the run. The output contains executable and SDK digests.
+
+CPU milliseconds per 1,000 requests use the change in server user and
+system counters around each timed cell. The client is excluded. Elapsed
+throughput includes client result checks. Peak memory covers the server
+cgroup through the last cell, including file cache. No process RSS or
+physical footprint is inferred from this peak. Repeated use of a small
+hot table does not qualify large working sets or production concurrency.

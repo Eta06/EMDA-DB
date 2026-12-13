@@ -219,7 +219,10 @@ def verify_sql_read(
         raise AssertionError(f"{context}: expected dict response, got {result!r}")
     columns = result.get("columns")
     rows = result.get("rows")
-    if columns != expected_columns or rows != [expected_row]:
+    # Python equality alone accepts True for 1 and 1.0 for INTEGER 1.
+    if (columns != expected_columns or rows != [expected_row]
+            or any(type(actual) is not type(expected)
+                   for actual, expected in zip(rows[0], expected_row))):
         raise AssertionError(
             f"{context}: response mismatch: got columns={columns!r} rows={rows!r}, "
             f"expected columns={expected_columns!r} rows={[expected_row]!r}"
