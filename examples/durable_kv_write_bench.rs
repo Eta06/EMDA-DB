@@ -1,9 +1,10 @@
 //! Matched durable key-value writes, with verified reopen.
-use database_engine::{BatchOperation, Store};
+use database_engine::{BatchOperation, CheckpointStore, DeltaMaintenanceWorker, Store};
 use rusqlite::{Connection, params};
 use serde_json::json;
 use std::ops::Range;
 use std::path::Path;
+use std::sync::Arc;
 use std::sync::Barrier;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -32,6 +33,7 @@ struct ClientTiming {
 }
 
 struct VerifiedRun {
+    group_counts: Option<(u64, u64)>,
     timing: Timing,
     pre_reopen_peak_rss_kib: Option<u64>,
     reopen_ns: u128,
@@ -138,6 +140,32 @@ fn measure(
     ClientTiming { writes, reads }
 }
 
+enum Writer {
+    Ordinary(Box<Store>),
+    Economy {
+        // Stop maintenance before reopening the store for verification.
+        _worker: DeltaMaintenanceWorker,
+        point: bool,
+        store: Arc<CheckpointStore>,
+    },
+}
+
+impl Writer {
+    fn economy(path: &Path, point: bool) -> std::io::Result<Self> {
+        let store = Arc::new(CheckpointStore::open_managed_with_deltas(path)?);
+        store.set_delta_quota(Some(4 << 30))?;
+        store.set_delta_group_commit(true)?;
+        store.set_delta_reclaim_reserve(true)?;
+        store.set_delta_reclaim_reserve_options(true, true)?;
+        let worker = CheckpointStore::start_delta_maintenance_worker(&store)?;
+        Ok(Self::Economy {
+            _worker: worker,
+            point,
+            store,
+        })
+    }
+}
+
 fn emda(
     path: &Path,
     clients: usize,
@@ -145,7 +173,7 @@ fn emda(
     batch: usize,
     mixed: bool,
     streamed: bool,
-    open: impl Fn(&Path) -> std::io::Result<Store>,
+    open: impl Fn(&Path) -> std::io::Result<Writer>,
 ) -> VerifiedRun {
     let store = open(path).unwrap();
     let result = sample(
@@ -161,22 +189,57 @@ fn emda(
                 batch,
                 |request| {
                     if let [(key, value)] = request {
-                        store.put(key, value).unwrap();
+                        match &store {
+                            Writer::Ordinary(s) => s.put(key, value).unwrap(),
+                            Writer::Economy {
+                                store, point: true, ..
+                            } => {
+                                store
+                                    .write_point_detailed_until(
+                                        BatchOperation::Put { key, value },
+                                        Instant::now() + Duration::from_secs(15),
+                                    )
+                                    .unwrap();
+                            }
+                            Writer::Economy { store, .. } => store.put(key, value).unwrap(),
+                        }
                     } else {
                         let writes: Vec<_> = request
                             .iter()
                             .map(|(key, value)| BatchOperation::Put { key, value })
                             .collect();
-                        store.write_batch(&writes).unwrap();
+                        match &store {
+                            Writer::Ordinary(s) => s.write_batch(&writes),
+                            Writer::Economy { store, .. } => store.write_batch(&writes),
+                        }
+                        .unwrap();
                     }
                 },
                 mixed.then_some(|(key, value): &Entry| {
-                    assert_eq!(store.get(key).unwrap().as_deref(), Some(value.as_slice()));
+                    let actual = match &store {
+                        Writer::Ordinary(s) => s.get(key),
+                        Writer::Economy { store, .. } => store.get(key),
+                    }
+                    .unwrap();
+                    assert_eq!(actual.as_deref(), Some(value.as_slice()));
                 }),
             )
         },
     );
     let pre_reopen_peak_rss_kib = peak_rss_kib();
+    let group_counts = match &store {
+        Writer::Economy {
+            store, point: true, ..
+        } => {
+            let status = store.delta_group_commit_status();
+            assert_eq!(
+                status.grouped_records + status.single_commits,
+                (clients * requests) as u64
+            );
+            Some((status.group_syncs, status.single_commits))
+        }
+        _ => None,
+    };
     drop(store);
     let reopen_started = Instant::now();
     let store = open(path).unwrap();
@@ -184,7 +247,11 @@ fn emda(
     let mut verified = 0;
     let mut after: Option<Vec<u8>> = None;
     loop {
-        let page = store.scan(after.as_deref(), None, 256).unwrap();
+        let page = match &store {
+            Writer::Ordinary(s) => s.scan(after.as_deref(), None, 256),
+            Writer::Economy { store, .. } => store.scan(after.as_deref(), None, 256),
+        }
+        .unwrap();
         if page.is_empty() {
             break;
         }
@@ -198,6 +265,7 @@ fn emda(
     }
     assert_eq!(verified, clients * requests * batch);
     VerifiedRun {
+        group_counts,
         timing: result,
         pre_reopen_peak_rss_kib,
         reopen_ns: reopened.duration_since(reopen_started).as_nanos(),
@@ -234,7 +302,14 @@ fn sqlite(
         streamed,
         |batch, ready, start, entries| {
             // Always reach both barriers, including when a client fails to open.
-            let connection = sqlite_connection(path, busy_timeout);
+            let connection = sqlite_connection(path, busy_timeout).and_then(|conn| {
+                let mode: String = conn.query_row("PRAGMA journal_mode", [], |row| row.get(0))?;
+                let sync: i64 = conn.query_row("PRAGMA synchronous", [], |row| row.get(0))?;
+                if mode != "wal" || sync != 2 {
+                    return Err(rusqlite::Error::InvalidQuery);
+                }
+                Ok(conn)
+            });
             let mut prepared = connection
                 .as_ref()
                 .map(|conn| conn.prepare("INSERT INTO kv VALUES (?, ?)"));
@@ -293,6 +368,7 @@ fn sqlite(
     }
     assert!(rows.next().unwrap().is_none());
     VerifiedRun {
+        group_counts: None,
         timing: result,
         pre_reopen_peak_rss_kib,
         reopen_ns: reopened.duration_since(reopen_started).as_nanos(),
@@ -322,7 +398,7 @@ fn main() {
         requests.parse().unwrap(),
         batch.parse().unwrap(),
     );
-    assert!(matches!(clients, 1 | 3 | 8 | 16));
+    assert!(matches!(clients, 1 | 3 | 4 | 8 | 16));
     let count = clients
         .checked_mul(requests)
         .and_then(|count| count.checked_mul(batch))
@@ -352,6 +428,21 @@ fn main() {
         };
         Duration::from_secs(seconds)
     });
+    let point = engine == "economy-point";
+    assert!(
+        !point || batch == 1,
+        "grouped point writes require single-key requests"
+    );
+    if engine == "economy" || point {
+        // Bootstrap once outside the timer, never when verifying the reopen.
+        let initial = path.join("initial.emda-cp");
+        let digest = Store::open(&path).unwrap().checkpoint_to(&initial).unwrap();
+        CheckpointStore::open(&path, &initial, &digest)
+            .unwrap()
+            .rollover_managed(path.join("base.emda-cp"))
+            .unwrap();
+        std::fs::remove_file(initial).unwrap();
+    }
     let run = match engine.as_str() {
         "emda" => emda(&path, clients, requests, batch, mixed, streamed, |path| {
             if preallocated {
@@ -362,13 +453,20 @@ fn main() {
                     } else {
                         8 << 20
                     };
-                    return Store::open_preallocated(path, 2 << 20, ceiling);
+                    return Store::open_preallocated(path, 2 << 20, ceiling)
+                        .map(Box::new)
+                        .map(Writer::Ordinary);
                 }
                 #[cfg(not(target_os = "linux"))]
                 panic!("the preallocated log benchmark requires Linux");
             }
-            Store::open(path)
+            Store::open(path).map(Box::new).map(Writer::Ordinary)
         }),
+        "economy" | "economy-point" => {
+            emda(&path, clients, requests, batch, mixed, streamed, |path| {
+                Writer::economy(path, point)
+            })
+        }
         "sqlite" => sqlite(
             &path,
             clients,
@@ -390,6 +488,10 @@ fn main() {
                "peak_rss_kib":peak_rss_kib,"pre_reopen_peak_rss_kib":run.pre_reopen_peak_rss_kib,
                "reopen_ns":run.reopen_ns,"verify_ns":run.verify_ns,
                "reopen_verify_ns":run.reopen_ns + run.verify_ns,"sqlite_version":(engine == "sqlite").then(rusqlite::version)});
+    if let Some((syncs, singles)) = run.group_counts {
+        result["single_commits"] = json!(singles);
+        result["group_syncs"] = json!(syncs);
+    }
     if mixed {
         result["read_samples_ns"] = json!(reads);
     }

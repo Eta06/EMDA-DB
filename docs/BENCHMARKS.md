@@ -2,6 +2,27 @@
 
 A local comparison harness covers ten engines and six byte-key workloads; no general competitive performance claim has been established. The goal is to improve latency, throughput, scalability, and resource efficiency. **No performance optimization is accepted if it violates the durability, isolation, or recovery guarantees in force.** See the [storage and transaction contract](STORAGE_TRANSACTION_CONTRACT.md). No database can be assumed fastest at every operation or workload.
 
+## Embedded atomic writes and economy group commit
+
+The [Linux insert comparison](../benchmarks/results/2026-12-13-atomic-writes/)
+keeps the total key count constant across single writes and atomic batches.
+For example, after building the release example, compare four writers
+in a disposable disk-backed TMPDIR:
+
+```sh
+bench=target/release/examples/durable_kv_write_bench
+"$bench" economy 4 512 1 --scale
+"$bench" economy-point 4 512 1 --scale
+"$bench" economy 4 64 8 --scale
+```
+
+The arguments after the engine are writers, requests per writer and keys
+per request. `economy` uses the embedded put and write_batch APIs.
+`economy-point` measures the experimental deadline-aware single-write
+path used by the server, without TLS. It reports group syncs and fallback
+single commits. Use batches only when the application can commit all
+keys together. Compare latency per commit and throughput per key separately.
+
 ## Durable KV against version-pinned competitors
 
 On Linux, build `durable_kv_write_bench` against the SQLite version named
