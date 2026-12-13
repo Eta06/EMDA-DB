@@ -137,3 +137,57 @@ to a disposable Linux directory with a clean export of 2f63683d at
 images available. Run `sh build.sh` once, then `sh run.sh` there.
 The build patches only that export. The analyzer pins the recorded
 server and SDK digests, so check any new build digest independently.
+
+## Linux 64-byte whole-build comparison with CPU affinity
+
+We retained the direct encoder. The earlier 11.2% economy p99 increase
+did not recur with interleaved processes and fixed virtual CPUs. The
+ordinary p99 increased slightly. Neither profile shows a reliable
+small-value speedup. Repeat this check on the release artifacts.
+
+Both releases were rebuilt in the same container path, using the same
+Rust image, build flags and dependency cache. Only the server project
+and protocol sources differed under `src/`. These are fresh builds of
+2ba662ff and 5310def6, not the executables from the after-soak series.
+[Raw results](affinity/results.jsonl) contain the SDK and binary digests.
+
+Two independent servers ran on one virtual CPU. The client ran on the
+other. Both used fresh stores and the same ephemeral TLS certificate.
+Each profile used one persistent session per server. After 256 warmup
+reads per session, 24 quartets of 128-request bursts followed ABBA or
+BAAB order. Each burst cycled through eight keys and checked every value.
+All 786,432 timed GETs matched across 32 trials. Sixteen trials compared
+the builds. Sixteen controls used identical binaries in both positions,
+eight with each build. The container shared a 256 MiB limit between the
+client and servers. This test does not characterize memory pressure at
+64 MiB or isolate the host from other workloads.
+
+| Profile | Metric | Before µs | After µs | Median paired change | Lower after | Same-build control change |
+|---|---|---:|---:|---:|---:|---:|
+| Ordinary | p50 | 105.06 | 105.30 | +0.05% | 8/16 | −0.38% |
+| Ordinary | p99 | 239.69 | 242.42 | +1.21% | 5/16 | +0.32% |
+| Economy | p50 | 102.90 | 106.47 | +0.98% | 6/16 | −1.76% |
+| Economy | p99 | 243.41 | 230.54 | −2.74% | 11/16 | −1.41% |
+
+Times are medians of per-process percentiles. Changes are medians of
+within-trial ratios minus one. Each p99 uses 6,144 client observations.
+CPU assignment and process startup order varied together. The old/old
+control always used server CPU 5 and the new/new control CPU 6, so the
+controls measure positional variation and cannot compare build speeds.
+Changes from the prior series include build paths, scheduling, sample
+count and interleaving. These runs cannot attribute the earlier gap
+to one cause.
+
+To repeat, export the two archives from the repository root, then run
+the scripts in a fresh disposable Linux directory containing the archives
+and files in [affinity](affinity/). Make the pinned images available
+first. The build downloads locked crates. The run needs CPUs 5 and 6.
+
+```sh
+git archive 2ba662ff Cargo.lock Cargo.toml src examples tests/fixtures > before.tar
+git archive 5310def6 Cargo.lock Cargo.toml src examples tests/fixtures sdk/python scripts > after.tar
+# In the disposable directory
+sh build.sh
+sh run.sh
+python3 analyze.py
+```

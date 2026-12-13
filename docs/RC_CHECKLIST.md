@@ -23,7 +23,9 @@ box. Repeat affected checks after any candidate change.
   and release signers. Check [per-hop requirements](PROJECT_ISOLATION.md#post-quantum-migration-checks),
   rotation, encrypted volumes and restore. Identify external reviewers.
 - [ ] **Distribution · Lens owner.** The [packaged checks](../apps/lens/README.md) passed on arm64 at
-  `f71af4fb` with ad-hoc signing. Repeat on the distribution build. Record keyboard, VoiceOver, permissions and clean-machine results.
+  `f71af4fb` with ad-hoc signing. At `42a5619d` a temporary ad-hoc copy
+  with hardened runtime also passed runtime, accessibility and seal checks.
+  Run [the verifier](../apps/lens/verify_distribution.sh) and repeat on the distribution build. Record keyboard, VoiceOver, permissions and clean-machine results.
 - [ ] **Distribution · Harbor web owner.** Repeat the [automated and manual checks](../apps/harbor/ACCESSIBILITY.md) on shipped offline and live
   assets with keyboard, zoom, contrast, reduced motion and assistive technology.
   Verify safe recovery after failed or ambiguous maintenance operations.
