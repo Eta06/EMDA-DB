@@ -19,7 +19,7 @@ box. Repeat affected checks after any candidate change.
 - [ ] **Durability · engine owner.** Map disk exhaustion, directory sync
   errors, corruption, crash points and fuzz coverage to reproducible tests.
   Resolve each loss, partial publication or misleading success.
-- [ ] **Cryptography · security owner.** Inventory certificate, federation
+- [ ] **Cryptography · security owner.** See the [evidence matrix](CRYPTO_QUALIFICATION.md). Inventory certificate, federation
   and release signers. Check [per-hop requirements](PROJECT_ISOLATION.md#post-quantum-migration-checks),
   rotation, encrypted volumes and restore. Identify external reviewers.
 - [ ] **Distribution · Lens owner.** Run package relocation and accessibility
