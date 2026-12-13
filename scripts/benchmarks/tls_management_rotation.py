@@ -200,13 +200,13 @@ def probe(binary, openssl, root):
         expect_alert(lambda: manager.greet(trust["overlap"], client, certs), alert)
 
     def refuse_broken_clients(stage, client, other, server):
-        for case, certs, code in rotation.broken_paths(client, other):
+        for case, certs, code in (*rotation.broken_paths(client, other), *rotation.expired_paths(client)):
             refuse_client(client, CLIENT_ALERTS[code], certs)
             print(f"REJECTED {stage} client {case} (expected): {CLIENT_ALERTS[code]}")
         accept("overlap", server, client)
 
     def refuse_broken_servers(server, other, client, names):
-        for case, certs, code in rotation.broken_paths(server, other):
+        for case, certs, code in (*rotation.broken_paths(server, other), *rotation.expired_paths(server)):
             publish(gateway.cert, bundle(*certs))
             gateway.reload()
             for name in names:
@@ -233,6 +233,17 @@ def probe(binary, openssl, root):
         pilot.reject_downgrade("management old chain", manager.port, trust["old"])
         print(f"PASSED old identities: {details}, client_sigalg={rotation.SIGALG}; "
               f"new-only server trust refused ({UNKNOWN_ISSUER}), new client refused")
+
+        trust["expired"] = old.expired_root
+        refuse_server("expired", old_client, rotation.EXPIRED)
+        print("REJECTED expired management server root by OpenSSL")
+        publish(gateway.client_ca, bundle(old_client.expired_root))
+        gateway.reload()
+        accept("old", old, old_client)
+        print("ACCEPTED expired management client trust anchor by rustls (known gap)")
+        publish(gateway.client_ca, client_trust["old"])
+        gateway.reload()
+        accept("old", old, old_client)
 
         # A certificate alone grants nothing. One issued key then tracks state.
         for error, operation, options in (

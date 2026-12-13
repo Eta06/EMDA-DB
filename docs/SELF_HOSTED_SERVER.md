@@ -553,6 +553,23 @@ a credentials file. Policy reload runs first and has an independent result.
 Automatic credential polling only updates policy. Keep the listener paths
 protected against writes by the service account and untrusted users.
 
+Check every configured CA before deployment and regularly during service.
+The Rust client, Harbor ingress worker verifier and management client verifier
+can accept an expired configured trust anchor. Expiry alone cannot retire a
+root. Remove retired anchors, restart ingress for worker trust changes, reload
+management client trust and rebuild affected client contexts. Probe fresh
+connections with both retained and retired identities.
+
+The following example checks every CA in certificate-only PEM files with a
+one-day renewal margin. It requires OpenSSL and checks dates and CA basic
+constraints only. A valid path through one root can hide an expired second
+root during a handshake.
+
+```sh
+python3.15 -B scripts/check_trust_dates.py --min-validity-seconds 86400 \
+  clients/overlap.pem clients/new-root.pem management/client-ca.pem
+```
+
 Stage and validate the new pair before replacing either file. From the
 source checkout, use Python 3.15 with hybrid TLS support to test the
 staged identity in memory. Repeat `--ca` for each independent trust bundle

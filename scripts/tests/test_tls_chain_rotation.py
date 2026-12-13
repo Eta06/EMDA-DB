@@ -1,3 +1,5 @@
+from contextlib import redirect_stdout
+import io
 import os
 from pathlib import Path
 import shutil
@@ -31,6 +33,22 @@ class ClientReceiptTest(unittest.TestCase):
             with self.subTest(line=line), self.assertRaisesRegex(RuntimeError, "Missing client receipt"):
                 rotation.check_clients([("Rust client", command)], listener, "unused",
                                        "root.pem", b"marker", "new")
+
+    def test_expiry_uses_the_helpers_own_case(self):
+        listener = SimpleNamespace(port=1234, label="direct")
+        helper = ("import json, sys; p = json.load(sys.stdin); assert p['rotation'] == 'expired'; "
+                  "print('REJECTED', p['label'], 'Rust client', sys.argv[1], '(expected)')")
+        for case in ("expired", "missing"):
+            def check():
+                rotation.check_clients([("Rust client", [sys.executable, "-c", helper, case])], listener,
+                                       "unused", "root.pem", b"marker", "expired intermediate", "expired")
+            with self.subTest(case):
+                if case == "expired":
+                    with redirect_stdout(io.StringIO()):
+                        check()
+                else:
+                    with self.assertRaisesRegex(RuntimeError, "Missing client receipt"):
+                        check()
 
 
 class ReloadTest(unittest.TestCase):
@@ -162,7 +180,7 @@ class ChainTest(unittest.TestCase):
             raise unittest.SkipTest("OpenSSL lacks ML-DSA-65")
         scratch = tempfile.TemporaryDirectory()
         cls.addClassCleanup(scratch.cleanup)
-        cls.root = Path(scratch.name).resolve()
+        cls.root, cls.openssl = Path(scratch.name).resolve(), openssl
         cls.old, cls.new = (rotation.issue_chain(openssl, cls.root / name, name) for name in ("old", "new"))
 
     def connect(self, presented, trust):
@@ -171,6 +189,25 @@ class ChainTest(unittest.TestCase):
         context = rotation.pilot.tls_context(ssl.PROTOCOL_TLS_SERVER)
         context.load_cert_chain(path, self.old.key)
         return rotation.pilot.handshake(context, trust, "localhost")[0]
+
+    def test_trust_dates_cover_unused_roots(self):
+        check = Path(__file__).resolve().parents[1] / "check_trust_dates.py"
+        staged = self.root / "staged.pem"
+        for cert, seconds, expected in (
+            (self.old.root, 0, ""),
+            (self.old.expired_root, 0, "expired or expires too soon"),
+            (self.old.root, 365 * 86400, "expired or expires too soon"),
+            (self.old.leaf, 0, "missing CA basic constraint"),
+        ):
+            with self.subTest(cert=cert, seconds=seconds):
+                staged.write_bytes(rotation.bundle(self.new.root, cert))
+                result = subprocess.run(
+                    [sys.executable, "-B", check, "--openssl", self.openssl,
+                     "--min-validity-seconds", str(seconds), self.old.root, staged],
+                    capture_output=True, text=True, timeout=10)
+                self.assertEqual(result.returncode, int(bool(expected)), result.stderr)
+                self.assertIn(expected, result.stderr)
+                self.assertEqual(result.stdout.count("sha256="), 0 if expected else 3)
 
     def test_staged_files_require_every_client_trust_bundle(self):
         check = Path(__file__).resolve().parents[1] / "check_listener_tls.py"
@@ -211,10 +248,29 @@ class ChainTest(unittest.TestCase):
             ("unrelated", (self.old.leaf, self.new.intermediate), self.old.root, rotation.UNKNOWN_ISSUER),
             ("lookalike", (self.old.leaf, self.old.lookalike), self.old.root, rotation.BAD_SIGNATURE),
             ("retired", (self.old.leaf, self.old.intermediate), self.new.root, rotation.UNKNOWN_ISSUER),
+            *((name, certs, self.old.root, code) for name, certs, code in rotation.expired_paths(self.old)),
+            ("expired root", (self.old.leaf, self.old.intermediate), self.old.expired_root, rotation.EXPIRED),
         ):
             with self.subTest(name), self.assertRaises(ssl.SSLCertVerificationError) as caught:
                 self.connect(presented, trust)
             self.assertEqual(caught.exception.verify_code, code)
+
+    def test_expired_issuers_change_only_serial_and_dates(self):
+        def identity(cert):
+            return rotation.pilot.run(
+                self.openssl, "x509", "-in", cert, "-noout", "-subject", "-issuer", "-pubkey", "-ext",
+                "basicConstraints,keyUsage,subjectKeyIdentifier,authorityKeyIdentifier")
+
+        for valid, expired in ((self.old.intermediate, self.old.expired_intermediate),
+                               (self.old.root, self.old.expired_root)):
+            with self.subTest(valid.name):
+                self.assertEqual(identity(valid), identity(expired))
+                self.assertNotEqual(valid.read_bytes(), expired.read_bytes())
+
+    def test_broken_paths_keeps_its_three_cases(self):
+        # The management drill maps exactly these to its own alerts.
+        self.assertEqual([code for _, _, code in rotation.broken_paths(self.old, self.new)],
+                         [rotation.UNKNOWN_ISSUER, rotation.UNKNOWN_ISSUER, rotation.BAD_SIGNATURE])
 
     @unittest.skipUnless("EMDA_SERVER" in os.environ, "EMDA_SERVER is not set")
     def test_mismatched_key_is_refused_at_startup(self):

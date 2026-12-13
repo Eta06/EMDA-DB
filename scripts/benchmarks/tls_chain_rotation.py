@@ -4,8 +4,9 @@
 Run with Homebrew Python 3.15 and EMDA_SERVER set to an existing build. The
 same sequence runs against a direct server, then the client-facing identity of
 a real Harbor ingress. A last phase keeps that identity fixed and rotates the
-worker behind it, restarting ingress for each worker trust change. All keys and
-data are disposable. Any unexpected outcome, including missing ML-DSA-65
+worker behind it, restarting ingress for each worker trust change. Expired
+intermediates and roots are issued with past dates, so no clock changes. All
+keys and data are disposable. Any unexpected outcome, including missing ML-DSA-65
 support, fails the run.
 """
 
@@ -38,8 +39,14 @@ SIGALG = "mldsa65"
 PROJECT = "chain"
 # OpenSSL X509_V_ERR_CERT_SIGNATURE_FAILURE and UNABLE_TO_GET_ISSUER_CERT_LOCALLY.
 BAD_SIGNATURE, UNKNOWN_ISSUER = 7, 20
-# The alerts ingress sends its worker for the same two faults.
-WORKER_ALERTS = {BAD_SIGNATURE: "TLSV1_ALERT_DECRYPT_ERROR", UNKNOWN_ISSUER: "TLSV1_ALERT_UNKNOWN_CA"}
+EXPIRED = 10  # X509_V_ERR_CERT_HAS_EXPIRED.
+# The alerts ingress sends its worker for the same faults, as spelled by
+# pilot.alert_reason: OpenSSL 3.5 and 4.x name the expiry alert differently.
+WORKER_ALERTS = {BAD_SIGNATURE: "TLSV1_ALERT_DECRYPT_ERROR", UNKNOWN_ISSUER: "TLSV1_ALERT_UNKNOWN_CA",
+                 EXPIRED: "TLS_ALERT_CERTIFICATE_EXPIRED"}
+# The case each client helper is asked to confirm.
+CLIENT_CASES = {BAD_SIGNATURE: "signature", UNKNOWN_ISSUER: "missing", EXPIRED: "expired"}
+EXPIRED_DATES = ("-not_before", "200101000000Z", "-not_after", "200102000000Z")
 CHAIN_CONFIG = pilot.CERT_CONFIG.replace("pathlen:0", "pathlen:1") + """\
 [intermediate]
 basicConstraints = critical,CA:TRUE,pathlen:0
@@ -56,6 +63,9 @@ class Chain:
     leaf: Path
     key: Path
     lookalike: Path  # Same issuer, subject and key identifier, but another key.
+    # Reissues of the two CA certificates that differ only in serial and dates.
+    expired_intermediate: Path
+    expired_root: Path
 
     def ders(self):
         return [ssl.PEM_cert_to_DER_cert(path.read_text(encoding="ascii"))
@@ -72,13 +82,16 @@ def issue_chain(openssl, directory, name, *, key_args=pilot.ML_DSA):
     config.write_text(CHAIN_CONFIG.format(skid="hash"), encoding="ascii")
     root, root_key = pilot.issue_root(openssl, config, directory / f"{name}-root", key_args)
 
+    def sign(cert, csr, section, issuer, issuer_key, settings=config, validity=("-days", "1")):
+        pilot.run(openssl, "x509", "-req", "-in", csr, "-CA", issuer, "-CAkey", issuer_key,
+                  "-out", cert, "-extfile", settings, "-extensions", section, *validity)
+
     def issue(stem, subject, section, issuer, issuer_key, settings=config):
         cert, key, csr = (directory / f"{stem}.{kind}" for kind in ("pem", "key", "csr"))
         pilot.run(openssl, "genpkey", *key_args, "-out", key)
         pilot.run(openssl, "req", "-new", "-key", key, "-out", csr, "-config", settings,
                   "-subj", f"/CN={subject}")
-        pilot.run(openssl, "x509", "-req", "-in", csr, "-CA", issuer, "-CAkey", issuer_key,
-                  "-out", cert, "-extfile", settings, "-extensions", section, "-days", "1")
+        sign(cert, csr, section, issuer, issuer_key, settings)
         return cert, key
 
     subject = f"Chain rotation {name} intermediate"
@@ -92,19 +105,42 @@ def issue_chain(openssl, directory, name, *, key_args=pilot.ML_DSA):
     copied.write_text(CHAIN_CONFIG.format(skid=skid), encoding="ascii")
     lookalike, _ = issue("lookalike", subject, "intermediate", root, root_key, copied)
 
+    # The same keys and names keep the valid leaf and its counterpart unchanged.
+    expired_intermediate, expired_root = (
+        directory / f"expired-{name}.pem" for name in ("intermediate", "root"))
+    sign(expired_intermediate, directory / "intermediate.csr", "intermediate", root, root_key,
+         validity=EXPIRED_DATES)
+    root_csr = directory / "root.csr"
+    pilot.run(openssl, "x509", "-x509toreq", "-in", root, "-signkey", root_key, "-out", root_csr)
+    pilot.run(openssl, "x509", "-req", "-in", root_csr, "-signkey", root_key, "-out", expired_root,
+              "-extfile", config, "-extensions", "ca", *EXPIRED_DATES)
+
     signature, public_key = {
         pilot.ML_DSA: ("ML-DSA-65", "ML-DSA-65"),
         pilot.P256: ("ecdsa-with-SHA256", "id-ecPublicKey"),
     }[key_args]
-    for cert in (root, intermediate, leaf, lookalike):
+    for cert in (root, intermediate, leaf, lookalike, expired_intermediate, expired_root):
         text = pilot.run(openssl, "x509", "-in", cert, "-noout", "-text")
         if (text.count(f"Signature Algorithm: {signature}") != 2
                 or text.count(f"Public Key Algorithm: {public_key}") != 1):
             raise RuntimeError(f"{cert.name} has unexpected key or signature algorithm")
-    pilot.run(openssl, "verify", "-x509_strict", "-check_ss_sig", "-CAfile", root,
-              "-no-CApath", "-no-CAstore", "-untrusted", intermediate,
-              "-purpose", "sslserver", "-verify_hostname", "localhost", leaf)
-    return Chain(root, intermediate, leaf, key, lookalike)
+
+    def verify(anchor, issuer, *options):
+        return pilot.run(openssl, "verify", "-x509_strict", "-check_ss_sig", "-CAfile", anchor,
+                         "-no-CApath", "-no-CAstore", "-untrusted", issuer, *options,
+                         "-purpose", "sslserver", "-verify_hostname", "localhost", leaf)
+
+    verify(root, intermediate)
+    for anchor, issuer, depth in ((root, expired_intermediate, 1), (expired_root, intermediate, 2)):
+        verify(anchor, issuer, "-no_check_time")  # The dates are the only fault.
+        try:
+            verify(anchor, issuer)
+        except subprocess.CalledProcessError as error:
+            if f"error {EXPIRED} at {depth} depth lookup" not in error.stderr:
+                raise
+        else:
+            raise RuntimeError(f"OpenSSL accepted an expired certificate at depth {depth}")
+    return Chain(root, intermediate, leaf, key, lookalike, expired_intermediate, expired_root)
 
 
 def publish(path, data):
@@ -182,6 +218,11 @@ def broken_paths(chain, other):
     )
 
 
+def expired_paths(chain):
+    """Presentations like broken_paths whose only fault is an expired issuer."""
+    return (("expired intermediate", (chain.leaf, chain.expired_intermediate), EXPIRED),)
+
+
 def check_clients(clients, listener, token, ca, marker, stage, expected="read"):
     for name, command in clients:
         payload = dict(port=listener.port, project=PROJECT, token=token, ca=str(ca),
@@ -229,16 +270,26 @@ def rotate(sdk, listener, token, old, new, trust, clients=()):
 
     # The listener cannot judge a client's trust path, so these reloads succeed.
     # The key still matches the leaf and only the peer can detect the fault.
-    for case, presented, code in broken_paths(old, new):
+    for case, presented, code in (*broken_paths(old, new), *expired_paths(old)):
         publish(listener.cert, bundle(*presented))
         listener.reload(success=True)
-        peers(case, "overlap", {UNKNOWN_ISSUER: "missing", BAD_SIGNATURE: "signature"}[code])
+        peers(case, "overlap", CLIENT_CASES[code])
         for name in ("old", "overlap"):
             refuse(name, code)
         publish(listener.cert, bundle(old.leaf, old.intermediate))
         listener.reload(success=True)
         accept("old", old)
         print(f"REJECTED {label} {case} (expected): {code}; server reload accepted it, repaired chain reads")
+
+    # Only this client's trust file differs, so the listener needs no change.
+    expect_refusal(sdk, drill.make_client(sdk, port=listener.port, project=PROJECT, token=token,
+                                          ca_file=old.expired_root), EXPIRED)
+    for name, command in clients:
+        # rustls keeps only the name and key of a trust anchor, never its dates.
+        check_clients([(name, command)], listener, token, old.expired_root, marker, "expired root",
+                      "read" if name == "Rust client" else "expired")
+    accept("old", old)
+    print(f"REJECTED {label} expired trust anchor by Python (expected): {EXPIRED}; valid root of the same key reads")
 
     publish(listener.cert, bundle(new.leaf, new.intermediate))
     listener.reload(success=False)
@@ -364,7 +415,7 @@ def rotate_worker(binary, sdk, root, worker, token, spec, front, old, new, trust
         route.refuse()
 
     def refuse_broken(route, name, chain, other):
-        for case, certs, code in broken_paths(chain, other):
+        for case, certs, code in (*broken_paths(chain, other), *expired_paths(chain)):
             present(chain, certs)
             refuse(route, name, code)
             present(chain)
@@ -418,6 +469,14 @@ def rotate_worker(binary, sdk, root, worker, token, spec, front, old, new, trust
         accept(route, new)
         refuse_broken(route, "new", new, old)
         print(f"PASSED Harbor worker retirement: new-only trust read, retired worker refused ({UNKNOWN_ISSUER})")
+
+    # Known gap, pinned so that a change is noticed: ingress uses rustls, which
+    # ignores the dates of a configured root. OpenSSL refuses the same files.
+    expect_refusal(sdk, direct("expired"), EXPIRED)
+    with ExitStack() as stack:
+        accept(restart(stack, "w4", "expired"), new)
+        print(f"ACCEPTED Harbor worker expired trust anchor (known gap): direct OpenSSL client {EXPIRED}, "
+              "ingress still reads and writes")
     if worker.proc.poll() is not None:
         raise RuntimeError("Harbor worker exited during rotation")
 
@@ -454,7 +513,7 @@ def observe_worker_alerts(binary, sdk, root, spec, token, front, old, new, trust
             listener.settimeout(10)
             route = WorkerRoute(stack, binary, sdk, root / f"o{index}", front, token, spec,
                                 listener.getsockname()[1], trust[name])
-            cases = [*broken_paths(chain, other)]
+            cases = [*broken_paths(chain, other), *expired_paths(chain)]
             if name != "overlap":
                 cases.append(("untrusted root", (other.leaf, other.intermediate), UNKNOWN_ISSUER))
             for case, certs, code in cases:
@@ -465,7 +524,7 @@ def observe_worker_alerts(binary, sdk, root, spec, token, front, old, new, trust
                 try:
                     result.result()
                 except ssl.SSLError as error:
-                    if error.reason != WORKER_ALERTS[code]:
+                    if pilot.alert_reason(error) != WORKER_ALERTS[code]:
                         raise
                 else:
                     raise RuntimeError(f"Ingress completed a worker handshake with {case}")
@@ -513,7 +572,8 @@ def probe(binary, sdk, openssl, root, clients=()):
     with ExitStack() as stack:
         spec = drill.build_project_spec(PROJECT, token, economy_bytes=32 << 20)
         live = Listener("Harbor worker", *serve(stack, "rotating", old, spec))
-        rotate_worker(binary, sdk, root, live, token, spec, worker, old, new, trust)
+        rotate_worker(binary, sdk, root, live, token, spec, worker, old, new,
+                      dict(trust, expired=new.expired_root))
     observe_worker_alerts(binary, sdk, root, spec, token, worker, old, new, trust)
 
 

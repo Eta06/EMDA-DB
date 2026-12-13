@@ -102,6 +102,16 @@ fn main() {
         println!("REJECTED {label} Rust client {case} (expected)");
     };
     let peer = client("localhost", "ca");
+    if input["rotation"] == "expired" || input["expired"] == true {
+        let case = input["rotation"].as_str().unwrap_or("expired leaf");
+        refuse(peer, case, |e| {
+            matches!(
+                e,
+                CertificateError::Expired | CertificateError::ExpiredContext { .. }
+            )
+        });
+        return;
+    }
     if let Some(case) = input["rotation"].as_str() {
         match case {
             "read" => {
@@ -118,15 +128,6 @@ fn main() {
             }
             _ => panic!("unexpected rotation case"),
         }
-        return;
-    }
-    if input["expired"].as_bool().unwrap() {
-        refuse(peer, "expired leaf", |e| {
-            matches!(
-                e,
-                CertificateError::Expired | CertificateError::ExpiredContext { .. }
-            )
-        });
         return;
     }
     let status = peer

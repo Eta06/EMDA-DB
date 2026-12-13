@@ -9,6 +9,7 @@ const options = {
 };
 console.log(`Node ${process.version} / OpenSSL ${process.versions.openssl}`);
 const chainErrors = {
+  expired: 'CERT_HAS_EXPIRED',
   missing: 'UNABLE_TO_VERIFY_LEAF_SIGNATURE',
   signature: 'CERT_SIGNATURE_FAILURE',
   untrusted: 'UNABLE_TO_GET_ISSUER_CERT_LOCALLY',

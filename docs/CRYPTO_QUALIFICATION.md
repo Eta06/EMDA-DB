@@ -6,6 +6,19 @@
 
 The governing requirements are [`acceptance:cryptography`](RELEASE_PLAN.md) and the [post-quantum migration checks](PROJECT_ISOLATION.md#post-quantum-migration-checks). A passing test in source, a recorded run on an older binary, and a passing run on the final artifact are different evidence states.
 
+## Open trust-anchor decision
+
+On macOS arm64 with the development server `febe8ae9…`, the
+[chain](../scripts/benchmarks/tls_chain_rotation.py) and
+[management](../scripts/benchmarks/tls_management_rotation.py) probes rejected
+expired ML-DSA-65 intermediates in both directions. Python and Node rejected
+expired server roots. The Rust client, Harbor ingress connecting to a worker
+and the management gateway authenticating a client accepted a configured
+expired root with the same key. The probes record this difference explicitly.
+Before sign-off, review the [operator date check](SELF_HOSTED_SERVER.md#live-listener-certificate-rotation),
+decide whether runtime enforcement is required, and repeat on candidate files.
+A successful rotation probe does not certify automatic root retirement.
+
 ## Evidence matrix
 
 | Area | Positive evidence | Negative evidence | Scope and remaining gap |
