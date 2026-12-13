@@ -1,0 +1,13 @@
+rustc 1.100.0 (0ef1bc386 2026-11-09)
+    Finished `release` profile [optimized] target(s) in 4m 50s
+package/emda-db-0.9.0-x86_64-unknown-linux-gnu.tar.gz
+package/emda-db-0.9.0-x86_64-unknown-linux-gnu.tar.gz
+emda-db-0.9.0-x86_64-unknown-linux-gnu.tar.gz: OK
+BUILD-INFO.json: OK
+LICENSE: OK
+NOTICE: OK
+README.md: OK
+THIRD_PARTY_LICENSES.txt: OK
+bin/emda-server: OK
+085563512ed081267dd831cedcd29e5ca77183d730a9d8709d718f9be1257448  package/emda-db-0.9.0-x86_64-unknown-linux-gnu.tar.gz
+f336bf6593a4bda507bb3be878e157b8609203c5a16f49d50fb1a8d61b1b5c9a  package/emda-db-0.9.0-x86_64-unknown-linux-gnu/bin/emda-server

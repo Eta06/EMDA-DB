@@ -66,15 +66,15 @@ def bundle(*paths):
     return b"".join(path.read_bytes() for path in paths)
 
 
-def issue_chain(openssl, directory, name):
+def issue_chain(openssl, directory, name, *, key_args=pilot.ML_DSA):
     drill.make_private_dir(directory)
     config = directory / "chain.cnf"
     config.write_text(CHAIN_CONFIG.format(skid="hash"), encoding="ascii")
-    root, root_key = pilot.issue_root(openssl, config, directory / f"{name}-root", pilot.ML_DSA)
+    root, root_key = pilot.issue_root(openssl, config, directory / f"{name}-root", key_args)
 
     def issue(stem, subject, section, issuer, issuer_key, settings=config):
         cert, key, csr = (directory / f"{stem}.{kind}" for kind in ("pem", "key", "csr"))
-        pilot.run(openssl, "genpkey", *pilot.ML_DSA, "-out", key)
+        pilot.run(openssl, "genpkey", *key_args, "-out", key)
         pilot.run(openssl, "req", "-new", "-key", key, "-out", csr, "-config", settings,
                   "-subj", f"/CN={subject}")
         pilot.run(openssl, "x509", "-req", "-in", csr, "-CA", issuer, "-CAkey", issuer_key,
@@ -92,11 +92,15 @@ def issue_chain(openssl, directory, name):
     copied.write_text(CHAIN_CONFIG.format(skid=skid), encoding="ascii")
     lookalike, _ = issue("lookalike", subject, "intermediate", root, root_key, copied)
 
+    signature, public_key = {
+        pilot.ML_DSA: ("ML-DSA-65", "ML-DSA-65"),
+        pilot.P256: ("ecdsa-with-SHA256", "id-ecPublicKey"),
+    }[key_args]
     for cert in (root, intermediate, leaf, lookalike):
         text = pilot.run(openssl, "x509", "-in", cert, "-noout", "-text")
-        if (text.count("Signature Algorithm: ML-DSA-65") != 2
-                or text.count("Public Key Algorithm: ML-DSA-65") != 1):
-            raise RuntimeError(f"{cert.name} is not entirely ML-DSA-65")
+        if (text.count(f"Signature Algorithm: {signature}") != 2
+                or text.count(f"Public Key Algorithm: {public_key}") != 1):
+            raise RuntimeError(f"{cert.name} has unexpected key or signature algorithm")
     pilot.run(openssl, "verify", "-x509_strict", "-check_ss_sig", "-CAfile", root,
               "-no-CApath", "-no-CAstore", "-untrusted", intermediate,
               "-purpose", "sslserver", "-verify_hostname", "localhost", leaf)

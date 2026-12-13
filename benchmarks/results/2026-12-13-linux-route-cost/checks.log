@@ -1,0 +1,44 @@
+test_broken_paths_have_distinct_errors (scripts.tests.test_tls_chain_rotation.ChainTest.test_broken_paths_have_distinct_errors) ... ok
+test_complete_chain (scripts.tests.test_tls_chain_rotation.ChainTest.test_complete_chain) ... ok
+test_mismatched_key_is_refused_at_startup (scripts.tests.test_tls_chain_rotation.ChainTest.test_mismatched_key_is_refused_at_startup) ... ok
+test_staged_files_require_every_client_trust_bundle (scripts.tests.test_tls_chain_rotation.ChainTest.test_staged_files_require_every_client_trust_bundle) ... ok
+test_unusable_worker_trust_stops_ingress_startup (scripts.tests.test_tls_chain_rotation.ChainTest.test_unusable_worker_trust_stops_ingress_startup) ... ok
+test_successful_exit_requires_matching_stage_and_result (scripts.tests.test_tls_chain_rotation.ClientReceiptTest.test_successful_exit_requires_matching_stage_and_result) ... ok
+test_replaces_the_file_privately (scripts.tests.test_tls_chain_rotation.PublishTest.test_replaces_the_file_privately) ... ok
+test_acceptance_fails (scripts.tests.test_tls_chain_rotation.RefusalTest.test_acceptance_fails) ... ok
+test_requires_the_exact_verification_error (scripts.tests.test_tls_chain_rotation.RefusalTest.test_requires_the_exact_verification_error) ... ok
+test_joins_partial_lines (scripts.tests.test_tls_chain_rotation.ReloadTest.test_joins_partial_lines) ... ok
+test_policy_reload_alone_is_not_an_acknowledgement (scripts.tests.test_tls_chain_rotation.ReloadTest.test_policy_reload_alone_is_not_an_acknowledgement) ... ok
+test_rejects_the_opposite_outcome (scripts.tests.test_tls_chain_rotation.ReloadTest.test_rejects_the_opposite_outcome) ... ok
+test_reports_exit (scripts.tests.test_tls_chain_rotation.ReloadTest.test_reports_exit) ... ok
+test_skips_policy_lines_and_keeps_later_results (scripts.tests.test_tls_chain_rotation.ReloadTest.test_skips_policy_lines_and_keeps_later_results) ... ok
+test_forwarding_fails (scripts.tests.test_tls_chain_rotation.UnavailableTest.test_forwarding_fails) ... ok
+test_requires_one_worker_connection (scripts.tests.test_tls_chain_rotation.UnavailableTest.test_requires_one_worker_connection) ... ok
+test_requires_the_exact_error (scripts.tests.test_tls_chain_rotation.UnavailableTest.test_requires_the_exact_error) ... ok
+test_broken_client_paths_have_distinct_errors (scripts.tests.test_tls_management_rotation.ChainTest.test_broken_client_paths_have_distinct_errors) ... ok
+test_complete_client_chain (scripts.tests.test_tls_management_rotation.ChainTest.test_complete_client_chain) ... ok
+test_unusable_files_stop_gateway_startup (scripts.tests.test_tls_management_rotation.ChainTest.test_unusable_files_stop_gateway_startup) ... ok
+test_requires_success_and_exact_keys (scripts.tests.test_tls_management_rotation.ListTest.test_requires_success_and_exact_keys) ... ok
+test_acceptance_fails (scripts.tests.test_tls_management_rotation.RefusalTest.test_acceptance_fails) ... ok
+test_alert_accepts_both_openssl_spellings (scripts.tests.test_tls_management_rotation.RefusalTest.test_alert_accepts_both_openssl_spellings) ... ok
+test_alert_requires_the_exact_reason (scripts.tests.test_tls_management_rotation.RefusalTest.test_alert_requires_the_exact_reason) ... ok
+test_untrusted_requires_the_exact_code (scripts.tests.test_tls_management_rotation.RefusalTest.test_untrusted_requires_the_exact_code) ... ok
+test_cli_check_only_json_and_exit_codes (scripts.tests.test_publish_crl.PublishCrlTest.test_cli_check_only_json_and_exit_codes) ... ok
+test_ecdsa_p256_lifecycle_and_preflight (scripts.tests.test_publish_crl.PublishCrlTest.test_ecdsa_p256_lifecycle_and_preflight) ... ok
+test_leaf_expectation_refusals (scripts.tests.test_publish_crl.PublishCrlTest.test_leaf_expectation_refusals) ... ok
+test_live_management_gateway_crl_reload_and_rollback_refusal (scripts.tests.test_publish_crl.PublishCrlTest.test_live_management_gateway_crl_reload_and_rollback_refusal) ... ok
+test_mldsa65_lifecycle_and_preflight (scripts.tests.test_publish_crl.PublishCrlTest.test_mldsa65_lifecycle_and_preflight) ... ok
+test_rejects_backdated_lastupdate_and_min_crl_number (scripts.tests.test_publish_crl.PublishCrlTest.test_rejects_backdated_lastupdate_and_min_crl_number) ... ok
+test_rejects_ca_without_crlsign_non_ca_and_expired_ca (scripts.tests.test_publish_crl.PublishCrlTest.test_rejects_ca_without_crlsign_non_ca_and_expired_ca) ... ok
+test_rejects_stale_future_missing_number_delta_indirect_and_malformed (scripts.tests.test_publish_crl.PublishCrlTest.test_rejects_stale_future_missing_number_delta_indirect_and_malformed) ... ok
+test_rejects_symlink_target_corrupt_target_fifo_and_world_writable_mode (scripts.tests.test_publish_crl.PublishCrlTest.test_rejects_symlink_target_corrupt_target_fifo_and_world_writable_mode) ... ok
+test_rejects_tampered_foreign_and_issuer_switch (scripts.tests.test_publish_crl.PublishCrlTest.test_rejects_tampered_foreign_and_issuer_switch) ... ok
+test_sync_failure_before_and_after_rename (scripts.tests.test_publish_crl.PublishCrlTest.test_sync_failure_before_and_after_rename) ... ok
+test_three_level_chain_with_explicit_issuer (scripts.tests.test_publish_crl.PublishCrlTest.test_three_level_chain_with_explicit_issuer) ... ok
+test_ml_dsa_65 (scripts.tests.test_crl_rollout.RolloutTest.test_ml_dsa_65) ... ok
+test_p256 (scripts.tests.test_crl_rollout.RolloutTest.test_p256) ... ok
+
+----------------------------------------------------------------------
+Ran 39 tests in 23.255s
+
+OK

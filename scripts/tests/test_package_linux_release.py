@@ -385,6 +385,8 @@ gh() {
                  "sh -ec '", "EMDA_SERVER=/server python -B scripts/benchmarks/tls_identity_pilot.py",
                  "--openssl /usr/bin/openssl --management --harbor --require-ml-dsa --node /node --rust-client /rust-client --worker-crl",
                  "EMDA_SERVER=/server python -B -W error -m unittest -v scripts.tests.test_crl_rollout scripts.tests.test_publish_crl",
+                 "EMDA_SERVER=/server python -B scripts/benchmarks/tls_chain_rotation.py --openssl /usr/bin/openssl",
+                 "EMDA_SERVER=/server python -B scripts/benchmarks/tls_management_rotation.py --openssl /usr/bin/openssl",
                  "scripts/harbor_transfer_drill.py /server --tenants 8",
                  "actions/upload-artifact@")
         positions = [packaging.index(step) for step in steps]

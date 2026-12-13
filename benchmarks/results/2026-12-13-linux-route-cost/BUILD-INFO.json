@@ -1,0 +1,11 @@
+{
+  "binary_sha256": "f336bf6593a4bda507bb3be878e157b8609203c5a16f49d50fb1a8d61b1b5c9a",
+  "commit": "b8d2927cedc3b124f058933865ebbc4e133571ed",
+  "features": [
+    "packed-sql",
+    "server"
+  ],
+  "source_date_epoch": 1797175718,
+  "target": "x86_64-unknown-linux-gnu",
+  "version": "0.9.0"
+}

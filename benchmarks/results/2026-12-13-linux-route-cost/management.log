@@ -1,0 +1,38 @@
+Python 3.15.3 / OpenSSL 3.5.10 1 Dec 2026
+/usr/bin/openssl: OpenSSL 3.5.10 1 Dec 2026 (Library: OpenSSL 3.5.10 1 Dec 2026)
+/lab/package/emda-db-0.9.0-x86_64-unknown-linux-gnu/bin/emda-server: emda-server 0.9.0
+server_sha256=f336bf6593a4bda507bb3be878e157b8609203c5a16f49d50fb1a8d61b1b5c9a
+PASSED ML-DSA-65 root -> intermediate -> leaf: 2 server and 2 client hierarchies, OpenSSL strict verification
+REJECTED management old chain classical only (expected): SSLV3_ALERT_HANDSHAKE_FAILURE
+REJECTED management old chain AES-128 only (expected): SSLV3_ALERT_HANDSHAKE_FAILURE
+PASSED old identities: TLSv1.3 X25519MLKEM768 TLS_AES_256_GCM_SHA384, server_sigalg=mldsa65, client_sigalg=mldsa65; new-only server trust refused (20), new client refused
+PASSED authenticated issue and list; bad token, ungranted project and role refused
+REJECTED missing client certificate and serverAuth-only client leaf (expected)
+REJECTED old client CA, old client missing intermediate (expected): TLSV1_ALERT_UNKNOWN_CA
+REJECTED old client CA, old client unrelated intermediate (expected): TLSV1_ALERT_UNKNOWN_CA
+REJECTED old client CA, old client lookalike intermediate (expected): TLSV1_ALERT_DECRYPT_ERROR
+REJECTED gateway missing intermediate (expected): 20; reload accepted it, repaired chain lists
+REJECTED gateway unrelated intermediate (expected): 20; reload accepted it, repaired chain lists
+REJECTED gateway lookalike intermediate (expected): 7; reload accepted it, repaired chain lists
+PASSED mismatched key: reload failed, old server identity and old client CA both retained
+PASSED empty client CA: reload failed, old server identity and old client CA both retained
+PASSED truncated client CA: reload failed, old server identity and old client CA both retained
+REJECTED overlap client CA, old client missing intermediate (expected): TLSV1_ALERT_UNKNOWN_CA
+REJECTED overlap client CA, old client unrelated intermediate (expected): TLSV1_ALERT_UNKNOWN_CA
+REJECTED overlap client CA, old client lookalike intermediate (expected): TLSV1_ALERT_DECRYPT_ERROR
+REJECTED overlap client CA, new client missing intermediate (expected): TLSV1_ALERT_UNKNOWN_CA
+REJECTED overlap client CA, new client unrelated intermediate (expected): TLSV1_ALERT_UNKNOWN_CA
+REJECTED overlap client CA, new client lookalike intermediate (expected): TLSV1_ALERT_DECRYPT_ERROR
+PASSED client CA overlap: old and new clients list, server identity unchanged
+REJECTED management new chain classical only (expected): SSLV3_ALERT_HANDSHAKE_FAILURE
+REJECTED management new chain AES-128 only (expected): SSLV3_ALERT_HANDSHAKE_FAILURE
+PASSED server identity rotated: TLSv1.3 X25519MLKEM768 TLS_AES_256_GCM_SHA384, server_sigalg=mldsa65; overlap and new-only trust list, retired server root refused (20), admitted connection kept its old identity
+REJECTED gateway missing intermediate (expected): 20; reload accepted it, repaired chain lists
+REJECTED gateway unrelated intermediate (expected): 20; reload accepted it, repaired chain lists
+REJECTED gateway lookalike intermediate (expected): 7; reload accepted it, repaired chain lists
+REJECTED new client CA, new client missing intermediate (expected): TLSV1_ALERT_UNKNOWN_CA
+REJECTED new client CA, new client unrelated intermediate (expected): TLSV1_ALERT_UNKNOWN_CA
+REJECTED new client CA, new client lookalike intermediate (expected): TLSV1_ALERT_DECRYPT_ERROR
+PASSED client CA retirement: new client lists, retired client root refused, admitted old client finished one request
+PASSED restart on rotated files: key survived, new client revoked it, old roots refused
+PASSED management server and client root rotation

@@ -176,6 +176,13 @@ with UTC times, hardware identity, worker PID, endpoint, storage mapping,
 candidate build provenance and the actual interruption and recovery events.
 Keep secrets out of the notes. Preserve failed images before repair or retry.
 
+Pin the candidate source revision before scheduling the cuts. For a Pi
+running 64-bit Raspberry Pi OS, record the native ARM64 executable digest,
+target, toolchain, features and lockfile digest alongside that revision.
+Use the same verified executable for both profiles and after each reboot.
+The Linux x86-64 release archive has a different target and digest.
+Keep the Pi result scoped to the tested build and hardware.
+
 On the observer, create a fresh private root and use one empty project per
 profile. Set the endpoint and CA variables as above. Repeat the per-profile
 steps with `profile=economy` and its own target settings.

@@ -86,6 +86,8 @@ def start_routes(stack, root, worker_port, ca, projects, *,
     class Tunnel(socketserver.BaseRequestHandler):
         def handle(self):
             with socket.create_connection(("127.0.0.1", worker_port), timeout=5) as upstream:
+                # Match deploy/harbor/route.py Route.connect for short TLS records.
+                upstream.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
                 if on_connect is not None:
                     on_connect()
                 relay(self.request, upstream, 10)
