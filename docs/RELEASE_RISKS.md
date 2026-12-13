@@ -27,8 +27,11 @@ before making another change.
   c4ade235. The crossed test did not isolate a consistent regression
   to either component. [V3 sync timing](../benchmarks/results/2026-12-14-atomic-sync/)
   found a separate maximum above 100 ms by median in both versions at
-  the first delta publication. Profile replay and publication under the
-  writer gate. Repeat p99 and maximum checks on the pinned build
+  the first delta publication. [Replay trials](../benchmarks/results/2026-12-14-delta-publish/)
+  reduced the median publication wait for ordered 64-byte inserts from
+  27 to 17 ms. The 4 KiB stall remains. At 64 MiB shared memory the
+  4 KiB p99 rose 17.3% across four pairs with substantial variation
+  outside publication. Isolate this on a quiet host. Repeat p99 and maximum checks on the pinned build
   and controlled host load before claiming a tail latency improvement.
 
 - **Memory and service availability.** In [mixed trials](../benchmarks/results/2026-12-12-mixed-soak)

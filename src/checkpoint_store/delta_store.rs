@@ -279,14 +279,25 @@ fn verify_overlay(
         .iter()
         .map(|(key, expected)| (key, expected, prefix(key), false))
         .collect();
+    // Ordered inserts often replay adjacent slots. The hint is only a
+    // candidate: compare the entire key and search normally on a miss.
+    let mut next = 0;
     log.visit_records_with_digest(start, end, end, hasher, |key, location| {
-        let word = prefix(&key);
-        let index = slots
-            .binary_search_by(|(candidate, _, head, _)| {
-                head.cmp(&word)
-                    .then_with(|| candidate.as_ref().cmp(key.as_ref()))
-            })
-            .map_err(|_| mismatch())?;
+        let index = if slots
+            .get(next)
+            .is_some_and(|slot| slot.0.as_ref() == key.as_ref())
+        {
+            next
+        } else {
+            let word = prefix(&key);
+            slots
+                .binary_search_by(|(candidate, _, head, _)| {
+                    head.cmp(&word)
+                        .then_with(|| candidate.as_ref().cmp(key.as_ref()))
+                })
+                .map_err(|_| mismatch())?
+        };
+        next = index + 1;
         let (_, expected, _, matches) = &mut slots[index];
         *matches = **expected == location;
         Ok(())

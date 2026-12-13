@@ -306,3 +306,40 @@ fn a_full_chain_refuses_the_write_before_appending_it() {
     let reopened = CheckpointStore::open_managed_with_deltas(&path).unwrap();
     check(&reopened, &model, &[key(700_000 + next - 1)]);
 }
+
+#[test]
+fn large_publications_extend_the_verified_prefix_and_reject_damaged_values() {
+    let root = tempfile::tempdir().unwrap();
+    let (path, _) = managed(root.path(), 2);
+    let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+    let value = vec![0x57; (8 << 20) + 7];
+    for round in 0..2 {
+        store.put(b"large", &value).unwrap();
+        store.put(b"overwritten", &value).unwrap();
+        // Replay the last key twice, then jump back to a proper prefix.
+        store.put(b"overwritten", &[round]).unwrap();
+        store.put(b"over", b"temporary").unwrap();
+        store.put(b"over\0", &[round]).unwrap();
+        store.delete(b"over").unwrap();
+        store.publish_delta().unwrap();
+    }
+    drop(store);
+    let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+    assert_eq!(store.get(b"large").unwrap().unwrap(), value);
+    assert_eq!(store.get(b"overwritten").unwrap().unwrap(), [1]);
+    assert_eq!(store.get(b"over").unwrap(), None);
+    assert_eq!(store.get(b"over\0").unwrap().unwrap(), [1]);
+    let mut log = std::fs::OpenOptions::new()
+        .write(true)
+        .open(path.join("records.log"))
+        .unwrap();
+    let start = log.metadata().unwrap().len();
+    store.put(b"large", &value).unwrap();
+    store.put(b"large", &value).unwrap();
+    log.seek(SeekFrom::Start(start + 100_000)).unwrap();
+    log.write_all(&[0]).unwrap();
+    assert_eq!(
+        store.publish_delta().unwrap_err().kind(),
+        ErrorKind::InvalidData
+    );
+}
