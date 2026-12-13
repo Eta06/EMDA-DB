@@ -15,7 +15,7 @@ import uuid
 
 
 FIELDS = frozenset("boot_id binary_sha256 machine kernel device model firmware "
-                   "write_cache filesystem mount_options log_inode".split())
+                   "write_cache filesystem mount_options log_inode log_access".split())
 NVME = re.compile(r"/dev/(nvme[0-9]+)n[1-9][0-9]*(?:p([1-9][0-9]*))?")
 # Reject unrecognized options rather than copying arbitrary mount parameters
 # (including path names, security labels or credentials) to the observer.
@@ -44,6 +44,7 @@ def validate_capture(obj):
     require(str(boot) == obj["boot_id"] and boot.int)
     require(re.fullmatch(r"[0-9a-f]{64}", obj["binary_sha256"]))
     require(re.fullmatch(r"[1-9][0-9]{0,19}", obj["log_inode"]) and int(obj["log_inode"]) < 2**64)
+    require(obj["log_access"] == "writable")
     require(NVME.fullmatch(obj["device"]) and obj["filesystem"] == "ext4")
     require(obj["write_cache"] in ("write through", "write back"))
     require(re.fullmatch(r"[a-zA-Z0-9._+~-]+", obj["kernel"]))
@@ -62,7 +63,23 @@ def parse_capture(raw):
     return obj
 
 
-def open_log_inode(process, directory):
+def writable_log(info, inode, mount_id):
+    # Linux reports open flags in octal. Ignore unrelated lines such as locks.
+    fields = {}
+    for line in info.splitlines():
+        key, sep, value = line.partition(":")
+        if key in ("flags", "mnt_id", "ino"):
+            require(sep and key not in fields)
+            fields[key] = value.strip()
+    require(re.fullmatch(r"[0-7]+", fields.get("flags", "")))
+    require(re.fullmatch(r"[1-9][0-9]*", fields.get("mnt_id", "")))
+    require(fields.get("ino") == str(inode))
+    mode = int(fields["flags"], 8) & os.O_ACCMODE
+    return (mode in (os.O_WRONLY, os.O_RDWR)
+            and (mount_id is None or fields["mnt_id"] == mount_id))
+
+
+def open_log_inode(process, directory, mount_id=None):
     # Compare device and inode, never read log contents or export fd paths.
     path = directory / "records.log"
     info = path.lstat()
@@ -70,14 +87,20 @@ def open_log_inode(process, directory):
             and info.st_dev == directory.stat().st_dev)
     for fd in (process / "fd").iterdir():
         try:
+            if not os.path.samestat(fd.stat(), info):
+                continue
+            metadata = (process / "fdinfo" / fd.name).read_text(encoding="ascii")
+            if not writable_log(metadata, info.st_ino, mount_id):
+                continue
             current = fd.stat()
         except FileNotFoundError:
             # An unrelated descriptor may close during enumeration.
             continue
         if os.path.samestat(current, info):
-            require(os.path.samestat(path.lstat(), info))
+            final = path.lstat()
+            require(os.path.samestat(final, info) and final.st_nlink == 1)
             return str(info.st_ino)
-    raise ValueError("worker does not have the expected log open")
+    raise ValueError("worker does not have the expected log open for writing")
 
 
 def mount_for(directory, device, mountinfo):
@@ -115,7 +138,8 @@ def capture(pid, store, *, proc=Path("/proc"), sysfs=Path("/sys")):
         require((proc / "self/ns/mnt").samefile(process / "ns/mnt"))
         require((proc / "self/root").samefile(process / "root"))
         require(os.path.samestat(original, directory.stat()))
-        return mount_for(directory, device, process / "mountinfo"), open_log_inode(process, directory)
+        mounted = mount_for(directory, device, process / "mountinfo")
+        return mounted, open_log_inode(process, directory, mounted[0])
 
     def attr(path):
         return path.read_text(encoding="ascii").strip()
@@ -148,7 +172,7 @@ def capture(pid, store, *, proc=Path("/proc"), sysfs=Path("/sys")):
             machine=attr(proc / "device-tree/model").removesuffix("\0"),
             kernel=attr(proc / "sys/kernel/osrelease"), device=name, model=attr(controller / "model"),
             firmware=attr(controller / "firmware_rev"), write_cache=attr(namespace / "queue/write_cache"),
-            filesystem="ext4", mount_options=options, log_inode=inode,
+            filesystem="ext4", mount_options=options, log_inode=inode, log_access="writable",
         )
         after = (process / "exe").stat()
         require(os.path.samestat(before, after) and binary.tell() == before.st_size == after.st_size

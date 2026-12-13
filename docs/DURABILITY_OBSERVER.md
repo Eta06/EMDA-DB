@@ -205,8 +205,9 @@ with the actual live server PID and its data store directory (the project's
 `data/` containing `records.log`). Use an open project with idle close
 disabled during this drill. If needed, wake the project with a read
 before each capture. The tool checks twice that this PID has the regular,
-single-link log open on that device, matching inode numbers via
-`/proc/PID/fd` without reading log contents. It rejects closed stores,
+single-link log open for writing on the selected mount. It checks device
+and inode via `/proc/PID/fd` and access mode, inode and mount ID via
+`/proc/PID/fdinfo` without reading log contents. It rejects closed stores,
 symlinked log files and missing procfs access. Save its stdout
 unchanged as `$dir/before.json` **on the observer** using an authenticated
 channel. Require exit 0. Run in the worker's mount namespace with access to
@@ -218,7 +219,9 @@ validate the capture and require that digest before connecting. Confirm
 the endpoint and project mapping separately, especially when a worker
 has several projects open. Keep the log in place through recovery.
 Reclaim, restore or replacement can change its inode and invalidate this
-trial. Earlier captures without a log inode cannot satisfy this check.
+trial. Keep both projects on disk throughout the paired trial. Each needs
+a distinct log inode on the same filesystem. Earlier captures missing
+`log_access` cannot qualify. Collect fresh captures before starting.
 
 ```bash
 python3.15 -B scripts/durability_observer.py record "${target[@]}" --groups 2048 \

@@ -36,6 +36,8 @@ class CaptureTests(unittest.TestCase):
         self.fd.parent.mkdir(parents=True)
         (self.fd.parent / "8").symlink_to(self.store / "gone")
         self.fd.symlink_to(self.log)
+        self.fdinfo = self.process / "fdinfo/9"
+        self.write(self.fdinfo, f"pos:\t0\nflags:\t02100002\nmnt_id:\t34\nino:\t{self.log.stat().st_ino}\n")
         dev = self.store.stat().st_dev
         self.device = f"{os.major(dev)}:{os.minor(dev)}"
         self.controller = self.sysfs / "devices/pci/nvme/nvme0"
@@ -74,7 +76,7 @@ class CaptureTests(unittest.TestCase):
         self.assertEqual(result, {
             "boot_id": "37d04a54-d0b1-4379-9958-2816ae2b0546",
             "binary_sha256": hashlib.sha256(b"server").hexdigest(),
-            "log_inode": str(self.log.stat().st_ino),
+            "log_inode": str(self.log.stat().st_ino), "log_access": "writable",
             "device": "/dev/nvme0n1p2", "model": "SAMSUNG MZVLQ1T0HBLB-00B",
             "machine": "Raspberry Pi 5 Model B Rev 1.1", "kernel": "6.12.34+rpt-rpi-2712",
             "firmware": "HPS1NFXV", "filesystem": "ext4", "write_cache": "write back",
@@ -88,7 +90,7 @@ class CaptureTests(unittest.TestCase):
         self.assertNotIn("private", out.getvalue())
 
     def test_whole_device_and_root_alias(self):
-        self.write(self.mountinfo, f"1 0 {self.device} / / rw,noatime - ext4 /dev/root rw\n")
+        self.write(self.mountinfo, f"34 0 {self.device} / / rw,noatime - ext4 /dev/root rw\n")
         self.link.unlink()
         self.link.symlink_to(self.ns)
         self.write(self.ns / "dev", self.device)
@@ -149,6 +151,38 @@ class CaptureTests(unittest.TestCase):
         self.log.symlink_to(other)
         with self.assertRaises(ValueError):
             self.capture()
+
+    @unittest.skipUnless(sys.platform == "linux", "requires Linux procfs")
+    def test_live_descriptor_access_and_mount(self):
+        process = Path("/proc/self")
+        with self.log.open("rb"):
+            with self.assertRaises(ValueError):
+                host.open_log_inode(process, self.store)
+            with self.log.open("r+b") as writer:
+                info = (process / "fdinfo" / str(writer.fileno())).read_text()
+                mount = next(row.split()[1] for row in info.splitlines() if row.startswith("mnt_id:"))
+                self.assertEqual(host.open_log_inode(process, self.store, mount),
+                                 str(self.log.stat().st_ino))
+                with self.assertRaises(ValueError):
+                    host.open_log_inode(process, self.store, str(int(mount) + 1))
+        self.assertEqual(self.log.read_text(), "private data")
+
+    def test_requires_writable_descriptor_on_captured_mount(self):
+        good = self.fdinfo.read_text()
+        for bad in (good.replace("02100002", "02100000"), good.replace("02100002", "010000000"),
+                    good.replace("02100002", "8"), good.replace("mnt_id:\t34", "mnt_id:\t35"),
+                    good.replace("ino:", "other:"), good + "flags: 02\n", good + "ino: 7\n", ""):
+            with self.subTest(info=bad), self.assertRaises(ValueError):
+                self.write(self.fdinfo, bad)
+                self.capture()
+        self.fdinfo.unlink()
+        with self.assertRaises(ValueError):
+            self.capture()
+        # A reader on the same inode does not mask a separate writer.
+        self.write(self.fdinfo, good.replace("02100002", "00"))
+        (self.fd.parent / "10").symlink_to(self.log)
+        self.write(self.fdinfo.parent / "10", good.replace("02100002", "0100001"))
+        self.assertEqual(self.capture()["log_access"], "writable")
 
     def test_reject_log_replaced_between_snapshots(self):
         original = host.open_log_inode

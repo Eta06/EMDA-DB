@@ -62,7 +62,7 @@ class EvidenceTest(unittest.TestCase):
         for phase, action in (("before", "record"), ("after", "verify")):
             capture = directory / (phase + ".json")
             save(capture, dict(boot_id=str(uuid.uuid4()), binary_sha256=BINARY,
-                               log_inode="123" if profile == "ordinary" else "456",
+                               log_access="writable", log_inode="123" if profile == "ordinary" else "456",
                                machine="Raspberry Pi 5 Model B Rev 1.1", kernel="6.12.34+rpt-rpi-2712",
                                device="/dev/nvme0n1p2", model="Test NVMe", firmware="F1",
                                write_cache="write back", filesystem="ext4", mount_options="rw,noatime"))
@@ -102,6 +102,8 @@ class EvidenceTest(unittest.TestCase):
     def test_preflight_stops_before_credentials_or_writes(self):
         capture = self.directory / "before.json"
         original = capture.read_bytes()
+        old = json.loads(original)
+        del old["log_access"]
         path = self.directory / "unused.log"
         flags = ["record", "--host", "127.0.0.1", "--port", "1234", "--server-name", "localhost",
                  "--project", "durability-test-ordinary", "--profile", "ordinary", "--disposable-target",
@@ -114,7 +116,7 @@ class EvidenceTest(unittest.TestCase):
                       "--binary-sha256", BINARY]
             with redirect_stderr(io.StringIO()), self.assertRaises(SystemExit):
                 observer.main(verify)
-            for raw in [original, b'{"log_inode":"999",' + original[1:], b"[]", b"NOT-A-CAPTURE",
+            for raw in [original, json.dumps(old).encode(), b'{"log_inode":"999",' + original[1:], b"[]", b"NOT-A-CAPTURE",
                         b"[" * 3000 + b"]" * 3000]:
                 save(capture, raw)
                 expected = "b" * 64 if raw == original else BINARY
@@ -144,6 +146,14 @@ class EvidenceTest(unittest.TestCase):
                     save(path, {**original, key: value})
                     self.reject()
             save(path, original)
+
+    def test_reused_log_rejected_even_with_matching_capture_hashes(self):
+        for phase, action in (("before", "record"), ("after", "verify")):
+            path = self.directory / (phase + ".json")
+            save(path, dict(json.loads(path.read_bytes()), log_inode="456"))
+            report = self.directory / (action + ".json")
+            save(report, dict(json.loads(report.read_bytes()), host_capture_sha256=evidence.digest(path.read_bytes())))
+        self.reject()
 
     def test_rehashed_capture_changes(self):
         path = self.directory / "after.json"

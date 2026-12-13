@@ -94,6 +94,7 @@ def verify(root, binary):
         check(stack is None or stack == current, "different storage stacks")
         stack = current
         for previous in profiles.values():
+            check(previous["log_inode"] != summary["log_inode"], "reused data log")
             check(previous["project"] != summary["project"] and previous["run_id"] != summary["run_id"],
                   "reused project or run")
         profiles[profile] = summary
