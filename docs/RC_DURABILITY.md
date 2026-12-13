@@ -12,6 +12,11 @@ This record consolidates durability verification executed against a development 
 
 ## Scope of the follow-up
 
+[One-hour package endurance](../benchmarks/results/2026-12-13-package-recovery/endurance/)
+at `2ba662ff` verified 24,576 slots per profile before and after clean
+restart. There were 16 economy busy replies across the run and no OOM
+events. Repeat on the frozen build including the later KV response change.
+
 [Timed mutation runs](../benchmarks/results/2026-12-13-recovery-fuzz/) on
 `7b3232ca` completed all 50 declared targets. [Two-host package recovery](../benchmarks/results/2026-12-13-package-recovery/)
 on `2ba662ff` checked six interrupted workers and restored both profiles

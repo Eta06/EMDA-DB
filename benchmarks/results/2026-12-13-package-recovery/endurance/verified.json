@@ -1,0 +1,135 @@
+{
+  "binary_sha256": "eab33cb23eccf270fc9197024a68bfd341330d2bcaab9103e6d2971cbf74ef99",
+  "keys": 8192,
+  "cycles": 120,
+  "interval": 30,
+  "ordinary": {
+    "elapsed_seconds": 3606.61,
+    "memory_mib": 512,
+    "verified": 24576,
+    "reads": 3827745,
+    "writes": 5743951,
+    "busy": 0,
+    "by_kind": {
+      "kv": {
+        "completed": 3327949,
+        "completed_per_second": 922.74,
+        "busy": 0,
+        "busy_percent": 0.0,
+        "worst_success_bucket_p99_us": 8708
+      },
+      "document": {
+        "completed": 2301006,
+        "completed_per_second": 638.0,
+        "busy": 0,
+        "busy_percent": 0.0,
+        "worst_success_bucket_p99_us": 8793
+      },
+      "sql": {
+        "completed": 3942741,
+        "completed_per_second": 1093.2,
+        "busy": 0,
+        "busy_percent": 0.0,
+        "worst_success_bucket_p99_us": 6623
+      }
+    },
+    "load_cost": {
+      "cpu_usec": 2101176331,
+      "cpu_usec_per_completion": 219.52,
+      "io_by_device": {
+        "254:0": {
+          "read_bytes": 0,
+          "written_bytes": 19087163392,
+          "written_bytes_per_acknowledged_write": 3323.0
+        }
+      }
+    },
+    "reclaims": 0,
+    "oom_events": 0,
+    "memory": {
+      "load_peak_bytes": 475312128,
+      "load_peak_mib": 453.29,
+      "restart_peak_bytes": 7204864,
+      "restart_peak_mib": 6.87,
+      "max_anon_bytes": 19853312,
+      "max_anon_mib": 18.93,
+      "max_file_bytes": 436031488,
+      "max_file_mib": 415.83,
+      "max_kernel_bytes": 13529088,
+      "max_kernel_mib": 12.9
+    }
+  },
+  "economy": {
+    "elapsed_seconds": 3624.02,
+    "memory_mib": 64,
+    "verified": 24576,
+    "reads": 1610544,
+    "writes": 2419636,
+    "busy": 16,
+    "by_kind": {
+      "kv": {
+        "completed": 1059197,
+        "completed_per_second": 292.27,
+        "busy": 6,
+        "busy_percent": 0.00057,
+        "worst_success_bucket_p99_us": 19398
+      },
+      "document": {
+        "completed": 1982660,
+        "completed_per_second": 547.09,
+        "busy": 6,
+        "busy_percent": 0.0003,
+        "worst_success_bucket_p99_us": 16671
+      },
+      "sql": {
+        "completed": 988323,
+        "completed_per_second": 272.71,
+        "busy": 4,
+        "busy_percent": 0.0004,
+        "worst_success_bucket_p99_us": 27065
+      }
+    },
+    "load_cost": {
+      "cpu_usec": 857222633,
+      "cpu_usec_per_completion": 212.7,
+      "io_by_device": {
+        "254:0": {
+          "read_bytes": 0,
+          "written_bytes": 10430681088,
+          "written_bytes_per_acknowledged_write": 4310.85
+        }
+      }
+    },
+    "reclaims": 120,
+    "oom_events": 0,
+    "memory": {
+      "load_peak_bytes": 13594624,
+      "load_peak_mib": 12.96,
+      "restart_peak_bytes": 9961472,
+      "restart_peak_mib": 9.5,
+      "max_anon_bytes": 5648384,
+      "max_anon_mib": 5.39,
+      "max_file_bytes": 5943296,
+      "max_file_mib": 5.67,
+      "max_kernel_bytes": 815104,
+      "max_kernel_mib": 0.78
+    },
+    "reclaim_wait_ms": 250,
+    "economy_admission": {
+      "sql_storage_busy": 3,
+      "statement": {
+        "deadline": 0,
+        "expired": 1,
+        "full": 0
+      },
+      "transaction": {
+        "deadline": 0,
+        "expired": 0,
+        "full": 0
+      },
+      "wait_ms": 250
+    },
+    "reclaim_median_ms": 169.46,
+    "reclaim_max_ms": 357.18
+  }
+}
