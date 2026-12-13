@@ -1705,7 +1705,11 @@ default 2). `max_queued_wakes` (0 to 128, default 0) allows one request per
 sleeping project to wait in arrival order when all wake slots are occupied.
 A full queue returns `busy`. While a project is waiting for a global
 wake slot, closing or undergoing reclaim, another request for its stores
-receives `busy` without executing. Once a wake slot is held and the stores
+receives `busy` without executing by default. An economy project may
+[wait for reclaim](../deploy/harbor/README.md#waiting-for-reclaim) by
+setting `economy_reclaim_wait_ms` to 1–500. This consumes existing
+admission slots and does not extend request deadlines.
+Once a wake slot is held and the stores
 are opening, other admitted requests can share the result. Each waits
 up to 100 ms or its own deadline. A wait that reaches the request deadline
 returns `timeout`. A longer open returns `busy` to followers. Followers

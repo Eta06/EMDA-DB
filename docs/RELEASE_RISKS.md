@@ -31,6 +31,10 @@ before making another change.
   The [hour-long 0.8.0 trial](../benchmarks/results/2026-12-12-08-shipped/endurance)
   recorded 11,812 busy replies and 120 reclaims. The [0.9.0 repeat](../benchmarks/results/2026-12-13-09-shipped/endurance)
   recorded 12,399 busy replies with 120 reclaims. Both trials used small live sets.
+  In a [short paired trial](../benchmarks/results/2026-12-13-reclaim-wait)
+  a 250 ms reclaim wait cut busy replies from 519 to 9, but the longest
+  successful request rose from 35 to 79 ms. Qualify longer reclaims and
+  connection saturation before considering a default change.
 - **Read speed and cost.** The [million-key embedded comparison](../benchmarks/results/2026-12-12-embedded-reads)
   found slower repeated reads for default economy than SQLite at 64 MiB.
   A [continuing random stream](../benchmarks/results/2026-12-13-residency)

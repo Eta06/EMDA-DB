@@ -1242,3 +1242,118 @@ fn repeated_economy_reads_rebind_after_ddl_and_obey_each_credential() {
     );
     assert_eq!(server.run("tenant", read(2)).unwrap()["rows"], json!([]));
 }
+
+fn wait_for_reclaim_waiters(storage: &ProjectStorage, expected: usize) {
+    let until = Instant::now() + Duration::from_secs(5);
+    loop {
+        if let Lifecycle::Reclaiming(active) = &storage.state.lock().lifecycle {
+            if Arc::strong_count(active) == 1 + expected {
+                return;
+            }
+        }
+        assert!(Instant::now() < until, "missing {expected} reclaim waiters");
+        std::thread::yield_now();
+    }
+}
+
+#[test]
+fn reclaim_wait_is_economy_only_bounded_and_respects_deadlines() {
+    let directory = root();
+    for spec in [
+        json!({"economy_reclaim_wait_ms": 0}),
+        json!({"economy_data_bytes": 64 << 20, "economy_reclaim_wait_ms": 501}),
+    ] {
+        assert!(Server::open(directory.path(), spec).is_err());
+    }
+    let server = Server::open(
+        directory.path(),
+        json!({
+            "economy_data_bytes":64 << 20, "economy_reclaim_wait_ms":500
+        }),
+    )
+    .unwrap();
+    let storage = &server.hosted.projects[PROJECT].storage;
+    let deadline = || Instant::now() + Duration::from_secs(5);
+    // Drive the transition directly so filesystem sync latency cannot
+    // consume a legitimate waiter's budget while testing the queue cap.
+    let opened = std::mem::replace(
+        &mut storage.state.lock().lifecycle,
+        Lifecycle::Reclaiming(Arc::default()),
+    );
+    assert!(matches!(opened, Lifecycle::Open(_)));
+    let transition = Transition::new(storage);
+    std::thread::scope(|scope| {
+        assert_eq!(server.owner(Operation::ProjectWake), Err(Failure::Busy));
+        assert_eq!(
+            server.run("reader", kv_put("denied", "00")),
+            Err(Failure::Forbidden)
+        );
+        assert_eq!(
+            server.run_until(
+                "owner",
+                kv_put("expired", "ff"),
+                Instant::now() + Duration::from_millis(5)
+            ),
+            Err(Failure::Timeout)
+        );
+        assert!(matches!(
+            storage.lease_with_wait(deadline(), Duration::from_millis(3)),
+            Err(Failure::Busy)
+        ));
+        let pending = scope.spawn(|| server.owner(kv_put("saved", "ab")));
+        let mut followers = Vec::new();
+        for _ in 1..MAX_RECLAIM_WAITERS {
+            followers.push(scope.spawn(|| {
+                storage
+                    .lease_with_wait(deadline(), storage.economy_reclaim_wait)
+                    .map(drop)
+            }));
+        }
+        wait_for_reclaim_waiters(storage, MAX_RECLAIM_WAITERS);
+        assert_eq!(server.owner(kv_put("overflow", "11")), Err(Failure::Busy));
+        transition.complete(opened, true);
+        assert_eq!(pending.join().unwrap(), Ok(Value::Null));
+        for follower in followers {
+            assert_eq!(follower.join().unwrap(), Ok(()));
+        }
+    });
+    assert_eq!(server.owner(kv_get("saved")), Ok(json!("ab")));
+    for key in ["denied", "expired", "overflow"] {
+        assert_eq!(server.owner(kv_get(key)), Ok(Value::Null));
+    }
+}
+
+#[test]
+fn failed_reclaim_wakes_waiters_without_applying_their_writes() {
+    let directory = root();
+    let server = Server::open(
+        directory.path(),
+        json!({
+            "economy_data_bytes":64 << 20, "economy_reclaim_wait_ms":500
+        }),
+    )
+    .unwrap();
+    let storage = &server.hosted.projects[PROJECT].storage;
+    server.owner(kv_put("key", "01")).unwrap();
+    // Drive both rollback to the old generation and an interrupted
+    // transition. Neither is a successful exchange.
+    for rollback in [true, false] {
+        let old = std::mem::replace(
+            &mut storage.state.lock().lifecycle,
+            Lifecycle::Reclaiming(Arc::default()),
+        );
+        let transition = Transition::new(storage);
+        std::thread::scope(|scope| {
+            let write = scope.spawn(|| server.owner(kv_put("key", "02")));
+            wait_for_reclaim_waiters(storage, 1);
+            if rollback {
+                transition.finish(old);
+            } else {
+                drop(old);
+                drop(transition);
+            }
+            assert_eq!(write.join().unwrap(), Err(Failure::Busy));
+        });
+        assert_eq!(server.owner(kv_get("key")), Ok(json!("01")));
+    }
+}

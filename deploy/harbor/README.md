@@ -58,7 +58,7 @@ Set `"economy": true` in the router's project configuration so it manages
 
 When usage approaches the quota, writes are refused before it is full so a
 reclaim always fits. Reclaim with an admin credential (the server chooses
-every path, one reclaim runs at a time, the project answers `busy` meanwhile
+every path, one reclaim runs at a time, the project answers `busy` by default
 and other projects keep serving):
 
 ```json
@@ -68,6 +68,30 @@ and other projects keep serving):
 A larger `grant_bytes` needs `economy_reclaim_max_grant_bytes` in the
 project's configuration. Optional overrides, normally left unset:
 `economy_group_commit`, `economy_reclaim_reserve` (both default `true`).
+
+### Waiting for reclaim
+
+By default a data request that reaches storage during a reclaim gets
+`busy` immediately. For clients that can tolerate a brief pause, set
+`"economy_reclaim_wait_ms": 250` on the worker project alongside
+`economy_data_bytes`. The range is 0–500 ms, with zero disabling the wait.
+Keep this below the client's timeout, allowing time for the operation itself.
+
+At most eight authorized KV, document or SQL requests per reclaim can
+wait for storage. They hold connection and project admission slots, plus
+any SQL and transaction permits already acquired. The separate 50 ms
+admission limits still apply to followers. A full queue, an expired wait
+budget or an unsuccessful reclaim returns `busy` to a waiting request.
+A request whose own deadline expires while waiting gets `timeout`.
+Neither outcome submits that waiting request's mutation. A waiter can
+proceed only on the generation published by that reclaim, while it is
+still open. The server never resends a write. The guarantee applies at
+storage admission. A request still queued for a SQL or transaction permit
+can first reach storage after a rollback and run normally.
+
+This setting does not queue administrative wake or reclaim requests.
+It does not change the cold-open queue. If the client loses a response,
+check the resulting state before considering another mutation.
 
 ### Economy block cache
 

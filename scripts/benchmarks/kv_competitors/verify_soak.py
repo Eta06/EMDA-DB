@@ -234,6 +234,11 @@ def verify_single(report, profile, binary_sha256):
         require(arenas is None or (is_int(arenas) and arenas in (1, 2)),
                 "ordinary: arenas must be null, 1, or 2")
 
+    if "reclaim_wait_ms" in report:
+        wait = report["reclaim_wait_ms"]
+        require(profile == "economy" and is_int(wait) and 0 <= wait <= 500,
+                f"{profile}: invalid reclaim_wait_ms")
+
     runtime = check_runtime(report, profile)
 
     keys = report.get("keys")
@@ -297,6 +302,8 @@ def verify_single(report, profile, binary_sha256):
         },
     }
     if profile == "economy":
+        if "reclaim_wait_ms" in report:
+            summary["reclaim_wait_ms"] = report["reclaim_wait_ms"]
         summary["reclaim_median_ms"] = reclaim_median_ms
         summary["reclaim_max_ms"] = reclaim_max_ms
     return summary, (keys, cycles, interval), runtime

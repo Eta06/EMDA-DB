@@ -44,6 +44,27 @@ class VerifySoakTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, pattern):
                 verify_pair(ordinary, economy, digest)
 
+    def test_reclaim_wait_setting_is_bounded_explicit_and_economy_only(self):
+        from scripts.benchmarks.kv_competitors.soak import parse_args
+
+        ordinary, economy = self.pair()
+        self.assertIsNone(parse_args(["server", "economy"]).reclaim_wait_ms)
+        for ms in (0, 250, 500):
+            args = parse_args(["server", "economy", "--reclaim-wait-ms", str(ms)])
+            economy["reclaim_wait_ms"] = args.reclaim_wait_ms
+            result = verify_pair(ordinary, economy, SHIPPED_SHA256)
+            self.assertEqual(result["economy"]["reclaim_wait_ms"], ms)
+        for value in (False, None, -1, 501, "250"):
+            economy["reclaim_wait_ms"] = value
+            self.assert_rejected(ordinary, economy, pattern="reclaim_wait_ms")
+        del economy["reclaim_wait_ms"]
+        ordinary["reclaim_wait_ms"] = 0
+        self.assert_rejected(ordinary, economy, pattern="reclaim_wait_ms")
+        for binary, profile, ms in (("server", "ordinary", "0"), ("client", "economy", "1"),
+                                    ("server", "economy", "-1"), ("server", "economy", "501")):
+            with self.assertRaises(SystemExit), redirect_stderr(StringIO()):
+                parse_args([binary, profile, "--reclaim-wait-ms", ms])
+
     def test_verifies_prior_hour_shipped_reports_in_either_order_and_via_cli(self):
         forward = verify_files(SHIPPED_ORDINARY, SHIPPED_ECONOMY, SHIPPED_SHA256)
         reverse = verify_files(SHIPPED_ECONOMY, SHIPPED_ORDINARY, SHIPPED_SHA256)

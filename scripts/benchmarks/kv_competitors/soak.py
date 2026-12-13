@@ -196,12 +196,16 @@ def run(args, folder):
     project = obj["projects"][0]
     if args.profile == "economy":
         project.update(economy_documents=True, economy_sql=True)
+        if args.reclaim_wait_ms is not None:
+            project["economy_reclaim_wait_ms"] = args.reclaim_wait_ms
     else:
         project.update(data_log_bytes=1 << 30, sql_log_bytes=1 << 30)
     config.write_text(json.dumps(obj))
     report = dict(**runtime, binary=hashlib.sha256(binary.read_bytes()).hexdigest(),
                   memory_mib=args.memory_mib, arenas=2 if args.profile == "economy" else args.arenas,
                   profile=args.profile, keys=args.keys, cycles=args.cycles, interval=args.interval)
+    if args.reclaim_wait_ms is not None:
+        report["reclaim_wait_ms"] = args.reclaim_wait_ms
     for phase in ("load", "restart"):
         cid = docker("run", "-d", "--network=none", *limits, *server)
         history = []
@@ -253,11 +257,16 @@ def parse_args(argv=None):
                         help="pinned EMDA server image (python for newer glibc)")
     parser.add_argument("--memory-mib", type=int, choices=(64, 512), default=64)
     parser.add_argument("--arenas", type=int, choices=(1, 2), help="ordinary glibc arena limit")
+    parser.add_argument("--reclaim-wait-ms", type=int,
+                        help="optional economy project wait for an active reclaim (0–500 ms)")
     parser.add_argument("--keys", type=int, default=8192)
     parser.add_argument("--cycles", type=int, default=20)
     parser.add_argument("--interval", type=int, default=15)
     parser.add_argument("--phase", choices=("load", "restart"), default="load")
     args = parser.parse_args(argv)
+    if args.reclaim_wait_ms is not None and (
+            args.profile != "economy" or not 0 <= args.reclaim_wait_ms <= 500 or args.binary == "client"):
+        parser.error("--reclaim-wait-ms requires an economy server and 0–500 ms")
     if args.arenas is not None and args.profile != "ordinary":
         parser.error("economy uses a fixed two-arena setting")
     if not 8 <= args.keys <= 16384 or not 1 <= args.cycles <= 120 or not 1 <= args.interval <= 60:

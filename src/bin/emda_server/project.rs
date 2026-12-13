@@ -111,6 +111,8 @@ pub struct ProjectConfig {
     /// Economy only: reclaim by an admin request is always allowed; this is
     /// the most temporary extra quota an operator may grant it (default 0).
     economy_reclaim_max_grant_bytes: Option<u64>,
+    /// Opt-in wait for an active reclaim, never beyond the request deadline.
+    economy_reclaim_wait_ms: Option<u64>,
     /// Economy only (default on): keeps room in the quota for the next
     /// reclaim, refusing writes early so a reclaim always fits.
     economy_reclaim_reserve: Option<bool>,
@@ -637,6 +639,8 @@ struct ProjectStorage {
     economy_documents: bool,
     economy_sql: Option<EconomyAdmission>,
     economy_reclaim_max_grant_bytes: Option<u64>,
+    /// Opt-in wait for an active reclaim, never beyond the request deadline.
+    economy_reclaim_wait: Duration,
     economy_reclaim_reserve: bool,
     economy_inline_values: bool,
     economy_point_reads: bool,
@@ -1020,8 +1024,20 @@ enum Lifecycle {
     Closed { retry_at: Option<Instant> },
     Transitioning,
     Opening(Arc<Condvar>),
+    Reclaiming(Arc<ReclaimWait>),
     Open(Arc<ProjectStores>),
 }
+
+// Only a successful reclaim may release waiting data requests. A weak
+// reference identifies its generation without keeping storage awake or
+// preventing a subsequent reclaim from draining.
+#[derive(Default)]
+struct ReclaimWait {
+    ready: Condvar,
+    published: std::sync::OnceLock<std::sync::Weak<ProjectStores>>,
+}
+
+const MAX_RECLAIM_WAITERS: usize = 8;
 
 struct StoreLease<'a> {
     stores: Arc<ProjectStores>,
@@ -1049,11 +1065,23 @@ impl Transition<'_> {
         }
     }
 
-    fn finish(mut self, lifecycle: Lifecycle) {
+    fn finish(self, lifecycle: Lifecycle) {
+        self.complete(lifecycle, false);
+    }
+
+    fn complete(mut self, lifecycle: Lifecycle, reclaimed: bool) {
         let mut state = self.storage.state.lock();
         let opened = matches!(lifecycle, Lifecycle::Open(_));
         if let Lifecycle::Opening(ready) = &state.lifecycle {
             ready.notify_all();
+        }
+        if let Lifecycle::Reclaiming(wait) = &state.lifecycle {
+            if reclaimed {
+                if let Lifecycle::Open(stores) = &lifecycle {
+                    let _ = wait.published.set(Arc::downgrade(stores));
+                }
+            }
+            wait.ready.notify_all();
         }
         state.lifecycle = lifecycle;
         state.last_use = Instant::now();
@@ -1078,9 +1106,12 @@ impl Drop for Transition<'_> {
         if let Lifecycle::Opening(ready) = &state.lifecycle {
             ready.notify_all();
         }
+        if let Lifecycle::Reclaiming(wait) = &state.lifecycle {
+            wait.ready.notify_all();
+        }
         if matches!(
             state.lifecycle,
-            Lifecycle::Transitioning | Lifecycle::Opening(_)
+            Lifecycle::Transitioning | Lifecycle::Opening(_) | Lifecycle::Reclaiming(_)
         ) {
             state.lifecycle = Lifecycle::Closed { retry_at: None };
         }
@@ -1168,6 +1199,14 @@ impl ProjectStorage {
     }
 
     fn lease(&self, deadline: Instant) -> Result<StoreLease<'_>, Failure> {
+        self.lease_with_wait(deadline, Duration::ZERO)
+    }
+
+    fn lease_with_wait(
+        &self,
+        deadline: Instant,
+        wait_limit: Duration,
+    ) -> Result<StoreLease<'_>, Failure> {
         if Instant::now() >= deadline {
             return Err(Failure::Timeout);
         }
@@ -1207,6 +1246,41 @@ impl ProjectStorage {
                     Lifecycle::Closed { retry_at: Some(_) } => Err(Failure::Unavailable),
                     _ => Err(Failure::Busy),
                 };
+            }
+            Lifecycle::Reclaiming(active) => {
+                // One owner in lifecycle, one Arc per waiting request. The
+                // state lock serializes admission. No waiter owns a lease.
+                if wait_limit.is_zero() || Arc::strong_count(active) > MAX_RECLAIM_WAITERS {
+                    return Err(Failure::Busy);
+                }
+                let wait = Arc::clone(active);
+                let until = deadline.min(Instant::now() + wait_limit);
+                while matches!(&state.lifecycle, Lifecycle::Reclaiming(current) if Arc::ptr_eq(current, &wait))
+                {
+                    if Instant::now() >= until {
+                        break;
+                    }
+                    wait.ready.wait_until(&mut state, until);
+                }
+                let now = Instant::now();
+                if now >= deadline {
+                    return Err(Failure::Timeout);
+                }
+                if now < until {
+                    if let Lifecycle::Open(stores) = &state.lifecycle {
+                        if wait
+                            .published
+                            .get()
+                            .is_some_and(|generation| generation.ptr_eq(&Arc::downgrade(stores)))
+                        {
+                            return Ok(StoreLease {
+                                stores: Arc::clone(stores),
+                                idle_state,
+                            });
+                        }
+                    }
+                }
+                return Err(Failure::Busy);
             }
             Lifecycle::Transitioning => return Err(Failure::Busy),
             Lifecycle::Closed {
@@ -1267,8 +1341,8 @@ impl ProjectStorage {
     }
 
     /// Experimental, operator-triggered: reclaims this project's economy
-    /// data into a compacted generation. New requests to this project get
-    /// the retryable `Busy` meanwhile; other projects are unaffected.
+    /// data into a compacted generation. Data requests get retryable
+    /// `Busy` unless the project opts into a bounded wait.
     /// Requests holding the stores are drained until `drain`; if they do
     /// not finish, the stores are restored and nothing is staged.
     fn reclaim_economy_data(
@@ -1300,12 +1374,15 @@ impl ProjectStorage {
                 "reclaim grant exceeds the configured maximum",
             )));
         }
-        // Close admission: from here new requests see Busy.
+        // Close admission before draining any outstanding leases.
         let mut state = self.state.lock();
         let stores = match std::mem::replace(&mut state.lifecycle, Lifecycle::Transitioning) {
             Lifecycle::Open(stores) => stores,
             other => {
-                let busy = matches!(other, Lifecycle::Transitioning | Lifecycle::Opening(_));
+                let busy = matches!(
+                    other,
+                    Lifecycle::Transitioning | Lifecycle::Opening(_) | Lifecycle::Reclaiming(_)
+                );
                 state.lifecycle = other;
                 return Err(NotStarted(if busy {
                     io::Error::new(io::ErrorKind::WouldBlock, "project is busy")
@@ -1317,6 +1394,9 @@ impl ProjectStorage {
                 }));
             }
         };
+        if !self.economy_reclaim_wait.is_zero() {
+            state.lifecycle = Lifecycle::Reclaiming(Arc::default());
+        }
         drop(state);
         let transition = Transition::new(self);
         // Drain leases (in-flight requests) with a deadline.
@@ -1354,7 +1434,7 @@ impl ProjectStorage {
                 Ok(lifecycle) => {
                     // The verified new generation now holds the data path.
                     self.refresh_data_identity();
-                    transition.finish(lifecycle);
+                    transition.complete(lifecycle, true);
                     Ok(report)
                 }
                 // Reclaimed, but not serving: reopening will retry.
@@ -1428,7 +1508,9 @@ impl ProjectStorage {
             let ready = match &state.lifecycle {
                 Lifecycle::Closed { .. } => return true,
                 Lifecycle::Open(stores) => Arc::strong_count(stores) == 1,
-                Lifecycle::Opening(_) | Lifecycle::Transitioning => false,
+                Lifecycle::Opening(_) | Lifecycle::Transitioning | Lifecycle::Reclaiming(_) => {
+                    false
+                }
             };
             if ready {
                 let stores = std::mem::replace(&mut state.lifecycle, Lifecycle::Transitioning);
@@ -1554,7 +1636,9 @@ impl Config {
                 || spec
                     .economy_block_cache_bytes
                     .is_some_and(|bytes| bytes > DEFAULT_CHECKPOINT_BLOCK_CACHE_BYTES)
+                || spec.economy_reclaim_wait_ms.is_some_and(|ms| ms > 500)
                 || ((spec.economy_block_cache_bytes.is_some()
+                    || spec.economy_reclaim_wait_ms.is_some()
                     || spec.economy_documents.is_some()
                     || spec.economy_sql.is_some()
                     || spec.economy_group_commit.is_some()
@@ -1635,6 +1719,9 @@ impl Config {
                 economy_reclaim_max_grant_bytes: spec
                     .economy_data_bytes
                     .map(|_| spec.economy_reclaim_max_grant_bytes.unwrap_or(0)),
+                economy_reclaim_wait: Duration::from_millis(
+                    spec.economy_reclaim_wait_ms.unwrap_or(0),
+                ),
                 economy_reclaim_reserve: spec.economy_reclaim_reserve.unwrap_or(true),
                 economy_inline_values: spec.economy_inline_values.unwrap_or(false),
                 economy_point_reads: spec.economy_point_reads.unwrap_or(false),
@@ -2299,7 +2386,9 @@ impl Project {
                 .map(kv_key)
                 .transpose()
                 .map_err(|_| Failure::InvalidRequest)?;
-            let lease = self.storage.lease(deadline)?;
+            let lease = self
+                .storage
+                .lease_with_wait(deadline, self.storage.economy_reclaim_wait)?;
             let page = match &lease.stores.kind {
                 StoreKind::Plain { data, .. } => {
                     data.scan_keys(&start, cursor.as_deref(), limit + 1)
@@ -2340,7 +2429,9 @@ impl Project {
         } else {
             None
         };
-        let lease = self.storage.lease(deadline)?;
+        let lease = self
+            .storage
+            .lease_with_wait(deadline, self.storage.economy_reclaim_wait)?;
         match &request.operation {
             Operation::KvComparePut {
                 key,
@@ -2382,7 +2473,9 @@ impl Project {
     fn status(&self) -> Value {
         let storage = match self.storage.state.lock().lifecycle {
             Lifecycle::Closed { .. } => "closed",
-            Lifecycle::Transitioning | Lifecycle::Opening(_) => "transitioning",
+            Lifecycle::Transitioning | Lifecycle::Opening(_) | Lifecycle::Reclaiming(_) => {
+                "transitioning"
+            }
             Lifecycle::Open(_) => "open",
         };
         let request_rate = self.rate.as_ref().map(|rate| {
@@ -2488,7 +2581,9 @@ impl Project {
             .into_iter()
             .map(protocol::sql_value)
             .collect::<Result<Vec<_>, _>>()?;
-        let lease = self.storage.lease(deadline)?;
+        let lease = self
+            .storage
+            .lease_with_wait(deadline, self.storage.economy_reclaim_wait)?;
         let share_plans = cached.is_some()
             && statement.isolated_table().is_some()
             && credential
@@ -3098,6 +3193,7 @@ mod tests {
             economy_documents: None,
             economy_sql: None,
             economy_reclaim_max_grant_bytes: None,
+            economy_reclaim_wait_ms: None,
             economy_reclaim_reserve: None,
             economy_inline_values: None,
             economy_point_reads: None,
@@ -3195,6 +3291,7 @@ mod tests {
             economy_documents: None,
             economy_sql: None,
             economy_reclaim_max_grant_bytes: grant,
+            economy_reclaim_wait_ms: None,
             economy_reclaim_reserve: None,
             economy_inline_values: None,
             economy_point_reads: None,
@@ -3448,6 +3545,7 @@ mod tests {
             economy_documents: false,
             economy_sql: None,
             economy_reclaim_max_grant_bytes: Some(64 << 20),
+            economy_reclaim_wait: Duration::ZERO,
             economy_reclaim_reserve: false,
             economy_inline_values: false,
             economy_point_reads: false,
@@ -3803,6 +3901,7 @@ mod tests {
             economy_documents: None,
             economy_sql: None,
             economy_reclaim_max_grant_bytes: None,
+            economy_reclaim_wait_ms: None,
             economy_reclaim_reserve: None,
             economy_inline_values: None,
             economy_point_reads: None,
@@ -4027,6 +4126,7 @@ mod tests {
             economy_documents: false,
             economy_sql: None,
             economy_reclaim_max_grant_bytes: None,
+            economy_reclaim_wait: Duration::ZERO,
             economy_reclaim_reserve: false,
             economy_inline_values: false,
             economy_point_reads: false,
