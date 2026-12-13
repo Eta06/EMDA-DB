@@ -3,7 +3,6 @@ use database_engine::CheckpointStore;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 use std::fs;
-use std::os::unix::ffi::OsStrExt;
 use std::path::{Path, PathBuf};
 
 const V1: &[u8] = include_bytes!("fixtures/economy-v08/selection-v1.bin");
@@ -13,42 +12,22 @@ const RUN: &[u8] = include_bytes!("fixtures/economy-v08/run.bin");
 const LOG: &[u8] = include_bytes!("fixtures/economy-v08/records.log");
 const STATE: &[u8] = include_bytes!("fixtures/economy-v08/commit.state");
 
-// The two manifests contain absolute paths. Check the source checksum first,
-// then change only each parent directory, its path length and the checksum.
-// Don't use the current engine's selection encoder to build test inputs.
+#[path = "fixtures/selection_paths.rs"]
+mod selection_paths;
+
 fn relocate(root: &Path, selection: &[u8]) -> PathBuf {
     let path = root.canonicalize().unwrap().join("data");
     fs::create_dir(&path).unwrap();
     fs::write(path.join("store.lock"), []).unwrap();
     fs::write(path.join("records.log"), LOG).unwrap();
     fs::write(path.join("commit.state"), STATE).unwrap();
-    let (payload, hash) = selection.split_at(selection.len() - 32);
-    assert_eq!(&Sha256::digest(payload)[..], hash);
-    let mut output = payload[..8].to_vec();
-    let mut rest = &payload[8..];
-    let mut install = |bytes: &[u8], metadata: usize| {
-        let size = u32::from_le_bytes(rest[..4].try_into().unwrap()) as usize;
-        let old = Path::new(std::ffi::OsStr::from_bytes(&rest[4..4 + size]));
+    let mut files = [BASE, RUN].into_iter();
+    let moved = selection_paths::rebase(selection, |old| {
         let target = path.join(old.file_name().unwrap());
-        fs::write(&target, bytes).unwrap();
-        let name = target.as_os_str().as_bytes();
-        output.extend_from_slice(&(name.len() as u32).to_le_bytes());
-        output.extend_from_slice(name);
-        let end = 4 + size + metadata;
-        output.extend_from_slice(&rest[4 + size..end]);
-        rest = &rest[end..];
-    };
-    match &payload[..8] {
-        b"EMDASEL1" => install(BASE, 32),
-        b"EMDASEL2" => {
-            install(BASE, 32 + 16 + 4);
-            install(RUN, 32 + 4 * 8);
-        }
-        _ => panic!("unknown fixture"),
-    }
-    assert!(rest.is_empty());
-    output.extend_from_slice(&Sha256::digest(&output));
-    fs::write(path.join("checkpoint.selection"), output).unwrap();
+        fs::write(&target, files.next().unwrap()).unwrap();
+        target
+    });
+    fs::write(path.join("checkpoint.selection"), moved).unwrap();
     path
 }
 

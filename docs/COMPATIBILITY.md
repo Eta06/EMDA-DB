@@ -132,9 +132,51 @@ Check [SQL coverage](SQL_ORACLE.md) before moving a schema.
    [interrupted writer case](UPGRADE_DRILL.md#process-loss-during-the-070-upgrade).
    Neither covers a physical power interruption.
 
-## Before freezing the contract
+## Evidence status
 
-Repeat old-reader tests against released assets, review
-every intentional incompatibility, and qualify recovery on the declared
-hardware. Keep unaudited combinations and targets outside the support
-claim. Track acceptance in the [release plan](RELEASE_PLAN.md).
+The contract is not frozen. Each row states what an automated test checks.
+Results apply to the named formats and operations only.
+
+| Contract | Automated evidence | Not established |
+| --- | --- | --- |
+| Reading 0.9.0 stores | [Frozen files](../tests/fixtures/mixed-v09/README.md) for documents, SQL and KV in ordinary, economy and native encrypted stores. Later writes and economy reclaim are included | Packed SQL files, fixed KV shards, coordinated project archives and encrypted checkpoints have no frozen release files |
+| Returning to 0.9.0 | For the fixture workload the current engine writes the log, witness, base and run bytes that 0.9.0 wrote, including edits after an upgrade | Other operations, encrypted writes and reclaim output are not compared byte for byte |
+| Older formats | [Legacy, V2, V3, retained, 0.8 economy and 0.8 archive files](../tests/fixtures/README.md). [Unknown log markers](../tests/future_log_format_guard.rs) are refused without changes | V3 metadata runs only on Linux. No V3 file holds documents or SQL |
+| Wire protocol 1 | [0.7 requests and 0.8 examples](VERSIONING.md#client-compatibility-fixtures) through the Rust parser and both SDKs | `kv_get_many` is newer than 0.9.0 and has no released baseline |
+| Python and Node calls | [0.8 signature baseline](../scripts/tests/fixtures/sdk_api_v08.json). The 0.9.0 SDKs have the same public calls | JavaScript option names and argument types |
+| Rust source | [0.9 literals and exhaustive matches](../tests/public_consumer/v09.rs) | Most public symbols and trait implementations |
+
+On 2026-12-13 the mixed test passed on macOS arm64 with the source trees
+of v0.8.0, v0.9.0 and `41ce2e16`. Debug builds of v0.9.0 and `41ce2e16`
+also read each other's stores after later edits and after economy
+reclaim. Native encrypted stores passed the same exchange without reclaim.
+These were source builds, not the published archives. The Linux run of
+this test is pending. For released Linux servers see the
+[package rehearsal](../benchmarks/results/2026-12-13-linux-package-rehearsal).
+
+On engine revision `e6d9ba15` the following suite passed 20 tests on
+macOS arm64 and 38 on Linux x86-64 (Rust bookworm container). Linux ran
+18 additional metadata witness tests. Both platforms passed all seven
+mixed-store checks against the [fixture digests](../tests/fixtures/mixed-v09/SHA256SUMS).
+The ten feature builds passed on macOS with Rust 1.85 and the default
+consumer toolchain. The [candidate SDK additions](../scripts/tests/fixtures/sdk_api_rc.json)
+passed the nine offline API, wire and frame checks with Node and Python.
+
+```sh
+bash scripts/check_feature_matrix.sh 1.85.0
+cargo test --locked --features server,packed-sql --test public_consumer \
+  --test economy_v08_fixture --test encrypted_v08_fixture \
+  --test mixed_v09_fixture --test retained_format_fixture
+# Linux only
+cargo test --locked --features server,packed-sql --test metadata_witness
+```
+
+Before freezing the contract:
+
+1. Audit the public API diff and supported configurations against the
+   [1.0 compatibility decisions](VERSIONING.md#10-compatibility-decisions).
+2. Add released files for each remaining layout, or exclude it from support.
+3. Repeat the old-reader checks with the final release archives, and list
+   every intentional break.
+
+Track acceptance in the [release plan](RELEASE_PLAN.md).

@@ -48,3 +48,7 @@ checks replay from both selections, then writes, reclaims and reopens.
 The [0.8.0 encrypted archive](encrypted-v08/README.md) exercises
 authentication, wrong-key refusal before publication, restore and
 subsequent writes. Its synthetic key is public and only for tests.
+
+The [0.9.0 mixed stores](mixed-v09/README.md) hold documents, SQL and KV
+in ordinary, economy and native encrypted layouts. The test also repeats
+the workload and compares the current plaintext bytes with the release.
