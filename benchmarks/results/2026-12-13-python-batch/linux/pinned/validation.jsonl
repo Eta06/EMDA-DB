@@ -1,0 +1,8 @@
+{"ascii": true, "keys": 1, "type": "list", "before": 1098.7536, "after": 923.5522}
+{"ascii": true, "keys": 1, "type": "tuple", "before": 1171.53765, "after": 977.4748}
+{"ascii": true, "keys": 64, "type": "list", "before": 22785.230750000002, "after": 9670.06335}
+{"ascii": true, "keys": 64, "type": "tuple", "before": 22376.247900000002, "after": 9633.88655}
+{"ascii": false, "keys": 1, "type": "list", "before": 1186.7812, "after": 1037.6154999999999}
+{"ascii": false, "keys": 1, "type": "tuple", "before": 1226.32035, "after": 1245.1877}
+{"ascii": false, "keys": 64, "type": "list", "before": 23575.11735, "after": 21248.790999999997}
+{"ascii": false, "keys": 64, "type": "tuple", "before": 25084.1213, "after": 22584.0405}

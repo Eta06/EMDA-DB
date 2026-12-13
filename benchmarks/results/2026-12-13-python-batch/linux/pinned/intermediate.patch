@@ -1,0 +1,28 @@
+diff --git a/sdk/python/emda_db.py b/sdk/python/emda_db.py
+index 05c0460e..f1e7afa2 100644
+--- a/sdk/python/emda_db.py
++++ b/sdk/python/emda_db.py
+@@ -248,8 +248,3 @@ class _OperationMethods:
+         # whose iterator and reported length disagree.
+-        if type(keys) is list:
+-            keys = keys[:65]
+-        elif type(keys) is tuple:
+-            keys = list(keys[:65])
+-        else:
+-            keys = list(islice(keys, 65))
++        keys = keys[:65] if type(keys) is list else list(islice(keys, 65))
+         if not 1 <= len(keys) <= 64:
+@@ -258,10 +253,5 @@ class _OperationMethods:
+             # ASCII length already counts UTF-8 bytes.
+-            if not isinstance(key, str):
+-                raise TypeError("KV key must be a string")
+-            try:
+-                size = len(key) if type(key) is str and key.isascii() else len(key.encode("utf-8"))
+-            except UnicodeEncodeError as error:
+-                raise ValueError("KV key must be valid UTF-8") from error
+-            if not 1 <= size <= _MAX_KV_KEY_BYTES:
+-                raise ValueError("Invalid KV key length")
++            if type(key) is str and key.isascii() and 1 <= len(key) <= _MAX_KV_KEY_BYTES:
++                continue
++            _encode_kv_utf8(key, allow_empty=False, label="KV key")
+         return self._checked_request({"op": "kv_get_many", "keys": keys}, None, _kv_batch_result)

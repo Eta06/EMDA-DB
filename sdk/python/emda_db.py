@@ -244,11 +244,26 @@ class _OperationMethods:
         """Read 1–64 keys in order, returning bytes or None for each key."""
         if not isinstance(keys, (list, tuple)):
             raise TypeError("KV keys must be a list or tuple")
+        # Bound the snapshot before checking its size, even for subclasses
+        # whose iterator and reported length disagree.
+        if type(keys) is list:
+            keys = keys[:65]
+        elif type(keys) is tuple:
+            keys = list(keys[:65])
+        else:
+            keys = list(islice(keys, 65))
         if not 1 <= len(keys) <= 64:
             raise ValueError("Expected 1–64 KV keys")
-        keys = list(keys)
         for key in keys:
-            _encode_kv_utf8(key, allow_empty=False, label="KV key")
+            # ASCII length already counts UTF-8 bytes.
+            if not isinstance(key, str):
+                raise TypeError("KV key must be a string")
+            try:
+                size = len(key) if type(key) is str and key.isascii() else len(key.encode("utf-8"))
+            except UnicodeEncodeError as error:
+                raise ValueError("KV key must be valid UTF-8") from error
+            if not 1 <= size <= _MAX_KV_KEY_BYTES:
+                raise ValueError("Invalid KV key length")
         return self._checked_request({"op": "kv_get_many", "keys": keys}, None, _kv_batch_result)
 
     def kv_put(self, key, value, *, kv_layout=None):

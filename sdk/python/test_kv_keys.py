@@ -161,6 +161,33 @@ class KvKeysOfflineTest(unittest.TestCase):
             self.assertEqual(session.kv_get_many(("é" * 511 + "x",) * 64), [None] * 64)
             self.assertEqual(len(seen), 2)
 
+    def test_batch_validates_bounded_snapshot_before_transmission(self):
+        class Misreported(list):
+            def __len__(self):
+                return 1
+
+        class Endless(tuple):
+            def __iter__(self):
+                for _ in range(65):
+                    yield "a"
+                raise AssertionError("read past the first excess key")
+
+        seen = []
+
+        def handle(envelope, _):
+            seen.append(envelope["operation"]["keys"])
+            return _frame_json({"ok": True, "result": [None] * 3})
+
+        client = _StubClient(handle)
+        with client.open_session() as session:
+            for keys in (Misreported(), Misreported(["a"] * 65), Endless(("a",)), ["a" * 1024]):
+                with self.assertRaises(ValueError):
+                    session.kv_get_many(keys)
+            self.assertEqual(seen, [])
+            valid = ["a" * 1023, "a\0b", "é" * 511 + "x"]
+            self.assertEqual(session.kv_get_many(valid), [None] * 3)
+            self.assertEqual(seen, [valid])
+
     def test_large_session_batch_and_generic_request_have_distinct_results(self):
         block = bytes(range(256)) * 254
         keys = ["k", "missing", "empty", "k"]

@@ -45,3 +45,5 @@ SDK pair and replace BAABABBAABBABAAB in the driver with ABBABAABBAABABBA
 for the reversed control. All six runs matched the reference values
 for 313,600 timed calls and 10,240 warmups. Repeated-key local TLS
 timing does not measure a networked application's total read cost.
+
+[Paired sessions on separate vCPUs](pinned/README.md) repeat the small control and measure the subsequent key validation change.
