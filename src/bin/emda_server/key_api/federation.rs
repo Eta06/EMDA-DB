@@ -5,6 +5,10 @@ use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::io;
 
+#[cfg(test)]
+#[path = "federation/tests.rs"]
+mod tests;
+
 #[derive(Deserialize, Serialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Federation {
