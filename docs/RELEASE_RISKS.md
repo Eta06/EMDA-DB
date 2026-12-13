@@ -106,8 +106,12 @@ before making another change.
   and server workloads before generalizing.
   With [four point readers and one writer](../benchmarks/results/2026-12-13-point-concurrency),
   dropping the guard before payload reads cut elapsed time 12% at 64 MiB.
-  At 256 MiB writer p99 increased 5.3%. Measure server latency across
-  client counts before assuming the same trade-off through TLS.
+  At 256 MiB writer p99 increased 5.3%. In [TLS trials](../benchmarks/results/2026-12-13-tls-point-concurrency)
+  with four readers at 64 MiB, writer p99 fell 19–21% but the median
+  maximum GET rose in both series. At 256 MiB writer p99 increased
+  0.4–4.5%. Investigate outliers and retest under sustained load. The
+  original and changed builds each exceeded the configured 64 MiB peak
+  once by 8 KiB and 4 KiB respectively. Neither qualifies a hard bound.
   The [wide mixed workload](../benchmarks/results/2026-12-12-kv-wide)
   measured a single timed round. Repeat with pinned builds, equal
   durability, matched data and client resource accounting before making

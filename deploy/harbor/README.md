@@ -913,9 +913,9 @@ the listener's connection budget.
 ## Restore economy data from an encrypted backup
 
 An economy backup is `emda-server encrypted-backup` of the stopped project's
-`data/` directory. `encrypted-restore` returns every KV entry and document as
-a plain log, but economy mode also needs a managed checkpoint selection.
-`rebuild-economy-data` creates it.
+`data/` directory. `encrypted-restore` recovers the shared log for KV,
+documents and SQL in plaintext. Economy mode also needs a managed
+checkpoint selection. `rebuild-economy-data` creates it.
 
 Run both commands as the worker's service account, with the worker stopped.
 The restored project directory must be private (mode `0700`) and its `data/`
@@ -929,8 +929,16 @@ emda-server encrypted-restore free-123.emda \
 emda-server rebuild-economy-data /srv/emda/restored/free-123/data
 ```
 
-Then point the economy project at the restored project directory, start it,
-and check known records before routing clients to it.
+Use the final absolute path as seen by the worker for both commands,
+including inside a container. The checkpoint selection records an absolute
+path. Moving it to another mount point can leave storage unavailable.
+A byte-only copy of a Linux V3 log can also lose its commit witness in
+the `user.db.commit.v3` extended attribute. Keep the original archive
+and restore again at the intended path. For a host without V3 support,
+follow the [portable restore procedure](../../docs/SELF_HOSTED_SERVER.md#portable-single-log-restore-08-development).
+
+Start the restored project with the original document and SQL settings.
+Check known records in each enabled model before routing clients to it.
 
 The command accepts only a private directory holding exactly `records.log`,
 `commit.state` and `store.lock`, with a commit boundary equal to the log
@@ -951,8 +959,9 @@ Limitations:
 - Temporary spill files can use up to eight times the log length plus 1 MiB
   inside `data/`, in addition to the new checkpoint.
 - Key buffering is limited to 4,096 keys or 1 MiB per chunk. This is not a
-  total process memory limit, and the command has not been measured under
-  the 64 MiB worker cap.
+  total process memory limit. Three [million-key Linux rebuilds](../../benchmarks/results/2026-12-13-tls-point-concurrency#offline-rebuild-at-64-mib)
+  succeeded under 64 MiB without swap. Each reached the cgroup limit,
+  including file cache. Measure larger histories separately.
 - The log is read several times, so the run time grows with its length.
 - The rebuilt store has one base checkpoint and no delta runs, so its disk
   usage can differ from the source. `economy_data_bytes` must hold the log

@@ -31,8 +31,9 @@ _TOKENS = {
 
 
 def _server_binary():
-    default = Path(__file__).resolve().parents[2] / "target/debug/emda-server"
-    return os.environ.get("EMDA_SERVER", str(default))
+    if "EMDA_SERVER" in os.environ:
+        return os.environ["EMDA_SERVER"]
+    return str(Path(__file__).resolve().parents[2] / "target/debug/emda-server")
 
 
 def _ready_port(server):
@@ -387,6 +388,57 @@ class ConditionalKvIntegrationTest(unittest.TestCase):
                     self.assertEqual(len(winners), 1)
                     self.assertEqual([status for status, _ in results].count("conflict"), 3)
                     self.assertEqual(admin.kv_get(race_key), winners[0])
+
+    def test_overlapping_get_sees_one_committed_value_and_fresh_get_sees_ack(self):
+        key = "app/race/🔑"
+        # Vary the length and repeat a version-specific digest through the
+        # payload so a stale offset or mixed payload cannot pass unnoticed.
+        versions = [b"initial" * 600]
+        for i in range(4):
+            block = hashlib.sha256(bytes([i])).digest()
+            versions.extend((block * 127, b"", None, block * 129 + b"\x00\xff"))
+
+        with _ServerFixture() as fx:
+            for profile in _PROFILES:
+                with self.subTest(profile=profile):
+                    admin = fx.client(profile, "admin")
+                    admin.kv_put(key, b"discarded")
+                    admin.kv_put(key, versions[0])
+                    if profile == "economy":
+                        admin.request({"op": "economy_reclaim", "grant_bytes": 0})
+
+                    gate = threading.Barrier(3, timeout=10)
+
+                    def lane(writer):
+                        role = "scoped-writer" if writer else "scoped-reader"
+                        try:
+                            with fx.client(profile, role).open_session() as session:
+                                self.assertEqual(session.kv_get(key), versions[0])
+                                for before, after in zip(versions, versions[1:]):
+                                    # The concurrent GET may linearize on either side.
+                                    gate.wait()
+                                    if writer:
+                                        if after is None:
+                                            session.kv_compare_delete(key, before)
+                                        else:
+                                            session.kv_compare_put(key, before, after)
+                                    else:
+                                        self.assertIn(session.kv_get(key), (before, after))
+                                    # The next write cannot start until both readers
+                                    # have made a new request after this ACK.
+                                    gate.wait()
+                                    if not writer:
+                                        self.assertEqual(session.kv_get(key), after)
+                        except BaseException:
+                            gate.abort()
+                            raise
+
+                    with ThreadPoolExecutor(max_workers=3) as pool:
+                        list(pool.map(lane, (True, False, False)))
+
+            self.assertEqual(fx.restart(), 0)
+            for profile in _PROFILES:
+                self.assertEqual(fx.client(profile, "reader").kv_get(key), versions[-1])
 
     def test_reclaim_and_restart_preserve_conditional_kv(self):
         with _ServerFixture() as fx:

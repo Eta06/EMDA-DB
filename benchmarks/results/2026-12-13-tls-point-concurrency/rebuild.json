@@ -1,0 +1,87 @@
+{
+  "binary": "c2b4151eedf7129f15c7dcb85b15dd00e27fa2f594552d3f3d545309d7395fcd",
+  "trials": [
+    {
+      "with_witness": false,
+      "elapsed_s": 0.33615095098502934,
+      "events": {
+        "low": 0,
+        "high": 0,
+        "max": 0,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0
+      },
+      "peak_bytes": 7733248,
+      "exit_code": 1,
+      "files": {
+        "commit.state": "455c7781fb5788c2ba57f3c4d4c10ef7925ad772e39a98ff97b9a68660312c3d",
+        "records.log": "546898a5b8d9727c86a5d8b22087cd7fa9601fe3a0cc9e655b98ffa45e4ea027",
+        "store.lock": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    {
+      "with_witness": true,
+      "elapsed_s": 8.747403718996793,
+      "events": {
+        "low": 0,
+        "high": 0,
+        "max": 1529,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0
+      },
+      "peak_bytes": 67108864,
+      "exit_code": 0,
+      "files": {
+        "base.emda-cp": "17f02aa1e6001cd6849101dfe300f38a5bd5e53d755a10cf1614eff39d5b415d",
+        "checkpoint.selection": "f55e08e725d1cac5be698b0f7a48f34dab6abc6edc6d02e5c086d7c7226d66d1",
+        "commit.state": "455c7781fb5788c2ba57f3c4d4c10ef7925ad772e39a98ff97b9a68660312c3d",
+        "records.log": "546898a5b8d9727c86a5d8b22087cd7fa9601fe3a0cc9e655b98ffa45e4ea027",
+        "store.lock": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    {
+      "with_witness": true,
+      "elapsed_s": 5.440970402909443,
+      "events": {
+        "low": 0,
+        "high": 0,
+        "max": 1477,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0
+      },
+      "peak_bytes": 67108864,
+      "exit_code": 0,
+      "files": {
+        "base.emda-cp": "17f02aa1e6001cd6849101dfe300f38a5bd5e53d755a10cf1614eff39d5b415d",
+        "checkpoint.selection": "f55e08e725d1cac5be698b0f7a48f34dab6abc6edc6d02e5c086d7c7226d66d1",
+        "commit.state": "455c7781fb5788c2ba57f3c4d4c10ef7925ad772e39a98ff97b9a68660312c3d",
+        "records.log": "546898a5b8d9727c86a5d8b22087cd7fa9601fe3a0cc9e655b98ffa45e4ea027",
+        "store.lock": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    },
+    {
+      "with_witness": true,
+      "elapsed_s": 8.522760074120015,
+      "events": {
+        "low": 0,
+        "high": 0,
+        "max": 1515,
+        "oom": 0,
+        "oom_kill": 0,
+        "oom_group_kill": 0
+      },
+      "peak_bytes": 67108864,
+      "exit_code": 0,
+      "files": {
+        "base.emda-cp": "17f02aa1e6001cd6849101dfe300f38a5bd5e53d755a10cf1614eff39d5b415d",
+        "checkpoint.selection": "f55e08e725d1cac5be698b0f7a48f34dab6abc6edc6d02e5c086d7c7226d66d1",
+        "commit.state": "455c7781fb5788c2ba57f3c4d4c10ef7925ad772e39a98ff97b9a68660312c3d",
+        "records.log": "546898a5b8d9727c86a5d8b22087cd7fa9601fe3a0cc9e655b98ffa45e4ea027",
+        "store.lock": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+      }
+    }
+  ]
+}

@@ -652,6 +652,15 @@ leaves the key unchanged. Re-read before deciding whether to submit a
 different edit. Matching bytes do not prove the value was unchanged in
 between. If another writer restores the old bytes, the comparison succeeds.
 
+On either profile, a successful `kv_get` overlapping one conditional
+edit can return the complete value from before or after the edit. An
+absent key returns JSON `null`, while an empty value returns `""`.
+A read started after the writer receives success sees the edit on that
+same project and server if no other write intervenes. This also applies
+when the reader reuses a TLS session opened before the write. Separate
+requests do not share a snapshot. The [concurrent SDK test](../sdk/python/test_conditional_kv.py)
+checks replacement, deletion and recreation with two readers.
+
 ### Browsing KV keys
 
 On an unsharded ordinary or economy project, send
