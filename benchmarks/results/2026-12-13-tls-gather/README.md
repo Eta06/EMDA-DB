@@ -79,3 +79,6 @@ The original server SHA-256 was
 `40aeba36a389e9d87a692a2e67854ea3b9395cbd600ad41091832afde91ab882`.
 Use `python3 analyze.py` in this result directory to replay the summary
 without rebuilding or contacting any services.
+
+The [ordinary mixed traffic follow-up](mixed/README.md) also rejected
+the probe after steady throughput and burst write p99 regressed.
