@@ -57,3 +57,8 @@ The [Linux 0.9.0 mixed V3 stores](mixed-v3/README.md) include separate
 witness bytes for the extended attributes. The digest check runs on all
 supported hosts. Linux also checks recovery, edits, reclaim and damage
 refusal with `cargo test --locked --test mixed_v3_fixture`.
+
+The [0.9.0 optional layouts](optional-v09/README.md) include an authenticated
+packed SQL projection and active and retired fixed KV shard witnesses.
+Run `cargo test --locked --features server,packed-sql --test optional_v09_fixture`
+to include both sets of checks.
