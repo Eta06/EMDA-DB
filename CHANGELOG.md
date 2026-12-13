@@ -51,6 +51,10 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 ### Changed
 
+- Ordinary and economy KV PUT and compare-and-put reuse the hexadecimal
+  request buffer, saving [one temporary allocation](benchmarks/results/2026-12-13-put-buffer/)
+  for nonempty values. The wire format and commit rules are unchanged.
+
 - The server encodes single-key KV reads directly into the response frame.
   [Loopback tests](benchmarks/results/2026-12-13-point-frame/README.md)
   measured lower server CPU per 4 KiB and 64 KiB read on macOS arm64.

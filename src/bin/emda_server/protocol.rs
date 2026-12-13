@@ -8,6 +8,29 @@ use std::io::{self, Read, Write};
 mod wire_hex;
 pub(crate) use wire_hex::from_hex;
 
+/// Keep the request allocation only for the duration of the point write.
+/// The first chunk overlaps its source. After that the decoded prefix
+/// leaves at least one chunk between the write and read positions.
+pub(super) fn decode_put(input: String) -> Option<Vec<u8>> {
+    use wire_hex::{CHUNK_BYTES, decode_chunk};
+    let mut bytes = input.into_bytes();
+    if bytes.len() % 2 != 0 {
+        return None;
+    }
+    let len = bytes.len() / 2;
+    let mut head = [0; CHUNK_BYTES];
+    let first = len.min(CHUNK_BYTES);
+    decode_chunk(&mut head[..first], &bytes[..2 * first])?;
+    bytes[..first].copy_from_slice(&head[..first]);
+    for start in (first..len).step_by(CHUNK_BYTES) {
+        let count = CHUNK_BYTES.min(len - start);
+        let (dst, src) = bytes.split_at_mut(2 * start);
+        decode_chunk(&mut dst[start..start + count], &src[..2 * count])?;
+    }
+    bytes.truncate(len);
+    Some(bytes)
+}
+
 pub use database_engine::remote::{MAX_FRAME_BYTES as MAX_FRAME, PROTOCOL_VERSION as VERSION};
 
 #[derive(Deserialize, Serialize)]
@@ -680,6 +703,7 @@ mod tests {
                 });
                 assert_eq!(from_hex_array::<1>(text), expected.map(|b| [b]));
                 assert_eq!(from_hex(text), expected.map(|b| vec![b]));
+                assert_eq!(decode_put(text.to_owned()), expected.map(|b| vec![b]));
                 // Exercise the same pair in the bulk decoder as well.
                 assert_eq!(from_hex(&text.repeat(16)), expected.map(|b| vec![b; 16]));
             }
@@ -692,6 +716,44 @@ mod tests {
         assert_eq!(from_hex_array::<32>(&"00".repeat(33)), None);
         let bytes: Vec<u8> = (0..=255).cycle().take(MAX_FRAME / 2).collect();
         assert_eq!(from_hex(&hex(&bytes)), Some(bytes));
+    }
+
+    #[test]
+    fn put_reuses_input_and_rejects_invalid_digits_before_returning_bytes() {
+        let bytes: Vec<_> = (0..=255u8).cycle().take(MAX_FRAME / 2).collect();
+        for n in [
+            0,
+            1,
+            15,
+            16,
+            17,
+            511,
+            512,
+            513,
+            1023,
+            1024,
+            1025,
+            bytes.len(),
+        ] {
+            let text = hex(&bytes[..n]);
+            let ptr = text.as_ptr();
+            let decoded = decode_put(text).unwrap();
+            assert_eq!(decoded, bytes[..n]);
+            if n != 0 {
+                assert_eq!(decoded.as_ptr(), ptr);
+            }
+        }
+
+        let text = hex(&bytes[..1025]);
+        for i in 0..text.len() {
+            let mut bad = text.clone();
+            bad.replace_range(i..=i, "A");
+            assert!(decode_put(bad).is_none(), "accepted uppercase at {i}");
+        }
+        let mut bad = text.clone();
+        bad.replace_range(1023..1025, "å");
+        assert!(decode_put(bad).is_none());
+        assert!(decode_put(text[..2049].to_owned()).is_none());
     }
 
     #[test]

@@ -295,6 +295,26 @@ class ConditionalKvIntegrationTest(unittest.TestCase):
                     writer.kv_delete(key)
                     self.assertIsNone(admin.kv_get(key))
 
+    def test_malformed_put_after_decoded_chunks_preserves_committed_value(self):
+        original = bytes(range(256)) * 4 + b"\xff"
+        key = "bin/chunk-boundary"
+        with _ServerFixture() as fx:
+            for profile in _PROFILES:
+                with self.subTest(profile=profile), fx.client(profile, "writer").open_session() as writer:
+                    writer.kv_put(key, original)
+                    for op in ("kv_put", "kv_compare_put"):
+                        request = {"op": op, "key": key}
+                        if op == "kv_compare_put":
+                            request["expected_sha256"] = hashlib.sha256(original).hexdigest()
+                        for tail in ("fA", "G0", "å", "0"):
+                            request["value_hex"] = "ab" * 1024 + tail
+                            self.assert_server_error("invalid_operation", lambda: writer.request(request))
+                            self.assertEqual(writer.kv_get(key), original)
+                    writer.kv_compare_put(key, original, original[::-1])
+            self.assertEqual(fx.restart(), 0)
+            for profile in _PROFILES:
+                self.assertEqual(fx.client(profile, "admin").kv_get(key), original[::-1])
+
     def test_binary_empty_missing_and_stale_expectations(self):
         raw_v1 = bytes(range(256))
         raw_v2 = b"\x00\xff\x00\xfe\x80\x7f"

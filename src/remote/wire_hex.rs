@@ -1,5 +1,7 @@
 //! Canonical lowercase decoding for both sides of the TLS protocol.
 
+pub(super) const CHUNK_BYTES: usize = 512;
+
 pub(crate) fn from_hex(input: &str) -> Option<Vec<u8>> {
     if input.len() % 2 != 0 {
         return None;
@@ -13,6 +15,21 @@ pub(crate) fn from_hex(input: &str) -> Option<Vec<u8>> {
         return Some(bytes);
     }
 
+    // Reduce invalid digits before shifting so either nibble rejects the
+    // input. Bounded chunks let the compiler vectorize the loop while
+    // limiting work after the first malformed pair.
+    let mut bytes = vec![0; input.len() / 2];
+    for (out, text) in bytes
+        .chunks_mut(CHUNK_BYTES)
+        .zip(input.as_bytes().chunks(CHUNK_BYTES * 2))
+    {
+        decode_chunk(out, text)?;
+    }
+    Some(bytes)
+}
+
+pub(super) fn decode_chunk(out: &mut [u8], text: &[u8]) -> Option<()> {
+    debug_assert_eq!(text.len(), 2 * out.len());
     fn digit(byte: u8) -> u8 {
         match byte {
             b'0'..=b'9' => byte - b'0',
@@ -21,27 +38,17 @@ pub(crate) fn from_hex(input: &str) -> Option<Vec<u8>> {
         }
     }
 
-    // Reduce invalid digits before shifting so either nibble rejects the
-    // input. Bounded chunks let the compiler vectorize the loop while
-    // limiting work after the first malformed pair.
-    const CHUNK_BYTES: usize = 512;
-    let mut bytes = vec![0; input.len() / 2];
-    for (out, text) in bytes
-        .chunks_mut(CHUNK_BYTES)
-        .zip(input.as_bytes().chunks(CHUNK_BYTES * 2))
-    {
-        let mut invalid = 0;
-        for (byte, pair) in out.iter_mut().zip(text.chunks_exact(2)) {
-            let high = digit(pair[0]);
-            let low = digit(pair[1]);
-            invalid |= high | low;
-            *byte = (high << 4) | low;
-        }
-        if invalid == u8::MAX {
-            return None;
-        }
+    let mut invalid = 0;
+    for (byte, pair) in out.iter_mut().zip(text.chunks_exact(2)) {
+        let high = digit(pair[0]);
+        let low = digit(pair[1]);
+        invalid |= high | low;
+        *byte = (high << 4) | low;
     }
-    Some(bytes)
+    if invalid == u8::MAX {
+        return None;
+    }
+    Some(())
 }
 
 pub(super) fn decode_pair(pair: &[u8]) -> Option<u8> {

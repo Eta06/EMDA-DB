@@ -2639,13 +2639,13 @@ impl Project {
         let lease = self
             .storage
             .lease_with_wait(deadline, self.storage.economy_reclaim_wait)?;
-        match &request.operation {
+        match request.operation {
             Operation::KvComparePut {
-                key,
-                expected_sha256,
+                ref key,
+                ref expected_sha256,
                 value_hex,
             } => {
-                let value = protocol::from_hex(value_hex).ok_or(Failure::InvalidOperation)?;
+                let value = protocol::decode_put(value_hex).ok_or(Failure::InvalidOperation)?;
                 return compare_kv(
                     &lease.stores.kind,
                     key,
@@ -2656,8 +2656,8 @@ impl Project {
                 .map(ProjectReply::Json);
             }
             Operation::KvCompareDelete {
-                key,
-                expected_sha256,
+                ref key,
+                ref expected_sha256,
             } => {
                 return compare_kv(&lease.stores.kind, key, expected_sha256, None, deadline)
                     .map(ProjectReply::Json);
@@ -2918,7 +2918,7 @@ fn execute_data(store: &Store, op: Operation, deadline: Instant) -> Result<Proje
             return Ok(reply);
         }
         Operation::KvPut { key, value_hex } => {
-            let value = protocol::from_hex(&value_hex).ok_or(Failure::InvalidOperation)?;
+            let value = protocol::decode_put(value_hex).ok_or(Failure::InvalidOperation)?;
             store.write_point_detailed_until(
                 BatchOperation::Put {
                     key: &key_bytes(&key)?,
@@ -2971,7 +2971,7 @@ fn execute_economy_kv(
             return Ok(reply);
         }
         Operation::KvPut { key, value_hex } => {
-            let value = protocol::from_hex(&value_hex).ok_or(Failure::InvalidOperation)?;
+            let value = protocol::decode_put(value_hex).ok_or(Failure::InvalidOperation)?;
             store.write_point_detailed_until(
                 BatchOperation::Put {
                     key: &key_bytes(&key)?,
