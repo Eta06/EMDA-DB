@@ -381,3 +381,51 @@ fn wire_historical_rejections_and_frame_semantics() {
         assert_eq!(sql_result(outcome).unwrap(), expected);
     }
 }
+
+#[test]
+fn sql_rows_move_text_and_preserve_the_bounded_wire_frame() {
+    let name = String::from("名\"");
+    let text = "çığ\n\0🐈".repeat(32);
+    let expected = json!({
+        "columns": [name, "n", "f"],
+        "rows": [[text, i64::MIN, -0.0], ["", i64::MAX, null]],
+    });
+    let name_ptr = name.as_ptr();
+    let text_ptr = text.as_ptr();
+    let result = sql_result(SqlOutcome::Rows {
+        columns: vec![name, "n".into(), "f".into()],
+        rows: vec![
+            vec![
+                SqlValue::Text(text),
+                SqlValue::Integer(i64::MIN),
+                SqlValue::Real(-0.0),
+            ],
+            vec![
+                SqlValue::Text(String::new()),
+                SqlValue::Integer(i64::MAX),
+                SqlValue::Null,
+            ],
+        ],
+    })
+    .unwrap();
+    assert_eq!(result["columns"][0].as_str().unwrap().as_ptr(), name_ptr);
+    assert_eq!(result["rows"][0][0].as_str().unwrap().as_ptr(), text_ptr);
+    assert_eq!(
+        response_frame(Ok(result)).unwrap(),
+        response_frame(Ok(expected)).unwrap()
+    );
+
+    let frame = |n| {
+        response_frame(sql_result(SqlOutcome::Rows {
+            columns: vec!["a".into()],
+            rows: vec![vec![SqlValue::Text("x".repeat(n))]],
+        }))
+        .unwrap()
+    };
+    let available = MAX_FRAME + 4 - frame(0).len();
+    assert_eq!(frame(available).len(), MAX_FRAME + 4);
+    assert_eq!(
+        frame(available + 1),
+        response_frame(Err(Failure::Limit)).unwrap()
+    );
+}

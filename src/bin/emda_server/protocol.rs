@@ -433,11 +433,17 @@ fn sql_cell(value: SqlValue) -> Value {
 pub fn sql_result(outcome: SqlOutcome) -> Result<Value, Failure> {
     Ok(match outcome {
         SqlOutcome::Rows { columns, rows } => {
-            let rows: Vec<Vec<_>> = rows
+            // Move names and cells into the final response. Passing the nested
+            // values back through json! would serialize and copy them again.
+            let columns = columns.into_iter().map(Value::String).collect();
+            let rows = rows
                 .into_iter()
-                .map(|row| row.into_iter().map(sql_cell).collect())
+                .map(|row| Value::Array(row.into_iter().map(sql_cell).collect()))
                 .collect();
-            json!({"columns": columns, "rows": rows})
+            let mut result = serde_json::Map::new();
+            result.insert("columns".into(), Value::Array(columns));
+            result.insert("rows".into(), Value::Array(rows));
+            Value::Object(result)
         }
         SqlOutcome::Inserted { rows } => json!({"status": "inserted", "rows": rows}),
         SqlOutcome::Updated { rows } => json!({"status": "updated", "rows": rows}),

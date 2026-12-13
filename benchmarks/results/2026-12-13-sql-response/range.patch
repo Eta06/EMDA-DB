@@ -1,0 +1,56 @@
+--- a/scripts/benchmarks/economy_sql_point.py
++++ b/scripts/benchmarks/economy_sql_point.py
+@@ -64 +64,3 @@
+-MODES = ("repeated", "alternating", "rotating_three")
++MODES = ("8", "32", "64")
++COLUMNS = ["id", "bucket", "tag", "payload", "score"]
++QUERY = "SELECT id, bucket, tag, payload, score FROM points WHERE id >= ? AND id <= ? ORDER BY id"
+@@ -301,8 +303,14 @@
+-    for step_idx, row_idx in enumerate(warmup_schedule):
+-        stmt, params, expected_cols, expected_row = query_for_step(
+-            mode, step_idx, dataset[row_idx]
+-        )
+-        res = persistent.sql_read(stmt, params)
+-        verify_sql_read(
+-            res, expected_cols, expected_row, context=f"{mode} warmup step={step_idx}"
+-        )
++    count = int(mode)
++    def request(index):
++        start = index % (len(dataset) - count + 1)
++        batch = dataset[start:start + count]
++        params = [batch[0]["id"], batch[-1]["id"]]
++        t0 = time.perf_counter_ns()
++        result = persistent.sql_read(QUERY, params)
++        elapsed = time.perf_counter_ns() - t0
++        if (result["columns"] != COLUMNS or len(result["rows"]) != count or
++                any(len(row) != len(COLUMNS) or any(type(cell) is not type(expected[col])
++                    or cell != expected[col] for cell, col in zip(row, COLUMNS))
++                    for row, expected in zip(result["rows"], batch))):
++            raise AssertionError(f"range mismatch at {start} with {count} rows")
++        return elapsed
+@@ -309,0 +318,2 @@
++    for index in warmup_schedule:
++        request(index)
+@@ -313,2 +322,0 @@
+-    latencies_ns: list[int] = []
+-
+@@ -316,11 +324 @@
+-    for step_idx, row_idx in enumerate(measure_schedule):
+-        stmt, params, expected_cols, expected_row = query_for_step(
+-            mode, step_idx, dataset[row_idx]
+-        )
+-        t0 = time.perf_counter_ns()
+-        res = persistent.sql_read(stmt, params)
+-        dt = time.perf_counter_ns() - t0
+-        verify_sql_read(
+-            res, expected_cols, expected_row, context=f"{mode} step={step_idx}"
+-        )
+-        latencies_ns.append(dt)
++    latencies_ns = [request(index) for index in measure_schedule]
+@@ -648,5 +646 @@
+-            "queries": {
+-                "repeated": REPEATED_SPEC,
+-                "alternating": list(ALTERNATING_SPECS),
+-                "rotating_three": [REPEATED_SPEC, *ALTERNATING_SPECS],
+-            },
++            "queries": {mode: QUERY for mode in MODES},
