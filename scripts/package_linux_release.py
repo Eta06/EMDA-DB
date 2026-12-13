@@ -74,25 +74,27 @@ def check_source(commit: str, epoch: int) -> None:
 
 
 def third_party_licenses(metadata_path: Path, version: str) -> bytes:
-    """Collect license texts of every crate reachable through normal dependencies."""
+    """Collect license texts of normal and build dependencies, excluding dev-only paths."""
     metadata = json.loads(read_input(metadata_path, "cargo metadata"))
     packages = {package["id"]: package for package in metadata["packages"]}
     nodes = {node["id"]: node for node in metadata["resolve"]["nodes"]}
     root = metadata["resolve"]["root"]
     if (packages[root]["name"], packages[root]["version"]) != (PACKAGE, version):
         raise ValueError(f"cargo metadata does not describe {PACKAGE} {version}")
+    if not set(FEATURES).issubset(nodes[root]["features"]):
+        raise ValueError("cargo metadata lacks release features")
     reached, pending = {root}, [root]
     while pending:
         for dependency in nodes[pending.pop()]["deps"]:
-            normal = any(kind["kind"] is None for kind in dependency["dep_kinds"])
-            if normal and dependency["pkg"] not in reached:
+            included = any(kind["kind"] in (None, "build") for kind in dependency["dep_kinds"])
+            if included and dependency["pkg"] not in reached:
                 reached.add(dependency["pkg"])
                 pending.append(dependency["pkg"])
     reached.remove(root)
     if not reached:
         raise ValueError("cargo metadata lists no dependencies")
 
-    output = [b"Third-party crates built into or used to build emda-server.\n"]
+    output = [b"Normal and build dependencies from the emda-server Cargo metadata graph.\n"]
     for package in sorted((packages[key] for key in reached), key=lambda p: (p["name"], p["version"])):
         label = f"{package['name']} {package['version']}"
         directory = Path(package["manifest_path"]).parent
@@ -202,6 +204,10 @@ def verify(args: argparse.Namespace) -> Path:
             raise ValueError(f"packaged {member} differs from {source}")
     if not files[THIRD_PARTY_MEMBER]:
         raise ValueError("third-party license text is empty")
+    if args.cargo_metadata is not None:
+        expected_text = third_party_licenses(args.cargo_metadata, version)
+        if files[THIRD_PARTY_MEMBER] != expected_text:
+            raise ValueError("third-party license text differs from the Cargo dependency graph")
     if tar_bytes != canonical_tar(files, prefix, args.source_date_epoch):
         raise ValueError("archive metadata or layout is not canonical")
     return args.directory / name
@@ -223,6 +229,8 @@ def main() -> int:
             sub.add_argument("--output", type=Path, required=True)
         else:
             sub.add_argument("--directory", type=Path, required=True)
+            sub.add_argument("--cargo-metadata", type=Path,
+                             help="compare notices with the resolved crates and local license files")
     args = parser.parse_args()
     try:
         path = args.handler(args)

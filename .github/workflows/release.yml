@@ -123,6 +123,9 @@ jobs:
             --commit "$(git rev-parse HEAD)" --source-date-epoch "$(git log -1 --format=%ct)" \
             --binary target/release/emda-server --cargo-metadata "$RUNNER_TEMP/cargo-metadata.json" \
             --output "$RUNNER_TEMP/linux-release"
+          python3 scripts/package_linux_release.py verify --tag "$GITHUB_REF_NAME" \
+            --commit "$(git rev-parse HEAD)" --source-date-epoch "$(git log -1 --format=%ct)" \
+            --directory "$RUNNER_TEMP/linux-release" --cargo-metadata "$RUNNER_TEMP/cargo-metadata.json"
       - name: Set up Node.js for the client integration test
         if: matrix.toolchain == 'stable'
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6

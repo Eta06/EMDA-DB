@@ -16,6 +16,15 @@ before 1.0; its Rust API and disk formats can change.
 
 The binary also contains the Rust standard library (MIT or Apache-2.0).
 
+Starting after 0.9.0, packaging follows normal and build dependencies in
+the Linux Cargo metadata graph, excluding crates reachable only through
+development dependencies. This includes build tools that may be absent
+from the final executable. Before upload the workflow regenerates the
+notice file from the same resolved graph and checks it byte for byte
+with `package_linux_release.py verify --cargo-metadata`. Verification
+without that argument checks archive integrity and a nonempty notice
+file. License policy and security review remain separate steps.
+
 ## Requirements
 
 The binary is built on Ubuntu 24.04 for x86_64 and links dynamically against

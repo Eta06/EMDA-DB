@@ -57,7 +57,8 @@ class PackageLinuxReleaseTests(unittest.TestCase):
                     "license_file": None, "manifest_path": str(manifest)}
 
         def node(key, *deps):
-            return {"id": key, "deps": [{"pkg": pkg, "dep_kinds": [{"kind": kind}]} for pkg, kind in deps]}
+            return {"id": key, "features": ["server", "packed-sql"] if key == "root" else [],
+                    "deps": [{"pkg": pkg, "dep_kinds": [{"kind": kind}]} for pkg, kind in deps]}
 
         self.metadata.write_text(json.dumps({
             "packages": [
@@ -111,6 +112,38 @@ class PackageLinuxReleaseTests(unittest.TestCase):
         compressed = gzip.compress(buffer.getvalue(), mtime=0)
         (self.output / ARCHIVE).write_bytes(compressed)
         (self.output / "SHA256SUMS").write_text(f"{hashlib.sha256(compressed).hexdigest()}  {ARCHIVE}\n")
+
+    def test_transitive_build_licenses_and_graph_verification(self):
+        graph = json.loads(self.metadata.read_text())
+        tool = self.directory / "build-tool"
+        self.write(tool / "LICENSE", "build tool terms\n")
+        graph["packages"].append(dict(id="tool", name="tool", version="1.2.3",
+                                      manifest_path=str(tool / "Cargo.toml"), license="MIT"))
+        nodes = graph["resolve"]["nodes"]
+        nodes[1]["deps"].append({"pkg": "tool", "dep_kinds": [{"kind": "build"}]})
+        nodes.append({"id": "tool", "deps": []})
+        self.metadata.write_text(json.dumps(graph))
+        self.built()
+        text = self.members()[f"{NAME}/THIRD_PARTY_LICENSES.txt"][1]
+        self.assertIn(b"tool 1.2.3 (MIT)", text)
+        self.assertIn(b"build tool terms", text)
+        self.assertNotIn(b"dev-only", text)
+
+        def verify_graph():
+            return self.run_script("verify", "--directory", str(self.output),
+                                   "--cargo-metadata", str(self.metadata))
+
+        self.assertEqual(verify_graph().returncode, 0)
+        self.write(tool / "LICENSE", "different terms\n")
+        self.assert_rejected(verify_graph(), "differs from the Cargo dependency graph")
+        (tool / "LICENSE").unlink()
+        self.assert_rejected(verify_graph(), "no license file found for tool")
+
+    def test_metadata_missing_release_feature(self):
+        graph = json.loads(self.metadata.read_text())
+        graph["resolve"]["nodes"][0]["features"].remove("packed-sql")
+        self.metadata.write_text(json.dumps(graph))
+        self.assert_rejected(self.build(), "lacks release features")
 
     def test_package_contents_metadata_and_checksums(self):
         self.built()
