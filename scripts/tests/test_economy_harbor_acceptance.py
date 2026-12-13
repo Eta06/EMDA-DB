@@ -170,6 +170,42 @@ class SessionTests(unittest.TestCase):
         self.assertEqual(seen, [(opened[i // 8192], i) for i in range(8193)])
 
 
+    def test_read_comparison_checks_partial_batches_and_refuses_mismatch(self):
+        model = {i: bytes([i]) for i in range(11) if i % 3}
+        snapshots = [{"pid": 20, "cpu_usage_usec": i * 1000,
+                      "peak_mib": 5, "cpu_throttled_usec": 0} for i in range(9)]
+
+        class Reader:
+            def open_session(self):
+                return self
+
+            def close(self):
+                pass
+
+            def kv_get(self, key):
+                return model.get(int(key, 16))
+
+            def kv_get_many(self, keys):
+                return [self.kv_get(k) for k in keys]
+
+        def run():
+            with (patch.object(harness.base, "MODEL", model),
+                  patch.object(harness.base, "UNKNOWN", {}),
+                  patch.object(harness, "cgroup_snapshot", side_effect=snapshots),
+                  patch.object(harness, "AnonSampler")):
+                return harness.compare_reads(Reader, harness.partition_keys(11, 2), None, 4)
+
+        trials = run()
+        self.assertEqual([t["calls"] for t in trials], [11, 4, 4, 11])
+        self.assertEqual([t["verified_keys"] for t in trials], [11] * 4)
+        self.assertEqual([t["worker_cpu_usec"] for t in trials], [1000] * 4)
+        with patch.object(Reader, "kv_get_many", return_value=[]):
+            failed = run()
+        for trial in failed[1:3]:
+            self.assertNotIn("verified_keys", trial)
+            self.assertEqual(trial["errors"], {"ValueError:": 4})
+
+
 class ParseArgsTests(unittest.TestCase):
     def base_argv(self):
         return [
@@ -473,6 +509,15 @@ class SameNameSuiteAndFailuresTests(unittest.TestCase):
             "restart": {"stop_exit_status": 0, "pid_before_stop": 10, "pid_after_wake": 20, "wake_status": {"storage": "open"}},
         }
         self.assertEqual(harness.evaluate_failures(legacy_report, {"unknown": 0}, auto_mode=False), [])
+
+        trials = [{"max_keys_per_request": n, "verified_keys": 123, "worker_pid": 20,
+                   "calls": 123 if n == 1 else 16, "errors": {}} for n in (1, 16, 16, 1)]
+        paired = dict(legacy_report, compare_reads=16, read_trials=trials)
+        self.assertEqual(harness.evaluate_failures(paired, {"unknown": 0}), [])
+        for change in ({"calls": 15}, {"verified_keys": 122}, {"worker_pid": 10},
+                       {"errors": {"busy": 1}}, {"max_keys_per_request": 1}):
+            bad = dict(paired, read_trials=[trials[0], dict(trials[1], **change), *trials[2:]])
+            self.assertIn("read_comparison_failed", harness.evaluate_failures(bad, {"unknown": 0}))
 
         scoped = {name: {"ok": True} for name in (
             "doc_reader_get", "doc_reader_same_named_sql", "doc_reader_kv_get",

@@ -69,3 +69,47 @@ request. Ingress, router and clients are outside worker accounting.
 The temporary unit runs as nobody with its own ext4 image. This did not
 exercise the production DynamicUser sandbox, host loss, a saturated
 volume or long-term multi-tenant throughput.
+
+## Batched reads on the restarted worker
+
+[Raw ABBA run](batch16.json) using the server, router and SDK at
+`9edb4080` and the harness accompanying this report. Use the same
+build and command above with `--compare-reads 16`. The worker ran with
+the same one-CPU quota, 64 MiB cap and no swap. The host Python came
+from `python@sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d`
+with the host OpenSSL 3.5.10.
+
+After the initial full verification, eight clients each opened a fresh
+session per pass and read the same contiguous partitions, including
+deleted keys. Each pass checked all 20,003 results against the write
+model. Partial last batches are included. Latencies cover entire
+requests including result checks. Worker CPU uses the change in cgroup
+`cpu.stat` usage over the pass divided by the number of keys.
+
+| Keys/request, max | Requests | Keys/s | Worker CPU µs/key | p50 ms | p99 ms |
+|---:|---:|---:|---:|---:|---:|
+| 1 | 20,003 | 598 | 1,659 | 8.97 | 54.05 |
+| 16 | 1,256 | 8,991 | 103 | 8.47 | 55.30 |
+| 16 | 1,256 | 9,934 | 101 | 7.97 | 52.07 |
+| 1 | 20,003 | 608 | 1,624 | 8.61 | 54.73 |
+
+Averaging the two passes per arm gives 603 versus 9,463 keys/s (15.7×)
+and 1,642 versus 102 µs of worker CPU per key (93.8% less). The worker
+hit its CPU quota in both arms. This is a small working set on a shared
+Linux host. The comparison covers known-key reads after wake and excludes
+ingress and router CPU. It does not establish a single-key latency gain,
+cold-storage behavior, or a reduction in total deployment cost.
+
+All 40,006 bulk and 104 mixed writes were acknowledged. No unknowns,
+refusals of intended writes, verification errors or OOM events occurred.
+The worker and cgroup disappeared on idle. Eight of eight concurrent
+wake requests succeeded in 155–159 ms with one new observed worker.
+Worker memory peaked at 10.91 MiB before idle and 4.17 MiB across
+wake and all read passes. These are lifetime peaks shared by the phases.
+The test unit, image, temporary build and scratch directories were removed.
+
+```text
+8fb3ccbc5ad63bfebebdbc5a4f9e8fb9db2a1e78a41e556562c0a0f1e8c9dadc  emda-server
+3bdba0afe56c5e0f7301b291b0b869601adf0dc91ceb6d4390970e98043e5e15  scripts/benchmarks/economy_harbor_acceptance.py
+691675bc763c04208f40c90a22c820b01192771d438ec4fbd7986468eb7a2a55  batch16.json
+```

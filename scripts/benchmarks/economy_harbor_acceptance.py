@@ -21,6 +21,10 @@ stop the idle worker (no manual systemctl stop), proves its cgroup and process
 are gone, wakes it via concurrent independent project_status clients through
 ingress, proves exactly one new worker starts, and verifies the full KV,
 document, and SQL ACK state after automatic wake.
+
+--compare-reads N adds four full verification passes with fresh TLS sessions
+per client after normal verification. Latencies refer to whole requests, and
+worker CPU time excludes ingress, router and client processes.
 """
 import argparse
 from concurrent.futures import ThreadPoolExecutor
@@ -177,6 +181,7 @@ def cgroup_snapshot(group):
         "pid": pid,
         "nofile": nofile,
         "cpu_max": (group / "cpu.max").read_text().strip(),
+        "cpu_usage_usec": int(cpu["usage_usec"]),
         "cpu_throttled_usec": int(cpu["throttled_usec"]),
         "tasks_max": (group / "pids.max").read_text().strip(),
         "max_bytes": (group / "memory.max").read_text().strip(),
@@ -288,6 +293,7 @@ def phase(make_client, worker_slices, action, cgroup_path, failed_out=None, *, s
             errors[name] = errors.get(name, 0) + count
     return {
         "seconds": round(seconds, 2),
+        "elapsed_seconds": seconds,
         "calls": len(latencies),
         "ops_per_s": round(len(latencies) / seconds) if seconds > 0 else 0,
         "p50_ms": base.percentile(latencies, .5),
@@ -460,6 +466,47 @@ def run_verify(make_client, key_slices, total_keys, cgroup_path, *, sessions=Fal
         if base.MODEL.get(i) != (None if base.deleted(i, 1) else base.value(i, 1))
     )
     return result
+
+
+def compare_reads(make_client, key_slices, group, width):
+    """ABBA full passes on the same post-wake worker, with fresh sessions per pass."""
+    if base.UNKNOWN:
+        raise RuntimeError("cannot compare reads with unresolved writes")
+    total = sum(map(len, key_slices))
+    trials = []
+    initial = cgroup_snapshot(group)
+    for size in (1, width, width, 1):
+        # Each client gets contiguous ranges including a possibly short tail.
+        def chunks(indices, step):
+            for offset in range(0, len(indices), step):
+                yield indices[offset:offset + step]
+
+        def check(reader, indices):
+            keys = [f"{i:010x}" for i in indices]
+            values = [reader.kv_get(keys[0])] if size == 1 else reader.kv_get_many(keys)
+            if values != [base.MODEL.get(i) for i in indices]:
+                raise ValueError("read mismatch")
+
+        before = cgroup_snapshot(group)
+        result = phase(make_client, [chunks(part, size) for part in key_slices],
+                       check, group, sessions=True)
+        after = cgroup_snapshot(group)
+        if initial["pid"] != before["pid"] or before["pid"] != after["pid"]:
+            raise RuntimeError("worker changed during read comparison")
+        cpu = after["cpu_usage_usec"] - before["cpu_usage_usec"]
+        if cpu <= 0:
+            raise RuntimeError("invalid worker CPU sample")
+        result.update({
+            "max_keys_per_request": size, "worker_pid": after["pid"],
+            "worker_cpu_usec": cpu, "worker_peak_mib_to_date": after["peak_mib"],
+            "worker_throttled_usec": after["cpu_throttled_usec"] - before["cpu_throttled_usec"],
+        })
+        expected = sum((len(part) + size - 1) // size for part in key_slices)
+        if not result["errors"] and result["calls"] == expected:
+            result.update({"verified_keys": total, "keys_per_s": total / result["elapsed_seconds"],
+                           "worker_cpu_us_per_key": cpu / total})
+        trials.append(result)
+    return trials
 
 
 SAME_NAME_DATASET = "items"
@@ -1038,6 +1085,8 @@ def parse_args(argv=None):
     parser.add_argument("--clients", type=int, default=16)
     parser.add_argument("--quota", type=int, default=268_435_456)
     parser.add_argument("--sessions", action="store_true", help="Use bounded client TLS sessions for bulk KV phases only")
+    parser.add_argument("--compare-reads", type=int, choices=range(2, 65), metavar="2..64",
+                        help="compare session GET and kv_get_many in four full passes after verification")
     parser.add_argument("--grant", type=int, default=0)
     parser.add_argument(
         "--auto-idle-seconds",
@@ -1089,6 +1138,16 @@ def evaluate_failures(report, write_outcomes, auto_mode=False):
     else:
         before = report["restart"]["pid_before_stop"]
         after = report["restart"]["pid_after_wake"]
+    if "compare_reads" in report:
+        width = report["compare_reads"]
+        trials = report.get("read_trials", [])
+        parts = partition_keys(report["keys"], report["clients"])
+        if ([trial.get("max_keys_per_request") for trial in trials] != [1, width, width, 1]
+                or any(t.get("errors") != {} or t.get("verified_keys") != report["keys"]
+                       or t.get("worker_pid") != after
+                       or t.get("calls") != sum((len(p) + size - 1) // size for p in parts)
+                       for t, size in zip(trials, (1, width, width, 1)))):
+            failures.append("read_comparison_failed")
     for phase, snapshot, pid in (
         ("reclaim", report["reclaim"].get("cgroup_after"), before),
         (cg_key, report.get(cg_key), before),
@@ -1657,6 +1716,10 @@ def main():
                 make_client, key_slices, total_keys, cgroup_path, sessions=args.sessions,
             )
 
+        if args.compare_reads is not None:
+            report["compare_reads"] = args.compare_reads
+            if not base.UNKNOWN:
+                report["read_trials"] = compare_reads(make_client, key_slices, cgroup_path, args.compare_reads)
         report["usage_after_verify"] = base.safe(
             lambda: make_client().project_usage().get("economy_data"),
         )
