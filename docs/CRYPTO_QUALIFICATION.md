@@ -8,7 +8,8 @@ The governing requirements are [`acceptance:cryptography`](RELEASE_PLAN.md) and 
 
 ## Open trust-anchor decision
 
-On macOS arm64 with the development server `febe8ae9…`, the
+On [Linux x86-64](../benchmarks/results/2026-12-13-package-rotation/) and
+macOS arm64 (development server `febe8ae9…`), the
 [chain](../scripts/benchmarks/tls_chain_rotation.py) and
 [management](../scripts/benchmarks/tls_management_rotation.py) probes rejected
 expired ML-DSA-65 intermediates in both directions. Python and Node rejected
