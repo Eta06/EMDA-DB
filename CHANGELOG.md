@@ -6,6 +6,10 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 ### Added
 
+- Harbor [on-demand routing](deploy/harbor/README.md#on-demand-routing)
+  accepts `check_server_crl` to check worker leaf revocation at readiness.
+  Each attempt reloads the configured PEM bundle.
+
 - Rust [`Client::with_server_crl`](docs/SELF_HOSTED_SERVER.md#rust-server-certificate-revocation)
   and Harbor [`worker_crl`](deploy/harbor/README.md#worker-certificate-revocation)
   optionally check the server leaf against a DER revocation list.

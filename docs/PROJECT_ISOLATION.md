@@ -129,9 +129,10 @@ including mismatched keys and independent policy failures. The [Python server CR
 and [Node server CRL test](../benchmarks/results/2026-12-13-tls-identity/README.md#node-server-certificate-revocation)
 cover optional leaf checks for direct connections. The
 [Rust and Harbor checks](../benchmarks/results/2026-12-13-tls-identity/README.md#rust-client-and-harbor-worker-revocation)
-cover direct Rust connections and ingress forwarding to a static worker.
-Intermediate revocation, automatic list distribution and the independent
-router health probe remain outside those results.
+cover direct Rust connections, static worker forwarding and KV route changes.
+The [router readiness checks](../benchmarks/results/2026-12-13-tls-identity/README.md#harbor-router-readiness)
+exercise independent PEM bundle replacement between probes.
+Intermediate revocation and automatic list distribution remain outside these results.
 The [0.9.0 release exercises](../benchmarks/results/2026-12-13-09-shipped/tls)
 include both directions of Harbor downgrade refusal on the published Linux
 server. A [worker-side measurement](../benchmarks/results/2026-12-13-harbor-worker-tls)

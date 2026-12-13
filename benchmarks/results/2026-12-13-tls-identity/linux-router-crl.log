@@ -1,0 +1,42 @@
+Python 3.15.3 / OpenSSL 3.5.10 1 Dec 2026
+server_sha256=60f1d0c1f1ffc544a6a0d77db87e9e983a7423e8ad91bfd705fba4fcf4f8e9b6
+PASSED ECDSA P-256 router sibling, missing CRL, ready=False, lower limit refused
+PASSED ECDSA P-256 server sibling, missing CRL, request and session: 3
+PASSED ECDSA P-256 router sibling, stale CRL, ready=False, lower limit refused
+PASSED ECDSA P-256 server sibling, stale CRL, request and session: 12
+PASSED ECDSA P-256 router sibling, damaged CRL, ready=False, lower limit refused
+PASSED ECDSA P-256 server sibling, damaged CRL, request and session: 8
+PASSED ECDSA P-256 router sibling, before CRL, ready=True, lower limit refused
+PASSED ECDSA P-256 server sibling, before CRL, request and session: open
+PASSED ECDSA P-256 router sibling, current CRL, ready=True, lower limit refused
+PASSED ECDSA P-256 server sibling, current CRL, request and session: open
+PASSED ECDSA P-256 router revoked, missing CRL, ready=False, lower limit refused
+PASSED ECDSA P-256 server revoked, missing CRL, request and session: 3
+PASSED ECDSA P-256 router revoked, stale CRL, ready=False, lower limit refused
+PASSED ECDSA P-256 server revoked, stale CRL, request and session: 12
+PASSED ECDSA P-256 router revoked, damaged CRL, ready=False, lower limit refused
+PASSED ECDSA P-256 server revoked, damaged CRL, request and session: 8
+PASSED ECDSA P-256 router revoked, before CRL, ready=True, lower limit refused
+PASSED ECDSA P-256 server revoked, before CRL, request and session: open
+PASSED ECDSA P-256 router revoked, current CRL, ready=False, lower limit refused
+PASSED ECDSA P-256 server revoked, current CRL, request and session: 23
+PASSED ML-DSA-65 router sibling, missing CRL, ready=False, lower limit refused
+PASSED ML-DSA-65 server sibling, missing CRL, request and session: 3
+PASSED ML-DSA-65 router sibling, stale CRL, ready=False, lower limit refused
+PASSED ML-DSA-65 server sibling, stale CRL, request and session: 12
+PASSED ML-DSA-65 router sibling, damaged CRL, ready=False, lower limit refused
+PASSED ML-DSA-65 server sibling, damaged CRL, request and session: 8
+PASSED ML-DSA-65 router sibling, before CRL, ready=True, lower limit refused
+PASSED ML-DSA-65 server sibling, before CRL, request and session: open
+PASSED ML-DSA-65 router sibling, current CRL, ready=True, lower limit refused
+PASSED ML-DSA-65 server sibling, current CRL, request and session: open
+PASSED ML-DSA-65 router revoked, missing CRL, ready=False, lower limit refused
+PASSED ML-DSA-65 server revoked, missing CRL, request and session: 3
+PASSED ML-DSA-65 router revoked, stale CRL, ready=False, lower limit refused
+PASSED ML-DSA-65 server revoked, stale CRL, request and session: 12
+PASSED ML-DSA-65 router revoked, damaged CRL, ready=False, lower limit refused
+PASSED ML-DSA-65 server revoked, damaged CRL, request and session: 8
+PASSED ML-DSA-65 router revoked, before CRL, ready=True, lower limit refused
+PASSED ML-DSA-65 server revoked, before CRL, request and session: open
+PASSED ML-DSA-65 router revoked, current CRL, ready=False, lower limit refused
+PASSED ML-DSA-65 server revoked, current CRL, request and session: 23

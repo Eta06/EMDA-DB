@@ -438,8 +438,10 @@ def settings_from(path, workers, fleet=False):
         "probe_credential",
     }
     if (not isinstance(settings, dict) or not required <= settings.keys()
-            or settings.keys() - required - {"ingress_gid", "failover"}):
+            or settings.keys() - required - {"ingress_gid", "failover", "check_server_crl"}):
         raise LifecycleError("Invalid route configuration fields")
+    if type(settings.get("check_server_crl", False)) is not bool:
+        raise LifecycleError("Invalid route check_server_crl")
     if "ingress_gid" in settings and (type(settings["ingress_gid"]) is not int
                                       or not 0 < settings["ingress_gid"] < (1 << 32) - 1):
         raise LifecycleError("Invalid route ingress group")
@@ -516,18 +518,22 @@ def load_systemd_config(path):
     return config
 
 
-def run(project_id, project, volume_limit, lock_key, settings, socket_path, lock_directory,
-        control_path=None):
+def readiness_probe(project_id, volume_limit, settings):
+    """Construct a fresh TLS context on each readiness attempt, never on relay traffic."""
     from emda_db import Client, ConnectError, ResponseUnknownError, ServerError
 
     token = read_private(Path(settings["probe_token_file"]), 128).decode("ascii").strip()
     if len(token) != 64 or any(char not in "0123456789abcdefABCDEF" for char in token):
         raise LifecycleError("Invalid probe token")
 
+    # Preserve the old SDK call when the field is absent. An SDK without
+    # CRL support must never get a retry with the configured check removed.
+    policy = {"check_server_crl": True} if settings.get("check_server_crl") else {}
+
     def healthy(endpoint, timeout):
         client = Client(host=endpoint[0], port=endpoint[1], server_name=settings["server_name"],
                         project=project_id, credential=settings["probe_credential"],
-                        token=token, ca_file=settings["ca_file"], timeout=timeout)
+                        token=token, ca_file=settings["ca_file"], timeout=timeout, **policy)
         try:
             status = client.project_status()
         except (ConnectError, ResponseUnknownError, ServerError):
@@ -536,6 +542,12 @@ def run(project_id, project, volume_limit, lock_key, settings, socket_path, lock
                 and type(status.get("max_volume_bytes")) is int
                 and 0 < status["max_volume_bytes"] <= volume_limit)
 
+    return healthy
+
+
+def run(project_id, project, volume_limit, lock_key, settings, socket_path, lock_directory,
+        control_path=None):
+    healthy = readiness_probe(project_id, volume_limit, settings)
     ingress_gid = settings.get("ingress_gid")
     validate_socket_directory(socket_path.parent, ingress_gid)
     stop = threading.Event()

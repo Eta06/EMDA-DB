@@ -663,7 +663,42 @@ default_crl_days = 1
     return cert, key
 
 
-def probe_server_crl(binary, sdk, openssl, directory, identity, key_args, label, sigalg, node, rust_client, worker_crl):
+def router_probe(root, project, port, token, limit):
+    """Use the real readiness callback and a private, replaceable CA bundle."""
+    sys.path.insert(0, str(ROOT / "deploy/harbor"))
+    try:
+        from route import readiness_probe, settings_from
+    finally:
+        sys.path.pop(0)
+    secret = root / "probe-token"
+    secret.write_text(token)
+    secret.chmod(0o600)
+    bundle = root / "probe.pem"
+    config = root / "route.json"
+    config.write_text(json.dumps(dict(
+        preferred_worker="local", port=port, idle_seconds=10, ready_timeout_seconds=5,
+        max_connections=4, connection_seconds=10, server_name="localhost",
+        ca_file=str(bundle), probe_token_file=str(secret), probe_credential="operator",
+        check_server_crl=True,
+    )))
+    config.chmod(0o600)
+    settings = settings_from(config, ["local"])
+    healthy = readiness_probe(project, limit, settings)
+    too_small = readiness_probe(project, limit - 1, settings)
+
+    def check(source, expected):
+        stage = root / "probe.tmp"
+        stage.write_bytes(source.read_bytes())
+        stage.replace(bundle)
+        endpoint = ("127.0.0.1", port)
+        if healthy(endpoint, 5) is not expected or too_small(endpoint, 5):
+            raise RuntimeError(f"Unexpected router readiness with {source.name}")
+
+    return check
+
+
+def probe_server_crl(binary, sdk, openssl, directory, identity, key_args, label, sigalg,
+                     node, rust_client, worker_crl, router_volume):
     """Exercise the SDK's leaf policy with fresh connections and a shared issuer."""
     ca, cert, key = identity
     root = drill.make_private_dir(directory / "server-crl")
@@ -686,9 +721,15 @@ def probe_server_crl(binary, sdk, openssl, directory, identity, key_args, label,
         bundles[name].write_bytes(ca.read_bytes() + (root / f"{name}.crl").read_bytes())
 
     for name, pair in (("sibling", (cert, key)), ("revoked", revoked)):
+        spec = drill.build_project_spec(project, token)
+        data_root = drill.make_private_dir(root / name)
+        if router_volume:
+            data_root = router_volume.parent
+            stats = os.statvfs(router_volume)
+            spec["max_volume_bytes"] = stats.f_blocks * stats.f_frsize
         config = drill.write_server_config(
-            root / f"{name}.json", data_root=drill.make_private_dir(root / name),
-            tls_cert=pair[0], tls_key=pair[1], projects=[drill.build_project_spec(project, token)],
+            root / f"{name}.json", data_root=data_root,
+            tls_cert=pair[0], tls_key=pair[1], projects=[spec],
         )
         with ExitStack() as stack:
             _, port = drill.start_server(stack, binary, config, name, [])
@@ -706,6 +747,8 @@ def probe_server_crl(binary, sdk, openssl, directory, identity, key_args, label,
                                           crlDirectory=str(root), label=label, leaf=name)),
                     text=True, check=True, stderr=subprocess.PIPE, timeout=25,
                 )
+            if router_volume:
+                probe = router_probe(root, project, port, token, spec["max_volume_bytes"])
             # OpenSSL verification errors for missing CRL, expiry, bad signature and revoked leaf.
             for bundle, expected in (("missing", 3), ("stale", 12), ("damaged", 8),
                                      ("before", None),
@@ -729,6 +772,9 @@ def probe_server_crl(binary, sdk, openssl, directory, identity, key_args, label,
                     else:
                         if expected is not None or status["storage"] != "open":
                             raise RuntimeError(f"Unexpected {label} {name} result with {bundle} CRL")
+                if router_volume:
+                    probe(bundles[bundle], expected is None)
+                    print(f"PASSED {label} router {name}, {bundle} CRL, ready={expected is None}, lower limit refused")
                 print(f"PASSED {label} server {name}, {bundle} CRL, request and session: "
                       f"{expected or 'open'}")
 
@@ -982,9 +1028,18 @@ def main():
     parser.add_argument("--node", help="also require this Node executable to pass SDK checks")
     parser.add_argument("--rust-client", type=Path, help="path to the tls_identity_client example")
     parser.add_argument("--harbor", action="store_true", help="also test a real ingress and economy worker")
+    parser.add_argument("--router-volume", type=Path,
+                        help="also test readiness on a private empty ext mount named server-crl (disposable)")
     parser.add_argument("--worker-crl", action="store_true", help="test ingress worker revocation with --harbor")
     parser.add_argument("--management", action="store_true", help="exercise the mutual TLS key gateway")
     args = parser.parse_args()
+    if args.router_volume:
+        volume = args.router_volume
+        if (not volume.is_absolute() or volume.name != "server-crl" or volume.resolve() != volume
+                or not volume.is_mount() or any(volume.iterdir())
+                or any(p.stat().st_uid != os.geteuid() or p.stat().st_mode & 0o077
+                       for p in (volume, volume.parent))):
+            parser.error("--router-volume requires a private empty server-crl mount under a private parent")
     if args.worker_crl and not args.harbor:
         parser.error("--worker-crl requires --harbor")
     clients = []
@@ -1030,7 +1085,7 @@ def main():
             if server_ok:
                 check_expiry(binary, sdk, label, case_dir, identity, clients)
                 probe_server_crl(binary, sdk, openssl, case_dir, identity, key_args, label, sigalg,
-                                 args.node, args.rust_client, args.worker_crl)
+                                 args.node, args.rust_client, args.worker_crl, args.router_volume)
                 if args.management:
                     probe_management(binary, sdk, openssl, case_dir, identity, key_args, label, sigalg)
                 if args.harbor:

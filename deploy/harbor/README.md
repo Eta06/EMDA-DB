@@ -790,6 +790,18 @@ A route configuration file has mode 0600 and contains these fields.
 }
 ```
 
+For worker leaf revocation checks on readiness, set
+`"check_server_crl": true` in `route.json` and use a Python SDK that supports
+the option. Include the trusted CA certificates and a complete, signed PEM
+CRL from the worker leaf issuer together in `ca_file`. Replace this bundle
+atomically before expiry. Each readiness attempt loads the file again.
+A missing, expired or invalid list or a listed leaf prevents readiness.
+Omit the option or set it to `false` to retain the previous behavior.
+
+The router does not recheck cached routes or existing connections. Clients
+connecting through the tunnel must enforce their own verification policy.
+For ingress-to-worker connections configure `worker_crl` separately.
+
 ```sh
 PYTHONPATH=./sdk/python python3.15 deploy/harbor/route.py \
   ./project.json ./route.json ./private/library.sock ./harbor-locks
@@ -867,8 +879,8 @@ Use one complete DER-encoded CRL signed by the issuer of that worker's
 leaf certificate. Use a regular file up to 1 MiB readable by ingress.
 Explicit null, unreadable files and malformed DER prevent route setup.
 Omitting the field keeps the previous behavior without revocation checks.
-This setting belongs to ingress. The separate router health probe in
-`route.json` does not consume this field.
+This setting belongs to ingress. The [router readiness probe](#on-demand-routing)
+uses its own `check_server_crl` setting and PEM bundle.
 
 With a CRL configured, ingress disables worker TLS session resumption.
 A revoked leaf, unknown status, expired list or invalid list signature

@@ -268,3 +268,35 @@ probe SHA-256 was
 on Linux and
 `3fe5e0cdf1130d31f9908d62a16e383948d15dc041d48ed0488450ca6113ceb6`
 on macOS. The server digests and runtime versions are in the excerpts.
+
+## Harbor router readiness
+
+The [Linux probe log](linux-router-crl.log) pairs each readiness decision
+with direct Python request and session checks against the released 0.9.0
+x86-64 server. The router and Python SDK are from this checkout.
+For each of ECDSA P-256 and ML-DSA-65, two workers shared an issuer.
+The original CRL allowed both. After atomic replacement, the current CRL
+allowed the sibling and rejected the listed leaf. Missing, expired and
+damaged lists prevented readiness for both leaves. The same callbacks
+survived bundle replacement. Six of 20 decisions allowed readiness.
+A second callback with the volume limit reduced by one byte refused all
+20 attempts, including the six otherwise valid connections.
+
+Run from the checkout on Linux with an absolute path to the unpacked
+server in EMDA_SERVER and SCRATCH set to an empty private directory on ext4.
+The test used a disposable bind mount on a different device from the
+container overlay. It exercises the production settings parser and
+readiness callback over loopback. It does not test systemd activation,
+physical volume isolation, relayed traffic or revalidation of cached routes.
+
+```sh
+set -eu
+volume=$(mktemp -d "$SCRATCH/volume.XXXXXXXX")
+docker run --pull=never --rm --network=none --cpus=2 --memory=512m --memory-swap=512m \
+ -e MALLOC_ARENA_MAX=2 -v "$EMDA_SERVER:/server:ro" -v "$volume:/data/server-crl" \
+ -v "$PWD/scripts:/repo/scripts:ro" -v "$PWD/sdk/python:/repo/sdk/python:ro" \
+ -v "$PWD/deploy/harbor:/repo/deploy/harbor:ro" -w /repo \
+ python@sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d \
+ sh -ec 'chmod 700 /data
+ EMDA_SERVER=/server python -B scripts/benchmarks/tls_identity_pilot.py --openssl /usr/bin/openssl --router-volume /data/server-crl --require-ml-dsa'
+```

@@ -6,7 +6,8 @@ import tempfile
 import threading
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 from test_harbor_ebs_lifecycle import Provider
 
@@ -14,7 +15,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "deploy" / "harbor"
 from ebs_lifecycle import EbsProject, LifecycleError
 from fleet_lifecycle import request_route_status
 from route import (
-    load_systemd_config,
+    load_systemd_config, readiness_probe,
     Route, Server, SystemdProject, control_server, remove_stale_socket, settings_from,
     validate_socket_directory,
 )
@@ -114,6 +115,70 @@ class RoutingTest(unittest.TestCase):
                 with patch.object(route, "route_term", side_effect=LifecycleError("No leadership")):
                     self.assertEqual(status(), {"state": "standby", "active": 0, "controller_term": None})
                 self.assertFalse(self.provider.events)
+
+    def test_crl_option_accepts_only_json_booleans(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "route.json"
+            path.touch(mode=0o600)
+            settings = dict(preferred_worker="local", port=7443, idle_seconds=5,
+                            ready_timeout_seconds=2, max_connections=4, connection_seconds=5,
+                            server_name="localhost", ca_file="ca.pem",
+                            probe_token_file="token", probe_credential="probe")
+            for flag in (True, False, None, 0, 1, "true", "false", [], {}):
+                with self.subTest(flag=flag):
+                    settings["check_server_crl"] = flag
+                    path.write_text(json.dumps(settings))
+                    if type(flag) is bool:
+                        self.assertIs(settings_from(path, ["local"])["check_server_crl"], flag)
+                    else:
+                        with self.assertRaisesRegex(LifecycleError, "check_server_crl"):
+                            settings_from(path, ["local"])
+
+    def test_probe_retains_crl_policy_until_ready_and_checks_volume(self):
+        class Refusal(Exception):
+            pass
+
+        client = Mock()
+        sdk = SimpleNamespace(Client=client, ConnectError=Refusal,
+                              ResponseUnknownError=Refusal, ServerError=Refusal)
+        with tempfile.TemporaryDirectory() as directory, patch.dict(sys.modules, {"emda_db": sdk}):
+            token = Path(directory) / "token"
+            token.touch(mode=0o600)
+            token.write_text("ab" * 32)
+            settings = dict(server_name="localhost", ca_file="ca.pem",
+                            probe_token_file=str(token), probe_credential="probe")
+            endpoint = ("127.0.0.1", 7443)
+            ready = dict(storage="open", max_volume_bytes=64)
+            client.return_value.project_status.return_value = ready
+            for legacy in (settings, dict(settings, check_server_crl=False)):
+                self.assertTrue(readiness_probe("library", 64, legacy)(endpoint, 2))
+                self.assertNotIn("check_server_crl", client.call_args.kwargs)
+
+            client.reset_mock()
+            healthy = readiness_probe("library", 64, dict(settings, check_server_crl=True))
+            route = self.route(7443, healthy)
+            client.return_value.project_status.side_effect = [
+                Refusal(), Refusal(), dict(ready, storage="closed"),
+                dict(ready, max_volume_bytes=65), dict(ready, max_volume_bytes=True), ready,
+            ]
+            with self.assertRaisesRegex(LifecycleError, "readiness expired"):
+                route.open_endpoint()
+            self.assertIsNone(route.endpoint)
+            self.assertEqual(route.observation()["state"], "retry")
+            self.assertEqual(client.call_count, 2)
+            self.assertFalse(healthy(endpoint, 2))
+            self.assertFalse(healthy(endpoint, 2))
+            self.assertFalse(healthy(endpoint, 2))
+            self.assertTrue(healthy(endpoint, 2))
+            self.assertEqual(client.call_count, 6)
+            for call in client.call_args_list:
+                self.assertIs(call.kwargs["check_server_crl"], True)
+                self.assertEqual(call.kwargs["ca_file"], "ca.pem")
+            client.reset_mock()
+            client.side_effect = TypeError("unsupported SDK keyword")
+            with self.assertRaises(TypeError):
+                healthy(endpoint, 1)
+            self.assertEqual(client.call_count, 1)
 
     def test_failover_configuration_requires_distinct_private_fleet_workers(self):
         with tempfile.TemporaryDirectory() as directory:
