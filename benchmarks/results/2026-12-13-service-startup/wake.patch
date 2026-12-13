@@ -1,0 +1,30 @@
+--- idle79.py
++++ wake.py
+@@ -34 +34,17 @@
+-    adapter._build_client().project_status()
++    import json, time
++    client = adapter._build_client()
++    if client.project_status()["storage"] != "closed":
++        raise RuntimeError("expected a closed project")
++    with client.open_session() as session:
++        key = "kvbench_disposable_trial:missing-startup-probe"
++        started = time.monotonic_ns()
++        if session.kv_get(key) is not None:
++            raise RuntimeError("unexpected value")
++        wake_ns = time.monotonic_ns() - started
++        started = time.monotonic_ns()
++        if session.kv_get(key) is not None:
++            raise RuntimeError("unexpected value")
++        repeat_ns = time.monotonic_ns() - started
++        if session.project_status()["storage"] != "open":
++            raise RuntimeError("project did not open")
++    print(json.dumps(dict(wake_ns=wake_ns, repeat_ns=repeat_ns)))
+@@ -113 +129 @@
+-            docker("run", *client, "--network", f"container:{cid}", PY, "python", "-c", FIRST_QUERY,
++            probe = docker("run", *client, "--network", f"container:{cid}", PY, "python", "-c", FIRST_QUERY,
+@@ -126 +142 @@
+-                process_ready_ns=ready - started,
++                **json.loads(probe), process_ready_ns=ready - started,
+@@ -170 +186 @@
+-    project = dict(id="kvbench-disposable-test", **project_caps(name, large_fixture),
++    project = dict(id="kvbench-disposable-test", idle_timeout_ms=30000, **project_caps(name, large_fixture),
