@@ -4,6 +4,12 @@ A local comparison harness covers ten engines and six byte-key workloads; no gen
 
 ## Embedded atomic writes and economy group commit
 
+Compare [embedded group encoding](../benchmarks/results/2026-12-13-group-split/)
+with [mixed TLS under 64 MiB](../benchmarks/results/2026-12-13-group-tls/).
+The server run reversed the initial choice to encode directly into the
+group buffer. Large-value process memory rose in every pair and small-value
+tail latency exceeded the regression limit.
+
 The [Linux insert comparison](../benchmarks/results/2026-12-13-atomic-writes/)
 keeps the total key count constant across single writes and atomic batches.
 For example, after building the release example, compare four writers
