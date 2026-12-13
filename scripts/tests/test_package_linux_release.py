@@ -360,7 +360,7 @@ gh() {
 
     def test_tls_runs_on_extracted_server_before_upload(self):
         packaging = self.verify_job.split("Package Linux x86_64 release", 1)[1]
-        self.assertIn("cargo +stable build --release --locked --features server,packed-sql --example tls_identity_client", self.verify_job)
+        self.assertIn("cargo +stable build --release --locked --features server,packed-sql --example tls_identity_client --example kv_upgrade_client", self.verify_job)
         steps = ("tar -xzf", 'export EMDA_SERVER="$unpack/$package/bin/emda-server"',
                  'cmp target/release/emda-server "$EMDA_SERVER"',
                  "python -B -m scripts.tests.test_sql_scope_load",
@@ -375,6 +375,7 @@ gh() {
                  "git fetch --no-tags --depth=1", 'git rev-parse --verify "$ref^{commit}"',
                  "scripts/check_packaged_recovery.py", "scripts/sdk_upgrade_matrix.py",
                  '"$EMDA_RELEASED_SERVER" "$EMDA_SERVER" --released-version "$version"',
+                 "--rust-client target/release/examples/kv_upgrade_client",
                  'create "$EMDA_RELEASED_SERVER" "$restore/$version" "$restore/$version-key"',
                  'verify "$EMDA_SERVER" "$restore/$version" "$restore/$version-key"',
                  "test_emda_db.ClientTest.test_ordinary_and_economy_documents_idle_wake_reclaim_and_restart",
@@ -434,7 +435,7 @@ uv() {
                 return [
                     f"download {version}", f"fetch {version}",
                     f"drill {version} scripts/check_packaged_recovery.py",
-                    f"drill {version} scripts/sdk_upgrade_matrix.py {old} {candidate} --released-version {version}",
+                    f"drill {version} scripts/sdk_upgrade_matrix.py {old} {candidate} --released-version {version} --rust-client target/release/examples/kv_upgrade_client",
                     f"drill {version} scripts/cross_host_restore.py create {old} {backup}",
                     f"drill {version} scripts/cross_host_restore.py verify {candidate} {backup}",
                 ]

@@ -149,7 +149,8 @@ and restart. This exercise used the default witness mode.
 [The upgrade matrix](../scripts/sdk_upgrade_matrix.py) takes a released
 binary and a candidate binary on the local machine. It reads client
 sources from commit `aad4bbdd` for 0.7.0 (default) or `09d5af8e` for
-`--released-version 0.8.0`. The [alpha trials](../benchmarks/results/2026-12-12-09-alpha)
+`--released-version 0.8.0`. Use `--released-version 0.9.0` for the SDKs at
+the `v0.9.0` tag. The [alpha trials](../benchmarks/results/2026-12-12-09-alpha)
 cover both baselines. Run from a full clone with Python 3.15, Node 24 and hybrid TLS.
 
 ```sh
@@ -177,6 +178,26 @@ must return `invalid_request` and leave the bytes intact. Current SDKs
 must refuse further sends locally on that session. A fresh connection
 reads the original value. With both components upgraded, the session
 remains usable after a successful conditional mutation.
+
+### Batched KV and mixed versions
+
+The [three-client checks](../benchmarks/results/2026-12-13-batch-upgrade/)
+cover both storage profiles on each path above. Upgrade the worker and
+Harbor ingress before enabling `kv_get_many`. A 0.7.0, 0.8.0 or 0.9.0
+worker or ingress rejects the new operation with `invalid_request`.
+Clients retire the session and can read the original bytes on a new
+connection. No automatic split into separate reads is allowed because
+that would lose the single-state guarantee.
+
+Build the probe with the candidate. The Linux packaging workflow supplies
+`--rust-client` for both pinned upgrade baselines. Without it a manual
+run covers Python and Node only.
+
+```sh
+cargo build --locked --features server,packed-sql --example kv_upgrade_client
+python3.15 scripts/sdk_upgrade_matrix.py "$released_server" "$candidate_server" \
+  --released-version 0.9.0 --rust-client target/debug/examples/kv_upgrade_client
+```
 
 ### Preserved-generation rollback and reader compatibility
 

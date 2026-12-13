@@ -1,0 +1,50 @@
+SHA-256 3e78b38b75500c57ff052c2cca85a45b9261e98d45cdc949276d1fd4ba822f0e
+Worker released direct
+PASS ordinary released SDKs
+PASS ordinary batch rejected Python + Node + Rust
+PASS ordinary current SDKs
+PASS economy released SDKs
+PASS economy batch rejected Python + Node + Rust
+PASS economy current SDKs
+Worker released old-ingress
+PASS ordinary released SDKs
+PASS ordinary batch rejected Python + Node + Rust
+PASS ordinary current SDKs
+PASS economy released SDKs
+PASS economy batch rejected Python + Node + Rust
+PASS economy current SDKs
+Worker released new-ingress
+PASS ordinary released SDKs
+PASS ordinary batch rejected Python + Node + Rust
+PASS ordinary current SDKs
+PASS economy released SDKs
+PASS economy batch rejected Python + Node + Rust
+PASS economy current SDKs
+SHA-256 7476f8163778a2eb69c70507f78efa01da04f3511ffc80234f6e25de0fa37286
+Worker candidate direct
+PASS ordinary released SDKs
+PASS ordinary batch supported Python + Node + Rust
+PASS ordinary current SDKs
+PASS economy released SDKs
+PASS economy batch supported Python + Node + Rust
+PASS economy current SDKs
+Worker candidate old-ingress
+PASS ordinary released SDKs
+PASS ordinary batch rejected Python + Node + Rust
+PASS ordinary current SDKs
+PASS economy released SDKs
+PASS economy batch rejected Python + Node + Rust
+PASS economy current SDKs
+Worker candidate new-ingress
+PASS ordinary released SDKs
+PASS ordinary batch supported Python + Node + Rust
+PASS ordinary current SDKs
+PASS economy released SDKs
+PASS economy batch supported Python + Node + Rust
+PASS economy current SDKs
+PASS storage seed
+PASS storage upgrade
+PASS storage old-reader-upgrade
+PASS storage reclaim
+PASS storage old-reader-reclaim
+PASS storage rollback

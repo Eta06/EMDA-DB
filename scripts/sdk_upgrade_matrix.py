@@ -1,4 +1,4 @@
-"""Exercise released and current Python and Node SDKs on both server builds."""
+"""Exercise Python, Node and optional Rust clients across worker and ingress versions."""
 import argparse
 from contextlib import ExitStack
 import hashlib
@@ -27,7 +27,7 @@ BASES = {
 NODE = """
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
-const {module, current, legacy, conditional, ca, ...options} = JSON.parse(readFileSync(0, 'utf8'));
+const {module, current, legacy, conditional, batch, ca, ...options} = JSON.parse(readFileSync(0, 'utf8'));
 const {Client, ServerError, ConnectError} = await import(module);
 const c = new Client({...options, ca: readFileSync(ca)});
 const key = current ? "new/🐈" : "old/🐈";
@@ -36,6 +36,19 @@ assert.deepEqual(await c.kvGet(key), bytes);
 assert.deepEqual((await c.kvKeys(key)).keys, [key]);
 assert.equal((await c.documentGet('items', key)).name, key);
 assert.deepEqual((await c.sqlRead('SELECT label FROM items WHERE label = ?', [key])).rows, [[key]]);
+if (current) {
+  const session = await c.openSession();
+  const attempt = () => session.kvGetMany([key, 'missing', 'empty', key]);
+  if (batch) {
+    assert.deepEqual(await attempt(), [bytes, null, Buffer.alloc(0), bytes]);
+    assert.deepEqual(await session.kvGet(key), bytes);
+  } else {
+    await assert.rejects(attempt, e => e instanceof ServerError && e.code === 'invalid_request');
+    await assert.rejects(session.kvGet(key), ConnectError);
+    assert.deepEqual(await c.kvGet(key), bytes);
+  }
+  session.close();
+}
 if (conditional) {
   const session = await c.openSession();
   const attempt = () => session.kvCompareDelete(key, bytes);
@@ -109,7 +122,30 @@ def launch_ingress(stack, binary, root, ca, projects, routes, *, tls_key=None, g
     return drill.wait_ready_port(proc)
 
 
-def check(binary, legacy, root, clients, node, ingress=None, *, released_conditional):
+def check_batch(client, sdk, key, supported):
+    with client.open_session() as session:
+        session.kv_put("empty", b"")
+        try:
+            values = session.kv_get_many([key, "missing", "empty", key])
+        except sdk.ServerError as error:
+            if supported or error.code != "invalid_request":
+                raise
+            try:
+                session.kv_get(key)
+            except sdk.ConnectError:
+                pass
+            else:
+                raise RuntimeError("reused rejected batch session")
+        else:
+            if not supported or values != [b"\x00\xff", None, b"", b"\x00\xff"]:
+                raise RuntimeError("unexpected batch response")
+            if session.kv_get(key) != b"\x00\xff":
+                raise RuntimeError("batch session readback failed")
+    if client.kv_get(key) != b"\x00\xff":
+        raise RuntimeError("fresh connection readback failed")
+
+
+def check(binary, legacy, root, clients, node, ingress=None, *, released_conditional, batch, rust_client):
     root.mkdir(mode=0o700)
     drill.generate_self_signed_tls(root / "tls", [])
     ca = root / "tls/cert.pem"
@@ -152,13 +188,20 @@ def check(binary, legacy, root, clients, node, ingress=None, *, released_conditi
                             if legacy or c.kv_get(key) != b"changed":
                                 raise RuntimeError("unexpected conditional update")
                             c.kv_compare_put(key, b"changed", b"\x00\xff")
-                payload = dict(module=module.as_uri(), current=current, legacy=legacy, conditional=conditional,
+                payload = dict(module=module.as_uri(), current=current, legacy=legacy, conditional=conditional, batch=batch,
                                host="127.0.0.1", port=port, serverName="localhost", project=project,
                                credential="operator", token=token, ca=str(ca))
+                if current:
+                    check_batch(client, sdk, key, batch)
+                    if rust_client:
+                        subprocess.run([rust_client], input=json.dumps(payload), text=True, check=True, timeout=20)
                 subprocess.run([node, "--input-type=module", "-e", NODE],
                                input=json.dumps(payload), text=True, check=True, timeout=30)
                 if client.kv_get(key) != b"node":
                     raise RuntimeError("Node to Python readback failed")
+                if current:
+                    print("PASS", project, "batch", "supported" if batch else "rejected",
+                          "Python + Node + Rust" if rust_client else "Python + Node")
                 print("PASS", project,
                       "current SDKs" if current else "released SDKs")
 
@@ -253,12 +296,15 @@ def main():
     parser.add_argument("released", type=Path)
     parser.add_argument("candidate", type=Path)
     parser.add_argument("--node", default="node")
+    parser.add_argument("--rust-client", type=Path, help="path to the kv_upgrade_client example")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--released-version", choices=BASES,
                       help="SDK baseline matching the released binary (default 0.7.0)")
     mode.add_argument("--storage-only", type=Path, metavar="RELEASED_PYTHON_SDK",
                         help="run just storage phases using a trusted, local old emda_db.py")
     args = parser.parse_args()
+    if args.storage_only and args.rust_client:
+        parser.error("--rust-client requires the SDK matrix")
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         if args.storage_only:
@@ -293,7 +339,9 @@ def main():
                 reject_conditional = not released_conditional and (legacy or label == "old-ingress")
                 check(binary.resolve(), reject_conditional, root / (str(legacy) + label),
                       clients, args.node, ingress.resolve() if ingress else None,
-                      released_conditional=released_conditional)
+                      released_conditional=released_conditional,
+                      batch=not legacy and label != "old-ingress",
+                      rust_client=args.rust_client.resolve() if args.rust_client else None)
         check_storage(root / "storage", args.released.resolve(), args.candidate.resolve(),
                       clients[0][1], clients[1][1])
 

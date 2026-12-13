@@ -111,7 +111,7 @@ jobs:
         run: |
           cargo +stable test --release --locked --features server,packed-sql --bin emda-server --test service --test encrypted_backup --test encrypted_v08_fixture --test public_consumer
           cargo +stable build --release --locked --features server,packed-sql --bin emda-server
-          cargo +stable build --release --locked --features server,packed-sql --example tls_identity_client
+          cargo +stable build --release --locked --features server,packed-sql --example tls_identity_client --example kv_upgrade_client
           test "$(target/release/emda-server --version)" = "emda-server ${GITHUB_REF_NAME#v}"
       - name: Package Linux x86_64 release
         if: matrix.toolchain == 'stable'
@@ -188,7 +188,8 @@ jobs:
 
             uv run --managed-python --no-project --python 3.15 python -B scripts/check_packaged_recovery.py
             uv run --managed-python --no-project --python 3.15 python -B scripts/sdk_upgrade_matrix.py \
-              "$EMDA_RELEASED_SERVER" "$EMDA_SERVER" --released-version "$version"
+              "$EMDA_RELEASED_SERVER" "$EMDA_SERVER" --released-version "$version" \
+              --rust-client target/release/examples/kv_upgrade_client
             uv run --managed-python --no-project --python 3.15 python -B scripts/cross_host_restore.py \
               create "$EMDA_RELEASED_SERVER" "$restore/$version" "$restore/$version-key"
             uv run --managed-python --no-project --python 3.15 python -B scripts/cross_host_restore.py \
