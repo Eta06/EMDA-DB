@@ -57,9 +57,12 @@ before making another change.
   did not consistently reproduce that slowdown. Three-query throughput
   changed by −6.31% with default placement and +6.35% with affinity.
   The [second-chance policy](../benchmarks/results/2026-12-13-sql-admission)
-  reduced CPU for three queries across all series. Two-query throughput
-  varied with run order and pinned p99 rose 1.85% overall. Repeat the
-  controls under concurrent load on the release candidate.
+  reduced CPU for three queries in the single-reader series. Two-query throughput
+  varied with run order and pinned p99 rose 1.85% overall.
+  With [four macOS readers](../benchmarks/results/2026-12-13-sql-scope-load)
+  rotating three queries, median server CPU per request rose 2.36% on
+  ordinary and 0.58% on economy. Repeat concurrent controls on Linux
+  under memory pressure before claiming broader savings.
 - **Read speed and cost.** The [million-key embedded comparison](../benchmarks/results/2026-12-12-embedded-reads)
   found slower repeated reads for default economy than SQLite at 64 MiB.
   A [continuing random stream](../benchmarks/results/2026-12-13-residency)

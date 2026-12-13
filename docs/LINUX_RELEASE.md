@@ -90,6 +90,9 @@ and compound range checks. Verify those runs before pushing the tag.
 The release workflow's stable job runs the release checks, builds the server,
 and calls `scripts/package_linux_release.py build`. Before upload, it unpacks
 the server and runs the Node SDK suite against that exact executable.
+Four simultaneous SQL readers check column order, row visibility and table
+denial on both ordinary and economy projects over TLS. The release job
+checks results without imposing a timing threshold on shared runners.
 TLS checks also cover eight Harbor projects with
 separate workers in a loopback-only container. In the same container,
 the packaged binary must pass direct, Harbor and mutual TLS management

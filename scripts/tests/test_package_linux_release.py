@@ -362,6 +362,7 @@ gh() {
         packaging = self.verify_job.split("Package Linux x86_64 release", 1)[1]
         steps = ("tar -xzf", 'export EMDA_SERVER="$unpack/$package/bin/emda-server"',
                  'cmp target/release/emda-server "$EMDA_SERVER"',
+                 "python -B -m scripts.tests.test_sql_scope_load",
                  "for phase in create verify",
                  '"$phase" "$EMDA_SERVER" "$restore/archives" "$restore/key"',
                  "(cd sdk/node && npm test)",

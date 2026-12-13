@@ -142,6 +142,7 @@ jobs:
           (cd "$unpack/$package" && sha256sum -c SHA256SUMS)
           export EMDA_SERVER="$unpack/$package/bin/emda-server"
           cmp target/release/emda-server "$EMDA_SERVER"
+          uv run --managed-python --no-project --python 3.15 python -B -m scripts.tests.test_sql_scope_load
           restore="$unpack/restore"
           mkdir "$restore"
           for phase in create verify; do
