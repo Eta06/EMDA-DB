@@ -15,6 +15,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 mod partitioned;
+mod wire_hex;
 pub use partitioned::{PartitionReadLimits, PartitionedProject, document_partition_index};
 
 /// Version of the standalone request protocol.
@@ -497,14 +498,7 @@ fn decode_many(reply: Value, count: usize) -> Result<Vec<Option<Vec<u8>>>, Error
             }
             let hex = v.as_str().ok_or_else(invalid)?;
             budget = budget.checked_sub(hex.len() / 2).ok_or_else(invalid)?;
-            if hex.len() % 2 != 0 || !hex.bytes().all(|b| matches!(b, b'0'..=b'9' | b'a'..=b'f')) {
-                return Err(invalid());
-            }
-            (0..hex.len())
-                .step_by(2)
-                .map(|i| u8::from_str_radix(&hex[i..i + 2], 16).map_err(|_| invalid()))
-                .collect::<Result<Vec<_>, _>>()
-                .map(Some)
+            wire_hex::from_hex(hex).map(Some).ok_or_else(invalid)
         })
         .collect()
 }
@@ -655,3 +649,6 @@ impl Write for DeadlineSocket {
         self.socket.flush()
     }
 }
+
+#[cfg(test)]
+mod batch_tests;

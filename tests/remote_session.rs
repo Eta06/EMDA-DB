@@ -138,6 +138,21 @@ fn session_exchanges_are_scoped_and_survive_process_exit() {
     assert!(matches!(reads.request(&put("a2")), Err(Error::Server(code)) if code == "forbidden"));
     assert_eq!(reads.request(&get).unwrap(), "a1");
     assert_eq!(owner.request(&get).unwrap(), "a1");
+    // Four copies hit the exact aggregate budget. One more byte must
+    // refuse the entire batch without retiring the authenticated session.
+    let value: Vec<_> = (0..=255u8).cycle().take(127 * 1024 / 4).collect();
+    writes
+        .request(&Operation::kv_put("large", &value).unwrap())
+        .unwrap();
+    let batch = ["large", "large", "large", "large"];
+    assert!(matches!(
+        reads.kv_get_many(&["large", "large", "large", "large", "key"]),
+        Err(Error::Server(code)) if code == "limit"
+    ));
+    assert_eq!(
+        reads.kv_get_many(&batch).unwrap(),
+        vec![Some(value.clone()); 4]
+    );
     drop(server);
 
     assert!(matches!(
@@ -148,4 +163,5 @@ fn session_exchanges_are_scoped_and_survive_process_exit() {
     let (_reopened, address) = Server::start(&config);
     let reader = client(address, "reader", "02");
     assert_eq!(reader.open_session().unwrap().request(&get).unwrap(), "a1");
+    assert_eq!(reader.kv_get_many(&batch).unwrap(), vec![Some(value); 4]);
 }
