@@ -41,9 +41,11 @@ before making another change.
   attributed all ten Linux SQL refusals in two follow-up runs to the 50 ms
   statement wait. A 250 ms admission budget avoided these refusals but
   increased the longest successful request from 65 to 80 ms. Keep this
-  opt-in pending longer trials with saturated connections.
-  Periodically resuming
-  grouped reads after a scattered prefix improved mixed medians but showed
+  opt-in. In a [32-connection burst test](../benchmarks/results/2026-12-13-queue-bursts)
+  the longer budget still left 720 of 960 writes refused at full width.
+  Limiting callers to four concurrent writes avoided refusals with the
+  longer budget. Qualify sustained load and larger stores on Linux.
+  Periodically resuming grouped reads after a scattered prefix improved mixed medians but showed
   long Linux stalls. The experimental patch remains outside the engine.
 - **Read speed and cost.** The [million-key embedded comparison](../benchmarks/results/2026-12-12-embedded-reads)
   found slower repeated reads for default economy than SQLite at 64 MiB.

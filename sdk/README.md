@@ -6,6 +6,25 @@ uses one authenticated TLS connection per operation by default and supports proj
 status, binary KV, JSON documents and parameterized SQL. They require TLS 1.3
 with X25519MLKEM768 and AES-256-GCM.
 
+## Bounding concurrent economy SQL calls
+
+Share a concurrency limit across all writers targeting the same project.
+For example, use a bounded work queue with four workers, each owning one
+session and awaiting each response before starting another statement.
+Leave room for maintenance and other clients under both the connection
+and project limits. Apply a deadline to time spent in the client queue
+as well as the network call. Reject excess work locally before sending
+it if the queue is full.
+
+In a [30-writer reclaim test](../benchmarks/results/2026-12-13-queue-bursts),
+four concurrent calls and 250 ms each for server admission and reclaim
+allowed all 960 inserts to finish. A wave of 30 took up to 267 ms.
+Measure your own tail latency and refusal rate. The
+[server counters](../deploy/harbor/README.md#economy-admission) distinguish
+project saturation, a full SQL queue and expired waits. Longer waits
+cannot create more slots. Never automatically replay a write after a
+lost response or an unknown outcome.
+
 ## Single-project KV operations
 
 | Action | Rust operation | Python method | Node.js method |
