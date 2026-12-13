@@ -40,6 +40,9 @@ box. Repeat affected checks after any candidate change.
   Redis and MongoDB workloads using the [comparison harness](../scripts/benchmarks/kv_competitors/README.md).
   Record durability, transport, correctness, CPU, RAM, I/O and tail latency
   per workload. Compare both profiles and include startup and idle costs.
+  [Unsigned c07758c6 rehearsal](../benchmarks/results/2026-12-13-installed-kv/)
+  covers two payload sizes and fresh starts. Repeat on the pinned candidate
+  with rotated runs to quantify the observed single-client variation.
 - [ ] **Durability · engine owner.** Repeat the mixed soak, failure matrix,
   independent restore and verified ACK replay on both profiles. Archive
   the complete outputs, including any busy or uncertain outcomes.
