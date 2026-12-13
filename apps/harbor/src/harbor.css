@@ -730,6 +730,7 @@ main {
 }
 
 .guide-footnote {
+  overflow-wrap: anywhere;
   margin: 14px 0 0;
   color: var(--muted);
   font-size: 0.8125rem;
@@ -1430,6 +1431,22 @@ html {
   background: color-mix(in oklab, var(--warning) 10%, var(--card));
 }
 
+.live-caution .alert__content {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 480px) {
+  .live-caution {
+    flex-direction: column;
+    gap: 8px;
+  }
+
+  .live-caution .alert__content {
+    width: 100%;
+  }
+}
+
 .live-caution p {
   margin: 4px 0 0;
   line-height: 1.25rem;
@@ -1735,6 +1752,7 @@ html {
   margin-top: 16px;
 }
 
+.live-caution-meta .button,
 .live-dialog-footer .button {
   min-width: 0;
   max-width: 100%;

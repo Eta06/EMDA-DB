@@ -14,7 +14,7 @@ The live TLS rerun used a local debug server (SHA-256
 Repeat against the packaged candidate.
 
 Shipped asset digests (SHA-256):
-- `assets/harbor.css`: `5c7ec6298cfdace9149fbb805ee6805dfb404b96c94e261f0d4bc19a1a96f638`
+- `assets/harbor.css`: `fdac51b0f0f0c5e4144bbcf8582fb677aad43e241d27f4b14938c5e23ac58c39`
 - `assets/harbor.js`: `d36d52c2b16c9e43e2e67dc0e03eea942d10f3607360d55d2781ac9673d19699`
 - `assets/LICENSES.txt`: `ed751400aeb6325db71bc2feef6d695d8eab0422cde8dd3bc1ebeb19cf1e8616` (unchanged)
 
@@ -32,6 +32,7 @@ Build the CSS and JavaScript with `deno run -A build.mjs` in `apps/harbor`.
 
 | Problem | Change | Criterion |
 | --- | --- | --- |
+| At 390×844 with 200% root fonts, inline code and the unknown-outcome alert exceeded their containers by 19 and 18 CSS pixels in Chrome. | Allow code and recovery controls to wrap and stack the alert icon above its message on narrow screens. Check overflow within the card as well as at the viewport. | 1.4.4, 1.4.10 |
 | Only the right edge of the first selected tab showed a distinct focus ring. The command block’s default ring measured below 3:1 in WebKit. | Inset the tab outline clear of the selection bar. Give the command block an explicit outline in both themes. | 1.4.11, 2.4.7 |
 | Larger default fonts left headings and body text unchanged. Enlarged controls could extend beyond the reclaim dialog. | Use root-relative typography and sheet width. Stack exact values in narrow containers, wrap dialog actions and allow whole-sheet scrolling on narrow screens. | 1.4.4 |
 | After an uncertain keyboard Wake, Firefox and WebKit could leave focus on the page body. The disabled trigger briefly remained active while React ran the recovery effect. | Recover to the warning’s refresh button from a disabled control as well as the body. Preserve focus on any usable control selected meanwhile. | 2.4.3 |
@@ -81,6 +82,12 @@ or an unfocused page. The key hint in the search field is unchanged.
 - Alerts: repeated failures in live and offline modes, progress and result
   text, the unknown-outcome description, and the existing no-retry and
   disabled-action rules.
+- The two inline SDK examples and the live warning after a failed manual
+  refresh must have at least 4.5:1 text contrast. The test resolves the
+  first opaque background through transparent parents and checks computed
+  colors via sRGB canvas. At 390×844 with 200% root fonts, both examples
+  measured 16.15:1 in all three engines. The warning measured 5.12:1 in
+  Chrome and WebKit and 5.10:1 in Firefox.
 - Root font size raised to 200% at 1280×844 and 390×844, with page zoom
   unchanged. Offline and live headings and summaries must double in computed
   size. Onboarding, project comparisons, storage details and reclaim controls
@@ -111,12 +118,6 @@ the stale warning after the failed refresh and the absence of automatic
 retries through a successful second manual refresh.
 
 ## Limitations and manual gaps before 1.0
-
-- [ ] At 390×844 with 200% root fonts, all three engines returned
-  incomplete axe color-contrast results for the first inline code sample
-  in `.guide-footnote` and the live stale warning
-  `#live-outcome-unknown-detail`. Check text contrast on both surfaces.
-  The focus checks measure separate indicators.
 
 - Changing the CSS root size simulates larger default fonts. Browser-specific
   minimum sizes and Firefox's Zoom Text Only still need interactive checks.

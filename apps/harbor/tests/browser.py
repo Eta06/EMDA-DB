@@ -20,7 +20,7 @@ FAKE_PROJECT_IDS = (
 )
 
 
-def check_accessibility(page, state):
+def check_accessibility(page, state, *, contrast_selector=None):
     if os.environ.get("HARBOR_A11Y") != "1":
         return
     if not page.evaluate("Boolean(window.axe)"):
@@ -69,6 +69,12 @@ def check_accessibility(page, state):
         }
         return [manual, problems];
     }""")
+    if contrast_selector:
+        targets = page.locator(contrast_selector).all()
+        assert targets, (state, contrast_selector)
+        for target in targets:
+            ratio = solid_contrast(target)
+            assert ratio >= 4.5, (state, contrast_selector, ratio)
     if state == "sheet JSON":
         # Long preformatted content may extend beyond the visible drawer.
         assert solid_contrast(page.locator(".detail pre.json")) >= 4.5
@@ -111,7 +117,17 @@ def solid_contrast(locator):
             });
             return 0.2126*r + 0.7152*g + 0.0722*b;
         }
-        const fg = luminance(style.color), bg = luminance(style.backgroundColor);
+        // Inline code and warning descriptions sit on their card surface.
+        let surface = el;
+        while (surface) {
+            const layer = getComputedStyle(surface);
+            if (layer.backgroundImage !== "none" || layer.opacity !== "1")
+                throw Error("Expected a solid surface");
+            if (layer.backgroundColor !== "rgba(0, 0, 0, 0)") break;
+            surface = surface.parentElement;
+            if (!surface) throw Error("Missing opaque surface");
+        }
+        const fg = luminance(style.color), bg = luminance(getComputedStyle(surface).backgroundColor);
         return (Math.max(fg, bg) + 0.05) / (Math.min(fg, bg) + 0.05);
     }""")
 
@@ -1276,6 +1292,11 @@ def assert_reflow_clean(page, width, label):
                 problems.push(["clip-x", el.id || el.className || el.tagName, el.scrollWidth, el.clientWidth]);
             }
         }
+        // A long line can spill out of a card without reaching the viewport edge.
+        for (const box of document.querySelectorAll(".guide-footnote, .live-caution")) {
+            if (box.scrollWidth > box.clientWidth + 1)
+                problems.push(["card-overflow", box.className, box.scrollWidth, box.clientWidth]);
+        }
         const coast = document.querySelector(".coast");
         const liveHeading = document.querySelector(".live-heading-row");
         if (coast && liveHeading && getComputedStyle(coast).display !== "none") {
@@ -1398,7 +1419,7 @@ def exercise_zoom_reflow_and_text_spacing(browser):
         if label.startswith("text-only-"):
             double_root_font(page, "#summary")
         assert_reflow_clean(page, width, f"{label}:onboarding")
-        check_accessibility(page, f"{label} onboarding")
+        check_accessibility(page, f"{label} onboarding", contrast_selector=".guide-footnote code")
 
         page.locator("#usage-file-input").set_input_files(FIXTURES / "multi-project-snapshot.json")
         page.locator('[data-project-id="alpha"]').wait_for()
@@ -1503,7 +1524,8 @@ def exercise_zoom_reflow_and_text_spacing(browser):
         page.locator("#live-caution-refresh-btn").click()
         page.locator("#live-stale-banner").wait_for()
         assert_reflow_clean(page, width, f"{label}:live-caution-stale")
-        check_accessibility(page, f"{label} live caution stale")
+        check_accessibility(page, f"{label} live caution stale",
+                            contrast_selector="#live-outcome-unknown-detail")
         context.close()
         assert not failures, failures
         print(f"PASS {label} ({width}x{height} @{dpr}x spacing={spacing})")
