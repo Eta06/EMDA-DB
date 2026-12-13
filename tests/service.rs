@@ -4142,34 +4142,40 @@ fn remote_key_gateway_requires_client_certificate_and_management_grant() {
         "-out",
         "client.pem",
     ]);
-    openssl(&[
-        "genpkey",
-        "-algorithm",
-        "RSA",
-        "-pkeyopt",
-        "rsa_keygen_bits:2048",
-        "-out",
-        "issuer.key",
-    ]);
-    let modulus = Command::new("openssl")
-        .current_dir(root)
-        .args(["rsa", "-in", "issuer.key", "-modulus", "-noout"])
-        .output()
-        .unwrap();
-    assert!(modulus.status.success());
-    let modulus = String::from_utf8(modulus.stdout).unwrap();
-    let modulus = modulus.trim().strip_prefix("Modulus=").unwrap();
-    let modulus: Vec<_> = (0..modulus.len())
-        .step_by(2)
-        .map(|offset| u8::from_str_radix(&modulus[offset..offset + 2], 16).unwrap())
-        .collect();
+    let generate_issuer = |kid: &str, file: &str| {
+        openssl(&[
+            "genpkey",
+            "-algorithm",
+            "RSA",
+            "-pkeyopt",
+            "rsa_keygen_bits:2048",
+            "-out",
+            file,
+        ]);
+        let modulus = Command::new("openssl")
+            .current_dir(root)
+            .args(["rsa", "-in", file, "-modulus", "-noout"])
+            .output()
+            .unwrap();
+        assert!(modulus.status.success());
+        let modulus = String::from_utf8(modulus.stdout).unwrap();
+        let modulus = modulus.trim().strip_prefix("Modulus=").unwrap();
+        let modulus: Vec<_> = (0..modulus.len())
+            .step_by(2)
+            .map(|offset| u8::from_str_radix(&modulus[offset..offset + 2], 16).unwrap())
+            .collect();
+        json!({"kid":kid,"alg":"RS256","kty":"RSA","use":"sig",
+               "n":BASE64URL.encode(modulus),"e":"AQAB"})
+    };
+    let old_key = generate_issuer("issuer-1", "issuer.key");
+    let new_key = generate_issuer("issuer-2", "next-issuer.key");
+    assert_ne!(old_key["n"], new_key["n"]);
     let mut identities: Value = serde_json::from_slice(&fs::read(&accounts).unwrap()).unwrap();
     identities["federation"] = json!({
         "issuer":"https://issuer.example",
         "audience":"emda-management",
         "max_token_lifetime_seconds":600,
-        "jwks":{"keys":[{"kid":"issuer-1","alg":"RS256","kty":"RSA","use":"sig",
-            "n":BASE64URL.encode(modulus),"e":"AQAB"}]},
+        "jwks":{"keys":[old_key]},
         "subjects":[{"sub":"tenant-user","client_id":"emda-web",
             "expires_unix_seconds":4102444800_u64,"projects":{"alpha":"manage_read"}}]
     });
@@ -4346,17 +4352,35 @@ fn remote_key_gateway_requires_client_certificate_and_management_grant() {
         .as_secs();
     let claims = json!({"iss":"https://issuer.example","aud":["emda-management"],
         "sub":"tenant-user","client_id":"emda-web","jti":"token-1","iat":now,"exp":now+300});
-    let sign = |typ: &str, claims: &Value| {
-        let header = json!({"typ":typ,"alg":"RS256","kid":"issuer-1"});
+    let issue_token = |typ: &str, claims: &Value, kid: &str, alg: &str, file: &str| {
+        let header = json!({"typ":typ,"alg":alg,"kid":kid});
         let signed = format!(
             "{}.{}",
             BASE64URL.encode(header.to_string()),
             BASE64URL.encode(claims.to_string())
         );
+        let digest = match alg {
+            "none" => return format!("{signed}."),
+            "HS256" => {
+                use hmac::{Hmac, Mac};
+                let public = Command::new("openssl")
+                    .current_dir(root)
+                    .args(["rsa", "-in", file, "-pubout"])
+                    .output()
+                    .unwrap();
+                assert!(public.status.success());
+                let mut mac = Hmac::<sha2::Sha256>::new_from_slice(&public.stdout).unwrap();
+                mac.update(signed.as_bytes());
+                return format!("{signed}.{}", BASE64URL.encode(mac.finalize().into_bytes()));
+            }
+            "RS384" => "-sha384",
+            "RS256" => "-sha256",
+            _ => unreachable!(),
+        };
         fs::write(root.join("token-input"), &signed).unwrap();
         let output = Command::new("openssl")
             .current_dir(root)
-            .args(["dgst", "-sha256", "-sign", "issuer.key", "token-input"])
+            .args(["dgst", digest, "-sign", file, "token-input"])
             .output()
             .unwrap();
         assert!(output.status.success());
@@ -4365,6 +4389,8 @@ fn remote_key_gateway_requires_client_certificate_and_management_grant() {
     let oauth = |project: &str, token: &str| {
         json!({"project":project,"token":token,"operation":{"op":"list"}}).to_string()
     };
+    let sign =
+        |typ: &str, claims: &Value| issue_token(typ, claims, "issuer-1", "RS256", "issuer.key");
     let jwt = sign("at+jwt", &claims);
     assert!(send(&mut connect(false, false), oauth("alpha", &jwt)).is_err());
     assert_eq!(roundtrip(available(), oauth("alpha", &jwt))["ok"], true);
@@ -4416,6 +4442,43 @@ fn remote_key_gateway_requires_client_certificate_and_management_grant() {
         error("invalid_request")
     );
     assert_eq!(roundtrip(available(), issue("read", now + 120))["ok"], true);
+
+    // The gateway reads the accounts file for each request, without a TLS reload.
+    let replace_issuers = |keys: Value| {
+        let mut current: Value = serde_json::from_slice(&fs::read(&accounts).unwrap()).unwrap();
+        current["federation"]["jwks"]["keys"] = keys;
+        let staged = root.join("accounts.next");
+        fs::copy(&accounts, &staged).unwrap();
+        fs::write(&staged, current.to_string()).unwrap();
+        fs::rename(staged, &accounts).unwrap();
+    };
+    let next_token = |kid, alg| issue_token("at+jwt", &claims, kid, alg, "next-issuer.key");
+    let replacement = next_token("issuer-2", "RS256");
+    let list = |token: &str| roundtrip(available(), oauth("alpha", token));
+    assert_eq!(list(&replacement), error("unauthorized"));
+    replace_issuers(json!([old_key, new_key]));
+    assert_eq!(list(&jwt)["ok"], true);
+    assert_eq!(list(&replacement)["ok"], true);
+    assert_eq!(
+        list(&next_token("issuer-1", "RS256")),
+        error("unauthorized")
+    );
+    replace_issuers(json!([new_key]));
+    assert_eq!(list(&jwt), error("unauthorized"));
+    assert_eq!(list(&next_token("unknown", "RS256")), error("unauthorized"));
+    for alg in ["none", "RS384", "HS256"] {
+        assert_eq!(
+            list(&next_token("issuer-2", alg)),
+            error("unauthorized"),
+            "{alg}"
+        );
+    }
+    let jwt = replacement;
+    assert_eq!(list(&jwt)["ok"], true);
+    assert_eq!(
+        roundtrip(available(), oauth("beta", &jwt)),
+        error("forbidden")
+    );
 
     let reload = |message: &str| {
         use rustix::process::{Pid, Signal, kill_process};
