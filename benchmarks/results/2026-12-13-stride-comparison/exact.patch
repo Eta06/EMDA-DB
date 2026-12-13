@@ -1,0 +1,16 @@
+--- a/src/checkpoint_view.rs
++++ b/src/checkpoint_view.rs
+@@ -1672,7 +1672,12 @@
+                 while low < high {
+                     let middle = low + (high - low) / 2;
+                     let start = middle * stride;
+-                    match Self::key_at(bytes, start)?.0.cmp(key) {
++                    let candidate = Self::key_at(bytes, start)?.0;
++                    let order = match (candidate.try_into(), key.try_into()) {
++                        (Ok(a), Ok(b)) => u128::from_be_bytes(a).cmp(&u128::from_be_bytes(b)),
++                        _ => candidate.cmp(key),
++                    };
++                    match order {
+                         std::cmp::Ordering::Less => low = middle + 1,
+                         std::cmp::Ordering::Greater => high = middle,
+                         std::cmp::Ordering::Equal => return Ok(Self::at(bytes, prefix, start)),

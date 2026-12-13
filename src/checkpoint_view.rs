@@ -1672,7 +1672,15 @@ impl<'a> BlockCursor<'a> {
                 while low < high {
                     let middle = low + (high - low) / 2;
                     let start = middle * stride;
-                    match Self::key_at(bytes, start)?.0.cmp(key) {
+                    let candidate = Self::key_at(bytes, start)?.0;
+                    // Equal encoded strides can hide different key lengths
+                    // when values are inline. Check both lengths before using
+                    // a single big-endian comparison for 16-byte keys.
+                    let order = match (candidate.try_into(), key.try_into()) {
+                        (Ok(a), Ok(b)) => u128::from_be_bytes(a).cmp(&u128::from_be_bytes(b)),
+                        _ => candidate.cmp(key),
+                    };
+                    match order {
                         std::cmp::Ordering::Less => low = middle + 1,
                         std::cmp::Ordering::Greater => high = middle,
                         std::cmp::Ordering::Equal => return Ok(Self::at(bytes, prefix, start)),
@@ -2196,6 +2204,36 @@ mod tests {
             scan.into_iter().map(|(key, _)| key).collect::<Vec<_>>(),
             keys[31..66]
         );
+    }
+
+    #[test]
+    fn fixed_stride_seeks_match_slice_order_across_all_sixteen_bytes() {
+        let mut keys = vec![[0; 16], [0xff; 16]];
+        for position in 0..16 {
+            for byte in [1, 0x7f, 0x80, 0xff] {
+                let mut key = [0; 16];
+                key[position] = byte;
+                keys.push(key);
+            }
+        }
+        keys.sort_unstable();
+        let mut bytes = Vec::new();
+        for key in &keys {
+            bytes.extend_from_slice(&16u16.to_le_bytes());
+            bytes.extend_from_slice(key);
+            bytes.extend_from_slice(&[0; 16]); // Seek only, no payload decoding.
+        }
+        for key in &keys {
+            let mut longer = key.to_vec();
+            longer.push(0);
+            let mut neighbor = *key;
+            neighbor[15] ^= 2;
+            for target in [&key[..15], key.as_slice(), &longer, &neighbor] {
+                let pos = keys.partition_point(|k| k.as_slice() < target);
+                let cursor = BlockCursor::at_key(&bytes, 0, &[STRIDE_TAG | 34], target).unwrap();
+                assert_eq!(cursor.offset, pos * 34);
+            }
+        }
     }
 
     #[test]

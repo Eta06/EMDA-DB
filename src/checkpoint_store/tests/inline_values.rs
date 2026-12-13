@@ -87,6 +87,52 @@ fn folded_inline(path: &Path) -> CheckpointStore {
 }
 
 #[test]
+fn fixed_stride_does_not_imply_fixed_key_length_or_value_storage() {
+    // All entries occupy 84 bytes. Each shorter key is a proper prefix
+    // of the next key. Empty inline and log-backed values add no payload.
+    let (_dir, path) = delta_fixture();
+    let store = open(&path, true);
+    store.delete(b"base").unwrap();
+    let mut expected = Vec::new();
+    for n in 0..512u16 {
+        let mut key = n.to_be_bytes().to_vec();
+        if n % 4 < 2 {
+            key.resize(16, 0);
+        }
+        expected.push((key.clone(), vec![n as u8; 66 - key.len()]));
+        key.resize(66, 0xff);
+        let len = if n % 2 == 0 { 0 } else { 65 };
+        expected.push((key, vec![n as u8; len]));
+    }
+    for chunk in expected.chunks(256) {
+        let ops: Vec<_> = chunk
+            .iter()
+            .map(|(key, value)| BatchOperation::Put { key, value })
+            .collect();
+        store.write_batch(&ops).unwrap();
+    }
+    store.publish_delta().unwrap();
+    store.fold_deltas_into_base().unwrap();
+    assert_eq!(store.audit_delta_inline_values().unwrap(), 768);
+    drop(store);
+
+    // The existing EMDAIDX2 base must also work with inline writes disabled.
+    let reopened = open(&path, false);
+    for (i, (key, value)) in expected.iter().enumerate() {
+        let mut gap = key.clone();
+        gap.push(0);
+        assert_eq!(reopened.get(key).unwrap().as_ref(), Some(value));
+        assert_eq!(reopened.get(&gap).unwrap(), None);
+        let end = (i + 4).min(expected.len());
+        let upper = expected.get(end).map(|(k, _)| k.as_slice());
+        assert_eq!(
+            reopened.scan(Some(&gap), upper, 4).unwrap(),
+            expected[i + 1..end]
+        );
+    }
+}
+
+#[test]
 fn folds_write_emdaidx2_and_reads_return_inline_values() {
     let (_dir, path) = delta_fixture();
     let store = folded_inline(&path);
