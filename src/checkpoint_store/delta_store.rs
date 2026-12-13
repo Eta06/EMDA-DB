@@ -249,6 +249,55 @@ fn replay_changes(
     Ok(changes)
 }
 
+// During publication the sorted overlay is already resident. Borrow it for
+// the duration of replay instead of allocating a second tree and key copies.
+// Each flag records whether the *last* operation seen for that key agrees.
+// An unseen key (including a tombstone) must never count as a match.
+fn verify_overlay(
+    log: &Log,
+    start: u64,
+    end: u64,
+    hasher: &mut Sha256,
+    overlay: &Changes,
+    max_keys: usize,
+) -> io::Result<()> {
+    let mismatch = || record::invalid_data("checkpoint overlay does not match verified suffix");
+    if overlay.len() > max_keys {
+        return Err(record::invalid_data(
+            "delta range has more keys than a run may hold",
+        ));
+    }
+    // A zero-padded leading word preserves order. Equal words (including
+    // short keys with trailing zeros) always compare the full key.
+    fn prefix(key: &[u8]) -> u32 {
+        let mut word = [0; 4];
+        let len = key.len().min(4);
+        word[..len].copy_from_slice(&key[..len]);
+        u32::from_be_bytes(word)
+    }
+    let mut slots: Vec<_> = overlay
+        .iter()
+        .map(|(key, expected)| (key, expected, prefix(key), false))
+        .collect();
+    log.visit_records_with_digest(start, end, end, hasher, |key, location| {
+        let word = prefix(&key);
+        let index = slots
+            .binary_search_by(|(candidate, _, head, _)| {
+                head.cmp(&word)
+                    .then_with(|| candidate.as_ref().cmp(key.as_ref()))
+            })
+            .map_err(|_| mismatch())?;
+        let (_, expected, _, matches) = &mut slots[index];
+        *matches = **expected == location;
+        Ok(())
+    })?;
+    if slots.iter().all(|slot| slot.3) {
+        Ok(())
+    } else {
+        Err(mismatch())
+    }
+}
+
 fn check_prefix(hasher: &Sha256, run: &BlockRun) -> io::Result<()> {
     if <[u8; 32]>::from(hasher.clone().finalize()) != run.header.prefix_digest {
         return Err(record::invalid_data(
@@ -761,12 +810,14 @@ impl CheckpointStore {
             _ => crate::checkpoint::hash_log_prefix(&self.log, start)?,
         };
         let limits = self.delta_limits();
-        let replayed = replay_changes(&self.log, start, boundary, &mut hasher, limits.max_keys)?;
-        if replayed != *state.view.overlay {
-            return Err(record::invalid_data(
-                "checkpoint overlay does not match verified suffix",
-            ));
-        }
+        verify_overlay(
+            &self.log,
+            start,
+            boundary,
+            &mut hasher,
+            &state.view.overlay,
+            limits.max_keys,
+        )?;
         let header = RunHeader {
             level: 0,
             log_id,

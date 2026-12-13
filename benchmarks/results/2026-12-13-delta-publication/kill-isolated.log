@@ -1,0 +1,27 @@
+round 0: 3450 keys, 1 runs, open 29.212542ms [("total", 29.208375ms), ("suffix_replay", 2.299958ms), ("prefix_verify", 23.583µs), ("runs_verify", 16.222709ms), ("adoption", 0ns)], dir entries 5, log 150172 bytes
+round 1: 6650 keys, 2 runs, open 42.640833ms [("total", 42.636ms), ("suffix_replay", 3.76575ms), ("prefix_verify", 22.166µs), ("runs_verify", 27.37075ms), ("adoption", 0ns)], dir entries 6, log 289436 bytes
+round 2: 9000 keys, 3 runs, open 34.269625ms [("total", 34.266916ms), ("suffix_replay", 3.417µs), ("prefix_verify", 11.166µs), ("runs_verify", 25.888375ms), ("adoption", 0ns)], dir entries 8, log 391708 bytes
+round 3: 13350 keys, 3 runs, open 62.4905ms [("total", 62.488041ms), ("suffix_replay", 2.006416ms), ("prefix_verify", 25.584µs), ("runs_verify", 49.082292ms), ("adoption", 0ns)], dir entries 8, log 581020 bytes
+round 4: 19450 keys, 3 runs, open 72.857042ms [("total", 72.854292ms), ("suffix_replay", 2.565792ms), ("prefix_verify", 24.209µs), ("runs_verify", 60.682666ms), ("adoption", 0ns)], dir entries 8, log 846492 bytes
+round 5: 23000 keys, 4 runs, open 82.862583ms [("total", 82.859209ms), ("suffix_replay", 5.826209ms), ("prefix_verify", 23.333µs), ("runs_verify", 65.615ms), ("adoption", 0ns)], dir entries 9, log 1000988 bytes
+round 6: 28000 keys, 7 runs, open 85.465125ms [("total", 85.462458ms), ("suffix_replay", 6.917µs), ("prefix_verify", 24.75µs), ("runs_verify", 77.81825ms), ("adoption", 0ns)], dir entries 13, log 1218588 bytes
+round 7: 30700 keys, 5 runs, open 54.074958ms [("total", 54.072167ms), ("suffix_replay", 594.417µs), ("prefix_verify", 6.375µs), ("runs_verify", 42.81725ms), ("adoption", 0ns)], dir entries 11, log 1336092 bytes
+round 8: 39700 keys, 6 runs, open 104.713917ms [("total", 104.710292ms), ("suffix_replay", 4.092792ms), ("prefix_verify", 25.125µs), ("runs_verify", 93.562291ms), ("adoption", 0ns)], dir entries 12, log 1727772 bytes
+round 9: 43000 keys, 8 runs, open 106.514791ms [("total", 106.511ms), ("suffix_replay", 6.209µs), ("prefix_verify", 24.334µs), ("runs_verify", 99.633792ms), ("adoption", 0ns)], dir entries 15, log 1871388 bytes
+round 10: 50800 keys, 7 runs, open 118.497042ms [("total", 118.494083ms), ("suffix_replay", 4.305833ms), ("prefix_verify", 23.709µs), ("runs_verify", 106.00475ms), ("adoption", 0ns)], dir entries 14, log 2210844 bytes
+round 11: 57750 keys, 2 runs, open 86.567916ms [("total", 86.565042ms), ("suffix_replay", 915.542µs), ("prefix_verify", 9.334416ms), ("runs_verify", 10.696625ms), ("adoption", 0ns)], dir entries 10, log 2513308 bytes
+round 12: 63650 keys, 2 runs, open 93.803292ms [("total", 93.801ms), ("suffix_replay", 801.292µs), ("prefix_verify", 9.416375ms), ("runs_verify", 20.569708ms), ("adoption", 0ns)], dir entries 10, log 2770076 bytes
+round 13: 69000 keys, 6 runs, open 93.8195ms [("total", 93.816958ms), ("suffix_replay", 1.209µs), ("prefix_verify", 9.191625ms), ("runs_verify", 28.70175ms), ("adoption", 0ns)], dir entries 15, log 3002908 bytes
+round 14: 71050 keys, 4 runs, open 89.935083ms [("total", 89.933083ms), ("suffix_replay", 60.083µs), ("prefix_verify", 8.870292ms), ("runs_verify", 31.14775ms), ("adoption", 0ns)], dir entries 13, log 3092124 bytes
+round 15: 74300 keys, 5 runs, open 111.913ms [("total", 111.910667ms), ("suffix_replay", 355.834µs), ("prefix_verify", 9.447708ms), ("runs_verify", 36.396208ms), ("adoption", 0ns)], dir entries 14, log 3233564 bytes
+round 16: 77300 keys, 6 runs, open 113.846208ms [("total", 113.843333ms), ("suffix_replay", 350.791µs), ("prefix_verify", 9.422625ms), ("runs_verify", 40.333708ms), ("adoption", 0ns)], dir entries 15, log 3364124 bytes
+round 17: 80000 keys, 4 runs, open 150.476542ms [("total", 150.4735ms), ("suffix_replay", 1.239917ms), ("prefix_verify", 9.364625ms), ("runs_verify", 43.214833ms), ("adoption", 0ns)], dir entries 13, log 3481628 bytes
+round 18: 83400 keys, 5 runs, open 121.944583ms [("total", 121.941375ms), ("suffix_replay", 488.334µs), ("prefix_verify", 9.43925ms), ("runs_verify", 48.754625ms), ("adoption", 0ns)], dir entries 14, log 3629596 bytes
+round 19: 90800 keys, 6 runs, open 133.552333ms [("total", 133.549458ms), ("suffix_replay", 968.834µs), ("prefix_verify", 9.36125ms), ("runs_verify", 58.645584ms), ("adoption", 0ns)], dir entries 15, log 3951644 bytes
+round 20: 94000 keys, 7 runs, open 145.366958ms [("total", 145.362875ms), ("suffix_replay", 1.239708ms), ("prefix_verify", 9.362167ms), ("runs_verify", 62.848125ms), ("adoption", 0ns)], dir entries 18, log 4090908 bytes
+round 21: 100600 keys, 7 runs, open 144.34425ms [("total", 144.341333ms), ("suffix_replay", 723.584µs), ("prefix_verify", 9.34475ms), ("runs_verify", 72.46825ms), ("adoption", 0ns)], dir entries 18, log 4378140 bytes
+round 22: 106000 keys, 3 runs, open 95.034833ms [("total", 95.032958ms), ("suffix_replay", 1.583µs), ("prefix_verify", 13.092542ms), ("runs_verify", 3.943791ms), ("adoption", 0ns)], dir entries 16, log 4613148 bytes
+round 23: 121000 keys, 5 runs, open 119.137791ms [("total", 119.13525ms), ("suffix_replay", 891.458µs), ("prefix_verify", 13.449708ms), ("runs_verify", 23.2945ms), ("adoption", 0ns)], dir entries 19, log 5265948 bytes
+cleanup removed 6 runs and 3 stages
+test killed_writers_keep_every_acknowledged_write ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 2 filtered out; finished in 24.28s

@@ -1203,3 +1203,107 @@ fn a_fold_tolerates_appends_while_it_builds_the_new_base() {
         before
     );
 }
+
+#[test]
+fn publication_checks_last_change_and_requires_every_key_in_both_directions() {
+    let root = tempfile::tempdir().unwrap();
+    let path = managed(root.path(), 1);
+    let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+    let start = store.log.len().unwrap();
+    store.put(b"a", b"same").unwrap();
+    let stale = store.read().unwrap().view.overlay[b"a".as_slice()];
+    store
+        .write_batch(&[
+            BatchOperation::Delete { key: b"a" },
+            BatchOperation::Put {
+                key: b"a",
+                value: b"same",
+            },
+            BatchOperation::Put {
+                key: b"a\0",
+                value: b"",
+            },
+            BatchOperation::Delete { key: b"a\0" },
+            BatchOperation::Delete { key: b"k00000" },
+        ])
+        .unwrap();
+    let end = store.log.len().unwrap();
+    let mut hash = Sha256::new();
+    let correct = replay_changes(&store.log, start, end, &mut hash, 3).unwrap();
+    assert_eq!(correct.len(), 3);
+    assert_ne!(correct[b"a".as_slice()], stale);
+    let check = |overlay: &Changes, limit| {
+        let mut replay = Sha256::new();
+        verify_overlay(&store.log, start, end, &mut replay, overlay, limit)?;
+        assert_eq!(hash.clone().finalize(), replay.finalize());
+        Ok::<_, io::Error>(())
+    };
+    check(&correct, 3).unwrap();
+    assert_eq!(
+        check(&correct, 2).unwrap_err().kind(),
+        io::ErrorKind::InvalidData
+    );
+    let mut wrong = correct.clone();
+    wrong.insert(Arc::from(b"a".as_slice()), stale);
+    assert!(check(&wrong, 3).is_err());
+    let mut wrong = correct.clone();
+    wrong.remove(b"a\0".as_slice());
+    assert!(check(&wrong, 3).is_err());
+    let mut wrong = correct;
+    wrong.insert(Arc::from(b"unseen".as_slice()), None);
+    assert!(check(&wrong, 4).is_err());
+    store.publish_delta().unwrap();
+    drop(store);
+    let reopened = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+    assert_eq!(reopened.get(b"a").unwrap().unwrap(), b"same");
+    assert_eq!(reopened.get(b"a\0").unwrap(), None);
+    assert_eq!(reopened.get(b"k00000").unwrap(), None);
+}
+
+#[test]
+fn publication_replays_shared_prefixes_and_checks_superseded_record_crc() {
+    use std::os::unix::fs::FileExt;
+    let root = tempfile::tempdir().unwrap();
+    let path = managed(root.path(), 0);
+    let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+    let mut keys = Vec::new();
+    for i in 0..256u16 {
+        let mut key = vec![0xff; 1022];
+        key.extend_from_slice(&i.to_be_bytes());
+        keys.push(key);
+    }
+    store.put(&keys[0], b"superseded").unwrap();
+    let old_end = store.log.len().unwrap();
+    for chunk in keys.rchunks(32) {
+        let writes: Vec<_> = chunk
+            .iter()
+            .rev()
+            .map(|key| BatchOperation::Put {
+                key,
+                value: b"final",
+            })
+            .collect();
+        store.write_batch(&writes).unwrap();
+    }
+    let log = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(path.join("records.log"))
+        .unwrap();
+    let mut byte = [0];
+    log.read_exact_at(&mut byte, old_end - 1).unwrap();
+    log.write_all_at(&[byte[0] ^ 1], old_end - 1).unwrap();
+    assert_eq!(
+        store.publish_delta().unwrap_err().kind(),
+        io::ErrorKind::InvalidData
+    );
+    assert!(runs_on_disk(&path).is_empty());
+    log.write_all_at(&byte, old_end - 1).unwrap();
+    drop(log);
+    store.publish_delta().unwrap();
+    drop(store);
+    let reopened = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+    for key in keys {
+        assert_eq!(reopened.get(&key).unwrap().unwrap(), b"final");
+    }
+}
