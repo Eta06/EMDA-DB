@@ -1,13 +1,10 @@
 """Offline unit tests for kv_put_many on Client and Session."""
 
 import json
-import os
-import ssl
 import struct
 import unittest
 from unittest.mock import patch
 
-import emda_db as sdk
 from emda_db import (
     Client,
     ConnectError,
@@ -91,30 +88,16 @@ class _StubClient(Client):
 
     def __init__(self, handler, *, connect_error=None, chunk=None,
                  project="app", credential="writer", token=_TOKEN):
-        ca_file = ssl.get_default_verify_paths().cafile
-        if not ca_file or not os.path.exists(ca_file):
-            with patch.object(sdk, "_tls_context"):
-                super().__init__(
-                    host="127.0.0.1",
-                    port=7443,
-                    server_name="localhost",
-                    project=project,
-                    credential=credential,
-                    token=token,
-                    ca_file="unused",
-                    timeout=3,
-                )
-        else:
-            super().__init__(
-                host="127.0.0.1",
-                port=7443,
-                server_name="localhost",
-                project=project,
-                credential=credential,
-                token=token,
-                ca_file=ca_file,
-                timeout=3,
-            )
+        super().__init__(
+            host="127.0.0.1",
+            port=7443,
+            server_name="localhost",
+            project=project,
+            credential=credential,
+            token=token,
+            ca_file="unused",
+            timeout=3,
+        )
         self._handler = handler
         self._connect_error = connect_error
         self._chunk = chunk
@@ -131,6 +114,13 @@ class _StubClient(Client):
 
 
 class KvPutManyOfflineTest(unittest.TestCase):
+    def setUp(self):
+        # Client construction and open_session each create a context.
+        # These in-memory transports never perform a TLS handshake.
+        contexts = patch("emda_db._tls_context")
+        contexts.start()
+        self.addCleanup(contexts.stop)
+
     def test_unsharded_only_absent_from_sharded_and_partitioned(self):
         self.assertTrue(hasattr(Client, "kv_put_many"))
         self.assertTrue(hasattr(Session, "kv_put_many"))

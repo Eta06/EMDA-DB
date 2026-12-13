@@ -1,10 +1,9 @@
 """Offline unit tests for kv_keys on Client and Session using a stub transport."""
 
 import json
-import os
-import ssl
 import struct
 import unittest
+from unittest.mock import patch
 
 from emda_db import (
     Client,
@@ -83,9 +82,6 @@ class _StubClient(Client):
     """Real Client subclass with _connect replaced by an in-memory stub."""
 
     def __init__(self, handler, *, connect_error=None):
-        ca_file = ssl.get_default_verify_paths().cafile
-        if not ca_file or not os.path.exists(ca_file):
-            raise unittest.SkipTest("system CA bundle not available for SSLContext")
         super().__init__(
             host="127.0.0.1",
             port=7443,
@@ -93,7 +89,7 @@ class _StubClient(Client):
             project="app",
             credential="reader",
             token=_TOKEN,
-            ca_file=ca_file,
+            ca_file="unused",
             timeout=3,
         )
         self._handler = handler
@@ -141,6 +137,13 @@ class _MemoryKvStore:
 
 
 class KvKeysOfflineTest(unittest.TestCase):
+    def setUp(self):
+        # Client construction and open_session each create a context.
+        # These in-memory transports never perform a TLS handshake.
+        contexts = patch("emda_db._tls_context")
+        contexts.start()
+        self.addCleanup(contexts.stop)
+
     def test_get_many_order_and_input_limits(self):
         seen = []
 
