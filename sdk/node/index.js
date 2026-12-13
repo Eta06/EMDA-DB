@@ -156,7 +156,7 @@ class OperationMethods {
     if (!Array.isArray(keys)) throw new TypeError('KV keys must be an array');
     if (keys.length < 1 || keys.length > 64) throw new RangeError('Expected 1–64 KV keys');
     const batch = [...keys];
-    for (const key of batch) encodeKvUtf8(key, { allowEmpty: false, label: 'KV key' });
+    for (const key of batch) validateKvUtf8(key, { allowEmpty: false, label: 'KV key' });
     return this[checkedRequest]({ op: 'kv_get_many', keys: batch }, undefined, result => {
       if (!Array.isArray(result) || result.length !== batch.length) {
         throw new ResponseUnknownError('Invalid EMDA-DB KV batch response');
@@ -339,15 +339,18 @@ export class Client extends OperationMethods {
     if (kvLayout !== undefined && !validKvLayout(kvLayout)) {
       throw new TypeError('Invalid KV shard layout');
     }
-    const body = Buffer.from(JSON.stringify({
+    const body = JSON.stringify({
       version: PROTOCOL_VERSION, project, credential, token, operation, kv_layout: kvLayout,
-    }));
-    if (body.length > MAX_FRAME_BYTES) {
+    });
+    const length = Buffer.byteLength(body, 'utf8');
+    if (length > MAX_FRAME_BYTES) {
       throw new RangeError('EMDA-DB request exceeds the frame limit');
     }
-    const frame = Buffer.allocUnsafe(4 + body.length);
-    frame.writeUInt32BE(body.length);
-    body.copy(frame, 4);
+    const frame = Buffer.allocUnsafe(4 + length);
+    frame.writeUInt32BE(length);
+    if (frame.write(body, 4, 'utf8') !== length) {
+      throw new Error('Incomplete EMDA-DB request encoding');
+    }
     return frame;
   }
 
@@ -492,16 +495,15 @@ export class Session extends OperationMethods {
 }
 
 
-function encodeKvUtf8(value, { allowEmpty, label }) {
+function validateKvUtf8(value, { allowEmpty, label }) {
   if (typeof value !== 'string' || !value.isWellFormed()) {
     throw new TypeError(`${label} must be a valid Unicode string`);
   }
-  const encoded = Buffer.from(value, 'utf8');
+  const length = Buffer.byteLength(value, 'utf8');
   const min = allowEmpty ? 0 : 1;
-  if (encoded.length < min || encoded.length > maxKvKeyBytes) {
+  if (length < min || length > maxKvKeyBytes) {
     throw new RangeError(`Invalid ${label} length`);
   }
-  return encoded;
 }
 
 function kvPutManyOperation(entries) {
@@ -517,7 +519,7 @@ function kvPutManyOperation(entries) {
     if (entry.length !== 2) throw new RangeError('Each KV entry must contain a key and value');
     const key = entry[0];
     const value = entry[1];
-    encodeKvUtf8(key, { allowEmpty: false, label: 'KV key' });
+    validateKvUtf8(key, { allowEmpty: false, label: 'KV key' });
     if (seen.has(key)) throw new RangeError('Duplicate KV key');
     seen.add(key);
     if (!(value instanceof Uint8Array)) throw new TypeError('KV value must be bytes');
@@ -531,10 +533,12 @@ function kvPutManyOperation(entries) {
 }
 
 function validateKvKeysQuery(prefix, after, limit) {
-  const prefixBytes = encodeKvUtf8(prefix, { allowEmpty: true, label: 'KV prefix' });
+  validateKvUtf8(prefix, { allowEmpty: true, label: 'KV prefix' });
+  const prefixBytes = Buffer.from(prefix, 'utf8');
   let afterBytes = null;
   if (after !== null) {
-    afterBytes = encodeKvUtf8(after, { allowEmpty: false, label: 'KV after key' });
+    validateKvUtf8(after, { allowEmpty: false, label: 'KV after key' });
+    afterBytes = Buffer.from(after, 'utf8');
     if (!after.startsWith(prefix)) {
       throw new RangeError('KV after key must start with prefix');
     }

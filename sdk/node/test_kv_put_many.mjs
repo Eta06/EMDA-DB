@@ -300,11 +300,11 @@ test('kvPutMany enforces exact full frame limit and early value cap without clos
     token: TOKEN,
     operation: {
       op: 'kv_put_many',
-      entries: [{ key: 'a', value_hex: '' }, { key: 'b', value_hex: '' }],
+      entries: [{ key: 'ç/🐈', value_hex: '' }, { key: 'b', value_hex: '' }],
     },
   };
   let overhead = Buffer.byteLength(JSON.stringify(baseEnvelope), 'utf8');
-  const keyA = 'a' + 'x'.repeat(overhead % 2);
+  const keyA = baseEnvelope.operation.entries[0].key + 'x'.repeat(overhead % 2);
   overhead += overhead % 2;
   const remainingHex = MAX_FRAME_BYTES - overhead;
   assert.equal(remainingHex % 2, 0);
@@ -334,6 +334,11 @@ test('kvPutMany enforces exact full frame limit and early value cap without clos
   }
   assert.equal(envelopes.length, 1);
   assert.equal(frames[0].length, MAX_FRAME_BYTES + 4);
+  baseEnvelope.operation.entries = [
+    { key: keyA, value_hex: firstVal.toString('hex') },
+    { key: 'b', value_hex: secondVal.toString('hex') },
+  ];
+  assert.deepEqual(frames[0], frameJson(baseEnvelope));
 });
 
 test('kvPutMany retires Session on malformed ACK before next microtask without retry or fallback', async (t) => {
