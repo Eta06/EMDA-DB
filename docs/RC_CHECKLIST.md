@@ -16,14 +16,14 @@ box. Repeat affected checks after any candidate change.
   wire shapes, disk formats and exclusions in [Compatibility](COMPATIBILITY.md).
   Pass old fixtures, public consumer and feature builds. Decide exhaustive
   enum and struct literal compatibility before freezing the surface.
-- [ ] **Durability · engine owner.** Map disk exhaustion, directory sync
+- [ ] **Durability · engine owner.** See the [fault matrix](RC_DURABILITY.md). Map disk exhaustion, directory sync
   errors, corruption, crash points and fuzz coverage to reproducible tests.
   Resolve each loss, partial publication or misleading success.
 - [ ] **Cryptography · security owner.** See the [evidence matrix](CRYPTO_QUALIFICATION.md). Inventory certificate, federation
   and release signers. Check [per-hop requirements](PROJECT_ISOLATION.md#post-quantum-migration-checks),
   rotation, encrypted volumes and restore. Identify external reviewers.
-- [ ] **Distribution · Lens owner.** Run package relocation and accessibility
-  checks. Record keyboard, VoiceOver, permissions and clean-machine results.
+- [ ] **Distribution · Lens owner.** The [packaged checks](../apps/lens/README.md) passed on arm64 at
+  `f71af4fb` with ad-hoc signing. Repeat on the distribution build. Record keyboard, VoiceOver, permissions and clean-machine results.
 - [ ] **Distribution · Harbor web owner.** Exercise shipped offline and live
   assets with keyboard, zoom, contrast, reduced motion and assistive technology.
   Verify safe recovery after failed or ambiguous maintenance operations.

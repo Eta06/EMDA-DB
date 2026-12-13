@@ -1,0 +1,60 @@
+     Running unittests src/lib.rs (target/debug/build/database-engine/11bafc33ab676e18/out/database_engine-11bafc33ab676e18)
+running 4 tests
+test store::commit_process_tests::interrupted_commit_child ... ok
+test store::group_commit_process_tests::interrupted_group_child ... ok
+test store::group_commit_process_tests::killed_groups_preserve_prior_acknowledgements_or_fail_closed ... ok
+test store::commit_process_tests::killed_commits_preserve_acknowledged_data_or_fail_closed ... ok
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 1165 filtered out; finished in 0.80s
+     Running tests/checkpoint_delta_enospc.rs (target/debug/build/database-engine/ff616b30f4c33bbe/out/checkpoint_delta_enospc-ff616b30f4c33bbe)
+running 1 test
+test spill_scratch_enospc_fails_the_open_and_leaves_the_store_unchanged ... ignored, fills a disposable filesystem; set EMDA_ENOSPC_DIR
+test result: ok. 0 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 0.00s
+     Running tests/commit_crash_matrix.rs (target/debug/build/database-engine/e102250ef5ece74c/out/commit_crash_matrix-e102250ef5ece74c)
+running 4 tests
+test v2_independent_record_persisted_prefix_and_torn_witness_matrix ... ok
+test v2_atomic_batch_persisted_prefix_and_torn_witness_matrix ... ok
+test v3_atomic_batch_persisted_prefix_and_torn_witness_matrix ... ok
+test v3_independent_record_persisted_prefix_and_torn_witness_matrix ... ok
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 15.61s
+     Running tests/kernel_file_limit.rs (target/debug/build/database-engine/90cfd0dcbf2947fe/out/kernel_file_limit-90cfd0dcbf2947fe)
+running 4 tests
+test kernel_file_limit_child ... ok
+test kernel_file_limit_common::tests::deliberately_blocked_child ... ok
+test kernel_file_limit_common::tests::timeout_terminates_a_blocked_child ... ok
+test kernel_file_size_failures_preserve_witness_and_prior_bytes ... ok
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.92s
+     Running tests/kernel_file_limit_copy.rs (target/debug/build/database-engine/37fdd119566c7a29/out/kernel_file_limit_copy-37fdd119566c7a29)
+running 6 tests
+test kernel_file_limit_common::tests::deliberately_blocked_child ... ok
+test kernel_file_limit_common::tests::timeout_terminates_a_blocked_child ... ok
+test kernel_file_limit_copy_child ... ok
+test kernel_retained_restore_child ... ok
+test retained_restore_file_size_failures_preserve_backup_and_allow_retry ... ok
+test file_size_failures_never_publish_partial_copies_and_allow_retry ... ok
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.06s
+     Running tests/metadata_witness.rs (target/debug/build/database-engine/b24c1a9bb5c08ae6/out/metadata_witness-b24c1a9bb5c08ae6)
+running 18 tests
+test atomic_batch_torn_tails_and_corruption_fail_closed_at_every_byte ... ok
+test batch_nested_corruption_is_rejected_even_with_recomputed_outer_checksum ... ok
+test checkpoint_ahead_of_witness_is_rejected_without_adopting_tail ... ok
+test checkpoint_replay_rejects_every_partial_batch_tail_and_adopts_complete_tail ... ok
+test every_shorter_log_length_and_byte_corruption_is_rejected ... ok
+test invalid_checkpoint_configuration_preserves_pending_v3_boundary ... ok
+test live_metadata_or_log_damage_blocks_writes_and_backup ... ok
+test metadata_without_a_valid_v3_header_never_opens_as_legacy_or_v2 ... ok
+test missing_corrupt_wrong_identity_nonboundary_and_short_metadata_fail_closed ... ok
+test new_stores_use_metadata_and_each_acknowledgement_advances_it ... ok
+test persistent_v3_fixture_rejects_missing_and_corrupt_metadata_without_modification ... ok
+test persistent_v3_mixed_fixture_opens_without_rewriting_and_supports_later_writes ... ok
+test replay_key_limit_does_not_advance_witness_for_unacknowledged_tail ... ok
+test restore_recreates_metadata_and_protects_the_restored_boundary ... ok
+test rolling_back_only_log_bytes_cannot_hide_an_acknowledged_write ... ok
+test upgrade_refuses_corrupt_source_identity_and_record_bytes ... ok
+test v2_and_legacy_upgrade_to_v3_without_modifying_source_or_replacing_destination ... ok
+test all_new_record_prefixes_and_torn_metadata_states_preserve_acknowledged_data_or_fail ... ok
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 3.44s
+     Running tests/rc_durability.rs (target/debug/build/database-engine/b73adc172333a7c3/out/rc_durability-b73adc172333a7c3)
+running 2 tests
+test v2_and_economy_crash_and_corruption_matrix ... ok
+test economy_mixed_kv_document_sql_survives_sigkill_and_reclaim ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.69s

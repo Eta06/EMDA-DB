@@ -1,0 +1,42 @@
+ffc0c44045fb467c3e9caf4b563f121b34953dc13a466c9c0f42697c1bfa9b76  target/debug/build/database-engine/a64fb8c37274d1ea/out/enospc_tmpfs-a64fb8c37274d1ea
+
+running 1 test
+write V2/Ordinary: filler=8376320 appended=4031
+write V2/Checkpoint: filler=8376320 appended=4031
+copy V2/Backup/Bytes: filler=7786496 failed safely and retry verified
+copy V2/Backup/Inodes: filler=56 failed safely and retry verified
+copy V2/Restore/Bytes: filler=7786496 failed safely and retry verified
+copy V2/Restore/Inodes: filler=56 failed safely and retry verified
+copy V2/Upgrade/Bytes: filler=7786496 failed safely and retry verified
+copy V2/Upgrade/Inodes: filler=56 failed safely and retry verified
+bounded rebuild V2/Suffix/Bytes: rejected without adoption; exact retry verified
+bounded rebuild V2/Suffix/Inodes: rejected without adoption; exact retry verified
+bounded rebuild V2/Full/Bytes: rejected without adoption; exact retry verified
+bounded rebuild V2/Full/Inodes: rejected without adoption; exact retry verified
+write V3/Ordinary: filler=8376320 appended=4031
+write V3/Checkpoint: filler=8376320 appended=4031
+copy V3/Backup/Bytes: filler=7786496 failed safely and retry verified
+copy V3/Backup/Inodes: filler=55 failed safely and retry verified
+copy V3/Restore/Bytes: filler=7786496 failed safely and retry verified
+copy V3/Restore/Inodes: filler=55 failed safely and retry verified
+copy V3/Upgrade/Bytes: filler=7786496 failed safely and retry verified
+copy V3/Upgrade/Inodes: filler=55 failed safely and retry verified
+bounded rebuild V3/Suffix/Bytes: rejected without adoption; exact retry verified
+bounded rebuild V3/Suffix/Inodes: rejected without adoption; exact retry verified
+bounded rebuild V3/Full/Bytes: rejected without adoption; exact retry verified
+bounded rebuild V3/Full/Inodes: rejected without adoption; exact retry verified
+initialization/Inodes: filler=60 failed safely and retry verified
+test actual_tmpfs_enospc_preserves_source_and_recovery_evidence ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.71s
+
+2f43806b70dd23630dbc0f8ca373bac5d0fcd2c065c220a57df64c4d3eca424e  target/debug/build/database-engine/ff616b30f4c33bbe/out/checkpoint_delta_enospc-ff616b30f4c33bbe
+
+running 1 test
+filled: No space left on device (os error 28)
+open with a full filesystem: kind=StorageFull No space left on device (os error 28) at path "/data/store/.emda-stage-v1-d-sX2856d7eA9Q4E22.owner"
+open with 256 KiB free: kind=StorageFull No space left on device (os error 28)
+reopened after freeing space: Some([("total", 351.482776ms), ("suffix_replay", 5.31µs), ("prefix_verify", 19.518µs), ("runs_verify", 348.747544ms), ("adoption", 0ns)])
+test spill_scratch_enospc_fails_the_open_and_leaves_the_store_unchanged ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 1.16s
