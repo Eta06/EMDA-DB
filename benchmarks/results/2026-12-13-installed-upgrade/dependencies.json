@@ -1,0 +1,1783 @@
+{
+  "inputs_sha256": {
+    "Cargo.lock": "421f0d786b405f92c98953126d6bab6093f89d4ea9dc4c6a55797dbf61673728",
+    "Cargo.toml": "a9d7873d75b873b19658dfad33a4368b278b3ca8078277d88d8d3a03f3ac93a4",
+    "apps/harbor/assets/LICENSES.txt": "ed751400aeb6325db71bc2feef6d695d8eab0422cde8dd3bc1ebeb19cf1e8616",
+    "apps/harbor/package-lock.json": "0b1aac7d85c9276a69bd6a915d8bbb2a2f40288b6c94a7e57508e2757caefcdc",
+    "fuzz/Cargo.lock": "e816351d004764f1815b4b74c2d0a2fb433d3ef1b321b22faedadbfeafe444a7"
+  },
+  "packages": [
+    {
+      "ecosystem": "crates.io",
+      "name": "arbitrary",
+      "scopes": [
+        "fuzz/Cargo.lock"
+      ],
+      "version": "1.5.0"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "aws-lc-rs",
+      "scopes": [
+        "Cargo.lock",
+        "linux-normal-or-build"
+      ],
+      "version": "1.19.0"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "aws-lc-sys",
+      "scopes": [
+        "Cargo.lock",
+        "linux-normal-or-build"
+      ],
+      "version": "0.47.0"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "base64",
+      "scopes": [
+        "Cargo.lock",
+        "linux-normal-or-build"
+      ],
+      "version": "0.22.1"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "bitflags",
+      "scopes": [
+        "Cargo.lock",
+        "fuzz/Cargo.lock",
+        "linux-normal-or-build"
+      ],
+      "version": "2.13.2"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "block-buffer",
+      "scopes": [
+        "Cargo.lock",
+        "fuzz/Cargo.lock",
+        "linux-normal-or-build"
+      ],
+      "version": "0.10.4"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "cc",
+      "scopes": [
+        "Cargo.lock",
+        "fuzz/Cargo.lock",
+        "linux-normal-or-build"
+      ],
+      "version": "1.11.0"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "cfg-if",
+      "scopes": [
+        "Cargo.lock",
+        "fuzz/Cargo.lock",
+        "linux-normal-or-build"
+      ],
+      "version": "1.0.5"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "cmake",
+      "scopes": [
+        "Cargo.lock",
+        "linux-normal-or-build"
+      ],
+      "version": "0.1.58"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "cpufeatures",
+      "scopes": [
+        "Cargo.lock",
+        "fuzz/Cargo.lock",
+        "linux-normal-or-build"
+      ],
+      "version": "0.2.17"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "crc32fast",
+      "scopes": [
+        "Cargo.lock",
+        "fuzz/Cargo.lock",
+        "linux-normal-or-build"
+      ],
+      "version": "1.5.4"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "crypto-common",
+      "scopes": [
+        "Cargo.lock",
+        "fuzz/Cargo.lock",
+        "linux-normal-or-build"
+      ],
+      "version": "0.1.7"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "digest",
+      "scopes": [
+        "Cargo.lock",
+        "fuzz/Cargo.lock",
+        "linux-normal-or-build"
+      ],
+      "version": "0.10.7"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "dunce",
+      "scopes": [
+        "Cargo.lock",
+        "linux-normal-or-build"
+      ],
+      "version": "1.0.5"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "errno",
+      "scopes": [
+        "Cargo.lock",
+        "fuzz/Cargo.lock",
+        "linux-normal-or-build"
+      ],
+      "version": "0.3.14"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "fallible-iterator",
+      "scopes": [
+        "Cargo.lock"
+      ],
+      "version": "0.3.0"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "fallible-streaming-iterator",
+      "scopes": [
+        "Cargo.lock"
+      ],
+      "version": "0.1.9"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "fastrand",
+      "scopes": [
+        "Cargo.lock",
+        "fuzz/Cargo.lock",
+        "linux-normal-or-build"
+      ],
+      "version": "2.5.0"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "find-msvc-tools",
+      "scopes": [
+        "Cargo.lock",
+        "fuzz/Cargo.lock",
+        "linux-normal-or-build"
+      ],
+      "version": "0.1.15"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "foldhash",
+      "scopes": [
+        "Cargo.lock"
+      ],
+      "version": "0.2.0"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "fs2",
+      "scopes": [
+        "Cargo.lock",
+        "fuzz/Cargo.lock",
+        "linux-normal-or-build"
+      ],
+      "version": "0.4.3"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "fs_extra",
+      "scopes": [
+        "Cargo.lock",
+        "linux-normal-or-build"
+      ],
+      "version": "1.3.0"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "generic-array",
+      "scopes": [
+        "Cargo.lock",
+        "fuzz/Cargo.lock",
+        "linux-normal-or-build"
+      ],
+      "version": "0.14.7"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "getrandom",
+      "scopes": [
+        "Cargo.lock",
+        "linux-normal-or-build"
+      ],
+      "version": "0.2.17"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "getrandom",
+      "scopes": [
+        "Cargo.lock",
+        "fuzz/Cargo.lock",
+        "linux-normal-or-build"
+      ],
+      "version": "0.4.3"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "hashbrown",
+      "scopes": [
+        "Cargo.lock"
+      ],
+      "version": "0.17.2"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "hashlink",
+      "scopes": [
+        "Cargo.lock"
+      ],
+      "version": "0.12.3"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "hmac",
+      "scopes": [
+        "Cargo.lock",
+        "fuzz/Cargo.lock",
+        "linux-normal-or-build"
+      ],
+      "version": "0.12.1"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "itoa",
+      "scopes": [
+        "Cargo.lock",
+        "fuzz/Cargo.lock",
+        "linux-normal-or-build"
+      ],
+      "version": "1.0.18"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "jobserver",
+      "scopes": [
+        "Cargo.lock",
+        "fuzz/Cargo.lock",
+        "linux-normal-or-build"
+      ],
+      "version": "0.1.35"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "libc",
+      "scopes": [
+        "Cargo.lock",
+        "fuzz/Cargo.lock",
+        "linux-normal-or-build"
+      ],
+      "version": "0.2.191"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "libfuzzer-sys",
+      "scopes": [
+        "fuzz/Cargo.lock"
+      ],
+      "version": "0.4.13"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "libsqlite3-sys",
+      "scopes": [
+        "Cargo.lock"
+      ],
+      "version": "0.39.1"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "linux-raw-sys",
+      "scopes": [
+        "Cargo.lock",
+        "fuzz/Cargo.lock",
+        "linux-normal-or-build"
+      ],
+      "version": "0.12.1"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "lock_api",
+      "scopes": [
+        "Cargo.lock",
+        "fuzz/Cargo.lock",
+        "linux-normal-or-build"
+      ],
+      "version": "0.4.14"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "memchr",
+      "scopes": [
+        "Cargo.lock",
+        "fuzz/Cargo.lock",
+        "linux-normal-or-build"
+      ],
+      "version": "2.8.3"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "once_cell",
+      "scopes": [
+        "Cargo.lock",
+        "fuzz/Cargo.lock",
+        "linux-normal-or-build"
+      ],
+      "version": "1.21.4"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "parking_lot",
+      "scopes": [
+        "Cargo.lock",
+        "fuzz/Cargo.lock",
+        "linux-normal-or-build"
+      ],
+      "version": "0.12.5"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "parking_lot_core",
+      "scopes": [
+        "Cargo.lock",
+        "fuzz/Cargo.lock",
+        "linux-normal-or-build"
+      ],
+      "version": "0.9.12"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "pkg-config",
+      "scopes": [
+        "Cargo.lock",
+        "linux-normal-or-build"
+      ],
+      "version": "0.3.34"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "proc-macro2",
+      "scopes": [
+        "Cargo.lock",
+        "fuzz/Cargo.lock",
+        "linux-normal-or-build"
+      ],
+      "version": "1.0.107"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "quote",
+      "scopes": [
+        "Cargo.lock",
+        "fuzz/Cargo.lock",
+        "linux-normal-or-build"
+      ],
+      "version": "1.0.47"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "r-efi",
+      "scopes": [
+        "Cargo.lock",
+        "fuzz/Cargo.lock"
+      ],
+      "version": "6.0.0"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "redox_syscall",
+      "scopes": [
+        "Cargo.lock",
+        "fuzz/Cargo.lock"
+      ],
+      "version": "0.5.18"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "ring",
+      "scopes": [
+        "Cargo.lock",
+        "linux-normal-or-build"
+      ],
+      "version": "0.17.14"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "rsqlite-vfs",
+      "scopes": [
+        "Cargo.lock"
+      ],
+      "version": "0.2.0"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "rusqlite",
+      "scopes": [
+        "Cargo.lock"
+      ],
+      "version": "0.41.1"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "rustix",
+      "scopes": [
+        "Cargo.lock",
+        "fuzz/Cargo.lock",
+        "linux-normal-or-build"
+      ],
+      "version": "1.1.6"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "rustls",
+      "scopes": [
+        "Cargo.lock",
+        "linux-normal-or-build"
+      ],
+      "version": "0.23.46"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "rustls-pki-types",
+      "scopes": [
+        "Cargo.lock",
+        "linux-normal-or-build"
+      ],
+      "version": "1.16.0"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "rustls-webpki",
+      "scopes": [
+        "Cargo.lock",
+        "linux-normal-or-build"
+      ],
+      "version": "0.103.17"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "scopeguard",
+      "scopes": [
+        "Cargo.lock",
+        "fuzz/Cargo.lock",
+        "linux-normal-or-build"
+      ],
+      "version": "1.2.0"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "serde",
+      "scopes": [
+        "Cargo.lock",
+        "fuzz/Cargo.lock",
+        "linux-normal-or-build"
+      ],
+      "version": "1.0.229"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "serde_core",
+      "scopes": [
+        "Cargo.lock",
+        "fuzz/Cargo.lock",
+        "linux-normal-or-build"
+      ],
+      "version": "1.0.229"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "serde_derive",
+      "scopes": [
+        "Cargo.lock",
+        "fuzz/Cargo.lock",
+        "linux-normal-or-build"
+      ],
+      "version": "1.0.229"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "serde_json",
+      "scopes": [
+        "Cargo.lock",
+        "fuzz/Cargo.lock",
+        "linux-normal-or-build"
+      ],
+      "version": "1.0.157"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "sha2",
+      "scopes": [
+        "Cargo.lock",
+        "fuzz/Cargo.lock",
+        "linux-normal-or-build"
+      ],
+      "version": "0.10.9"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "sha2-asm",
+      "scopes": [
+        "Cargo.lock",
+        "fuzz/Cargo.lock",
+        "linux-normal-or-build"
+      ],
+      "version": "0.6.4"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "shlex",
+      "scopes": [
+        "Cargo.lock",
+        "fuzz/Cargo.lock",
+        "linux-normal-or-build"
+      ],
+      "version": "2.0.1"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "signal-hook",
+      "scopes": [
+        "Cargo.lock",
+        "linux-normal-or-build"
+      ],
+      "version": "0.3.18"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "signal-hook-registry",
+      "scopes": [
+        "Cargo.lock",
+        "linux-normal-or-build"
+      ],
+      "version": "1.4.8"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "smallvec",
+      "scopes": [
+        "Cargo.lock",
+        "fuzz/Cargo.lock",
+        "linux-normal-or-build"
+      ],
+      "version": "1.16.4"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "sqlite-wasm-rs",
+      "scopes": [
+        "Cargo.lock"
+      ],
+      "version": "0.6.3"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "subtle",
+      "scopes": [
+        "Cargo.lock",
+        "fuzz/Cargo.lock",
+        "linux-normal-or-build"
+      ],
+      "version": "2.6.1"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "syn",
+      "scopes": [
+        "Cargo.lock",
+        "fuzz/Cargo.lock",
+        "linux-normal-or-build"
+      ],
+      "version": "3.0.9"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "tempfile",
+      "scopes": [
+        "Cargo.lock",
+        "fuzz/Cargo.lock",
+        "linux-normal-or-build"
+      ],
+      "version": "3.27.0"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "thiserror",
+      "scopes": [
+        "Cargo.lock"
+      ],
+      "version": "2.0.21"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "thiserror-impl",
+      "scopes": [
+        "Cargo.lock"
+      ],
+      "version": "2.0.21"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "typenum",
+      "scopes": [
+        "Cargo.lock",
+        "fuzz/Cargo.lock",
+        "linux-normal-or-build"
+      ],
+      "version": "1.20.1"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "unicode-ident",
+      "scopes": [
+        "Cargo.lock",
+        "fuzz/Cargo.lock",
+        "linux-normal-or-build"
+      ],
+      "version": "1.0.27"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "untrusted",
+      "scopes": [
+        "Cargo.lock",
+        "linux-normal-or-build"
+      ],
+      "version": "0.9.0"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "vcpkg",
+      "scopes": [
+        "Cargo.lock"
+      ],
+      "version": "0.2.15"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "version_check",
+      "scopes": [
+        "Cargo.lock",
+        "fuzz/Cargo.lock",
+        "linux-normal-or-build"
+      ],
+      "version": "0.9.5"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "wasi",
+      "scopes": [
+        "Cargo.lock"
+      ],
+      "version": "0.11.1+wasi-snapshot-preview1"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "winapi",
+      "scopes": [
+        "Cargo.lock",
+        "fuzz/Cargo.lock"
+      ],
+      "version": "0.3.9"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "winapi-i686-pc-windows-gnu",
+      "scopes": [
+        "Cargo.lock",
+        "fuzz/Cargo.lock"
+      ],
+      "version": "0.4.0"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "winapi-x86_64-pc-windows-gnu",
+      "scopes": [
+        "Cargo.lock",
+        "fuzz/Cargo.lock"
+      ],
+      "version": "0.4.0"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "windows-link",
+      "scopes": [
+        "Cargo.lock",
+        "fuzz/Cargo.lock"
+      ],
+      "version": "0.2.1"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "windows-sys",
+      "scopes": [
+        "Cargo.lock"
+      ],
+      "version": "0.52.0"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "windows-sys",
+      "scopes": [
+        "Cargo.lock",
+        "fuzz/Cargo.lock"
+      ],
+      "version": "0.61.2"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "windows-targets",
+      "scopes": [
+        "Cargo.lock"
+      ],
+      "version": "0.52.6"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "windows_aarch64_gnullvm",
+      "scopes": [
+        "Cargo.lock"
+      ],
+      "version": "0.52.6"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "windows_aarch64_msvc",
+      "scopes": [
+        "Cargo.lock"
+      ],
+      "version": "0.52.6"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "windows_i686_gnu",
+      "scopes": [
+        "Cargo.lock"
+      ],
+      "version": "0.52.6"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "windows_i686_gnullvm",
+      "scopes": [
+        "Cargo.lock"
+      ],
+      "version": "0.52.6"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "windows_i686_msvc",
+      "scopes": [
+        "Cargo.lock"
+      ],
+      "version": "0.52.6"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "windows_x86_64_gnu",
+      "scopes": [
+        "Cargo.lock"
+      ],
+      "version": "0.52.6"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "windows_x86_64_gnullvm",
+      "scopes": [
+        "Cargo.lock"
+      ],
+      "version": "0.52.6"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "windows_x86_64_msvc",
+      "scopes": [
+        "Cargo.lock"
+      ],
+      "version": "0.52.6"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "zeroize",
+      "scopes": [
+        "Cargo.lock",
+        "linux-normal-or-build"
+      ],
+      "version": "1.9.2"
+    },
+    {
+      "ecosystem": "crates.io",
+      "name": "zmij",
+      "scopes": [
+        "Cargo.lock",
+        "fuzz/Cargo.lock",
+        "linux-normal-or-build"
+      ],
+      "version": "1.0.23"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@emnapi/core",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "1.11.3"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@emnapi/runtime",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "1.11.3"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@emnapi/wasi-threads",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "1.2.3"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@esbuild/aix-ppc64",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "0.28.2"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@esbuild/android-arm",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "0.28.2"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@esbuild/android-arm64",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "0.28.2"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@esbuild/android-x64",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "0.28.2"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@esbuild/darwin-arm64",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "0.28.2"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@esbuild/darwin-x64",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "0.28.2"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@esbuild/freebsd-arm64",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "0.28.2"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@esbuild/freebsd-x64",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "0.28.2"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@esbuild/linux-arm",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "0.28.2"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@esbuild/linux-arm64",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "0.28.2"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@esbuild/linux-ia32",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "0.28.2"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@esbuild/linux-loong64",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "0.28.2"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@esbuild/linux-mips64el",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "0.28.2"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@esbuild/linux-ppc64",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "0.28.2"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@esbuild/linux-riscv64",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "0.28.2"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@esbuild/linux-s390x",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "0.28.2"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@esbuild/linux-x64",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "0.28.2"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@esbuild/netbsd-arm64",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "0.28.2"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@esbuild/netbsd-x64",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "0.28.2"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@esbuild/openbsd-arm64",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "0.28.2"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@esbuild/openbsd-x64",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "0.28.2"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@esbuild/openharmony-arm64",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "0.28.2"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@esbuild/sunos-x64",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "0.28.2"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@esbuild/win32-arm64",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "0.28.2"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@esbuild/win32-ia32",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "0.28.2"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@esbuild/win32-x64",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "0.28.2"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@fontsource-variable/geist",
+      "scopes": [
+        "apps/harbor/package-lock.json",
+        "harbor-notice"
+      ],
+      "version": "5.3.1"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@heroui/react",
+      "scopes": [
+        "apps/harbor/package-lock.json",
+        "harbor-notice"
+      ],
+      "version": "3.2.9"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@heroui/styles",
+      "scopes": [
+        "apps/harbor/package-lock.json",
+        "harbor-notice"
+      ],
+      "version": "3.2.9"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@internationalized/date",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "3.12.4"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@internationalized/number",
+      "scopes": [
+        "apps/harbor/package-lock.json",
+        "harbor-notice"
+      ],
+      "version": "3.6.10"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@internationalized/string",
+      "scopes": [
+        "apps/harbor/package-lock.json",
+        "harbor-notice"
+      ],
+      "version": "3.2.10"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@jridgewell/gen-mapping",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "0.3.13"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@jridgewell/remapping",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "2.3.5"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@jridgewell/resolve-uri",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "3.1.3"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@jridgewell/sourcemap-codec",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "1.6.0"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@jridgewell/trace-mapping",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "0.3.31"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@napi-rs/wasm-runtime",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "1.2.2"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@parcel/watcher",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "2.6.0"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@parcel/watcher-android-arm64",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "2.6.0"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@parcel/watcher-darwin-arm64",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "2.6.0"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@parcel/watcher-darwin-x64",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "2.6.0"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@parcel/watcher-freebsd-x64",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "2.6.0"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@parcel/watcher-linux-arm-glibc",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "2.6.0"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@parcel/watcher-linux-arm-musl",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "2.6.0"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@parcel/watcher-linux-arm64-glibc",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "2.6.0"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@parcel/watcher-linux-arm64-musl",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "2.6.0"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@parcel/watcher-linux-x64-glibc",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "2.6.0"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@parcel/watcher-linux-x64-musl",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "2.6.0"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@parcel/watcher-win32-arm64",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "2.6.0"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@parcel/watcher-win32-x64",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "2.6.0"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@react-types/shared",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "3.37.1"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@swc/helpers",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "0.5.24"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@tailwindcss/cli",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "4.3.5"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@tailwindcss/node",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "4.3.5"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@tailwindcss/oxide",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "4.3.5"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@tailwindcss/oxide-android-arm64",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "4.3.5"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@tailwindcss/oxide-darwin-arm64",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "4.3.5"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@tailwindcss/oxide-darwin-x64",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "4.3.5"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@tailwindcss/oxide-freebsd-x64",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "4.3.5"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@tailwindcss/oxide-linux-arm-gnueabihf",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "4.3.5"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@tailwindcss/oxide-linux-arm64-gnu",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "4.3.5"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@tailwindcss/oxide-linux-arm64-musl",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "4.3.5"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@tailwindcss/oxide-linux-x64-gnu",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "4.3.5"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@tailwindcss/oxide-linux-x64-musl",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "4.3.5"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@tailwindcss/oxide-wasm32-wasi",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "4.3.5"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@tailwindcss/oxide-win32-arm64-msvc",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "4.3.5"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@tailwindcss/oxide-win32-x64-msvc",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "4.3.5"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "@tybys/wasm-util",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "0.10.3"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "aria-hidden",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "1.2.6"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "axe-core",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "4.14.1"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "client-only",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "0.0.1"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "clsx",
+      "scopes": [
+        "apps/harbor/package-lock.json",
+        "harbor-notice"
+      ],
+      "version": "2.1.1"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "detect-libc",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "2.1.2"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "enhanced-resolve",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "5.27.2"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "esbuild",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "0.28.2"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "graceful-fs",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "4.2.12"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "input-otp",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "1.5.0"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "is-extglob",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "2.1.1"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "is-glob",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "4.0.3"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "jiti",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "2.7.0"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "lightningcss",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "1.33.0"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "lightningcss-android-arm64",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "1.33.0"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "lightningcss-darwin-arm64",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "1.33.0"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "lightningcss-darwin-x64",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "1.33.0"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "lightningcss-freebsd-x64",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "1.33.0"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "lightningcss-linux-arm-gnueabihf",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "1.33.0"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "lightningcss-linux-arm64-gnu",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "1.33.0"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "lightningcss-linux-arm64-musl",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "1.33.0"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "lightningcss-linux-x64-gnu",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "1.33.0"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "lightningcss-linux-x64-musl",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "1.33.0"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "lightningcss-win32-arm64-msvc",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "1.33.0"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "lightningcss-win32-x64-msvc",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "1.33.0"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "magic-string",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "1.4.5"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "mri",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "1.2.0"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "node-addon-api",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "7.1.1"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "picocolors",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "1.1.1"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "picomatch",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "4.0.7"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "react",
+      "scopes": [
+        "apps/harbor/package-lock.json",
+        "harbor-notice"
+      ],
+      "version": "19.3.1"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "react-aria",
+      "scopes": [
+        "apps/harbor/package-lock.json",
+        "harbor-notice"
+      ],
+      "version": "3.54.0"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "react-aria-components",
+      "scopes": [
+        "apps/harbor/package-lock.json",
+        "harbor-notice"
+      ],
+      "version": "1.23.0"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "react-dom",
+      "scopes": [
+        "apps/harbor/package-lock.json",
+        "harbor-notice"
+      ],
+      "version": "19.3.1"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "react-stately",
+      "scopes": [
+        "apps/harbor/package-lock.json",
+        "harbor-notice"
+      ],
+      "version": "3.52.0"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "scheduler",
+      "scopes": [
+        "apps/harbor/package-lock.json",
+        "harbor-notice"
+      ],
+      "version": "0.28.0"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "source-map-js",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "1.3.0"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "tailwind-variants",
+      "scopes": [
+        "apps/harbor/package-lock.json",
+        "harbor-notice"
+      ],
+      "version": "4.1.0"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "tailwindcss",
+      "scopes": [
+        "apps/harbor/package-lock.json",
+        "harbor-notice"
+      ],
+      "version": "4.3.5"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "tapable",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "2.3.6"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "tslib",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "2.8.1"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "tslib",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "2.9.1"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "tw-animate-css",
+      "scopes": [
+        "apps/harbor/package-lock.json"
+      ],
+      "version": "1.4.0"
+    },
+    {
+      "ecosystem": "npm",
+      "name": "use-sync-external-store",
+      "scopes": [
+        "apps/harbor/package-lock.json",
+        "harbor-notice"
+      ],
+      "version": "1.7.0"
+    }
+  ]
+}

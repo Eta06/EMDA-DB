@@ -1,0 +1,13 @@
+rustc 1.100.0 (0ef1bc386 2026-11-09)
+Python 3.11.2
+    Finished `release` profile [optimized] target(s) in 5m 29s
+first/emda-db-0.9.0-x86_64-unknown-linux-gnu.tar.gz
+first/emda-db-0.9.0-x86_64-unknown-linux-gnu.tar.gz
+first/emda-db-0.9.0-x86_64-unknown-linux-gnu.tar.gz
+second/emda-db-0.9.0-x86_64-unknown-linux-gnu.tar.gz
+second/emda-db-0.9.0-x86_64-unknown-linux-gnu.tar.gz
+second/emda-db-0.9.0-x86_64-unknown-linux-gnu.tar.gz
+fa9b728bb9b28f228c15f32c3913d9132743b86c696f7c0e4b5b0118819f6498  target/release/emda-server
+baf15b86fd8d8c569e7719371794051c8d87bc46aa40eb766fce85dacd910455  target/release/examples/kv_upgrade_client
+690d3f6005f708ec680e744431a1cfa532559689e3f1b0d2c20681b4a597e912  target/release/examples/tls_identity_client
+731a279791b5058a9863d3dea7b8a37030f37992253993a92addbbf4a6bb5fb2  first/emda-db-0.9.0-x86_64-unknown-linux-gnu.tar.gz
