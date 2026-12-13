@@ -105,6 +105,8 @@ function App() {
   const [selected, setSelected] = useState(null);
   const [page, setPage] = useState("Overview");
   const { feedback, message, report } = useFeedback();
+  const sheetOpen = selected !== null;
+  const [dropBlocked, setDropBlocked] = useState(false);
   const [dragging, setDragging] = useState(false);
   const [session, setSession] = useState(0);
   const recoverFocus = useFocusRecovery(records.length ? "project-search" : "empty-import-btn");
@@ -187,15 +189,26 @@ function App() {
   }
 
   useEffect(() => {
+    // Block the entire window, including the backdrop. A rejected drag
+    // may never dispatch drop, so give feedback as soon as it enters.
+    function blockSheetDrop(event) {
+      if (!sheetOpen) return false;
+      if (event.dataTransfer) event.dataTransfer.dropEffect = "none";
+      resetDrag();
+      setDropBlocked(true);
+      return true;
+    }
     function onDragEnter(event) {
       if (!hasDraggedFiles(event)) return;
       event.preventDefault();
+      if (blockSheetDrop(event)) return;
       dragDepth.current += 1;
       setDragging(true);
     }
     function onDragOver(event) {
       if (!hasDraggedFiles(event)) return;
       event.preventDefault();
+      if (blockSheetDrop(event)) return;
       if (event.dataTransfer) event.dataTransfer.dropEffect = "copy";
       setDragging(true);
     }
@@ -207,12 +220,15 @@ function App() {
     function onDrop(event) {
       if (!hasDraggedFiles(event) && !(event.dataTransfer?.files?.length > 0)) return;
       event.preventDefault();
+      if (blockSheetDrop(event)) return;
       handleDropFiles(event);
     }
     function resetDrag() {
       dragDepth.current = 0;
       setDragging(false);
     }
+    if (sheetOpen) resetDrag();
+    else setDropBlocked(false);
     window.addEventListener("dragenter", onDragEnter);
     window.addEventListener("dragover", onDragOver);
     window.addEventListener("dragleave", onDragLeave);
@@ -227,7 +243,7 @@ function App() {
       window.removeEventListener("dragend", resetDrag);
       window.removeEventListener("blur", resetDrag);
     };
-  }, []);
+  }, [sheetOpen]);
 
   useEffect(() => {
     // Capture runs before the components' own handlers, so an open sheet or
@@ -374,6 +390,7 @@ function App() {
         key={session}
         records={visible}
         project={selected}
+        dropBlocked={dropBlocked}
         page={page}
         onClose={() => setSelected(null)}
         onPage={setPage}

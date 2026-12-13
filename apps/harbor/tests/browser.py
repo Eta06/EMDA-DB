@@ -335,6 +335,27 @@ def exercise(browser, width, scheme, screenshots):
     assert sheet.get_attribute("data-project") == "harbor-ledger"
     page.locator("#detail-previous").click()
     assert sheet.get_attribute("data-project") == "free-catalog-kv"
+    # A drop over the modal or its backdrop must never read the file or
+    # replace the selected project. Escape still returns to the same row.
+    page.evaluate("""() => {
+        window.reads = 0;
+        const read = FileReader.prototype.readAsText;
+        FileReader.prototype.readAsText = function (...args) {
+            window.reads++;
+            return read.apply(this, args);
+        };
+    }""")
+    for target, payload in (("#detail-pane", '{"token":"hidden-secret"}'),
+                            (".detail-backdrop", (FIXTURES / "multi-project-snapshot.json").read_text())):
+        dispatch_file_drop(page, target, [("private.json", "application/json", payload)])
+        assert page.evaluate("window.reads") == 0
+        assert sheet.get_attribute("data-project") == "free-catalog-kv"
+        assert sheet.get_by_role("alert").inner_text() == "Close this project to import files."
+        assert page.locator("#drop-overlay").count() == 0
+        assert "private.json" not in sheet.inner_text()
+        assert "hidden-secret" not in sheet.inner_text()
+        check_viewport(page, width)
+    check_accessibility(page, "detail drop refused")
     if width < 700:
         page.locator("#detail-back").click()
     else:
@@ -346,6 +367,7 @@ def exercise(browser, width, scheme, screenshots):
     search.fill("free-catalog")
     rows.first.click()
     sheet.wait_for()
+    assert sheet.get_by_role("alert").count() == 0
     assert page.locator("#detail-previous").is_disabled()
     assert page.locator("#detail-next").is_disabled()
     page.keyboard.press("Escape")

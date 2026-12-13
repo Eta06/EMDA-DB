@@ -68,7 +68,7 @@ Or open the absolute path directly in your browser address bar (`file:///.../app
 
 Harbor opens directly to the local import onboarding screen—there is no bundled sample mode or placeholder project data in the shipped app.
 
-- **Drag and drop** one or more `.json` files anywhere onto the Harbor window or dropzone, or click **Import** / **Choose JSON files** to select local files with the native file picker.
+- **Drag and drop** one or more `.json` files onto the project list or onboarding screen, or click **Import** / **Choose JSON files** to select local files with the native file picker. Close the project sheet first. While it is open, Harbor declines file drops across the window and shows an instruction inside the sheet.
 - Every file is validated strictly against the `emda-server` `project_usage` schema before rendering.
 - Imported snapshots stay strictly in memory for the current tab, are never persisted, and can be wiped at any time with **Clear** or by reloading the page.
 

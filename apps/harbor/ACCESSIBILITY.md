@@ -9,11 +9,13 @@ need manual checks before a conformance assessment.
 Environment on macOS included Google Chrome 158.0.8127.108,
 Playwright Firefox 162.0 and Playwright WebKit 27.2,
 Python 3.15.2, Playwright 1.66.0 and assets rebuilt with Deno 2.9.8.
-The live TLS check used the release build at `2f63683d`.
+The live TLS rerun used a local debug server (SHA-256
+`e7eac252ae9e64ea5053ccdcc4225ba53532b0ed9485ba969f52f032d64dcec3`).
+Repeat against the packaged candidate.
 
 Shipped asset digests (SHA-256):
 - `assets/harbor.css`: `9c738ec027c2f4df9697d4169c2908f793b3e7c55893d2b037c890915fd06bf3`
-- `assets/harbor.js`: `b8a7b8adcc492d53f4de26dac67d37f4f09c0af9cdb21f82598e29ad215ffb51`
+- `assets/harbor.js`: `d36d52c2b16c9e43e2e67dc0e03eea942d10f3607360d55d2781ac9673d19699`
 - `assets/LICENSES.txt`: `ed751400aeb6325db71bc2feef6d695d8eab0422cde8dd3bc1ebeb19cf1e8616` (unchanged)
 
 | Check | Result |
@@ -57,6 +59,10 @@ or an unfocused page. The key hint in the search field is unchanged.
 - Visible focus at each sampled tab stop, light and dark, with and without
   forced colors. The test only detects a pixel change. It does not measure the
   ring's contrast or thickness.
+- File drops with the project sheet open. Synthetic file drags over the
+  sheet and backdrop show a close-first alert inside the dialog. Neither a
+  credential file nor a valid snapshot reaches FileReader. The project stays
+  selected, focus returns to its row on close and the alert clears on reopen.
 - Alerts: repeated failures in live and offline modes, progress and result
   text, the unknown-outcome description, and the existing no-retry and
   disabled-action rules.
@@ -106,6 +112,6 @@ real server.
 - [ ] Interactive browser zoom at 200% and 400% (plus Firefox Zoom Text Only)
       and custom text spacing in Firefox and Safari.
 - [ ] Focus ring contrast against each surface (1.4.11).
-- [ ] Dropping a file while a project sheet is open: the result appears behind
-      the sheet and may not be announced.
+- [ ] Drag a file from the desktop with a project sheet open. Check the
+      refusal cursor and spoken alert, then close the sheet and retry.
 - [ ] Voice control names for the icon buttons.

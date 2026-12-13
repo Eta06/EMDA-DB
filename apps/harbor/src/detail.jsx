@@ -270,7 +270,7 @@ function Source({ record }) {
   );
 }
 
-export function ProjectDetail({ records, project, page, onClose, onPage, onSelect }) {
+export function ProjectDetail({ records, project, dropBlocked, page, onClose, onPage, onSelect }) {
   const narrow = useMedia("(max-width: 699px)");
   const index = records.findIndex((record) => record.project === project);
   // Keep showing the last project while the sheet slides away.
@@ -332,6 +332,7 @@ export function ProjectDetail({ records, project, page, onClose, onPage, onSelec
                     <CloseButton id="detail-close" aria-label="Close project" onPress={onClose} />
                   )}
                 </div>
+                {dropBlocked && <p role="alert">Close this project to import files.</p>}
                 <div className="detail-title" key={record.project} data-direction={direction}>
                   <div className="project-identity">
                     <ProjectArt analysis={record.analysis} />
