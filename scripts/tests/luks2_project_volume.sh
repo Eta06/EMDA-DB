@@ -31,6 +31,9 @@ retained() {
 # Never delete scratch while anything below it may still be mounted or attached.
 cleanup() {
     stop_server
+    if mountpoint -q "$volume/recovery"; then
+        sudo -n umount "$volume/recovery" || { retained; return 1; }
+    fi
     if mountpoint -q "$volume"; then
         sudo -n umount "$volume" || { retained; return 1; }
     fi
@@ -48,8 +51,8 @@ trap cleanup EXIT
 
 umask 077
 mkdir -p "$volume"
-# LUKS2 and archive keys stay outside the project volume.
-for key in key wrong-key archive.key wrong-archive.key; do
+# LUKS2, archive and store keys stay outside the project volume.
+for key in key wrong-key archive.key wrong-archive.key store.key wrong-store.key; do
     head -c 32 /dev/urandom >"$scratch/$key"
 done
 truncate -s 48M "$scratch/disk.img"
@@ -64,8 +67,18 @@ open_volume() {
 mount_volume() {
     sudo -n mount -o nodev,nosuid,noexec "/dev/mapper/$mapper" "$volume"
 }
-lock_volume() {
+unmount_volume() {
     sudo -n umount "$volume"
+}
+# Put a directory from another filesystem where restores are staged.
+mount_outside() {
+    sudo -n mount --bind "$1" "$volume/recovery"
+}
+unmount_outside() {
+    sudo -n umount "$volume/recovery"
+}
+lock_volume() {
+    unmount_volume
     sudo -n "$cryptsetup" close "$mapper"
     mapped=false
 }
@@ -111,6 +124,15 @@ config = {
 economy = {**project, "economy_data_bytes": 4 << 20, "economy_documents": True,
            "economy_sql": True}
 (root / "economy.json").write_text(json.dumps({**config, "projects": [economy]}))
+# Native encryption of the ordinary stores, with the right, a wrong and no key.
+for suffix, key in (("", "store.key"), ("-wrong", "wrong-store.key"),
+                    ("-absent", "absent-store.key")):
+    native = {**project, "store_key_file": str(root / key)}
+    (root / f"native{suffix}.json").write_text(json.dumps({**config, "projects": [native]}))
+    # With an idle timeout the project starts closed and opens on a request.
+    native["idle_timeout_ms"] = 1000
+    (root / f"native-idle{suffix}.json").write_text(
+        json.dumps({**config, "projects": [native]}))
 project["luks2_volume_uuid"] = "00000000-0000-0000-0000-000000000000"
 (root / "wrong-uuid.json").write_text(json.dumps(config))
 
@@ -120,8 +142,9 @@ jobs = {
 }
 for store in ("data", "sql"):
     for operation, limits in jobs.items():
-        job = {"store": store, "name": "drill", "job": {"operation": operation, **limits}}
-        (root / f"{operation}-{store}.json").write_text(json.dumps(job))
+        for name, prefix in (("drill", ""), ("native", "native-")):
+            job = {"store": store, "name": name, "job": {"operation": operation, **limits}}
+            (root / f"{operation}-{prefix}{store}.json").write_text(json.dumps(job))
 # Economy keeps KV, documents and SQL in the data store's single log.
 jobs["restore"]["max_log_bytes"] = 1 << 20
 for operation, limits in jobs.items():
@@ -140,7 +163,7 @@ refuse() {
         return 1
     fi
 }
-# maintain <backup|restore>-<data|sql|economy> [server|economy]
+# maintain <job> [config]: names of the job and configuration files above.
 maintain() {
     timeout 60 "$binary" project-maintenance \
         "$scratch/${2:-server}.json" "$scratch/$1.json" "$scratch/archive.key"
@@ -196,9 +219,10 @@ refuse_unchanged() {
 refuse "does not match its LUKS2 UUID" "$scratch/wrong-uuid.json"
 [[ ! -e "$volume/data/records.log" ]] || fail "a refused startup created a log"
 
-# exercise_store <phase> [server|economy]
-exercise_store() {
-    local phase=$1 profile=${2:-server} port=''
+# start_server <config>: sets server_pid and port.
+start_server() {
+    local profile=$1
+    port=''
     "$binary" "$scratch/$profile.json" >"$scratch/server.out" 2>"$scratch/server.err" &
     server_pid=$!
     for ((attempt=0; attempt<100; attempt++)); do
@@ -208,6 +232,10 @@ exercise_store() {
         sleep 0.05
     done
     if [[ -z "$port" ]]; then cat "$scratch/server.err" >&2; return 1; fi
+}
+# run_client <phase> <config>: one phase against the running server.
+run_client() {
+    local phase=$1 profile=$2
     python3 - "$scratch" "$port" "$phase" "$marker" "$sql_marker" \
         "$profile" <<'CLIENT'
 import json
@@ -216,13 +244,14 @@ import socket
 import ssl
 import struct
 import sys
+import time
 
 root, port, phase, marker, sql_marker, profile = sys.argv[1:]
 root = pathlib.Path(root)
 context = ssl.create_default_context(cafile=str(root / "tls-cert.pem"))
 context.minimum_version = ssl.TLSVersion.TLSv1_3
 
-def send(op, **fields):
+def exchange(op, **fields):
     request = json.dumps({
         "version": 1, "project": "app", "credential": "operator", "token": "01" * 32,
         "operation": {"op": op, **fields},
@@ -232,9 +261,19 @@ def send(op, **fields):
             conn.sendall(struct.pack("!I", len(request)) + request)
             with conn.makefile("rb") as response:
                 length, = struct.unpack("!I", response.read(4))
-                result = json.loads(response.read(length))
-                assert result["ok"], result
-                return result["result"]
+                return json.loads(response.read(length))
+
+def send(op, **fields):
+    result = exchange(op, **fields)
+    assert result["ok"], result
+    return result["result"]
+
+def wait_closed():
+    """Status requests never open the project."""
+    deadline = time.monotonic() + 15
+    while send("project_status")["storage"] != "closed":
+        assert time.monotonic() < deadline, "the idle project stayed open"
+        time.sleep(0.05)
 
 def insert_row(row, label):
     send("sql", statement="INSERT INTO items VALUES (?, ?)", params=[row, label])
@@ -252,9 +291,10 @@ def check(kv, documents, rows):
     assert found == rows, found
 
 # The state captured by the backup.
-kv = {"binary": "00ff10", "probe": marker.encode().hex()}
+# The long value and label make each log larger than interrupt_restore's limit.
+kv = {"binary": "00ff10", "bulk": "a5" * 4096, "probe": marker.encode().hex()}
 documents = {"1": {"name": "İstanbul"}}
-rows = [[1, sql_marker], [2, "İstanbul"]]
+rows = [[1, sql_marker], [2, "İstanbul" * 56]]
 
 assert send("project_status")["luks2_volume_required"]
 assert ("economy_admission" in send("project_status")) == (profile == "economy")
@@ -268,9 +308,11 @@ if phase == "write":
     send("sql", statement="CREATE TABLE items (id INTEGER PRIMARY KEY, label TEXT)")
     for row in rows:
         insert_row(*row)
-    assert marker.encode() in (root / "projects/app/data/records.log").read_bytes()
     sql_store = "data" if profile == "economy" else "sql"
-    assert sql_marker.encode() in (root / f"projects/app/{sql_store}/records.log").read_bytes()
+    for store, text in (("data", marker), (sql_store, sql_marker)):
+        visible = text.encode() in (root / f"projects/app/{store}/records.log").read_bytes()
+        # Native encryption hides the content even on the unlocked volume.
+        assert visible != profile.startswith("native"), f"{store} marker visible: {visible}"
     if profile == "economy":
         assert not list((root / "projects/app/sql").iterdir()), "economy wrote a SQL store"
     check(kv, documents, rows)
@@ -286,7 +328,18 @@ elif phase in ("mutate", "mutated"):
     kv["after-backup"] = "02"
     documents["2"] = {"late": True}
     check(kv, documents, [rows[0], [3, "after-backup"]])
-elif phase in ("restored", "reopen"):
+elif phase == "refused":
+    # Opening the stores fails; the server retries after one second at the earliest.
+    assert send("project_status")["storage"] == "closed"
+    for op, fields in (("kv_get", {"key": "probe"}),
+                       ("sql_read", {"statement": "SELECT id FROM items"})):
+        result = exchange(op, **fields)
+        assert not result["ok"] and result["error"] == "unavailable", result
+    assert send("project_status")["storage"] == "closed"
+    time.sleep(1.2)
+elif phase in ("restored", "reopen", "wake"):
+    if phase == "wake":
+        wait_closed()
     if phase == "restored":
         check(kv, documents, rows)
         send("kv_put", key="after-restore", value_hex="03")
@@ -295,9 +348,16 @@ elif phase in ("restored", "reopen"):
     kv["after-restore"] = "03"
     documents["3"] = {"restored": True}
     check(kv, documents, rows + [[4, "after-restore"]])
+    if phase == "wake":
+        wait_closed()
 else:
     raise SystemExit(f"unknown phase {phase}")
 CLIENT
+}
+# exercise_store <phase> [config]: one phase on a server of its own.
+exercise_store() {
+    start_server "${2:-server}"
+    run_client "$1" "${2:-server}"
     stop_server
 }
 
@@ -391,6 +451,185 @@ open_volume
 mount_volume
 exercise_store reopen
 echo "ordinary backup, restore and reopen passed"
+
+# Same volume and project, with natively encrypted ordinary stores.
+native_drill() {
+    local recovery="$volume/recovery" outside="$scratch/outside-native" store stage before
+    local live=("$volume/data" "$volume/sql" "$volume/archives")
+    local wrong="encrypted live store authentication or cryptography failed"
+    local missing="No such file or directory" keyless="native encrypted log requires its store key"
+    local boundary="maintenance directory is outside the project boundary"
+    # restore_refused <expected message> <store> [config] [archive key]
+    restore_refused() {
+        refuse_unchanged "$1" project-maintenance "$scratch/${3:-native}.json" \
+            "$scratch/restore-native-$2.json" "$scratch/${4:-archive.key}"
+    }
+    # check_refused <expected message> <directory> <store key>: open a stopped store.
+    check_refused() {
+        refuse_unchanged "$1" encrypted-backup "$2" "$volume/archives/checked-$store.emda" \
+            "$scratch/archive.key" --store-key-file "$scratch/$3"
+    }
+    no_plaintext() {
+        local status=0
+        grep -aRFq -e "$marker" -e "$sql_marker" -- "$@" || status=$?
+        [[ "$status" == 1 ]] || fail "plaintext marker found, or the scan failed: $*"
+    }
+
+    # Plaintext stores are never converted.
+    refuse_unchanged "unexpected encrypted file format" "$scratch/native.json"
+    for store in data sql; do
+        [[ ! -e "$volume/plain-$store" ]] || fail "plain-$store already exists"
+        mv -- "$volume/$store" "$volume/plain-$store"
+    done
+    exercise_store write native
+    no_plaintext "$volume/data" "$volume/sql"
+
+    # Wrong, missing and unconfigured store keys.
+    refuse_unchanged "$wrong" "$scratch/native-wrong.json"
+    refuse_unchanged "$missing" "$scratch/native-absent.json"
+    refuse_unchanged "$keyless" "$scratch/server.json"
+    for store in data sql; do
+        local job="$scratch/backup-native-$store.json" key="$scratch/archive.key"
+        refuse_unchanged "$wrong" project-maintenance "$scratch/native-wrong.json" "$job" "$key"
+        refuse_unchanged "$missing" project-maintenance "$scratch/native-absent.json" "$job" "$key"
+        refuse_unchanged "$keyless" project-maintenance "$scratch/server.json" "$job" "$key"
+        maintain "backup-native-$store" native
+        assert_on_volume "$volume/archives/$store-native.emda"
+    done
+    no_plaintext "$volume/archives"
+    exercise_store mutate native
+
+    lock_volume
+    refuse "bounded projects require a dedicated filesystem" "$scratch/native.json"
+    for store in data sql; do
+        refuse "maintenance requires a dedicated project filesystem" project-maintenance \
+            "$scratch/native.json" "$scratch/restore-native-$store.json" "$scratch/archive.key"
+    done
+    [[ -z "$(ls -A "$volume")" ]] || fail "the locked volume's mount point is no longer empty"
+    assert_no_plaintext_outside_volume
+    open_volume
+    mount_volume
+    exercise_store mutated native
+
+    for store in data sql; do
+        restore_refused "$missing" "$store" native-absent
+        restore_refused "encrypted backup authentication or cryptography failed" \
+            "$store" native wrong-archive.key
+        restore_refused "$missing" "$store" native absent-archive.key
+    done
+    # Restores are staged beside their destination, so neither a link nor a
+    # mount may move the recovery directory off the project volume.
+    mkdir "$outside"
+    mv -- "$recovery" "$volume/recovery-kept"
+    ln -s "$outside" "$recovery"
+    for store in data sql; do restore_refused "$boundary" "$store"; done
+    rm -- "${recovery:?}"
+    mv -- "$volume/recovery-kept" "$recovery"
+    mount_outside "$outside"
+    for store in data sql; do restore_refused "$boundary" "$store"; done
+    unmount_outside
+    [[ -z "$(ls -A "$outside")" ]] || fail "a refused restore wrote outside the volume"
+    [[ -z "$(ls -A "$recovery")" ]] || fail "a rejected restore published files"
+
+    before=$(fingerprint "${live[@]}")
+    for store in data sql; do
+        interrupt_restore "$store"
+        stage=$(echo "$recovery"/.emda-stage-v1-d-*/)
+        stage=${stage%/}
+        [[ -s "$stage/records.log" && ! -e "$stage/commit.state" ]] ||
+            fail "expected one partial $store stage on the volume"
+        [[ ! -e "$recovery/$store-native" ]] || fail "an interrupted restore was published"
+        assert_on_volume "$stage" "$stage/records.log"
+        no_plaintext "$recovery"
+        check_refused "encrypted" "$stage" store.key
+        [[ ! -e "$volume/interrupted-$store" ]] || fail "interrupted-$store already exists"
+        # Retry with the abandoned stage in place, then set both aside.
+        maintain "restore-native-$store" native
+        mv -- "$recovery" "$volume/interrupted-$store"
+        mkdir "$recovery"
+    done
+    [[ "$before" == "$(fingerprint "${live[@]}")" ]] ||
+        fail "an interrupted restore changed the live stores or archives"
+    exercise_store mutated native
+
+    before=$(fingerprint "${live[@]}")
+    for store in data sql; do
+        # A restore seals the store with whichever key it is given. A check with
+        # the service key finds the mistake before activation.
+        maintain "restore-native-$store" native-wrong
+        check_refused "$wrong" "$recovery/$store-native" store.key
+        mv -- "$recovery/$store-native" "$volume/wrong-key-$store"
+        maintain "restore-native-$store" native
+        assert_on_volume "$recovery/$store-native" "$recovery/$store-native/records.log"
+        no_plaintext "$recovery"
+        check_refused "$wrong" "$recovery/$store-native" wrong-store.key
+    done
+    [[ "$before" == "$(fingerprint "${live[@]}")" ]] ||
+        fail "the native restore changed the live stores or archives"
+    for store in data sql; do
+        timeout 60 "$binary" encrypted-backup "$recovery/$store-native" \
+            "$volume/archives/checked-$store.emda" "$scratch/archive.key" \
+            --store-key-file "$scratch/store.key"
+        [[ ! -e "$volume/retired-native-$store" ]] || fail "retired-native-$store already exists"
+        mv -- "$volume/$store" "$volume/retired-native-$store"
+        mv -- "$recovery/$store-native" "$volume/$store"
+    done
+
+    # Cold wake: these servers report READY before they open the stores.
+    refuse_unchanged "$missing" "$scratch/native-idle-absent.json"
+    before=$(fingerprint "$volume")
+    start_server native-idle-wrong
+    run_client refused native-idle-wrong
+    stop_server
+    grep -Fq -- "$wrong" "$scratch/server.err" || fail "the wake did not fail on the store key"
+    [[ "$before" == "$(fingerprint "$volume")" ]] || fail "a refused wake changed the volume"
+
+    start_server native-idle
+    run_client restored native-idle
+    run_client wake native-idle
+    # The closed project holds no file open, so its volume can go away. The
+    # mapper stays open to keep the device number the running server recorded.
+    unmount_volume
+    run_client refused native-idle
+    [[ -z "$(ls -A "$volume")" ]] || fail "a wake without the volume wrote to its mount point"
+    assert_no_plaintext_outside_volume
+    mount_volume
+    run_client wake native-idle
+    stop_server
+    lock_volume
+    assert_no_plaintext_outside_volume
+    open_volume
+    mount_volume
+    exercise_store reopen native
+    no_plaintext "$volume/data" "$volume/sql"
+
+    for store in data sql; do
+        mv -- "$volume/$store" "$volume/native-$store"
+        mv -- "$volume/plain-$store" "$volume/$store"
+    done
+}
+# interrupt_restore <store>: the kernel kills the restore at its first write past
+# 1 KiB of the staged log. No handler runs, so the stage is left as by a crash.
+interrupt_restore() {
+    local status=0
+    (
+        # Linux pipe handlers can ignore RLIMIT_CORE. Exclude memory mappings
+        # in this child only. Use disposable keys even with this mitigation.
+        ulimit -c 0 || exit 1
+        if [[ $OSTYPE == linux* ]]; then
+            printf '0\n' > /proc/self/coredump_filter || exit 1
+        fi
+        ulimit -f 1 || exit 1
+        exec "$binary" project-maintenance "$scratch/native.json" \
+            "$scratch/restore-native-$1.json" "$scratch/archive.key"
+    ) >"$scratch/refusal" 2>&1 || status=$?
+    if [[ "$status" -le 128 || "$(kill -l "$status")" != *XFSZ ]]; then
+        cat "$scratch/refusal" >&2
+        fail "the $1 restore was not interrupted, got exit $status"
+    fi
+}
+native_drill
+echo "native encrypted backup, restore, interruption and cold wake passed"
 
 # Same volume and project, with the economy profile and fresh stores.
 economy_drill() {
@@ -502,7 +741,8 @@ import sys
 
 scratch, volume = map(pathlib.Path, sys.argv[1:])
 keys = [(scratch / name).read_bytes()
-        for name in ("key", "wrong-key", "archive.key", "wrong-archive.key")]
+        for name in ("key", "wrong-key", "archive.key", "wrong-archive.key",
+                     "store.key", "wrong-store.key")]
 
 def unreadable(error):
     raise error

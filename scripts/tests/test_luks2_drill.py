@@ -2,7 +2,7 @@
 
 These do not exercise LUKS2 or project-maintenance. Set EMDA_SERVER to a built
 emda-server to also run the drill's data client against a plain local project,
-and its economy sequence with the volume and its boundary checks emulated.
+and its native and economy sequences with the volume and its boundary checks emulated.
 """
 import json
 import os
@@ -68,8 +68,23 @@ class SyntaxAndConfigTest(Scratch):
         self.assertNotEqual(wrong["luks2_volume_uuid"], "uuid-under-test")
         for store in ("data", "sql"):
             for operation in ("backup", "restore"):
-                job = json.loads((self.root / f"{operation}-{store}.json").read_text())
-                self.assertEqual((job["store"], job["job"]["operation"]), (store, operation))
+                for prefix, name in (("", "drill"), ("native-", "native")):
+                    job = json.loads(
+                        (self.root / f"{operation}-{prefix}{store}.json").read_text())
+                    self.assertEqual((job["store"], job["name"], job["job"]["operation"]),
+                                     (store, name, operation))
+
+    def test_native_adds_only_a_store_key_and_idle_timeout(self):
+        self.assertEqual(python("CONFIG", self.root, "uuid-under-test").returncode, 0)
+        ordinary = json.loads((self.root / "server.json").read_text())
+        for suffix, key in (("", "store.key"), ("-wrong", "wrong-store.key"),
+                            ("-absent", "absent-store.key")):
+            for idle in ("", "-idle"):
+                native = json.loads((self.root / f"native{idle}{suffix}.json").read_text())
+                project, = native["projects"]
+                self.assertEqual(project.pop("store_key_file"), str(self.root / key))
+                self.assertEqual(project.pop("idle_timeout_ms", None), 1000 if idle else None)
+                self.assertEqual(native, ordinary)
 
     def test_economy_adds_only_its_settings_to_the_same_bound_project(self):
         self.assertEqual(python("CONFIG", self.root, "uuid-under-test").returncode, 0)
@@ -86,25 +101,30 @@ class SyntaxAndConfigTest(Scratch):
 
 
 class CleanupTest(Scratch):
-    def run_cleanup(self, failing=""):
+    def run_cleanup(self, failing="", covered=False):
         log = self.root / "log"
         log.write_text("")
         result = bash(functions("stop_server", "retained", "cleanup") + r"""
 server_pid='' mapped=true mounted=true loop=/dev/loop-test
 volume=/test/volume mapper=test-mapper scratch=/test/scratch cryptsetup=cryptsetup
-mountpoint() { [[ "$mounted" == true ]]; }
+mountpoint() {
+    if [[ "$2" == */recovery ]]; then [[ "$COVERED" == true ]]; else [[ "$mounted" == true ]]; fi
+}
 sudo() {
     shift
     echo "$*" >>"$LOG"
     if [[ -n "$FAILING" && " $* " == *" $FAILING "* ]]; then return 1; fi
-    if [[ "$1" == umount ]]; then mounted=false; fi
+    case "$*" in
+        "umount $volume/recovery") COVERED=false ;;
+        "umount $volume") mounted=false ;;
+    esac
 }
 rm() { echo "rm $*" >>"$LOG"; }
 status=0
 cleanup || status=$?
 echo "status $status"
 if [[ "$status" == 0 ]]; then cleanup; fi
-""", LOG=str(log), FAILING=failing)
+""", LOG=str(log), FAILING=failing, COVERED=str(covered).lower())
         self.assertEqual(result.returncode, 0, result.stderr)
         return result, log.read_text().splitlines()
 
@@ -114,6 +134,14 @@ if [[ "$status" == 0 ]]; then cleanup; fi
         remove = "rm -rf --one-file-system -- /test/scratch"
         self.assertEqual(calls, ["umount /test/volume", "cryptsetup close test-mapper",
                                  "losetup -d /dev/loop-test", remove, remove])
+
+    def test_a_mount_over_the_recovery_directory_goes_first(self):
+        result, calls = self.run_cleanup(covered=True)
+        self.assertIn("status 0", result.stdout)
+        self.assertEqual(calls[:2], ["umount /test/volume/recovery", "umount /test/volume"])
+        result, calls = self.run_cleanup("umount", covered=True)
+        self.assertIn("status 1", result.stdout)
+        self.assertEqual(calls, ["umount /test/volume/recovery"])
 
     def test_any_release_failure_keeps_scratch(self):
         for failing, attempted in (("umount", 1), ("close", 2), ("losetup", 3)):
@@ -194,14 +222,18 @@ assert_no_plaintext_outside_volume
     def test_key_material_on_the_volume_is_rejected(self):
         volume = self.root / "volume"
         volume.mkdir()
-        for number, name in enumerate(("key", "wrong-key", "archive.key", "wrong-archive.key")):
+        names = ("key", "wrong-key", "archive.key", "wrong-archive.key", "store.key",
+                 "wrong-store.key")
+        for number, name in enumerate(names):
             (self.root / name).write_bytes(bytes([number + 1]) * 32)
         (volume / "records.log").write_bytes(b"record")
         self.assertEqual(python("KEYS", self.root, volume).returncode, 0)
-        (volume / "copied").write_bytes(b"prefix" + bytes([3]) * 32)
-        result = python("KEYS", self.root, volume)
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("key material", result.stderr)
+        for number, name in enumerate(names):
+            with self.subTest(name=name):
+                (volume / "copied").write_bytes(b"prefix" + bytes([number + 1]) * 32)
+                result = python("KEYS", self.root, volume)
+                self.assertNotEqual(result.returncode, 0)
+                self.assertIn("key material", result.stderr)
 
 
 @unittest.skipUnless(os.environ.get("EMDA_SERVER") and ssl.HAS_TLSv1_3
@@ -284,7 +316,7 @@ class DataClientTest(Scratch):
 # Stands in for emda-server where macOS or a plain directory cannot satisfy the
 # volume guard. Everything else, including backup, restore and rebuild, is real.
 EMULATED_VOLUME = r"""
-import json, os, pathlib, sys
+import json, os, pathlib, signal, sys
 binary, root, *args = sys.argv[1:]
 volume = pathlib.Path(root, "scratch/projects/app")
 mounted = pathlib.Path(root, "mounted").exists()
@@ -296,21 +328,26 @@ if args[0] == "project-maintenance":
     if not mounted:
         refuse("maintenance requires a dedicated project filesystem")
     job = json.loads(pathlib.Path(args[2]).read_text())
+    project, = json.loads(pathlib.Path(args[1]).read_text())["projects"]
+    key = project.get("store_key_file")
+    options = ["--store-key-file", key] if key else []
     archive = volume / f"archives/{job['store']}-{job['name']}.emda"
     if job["job"]["operation"] == "backup":
         archive.parent.mkdir(mode=0o700, exist_ok=True)
-        args = ["encrypted-backup", str(volume / job["store"]), str(archive), args[3]]
+        args = ["encrypted-backup", str(volume / job["store"]), str(archive), args[3], *options]
     else:
         if archive.is_symlink():
             refuse("archive is outside the project boundary")
         recovery = volume / "recovery"
-        if recovery.is_symlink():
+        if recovery.is_symlink() or pathlib.Path(root, "covered").exists():
             refuse("maintenance directory is outside the project boundary")
         recovery.mkdir(mode=0o700, exist_ok=True)
         args = ["encrypted-restore", str(archive),
-                str(recovery / f"{job['store']}-{job['name']}"), args[3]]
+                str(recovery / f"{job['store']}-{job['name']}"), args[3], *options]
 elif args[0].endswith(".json") and not mounted:
     refuse("bounded projects require a dedicated filesystem")
+# Python ignores this signal, and an ignored signal stays ignored across exec.
+signal.signal(signal.SIGXFSZ, signal.SIG_DFL)
 os.execv(binary, [binary, *args])
 """
 
@@ -318,8 +355,8 @@ os.execv(binary, [binary, *args])
 @unittest.skipUnless(os.environ.get("EMDA_SERVER") and ssl.HAS_TLSv1_3
                      and shutil.which("openssl"),
                      "needs EMDA_SERVER, openssl and a Python with TLS 1.3")
-class EconomyDrillTest(Scratch):
-    """The script's own economy_drill on a plain directory, not LUKS2."""
+class ProfileDrillTest(Scratch):
+    """The script's own native and economy drills on a plain directory, not LUKS2."""
 
     def run_drill(self, body):
         root = self.root.resolve()
@@ -329,17 +366,19 @@ class EconomyDrillTest(Scratch):
             folder.mkdir(mode=0o700)
         (root / "mounted").touch()
         self.assertEqual(python("CONFIG", scratch, "unused").returncode, 0)
-        for name in ("server.json", "economy.json"):
-            config = json.loads((scratch / name).read_text())
+        for path in [scratch / "server.json", scratch / "economy.json",
+                     *scratch.glob("native*.json")]:
+            config = json.loads(path.read_text())
             for field in ("max_volume_bytes", "luks2_volume_uuid"):
                 del config["projects"][0][field]
-            (scratch / name).write_text(json.dumps(config))
+            path.write_text(json.dumps(config))
         subprocess.run(
             ["openssl", "req", "-x509", "-newkey", "rsa:2048", "-nodes", "-days", "1",
              "-subj", "/CN=localhost", "-addext", "subjectAltName=DNS:localhost",
              "-keyout", str(scratch / "tls-key.pem"), "-out", str(scratch / "tls-cert.pem")],
             check=True, capture_output=True, timeout=60)
-        for name, byte in (("archive.key", b"a"), ("wrong-archive.key", b"w")):
+        for name, byte in (("archive.key", b"a"), ("wrong-archive.key", b"w"),
+                           ("store.key", b"s"), ("wrong-store.key", b"x")):
             (scratch / name).write_bytes(byte * 32)
             (scratch / name).chmod(0o600)
         (root / "emulated.py").write_text(EMULATED_VOLUME)
@@ -348,7 +387,8 @@ class EconomyDrillTest(Scratch):
                           '"$SERVER" "$ROOT" "$@"\n')
         server.chmod(0o700)
         names = ("fail", "stop_server", "refuse", "fingerprint", "refuse_unchanged",
-                 "maintain", "exercise_store", "assert_no_plaintext_outside_volume",
+                 "maintain", "start_server", "run_client", "exercise_store",
+                 "assert_no_plaintext_outside_volume", "native_drill", "interrupt_restore",
                  "economy_drill")
         source = functions(*names)
         volume_check = 'assert send("project_status")["luks2_volume_required"]\n'
@@ -356,11 +396,19 @@ class EconomyDrillTest(Scratch):
         return volume, subprocess.run(
             ["bash", "-c", "set -euo pipefail\numask 077\n"
              + source.replace(volume_check, "") + r"""
-timeout() { shift; "$@"; }
+# macOS has no timeout command. The alarm survives exec.
+timeout() {
+    "$PYTHON" -I -c 'import os, signal, sys
+signal.alarm(int(sys.argv[1]))
+os.execv(sys.argv[2], sys.argv[2:])' "$@"
+}
 python3() { "$PYTHON" "$@"; }
-lock_volume() { rm "$ROOT/mounted"; mv "$volume" "$ROOT/locked"; mkdir "$volume"; }
-open_volume() { rmdir "$volume"; }
-mount_volume() { mv "$ROOT/locked" "$volume"; : >"$ROOT/mounted"; }
+unmount_volume() { rm "$ROOT/mounted"; mv "$volume" "$ROOT/locked"; mkdir "$volume"; }
+lock_volume() { unmount_volume; }
+open_volume() { :; }
+mount_volume() { rmdir "$volume"; mv "$ROOT/locked" "$volume"; : >"$ROOT/mounted"; }
+mount_outside() { : >"$ROOT/covered"; }
+unmount_outside() { rm "$ROOT/covered"; }
 # Only the device comparison needs a mount.
 assert_on_volume() {
     local path
@@ -373,7 +421,7 @@ binary=$ROOT/emda-server scratch=$ROOT/scratch server_pid=''
 volume=$scratch/projects/app marker=$KV sql_marker=$SQL
 trap stop_server EXIT
 # The ordinary drill leaves these behind.
-mkdir "$volume/recovery"
+mkdir "$volume/archives" "$volume/recovery"
 """ + body],
             capture_output=True, text=True, timeout=300,
             env=dict(os.environ, ROOT=str(root), PYTHON=sys.executable, KV=MARKERS[0],
@@ -388,6 +436,30 @@ mkdir "$volume/recovery"
         self.assertEqual({path.name for path in volume.iterdir()},
                          {"data", "sql", "archives", "recovery", "retired-economy",
                           "ordinary-data", "ordinary-sql"})
+
+    def test_native_refusals_interruption_restore_and_cold_wake(self):
+        volume, result = self.run_drill(
+            "exercise_store write\nnative_drill\nexercise_store mutate\necho drill complete\n")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("drill complete", result.stdout)
+        stores = {f"{prefix}{store}" for store in ("data", "sql")
+                  for prefix in ("", "native-", "retired-native-", "wrong-key-", "interrupted-")}
+        self.assertEqual({path.name for path in volume.iterdir()},
+                         stores | {"archives", "recovery"})
+        self.assertEqual(list((volume / "recovery").iterdir()), [])
+
+    def test_native_drill_catches_a_missing_control(self):
+        for change, message in (
+                ('cp "$scratch/store.key" "$scratch/wrong-store.key"', "expected refusal"),
+                ("ulimit() { :; }", "restore was not interrupted")):
+            with self.subTest(change=change):
+                with tempfile.TemporaryDirectory() as folder:
+                    self.root = Path(folder)
+                    _, result = self.run_drill(
+                        f"{change}\nexercise_store write\nnative_drill\necho drill complete\n")
+                self.assertNotEqual(result.returncode, 0)
+                self.assertNotIn("drill complete", result.stdout)
+                self.assertIn(message, result.stderr)
 
     def test_skipping_the_rebuild_is_caught(self):
         _, result = self.run_drill(
