@@ -1,0 +1,20 @@
+--- a/examples/economy_index_bench.rs
++++ b/examples/economy_index_bench.rs
+@@ -1035,11 +1035,16 @@
+     let (r0, w0) = io();
+     let start = Instant::now();
+     let previous = dir.join("store.reclaim");
++    let mut events = Vec::with_capacity(8);
+     let (store, report) = store
+-        .reclaim_delta(&previous, 0)
++        .reclaim_delta_with(&previous, 0, |point| {
++            events.push((point, start.elapsed().as_micros()));
++            Ok(())
++        })
+         .map_err(|(_, error)| error)?;
+     let seconds = start.elapsed().as_secs_f64();
+     let (r1, w1) = io();
++    println!("reclaim_us={} events={events:?}", start.elapsed().as_micros());
+     drop(store);
+     println!(
+         "phase=reclaim engine={kind} seconds={seconds:.2} old_bytes={} new_bytes={} live_keys={} disk_read_mib={:.1} disk_write_mib={:.1} rss_mib={:.1} peak_mib={:.1}",

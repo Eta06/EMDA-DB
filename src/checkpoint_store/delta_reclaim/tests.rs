@@ -592,3 +592,78 @@ fn sizing_without_value_reads_still_refuses_a_damaged_source_before_exchange() {
     assert_eq!(fs::read(&selection).unwrap(), original);
     assert!(!previous.exists());
 }
+
+#[test]
+fn base_sizing_matches_runs_fold_and_reopen_with_inline_boundaries() {
+    for inline in [false, true] {
+        let root = tempfile::tempdir().unwrap();
+        let path = managed(root.path());
+        let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+        store.set_delta_reclaim_reserve(true).unwrap();
+        store.set_delta_inline_values(inline).unwrap();
+        let threshold = crate::checkpoint::inline_threshold();
+        store.delete(b"seed").unwrap();
+        for (key, len) in [(b"a", 0), (b"b", threshold), (b"c", threshold + 1)] {
+            store.put(key, &vec![42; len]).unwrap();
+        }
+        let expected = (
+            3,
+            (3 * (HEADER_SIZE + 1 + CHECKSUM_SIZE) + 2 * threshold + 1) as u64,
+            3,
+            threshold as u64,
+        );
+        assert_eq!(store.live_record_bytes().unwrap(), expected);
+        store.publish_delta().unwrap();
+        assert_eq!(store.live_record_bytes().unwrap(), expected);
+        store.fold_deltas_into_base().unwrap();
+        assert_eq!(store.live_record_bytes().unwrap(), expected);
+        drop(store);
+        let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+        let state = store.read().unwrap();
+        assert!(state.view.deltas.is_empty() && state.view.overlay.is_empty());
+        drop(state);
+        assert_eq!(store.live_record_bytes().unwrap(), expected);
+    }
+}
+
+#[test]
+fn base_sizing_reuses_verified_totals_but_copy_rejects_later_damage() {
+    let root = tempfile::tempdir().unwrap();
+    let path = managed(root.path());
+    let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+    store.set_checkpoint_block_cache_limit(0).unwrap();
+    let selection = fs::read(path.join("checkpoint.selection")).unwrap();
+    let log = fs::read(path.join("records.log")).unwrap();
+    let base = path.join("base.emda-cp");
+    let original = fs::read(&base).unwrap();
+    let mut damaged = original.clone();
+    let offset = damaged.windows(4).position(|w| w == b"seed").unwrap();
+    damaged[offset] ^= 1;
+    fs::write(&base, &damaged).unwrap();
+    assert_eq!(store.live_record_bytes().unwrap().0, 1);
+    let previous = path.with_file_name("data.reclaim");
+    let (returned, error) = store
+        .reclaim_delta(&previous, 0)
+        .err()
+        .expect("damaged base");
+    assert!(returned.is_none());
+    assert_eq!(error.kind(), io::ErrorKind::InvalidData, "{error}");
+    assert_eq!(
+        recover_delta_reclaim(&path).unwrap(),
+        ReclaimRecovery::RolledBack
+    );
+    assert_eq!(fs::read(&base).unwrap(), damaged);
+    assert_eq!(
+        fs::read(path.join("checkpoint.selection")).unwrap(),
+        selection
+    );
+    assert_eq!(fs::read(path.join("records.log")).unwrap(), log);
+    assert!(!previous.exists());
+    assert!(CheckpointStore::open_managed_with_deltas(&path).is_err());
+    fs::write(&base, original).unwrap();
+    let restored = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+    assert_eq!(
+        restored.get(b"seed").unwrap().as_deref(),
+        Some(&b"seed"[..])
+    );
+}

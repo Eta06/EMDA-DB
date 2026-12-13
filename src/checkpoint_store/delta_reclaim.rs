@@ -716,22 +716,32 @@ impl CheckpointStore {
 
     // Exact compacted log record bytes: one put record per live key.
     fn live_record_bytes(&self) -> io::Result<(u64, u64, u64, u64)> {
+        let state = self.read()?;
+        // With no later versions, the authenticated base totals are exact.
+        // Copy still verifies the source blocks before candidate publication.
+        if state.view.deltas.is_empty() && state.view.overlay.is_empty() {
+            let live = state.view.base.verified_live_size();
+            return Ok((
+                live.keys,
+                live.record_bytes,
+                live.key_bytes,
+                live.small_value_bytes,
+            ));
+        }
         let threshold = crate::checkpoint::inline_threshold();
         let (mut count, mut bytes, mut key_bytes, mut small) = (0_u64, 0_u64, 0_u64, 0_u64);
         // The merged index already identifies the winning version and length.
         // Copy still reads and validates every value before publication.
-        self.read()?
-            .view
-            .visit_entries(None, None, |key, location| {
-                let len = location.length();
-                count += 1;
-                key_bytes += key.len() as u64;
-                bytes += (HEADER_SIZE + key.len() + len + CHECKSUM_SIZE) as u64;
-                if len <= threshold {
-                    small += len as u64;
-                }
-                Ok(std::ops::ControlFlow::Continue(()))
-            })?;
+        state.view.visit_entries(None, None, |key, location| {
+            let len = location.length();
+            count += 1;
+            key_bytes += key.len() as u64;
+            bytes += (HEADER_SIZE + key.len() + len + CHECKSUM_SIZE) as u64;
+            if len <= threshold {
+                small += len as u64;
+            }
+            Ok(std::ops::ControlFlow::Continue(()))
+        })?;
         Ok((count, bytes, key_bytes, small))
     }
 }

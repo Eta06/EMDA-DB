@@ -1,0 +1,32 @@
+A
+reclaim_us=557515 events=[(Folded, 6260), (MarkerBegun, 34169), (CandidateReady, 488398), (MarkerReady, 488407), (Exchanged, 499406), (Verified, 532532), (RemovalStarted, 542547), (Removed, 546534)]
+phase=reclaim engine=economy-inline seconds=0.56 old_bytes=49750311 new_bytes=49750311 live_keys=250000 disk_read_mib=0.0 disk_write_mib=0.0 rss_mib=0.0 peak_mib=0.0
+phase=scan engine=economy-inline keys=250000 scanned=250000 sha256=a54d5b5322ff1162b52298fe34dcf986d65aab4b9b369f8417eaa147ed4aa7d3 seconds=0.0238 keys_per_s=10518694 disk_read_mib=0.0 rss_mib=0.0 peak_mib=0.0 blocks=749 directory_kib=84 cache_hits=246 cache_misses=749 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768
+B
+reclaim_us=515356 events=[(Folded, 3305), (MarkerBegun, 20220), (CandidateReady, 456311), (MarkerReady, 456319), (Exchanged, 463218), (Verified, 492281), (RemovalStarted, 499202), (Removed, 505175)]
+phase=reclaim engine=economy-inline seconds=0.52 old_bytes=49750311 new_bytes=49750311 live_keys=250000 disk_read_mib=0.0 disk_write_mib=0.0 rss_mib=0.0 peak_mib=0.0
+phase=scan engine=economy-inline keys=250000 scanned=250000 sha256=a54d5b5322ff1162b52298fe34dcf986d65aab4b9b369f8417eaa147ed4aa7d3 seconds=0.0239 keys_per_s=10474422 disk_read_mib=0.0 rss_mib=0.0 peak_mib=0.0 blocks=749 directory_kib=84 cache_hits=246 cache_misses=749 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768
+B
+reclaim_us=508830 events=[(Folded, 3540), (MarkerBegun, 19404), (CandidateReady, 455712), (MarkerReady, 455721), (Exchanged, 458813), (Verified, 488700), (RemovalStarted, 494762), (Removed, 498729)]
+phase=reclaim engine=economy-inline seconds=0.51 old_bytes=49750311 new_bytes=49750311 live_keys=250000 disk_read_mib=0.0 disk_write_mib=0.0 rss_mib=0.0 peak_mib=0.0
+phase=scan engine=economy-inline keys=250000 scanned=250000 sha256=a54d5b5322ff1162b52298fe34dcf986d65aab4b9b369f8417eaa147ed4aa7d3 seconds=0.0238 keys_per_s=10515966 disk_read_mib=0.0 rss_mib=0.0 peak_mib=0.0 blocks=749 directory_kib=84 cache_hits=246 cache_misses=749 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768
+A
+reclaim_us=532072 events=[(Folded, 3422), (MarkerBegun, 28324), (CandidateReady, 458041), (MarkerReady, 458049), (Exchanged, 472020), (Verified, 501937), (RemovalStarted, 519020), (Removed, 523037)]
+phase=reclaim engine=economy-inline seconds=0.53 old_bytes=49750311 new_bytes=49750311 live_keys=250000 disk_read_mib=0.0 disk_write_mib=0.0 rss_mib=0.0 peak_mib=0.0
+phase=scan engine=economy-inline keys=250000 scanned=250000 sha256=a54d5b5322ff1162b52298fe34dcf986d65aab4b9b369f8417eaa147ed4aa7d3 seconds=0.0239 keys_per_s=10459266 disk_read_mib=0.0 rss_mib=0.0 peak_mib=0.0 blocks=749 directory_kib=84 cache_hits=246 cache_misses=749 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768
+B
+reclaim_us=522001 events=[(Folded, 3494), (MarkerBegun, 18390), (CandidateReady, 454876), (MarkerReady, 454887), (Exchanged, 465873), (Verified, 496866), (RemovalStarted, 504147), (Removed, 511997)]
+phase=reclaim engine=economy-inline seconds=0.52 old_bytes=49750311 new_bytes=49750311 live_keys=250000 disk_read_mib=0.0 disk_write_mib=0.0 rss_mib=0.0 peak_mib=0.0
+phase=scan engine=economy-inline keys=250000 scanned=250000 sha256=a54d5b5322ff1162b52298fe34dcf986d65aab4b9b369f8417eaa147ed4aa7d3 seconds=0.0240 keys_per_s=10435726 disk_read_mib=0.0 rss_mib=0.0 peak_mib=0.0 blocks=749 directory_kib=84 cache_hits=246 cache_misses=749 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768
+A
+reclaim_us=531716 events=[(Folded, 2695), (MarkerBegun, 30476), (CandidateReady, 460672), (MarkerReady, 460685), (Exchanged, 468663), (Verified, 499593), (RemovalStarted, 509614), (Removed, 511631)]
+phase=reclaim engine=economy-inline seconds=0.53 old_bytes=49750311 new_bytes=49750311 live_keys=250000 disk_read_mib=0.0 disk_write_mib=0.0 rss_mib=0.0 peak_mib=0.0
+phase=scan engine=economy-inline keys=250000 scanned=250000 sha256=a54d5b5322ff1162b52298fe34dcf986d65aab4b9b369f8417eaa147ed4aa7d3 seconds=0.0244 keys_per_s=10230964 disk_read_mib=0.0 rss_mib=0.0 peak_mib=0.0 blocks=749 directory_kib=84 cache_hits=246 cache_misses=749 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768
+A
+reclaim_us=524754 events=[(Folded, 2641), (MarkerBegun, 36485), (CandidateReady, 460644), (MarkerReady, 460654), (Exchanged, 470636), (Verified, 499761), (RemovalStarted, 509625), (Removed, 513623)]
+phase=reclaim engine=economy-inline seconds=0.52 old_bytes=49750311 new_bytes=49750311 live_keys=250000 disk_read_mib=0.0 disk_write_mib=0.0 rss_mib=0.0 peak_mib=0.0
+phase=scan engine=economy-inline keys=250000 scanned=250000 sha256=a54d5b5322ff1162b52298fe34dcf986d65aab4b9b369f8417eaa147ed4aa7d3 seconds=0.0238 keys_per_s=10492060 disk_read_mib=0.0 rss_mib=0.0 peak_mib=0.0 blocks=749 directory_kib=84 cache_hits=246 cache_misses=749 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768
+B
+reclaim_us=521999 events=[(Folded, 3386), (MarkerBegun, 19251), (CandidateReady, 453030), (MarkerReady, 453043), (Exchanged, 463890), (Verified, 492874), (RemovalStarted, 503220), (Removed, 512007)]
+phase=reclaim engine=economy-inline seconds=0.52 old_bytes=49750311 new_bytes=49750311 live_keys=250000 disk_read_mib=0.0 disk_write_mib=0.0 rss_mib=0.0 peak_mib=0.0
+phase=scan engine=economy-inline keys=250000 scanned=250000 sha256=a54d5b5322ff1162b52298fe34dcf986d65aab4b9b369f8417eaa147ed4aa7d3 seconds=0.0238 keys_per_s=10515616 disk_read_mib=0.0 rss_mib=0.0 peak_mib=0.0 blocks=749 directory_kib=84 cache_hits=246 cache_misses=749 cached_mib=8.0 requested_block_bytes=32768 effective_block_bytes=32768
