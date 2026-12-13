@@ -48,6 +48,16 @@ if (current) {
     assert.deepEqual(await c.kvGet(key), bytes);
   }
   session.close();
+  const writer = await c.openSession();
+  const put = () => writer.kvPutMany([['node/existing', bytes], ['node/new', Buffer.alloc(0)]]);
+  if (batch) {
+    assert.equal(await put(), null);
+    assert.deepEqual(await writer.kvGetMany(['node/existing', 'node/new']), [bytes, Buffer.alloc(0)]);
+  } else {
+    await assert.rejects(put, e => e instanceof ServerError && e.code === 'invalid_request');
+    await assert.rejects(writer.kvGet(key), ConnectError);
+  }
+  writer.close();
 }
 if (conditional) {
   const session = await c.openSession();
@@ -153,6 +163,35 @@ def check_batch(client, sdk, key, supported):
         raise RuntimeError("fresh connection readback failed")
 
 
+def check_atomic_put(client, sdk, supported):
+    with client.open_session() as session:
+        try:
+            result = session.kv_put_many([("python/existing", bytes([0, 255])), ("python/new", b"")])
+        except sdk.ServerError as error:
+            if supported or error.code != "invalid_request":
+                raise
+            try:
+                session.kv_get("python/existing")
+            except sdk.ConnectError:
+                return
+            raise RuntimeError("reused rejected atomic write session")
+        if not supported or result is not None:
+            raise RuntimeError("unexpected atomic write acknowledgment")
+        if session.kv_get_many(["python/existing", "python/new"]) != [bytes([0, 255]), b""]:
+            raise RuntimeError("atomic write session readback failed")
+
+
+def check_put_state(client, languages, supported):
+    # Single-key reads work even on old components. Check both sides of
+    # each attempted overwrite + insert independently on a fresh connection.
+    expected = (bytes([0, 255]), b"") if supported else (b"before", None)
+    with client.open_session() as session:
+        for language in languages:
+            actual = (session.kv_get(language + "/existing"), session.kv_get(language + "/new"))
+            if actual != expected:
+                raise RuntimeError(f"{language} atomic write state mismatch")
+
+
 def check(binary, legacy, root, clients, node, ingress=None, *, released_conditional, batch, rust_client):
     root.mkdir(mode=0o700)
     drill.generate_self_signed_tls(root / "tls", [])
@@ -201,13 +240,25 @@ def check(binary, legacy, root, clients, node, ingress=None, *, released_conditi
                                credential="operator", token=token, ca=str(ca))
                 if current:
                     check_batch(client, sdk, key, batch)
+                    languages = ["python", "node"] + (["rust"] if rust_client else [])
+                    for language in languages:
+                        client.kv_put(language + "/existing", b"before")
+                    check_put_state(client, languages, False)
+                    check_atomic_put(client, sdk, batch)
                     if rust_client:
-                        subprocess.run([rust_client], input=json.dumps(payload), text=True, check=True, timeout=20)
+                        probe = subprocess.run([rust_client], input=json.dumps(payload), text=True,
+                                               stdout=subprocess.PIPE, check=True, timeout=20)
+                        expected = "atomic put accepted" if batch else "atomic put rejected"
+                        if probe.stdout.strip() != expected:
+                            raise RuntimeError("missing Rust atomic write receipt")
                 subprocess.run([node, "--input-type=module", "-e", NODE],
                                input=json.dumps(payload), text=True, check=True, timeout=30)
                 if client.kv_get(key) != b"node":
                     raise RuntimeError("Node to Python readback failed")
                 if current:
+                    check_put_state(client, languages, batch)
+                    print("PASS", project, "atomic put", "applied" if batch else "unchanged",
+                          "Python + Node + Rust" if rust_client else "Python + Node")
                     print("PASS", project, "batch", "supported" if batch else "rejected",
                           "Python + Node + Rust" if rust_client else "Python + Node")
                 print("PASS", project,
@@ -245,6 +296,10 @@ def check_storage(root, released, candidate, old, new):
                   session.sql_read("SELECT label FROM items WHERE id = 1")["rows"])
         if actual != expected:
             raise RuntimeError(f"generation mismatch: {actual!r} != {expected!r}")
+        pair = (session.kv_get("batch/existing"), session.kv_get("batch/new"))
+        expected_pair = (b"before", None) if version == "before" else (bytes([0, 255]), b"")
+        if pair != expected_pair:
+            raise RuntimeError(f"atomic batch mismatch in {version} generation")
 
     def exercise(data, phase, binary, sdk):
         config = drill.write_server_config(root / "config.json", data_root=data,
@@ -256,6 +311,7 @@ def check_storage(root, released, candidate, old, new):
                 with client.open_session() as session:
                     if phase == "seed":
                         session.kv_put("items", b"before")
+                        session.kv_put("batch/existing", b"before")
                         session.document_create("items", {"fields": []})
                         session.document_insert("items", "1", {"label": "before"})
                         session.sql("CREATE TABLE items (id INTEGER PRIMARY KEY, label TEXT)")
@@ -264,6 +320,7 @@ def check_storage(root, released, candidate, old, new):
                         verify(session, "before")
                     if phase == "upgrade":
                         session.kv_compare_put("items", b"before", b"after")
+                        session.kv_put_many([("batch/existing", bytes([0, 255])), ("batch/new", b"")])
                         session.document_replace("items", "1", {"label": "after"})
                         session.sql("UPDATE items SET label = 'after' WHERE id = 1")
                     if phase == "reclaim" and project == "economy":

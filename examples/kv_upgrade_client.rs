@@ -36,4 +36,19 @@ fn main() {
         assert!(matches!(session.request(&get), Err(Error::Connect(_))));
         assert_eq!(client.request(&get).unwrap(), "00ff");
     }
+    drop(session);
+    let mut writer = client.open_session().unwrap();
+    let result = writer.kv_put_many(&[("rust/existing", &[0, 255]), ("rust/new", b"")]);
+    if input["batch"].as_bool().unwrap() {
+        result.unwrap();
+        assert_eq!(
+            writer.kv_get_many(&["rust/existing", "rust/new"]).unwrap(),
+            [Some(vec![0, 255]), Some(vec![])]
+        );
+        println!("atomic put accepted");
+    } else {
+        assert!(matches!(result, Err(Error::Server(code)) if code == "invalid_request"));
+        assert!(matches!(writer.request(&get), Err(Error::Connect(_))));
+        println!("atomic put rejected");
+    }
 }
