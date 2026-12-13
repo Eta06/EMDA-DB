@@ -1,0 +1,155 @@
+0.8.0.tar.gz: OK
+0.9.0.tar.gz: OK
+sdk.pack: OK
+runtime/nodejs_wheel/bin/node: OK
+Python 3.15.3
+v24.19.0
+OpenSSL 3.5.10 1 Dec 2026 (Library: OpenSSL 3.5.10 1 Dec 2026)
+linux-release/emda-db-0.9.0-x86_64-unknown-linux-gnu.tar.gz
+BUILD-INFO.json: OK
+LICENSE: OK
+NOTICE: OK
+README.md: OK
+THIRD_PARTY_LICENSES.txt: OK
+bin/emda-server: OK
+8fb3ccbc5ad63bfebebdbc5a4f9e8fb9db2a1e78a41e556562c0a0f1e8c9dadc  /tmp/tmp.Bw3LcWYa3k/emda-db-0.9.0-x86_64-unknown-linux-gnu/bin/emda-server
+7f6f6f66ec6362a2cc412ae501161e1f033734e2c807a334ca0a850cde11a879  target/release/examples/kv_upgrade_client
+d8a672116042bd7d26301c398c0fc7d1061539bd946e97e0e42118d7b56e930f  target/release/examples/tls_identity_client
+emda-server 0.9.0
+BUILD-INFO.json: OK
+LICENSE: OK
+NOTICE: OK
+README.md: OK
+THIRD_PARTY_LICENSES.txt: OK
+bin/emda-server: OK
+emda-server 0.8.0
+Baseline 0.8.0 09d5af8ed21d9321fe5eb7a0a1f674ba11cda18b
+test_real_upgrade (test_crash_upgrade_drill.CrashUpgradeTest.test_real_upgrade) ... ok
+test_tls_restart (test_durability_observer.ObserverTest.test_tls_restart) ... ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 1.729s
+
+OK
+SHA-256 2744a18d65e1249b1cacb2fb77763ab270044b88da759f35ba9144579e87472d
+Worker released direct
+PASS ordinary released SDKs
+PASS ordinary batch rejected Python + Node + Rust
+PASS ordinary current SDKs
+PASS economy released SDKs
+PASS economy batch rejected Python + Node + Rust
+PASS economy current SDKs
+Worker released old-ingress
+PASS ordinary released SDKs
+PASS ordinary batch rejected Python + Node + Rust
+PASS ordinary current SDKs
+PASS economy released SDKs
+PASS economy batch rejected Python + Node + Rust
+PASS economy current SDKs
+Worker released new-ingress
+PASS ordinary released SDKs
+PASS ordinary batch rejected Python + Node + Rust
+PASS ordinary current SDKs
+PASS economy released SDKs
+PASS economy batch rejected Python + Node + Rust
+PASS economy current SDKs
+SHA-256 8fb3ccbc5ad63bfebebdbc5a4f9e8fb9db2a1e78a41e556562c0a0f1e8c9dadc
+Worker candidate direct
+PASS ordinary released SDKs
+PASS ordinary batch supported Python + Node + Rust
+PASS ordinary current SDKs
+PASS economy released SDKs
+PASS economy batch supported Python + Node + Rust
+PASS economy current SDKs
+Worker candidate old-ingress
+PASS ordinary released SDKs
+PASS ordinary batch rejected Python + Node + Rust
+PASS ordinary current SDKs
+PASS economy released SDKs
+PASS economy batch rejected Python + Node + Rust
+PASS economy current SDKs
+Worker candidate new-ingress
+PASS ordinary released SDKs
+PASS ordinary batch supported Python + Node + Rust
+PASS ordinary current SDKs
+PASS economy released SDKs
+PASS economy batch supported Python + Node + Rust
+PASS economy current SDKs
+PASS storage seed
+PASS storage upgrade
+PASS storage old-reader-upgrade
+PASS storage reclaim
+PASS storage old-reader-reclaim
+PASS storage rollback
+{"arch": "x86_64", "archives": {"economy.emda": {"sha256": "203a40281a474c98bcec2908114228d9823e5c5c4bc1421fc2c422e5a4ccb1fc", "size": 11736}, "ordinary/data.emda": {"sha256": "ce8ccc7a085373a784bed1c7c1cb2927da555396d49781714a769501d8e11598", "size": 3492}, "ordinary/manifest": {"sha256": "a0807c08edda4f089a33f587e21629d5a81734f937733e37b34f5c30eda673d0", "size": 120}, "ordinary/sql.emda": {"sha256": "c88def9ab9ce1db8c81a70eefe59524aacd2afacef3eb1d516aeb78bb24bd77b", "size": 8496}}, "new_witness": null, "phase": "create", "refused": 0, "server": "2744a18d65e1249b1cacb2fb77763ab270044b88da759f35ba9144579e87472d", "status": "pass", "system": "Linux"}
+{"arch": "x86_64", "archives": {"economy.emda": {"sha256": "203a40281a474c98bcec2908114228d9823e5c5c4bc1421fc2c422e5a4ccb1fc", "size": 11736}, "ordinary/data.emda": {"sha256": "ce8ccc7a085373a784bed1c7c1cb2927da555396d49781714a769501d8e11598", "size": 3492}, "ordinary/manifest": {"sha256": "a0807c08edda4f089a33f587e21629d5a81734f937733e37b34f5c30eda673d0", "size": 120}, "ordinary/sql.emda": {"sha256": "c88def9ab9ce1db8c81a70eefe59524aacd2afacef3eb1d516aeb78bb24bd77b", "size": 8496}}, "new_witness": null, "phase": "verify", "refused": 6, "server": "8fb3ccbc5ad63bfebebdbc5a4f9e8fb9db2a1e78a41e556562c0a0f1e8c9dadc", "status": "pass", "system": "Linux"}
+BUILD-INFO.json: OK
+LICENSE: OK
+NOTICE: OK
+README.md: OK
+THIRD_PARTY_LICENSES.txt: OK
+bin/emda-server: OK
+emda-server 0.9.0
+Baseline 0.9.0 dc6ed8e403da002dd173d1ae54f40aa174f5e7d4
+test_real_upgrade (test_crash_upgrade_drill.CrashUpgradeTest.test_real_upgrade) ... ok
+test_tls_restart (test_durability_observer.ObserverTest.test_tls_restart) ... ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 1.629s
+
+OK
+SHA-256 60f1d0c1f1ffc544a6a0d77db87e9e983a7423e8ad91bfd705fba4fcf4f8e9b6
+Worker released direct
+PASS ordinary released SDKs
+PASS ordinary batch rejected Python + Node + Rust
+PASS ordinary current SDKs
+PASS economy released SDKs
+PASS economy batch rejected Python + Node + Rust
+PASS economy current SDKs
+Worker released old-ingress
+PASS ordinary released SDKs
+PASS ordinary batch rejected Python + Node + Rust
+PASS ordinary current SDKs
+PASS economy released SDKs
+PASS economy batch rejected Python + Node + Rust
+PASS economy current SDKs
+Worker released new-ingress
+PASS ordinary released SDKs
+PASS ordinary batch rejected Python + Node + Rust
+PASS ordinary current SDKs
+PASS economy released SDKs
+PASS economy batch rejected Python + Node + Rust
+PASS economy current SDKs
+SHA-256 8fb3ccbc5ad63bfebebdbc5a4f9e8fb9db2a1e78a41e556562c0a0f1e8c9dadc
+Worker candidate direct
+PASS ordinary released SDKs
+PASS ordinary batch supported Python + Node + Rust
+PASS ordinary current SDKs
+PASS economy released SDKs
+PASS economy batch supported Python + Node + Rust
+PASS economy current SDKs
+Worker candidate old-ingress
+PASS ordinary released SDKs
+PASS ordinary batch rejected Python + Node + Rust
+PASS ordinary current SDKs
+PASS economy released SDKs
+PASS economy batch rejected Python + Node + Rust
+PASS economy current SDKs
+Worker candidate new-ingress
+PASS ordinary released SDKs
+PASS ordinary batch supported Python + Node + Rust
+PASS ordinary current SDKs
+PASS economy released SDKs
+PASS economy batch supported Python + Node + Rust
+PASS economy current SDKs
+PASS storage seed
+PASS storage upgrade
+PASS storage old-reader-upgrade
+PASS storage reclaim
+PASS storage old-reader-reclaim
+PASS storage rollback
+{"arch": "x86_64", "archives": {"economy.emda": {"sha256": "ebd821a26372844a5baad53520be75c37bef04f984bc40f3a553121d6be95c33", "size": 11736}, "ordinary/data.emda": {"sha256": "7c2d2b9dbc366a0b602e8e6e6d97bb9300d30b18c1fc6c22d97e7458c4207f7c", "size": 3492}, "ordinary/manifest": {"sha256": "e2b0d65922be6e9b5e5bb0d17e75f5c9190e7e007fcc36f6ece655b4bf7ddd4c", "size": 120}, "ordinary/sql.emda": {"sha256": "2e69ff50c6009f477d0fbfb5fc3102acc2356f94d8cd321f6b5f237c40b3d5a3", "size": 8496}}, "new_witness": null, "phase": "create", "refused": 0, "server": "60f1d0c1f1ffc544a6a0d77db87e9e983a7423e8ad91bfd705fba4fcf4f8e9b6", "status": "pass", "system": "Linux"}
+{"arch": "x86_64", "archives": {"economy.emda": {"sha256": "ebd821a26372844a5baad53520be75c37bef04f984bc40f3a553121d6be95c33", "size": 11736}, "ordinary/data.emda": {"sha256": "7c2d2b9dbc366a0b602e8e6e6d97bb9300d30b18c1fc6c22d97e7458c4207f7c", "size": 3492}, "ordinary/manifest": {"sha256": "e2b0d65922be6e9b5e5bb0d17e75f5c9190e7e007fcc36f6ece655b4bf7ddd4c", "size": 120}, "ordinary/sql.emda": {"sha256": "2e69ff50c6009f477d0fbfb5fc3102acc2356f94d8cd321f6b5f237c40b3d5a3", "size": 8496}}, "new_witness": null, "phase": "verify", "refused": 6, "server": "8fb3ccbc5ad63bfebebdbc5a4f9e8fb9db2a1e78a41e556562c0a0f1e8c9dadc", "status": "pass", "system": "Linux"}
+{"arch": "x86_64", "archives": {"economy.emda": {"sha256": "769c636e35b2726e8d4a8fe51c937c36abc6b2fc8446a42c39dcb41bea64ef19", "size": 11736}, "ordinary/data.emda": {"sha256": "11b8caf28b5927b45adaa44a733749e4d1a5d30c7153cf10c7b8743237b77259", "size": 3492}, "ordinary/manifest": {"sha256": "a17d04ec54dd221ce1f4d9ce9bd5b3db3ff898216f11092a86a8398eefe098b3", "size": 120}, "ordinary/sql.emda": {"sha256": "0fae9107cc35b20e2096fcb74bc2b1079513b0648f75c9f683b24e1c64971858", "size": 8496}}, "new_witness": null, "phase": "create", "refused": 0, "server": "8fb3ccbc5ad63bfebebdbc5a4f9e8fb9db2a1e78a41e556562c0a0f1e8c9dadc", "status": "pass", "system": "Linux"}
+{"arch": "x86_64", "archives": {"economy.emda": {"sha256": "769c636e35b2726e8d4a8fe51c937c36abc6b2fc8446a42c39dcb41bea64ef19", "size": 11736}, "ordinary/data.emda": {"sha256": "11b8caf28b5927b45adaa44a733749e4d1a5d30c7153cf10c7b8743237b77259", "size": 3492}, "ordinary/manifest": {"sha256": "a17d04ec54dd221ce1f4d9ce9bd5b3db3ff898216f11092a86a8398eefe098b3", "size": 120}, "ordinary/sql.emda": {"sha256": "0fae9107cc35b20e2096fcb74bc2b1079513b0648f75c9f683b24e1c64971858", "size": 8496}}, "new_witness": null, "phase": "verify", "refused": 6, "server": "8fb3ccbc5ad63bfebebdbc5a4f9e8fb9db2a1e78a41e556562c0a0f1e8c9dadc", "status": "pass", "system": "Linux"}
+PASS-recovery

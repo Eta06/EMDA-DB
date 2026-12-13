@@ -189,6 +189,9 @@ Clients retire the session and can read the original bytes on a new
 connection. No automatic split into separate reads is allowed because
 that would lose the single-state guarantee.
 
+The [Linux package rehearsal](../benchmarks/results/2026-12-13-linux-package-rehearsal/) repeated the matrix on the unpacked
+server at `009477df` against both published 0.8.0 and 0.9.0 binaries.
+
 Build the probe with the candidate. The Linux packaging workflow supplies
 `--rust-client` for both pinned upgrade baselines. Without it a manual
 run covers Python and Node only.

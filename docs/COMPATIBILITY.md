@@ -107,8 +107,15 @@ configuration or a specific filesystem. Lens is a separate macOS build.
 
 A 0.7 client does not gain conditional updates by connecting to a newer
 server. Never fall back to an unconditional edit on rejection. Key paging
-and conditional writes do not apply to fixed-layout KV shards. SQL over
-TLS does not support standalone CREATE INDEX, DROP INDEX or DROP TABLE.
+and conditional writes do not apply to fixed-layout KV shards.
+
+After 0.9.0, unsharded ordinary and economy projects also support
+`kv_get_many`. Upgrade every worker and ingress on the route first.
+Older releases reject the operation with `invalid_request`. Retire the
+session and preserve the single-state read guarantee by avoiding a
+retry as separate reads. See [mixed-version checks](UPGRADE_DRILL.md#batched-kv-and-mixed-versions).
+
+SQL over TLS does not support standalone CREATE INDEX, DROP INDEX or DROP TABLE.
 Check [SQL coverage](SQL_ORACLE.md) before moving a schema.
 
 ## Recovery and rollback
