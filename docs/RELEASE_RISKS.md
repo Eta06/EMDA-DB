@@ -53,7 +53,10 @@ before making another change.
 - **SQL point reads.** The [Linux 64 MiB trials](../benchmarks/results/2026-12-13-sql-linux)
   found lower CPU cost for two alternating queries in 39 of 40 pairs.
   Single-query median throughput fell 6.87% with default scheduling and
-  2.10% with CPU affinity. Recheck this workload on the candidate.
+  2.10% with CPU affinity. A [later run with a same-binary control](../benchmarks/results/2026-12-13-sql-response/linux)
+  did not consistently reproduce that slowdown. Three-query throughput
+  changed by −6.31% with default placement and +6.35% with affinity.
+  Recheck both controls on the release candidate.
 - **Read speed and cost.** The [million-key embedded comparison](../benchmarks/results/2026-12-12-embedded-reads)
   found slower repeated reads for default economy than SQLite at 64 MiB.
   A [continuing random stream](../benchmarks/results/2026-12-13-residency)
