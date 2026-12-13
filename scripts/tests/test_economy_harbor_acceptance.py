@@ -418,21 +418,75 @@ class SameNameSuiteAndFailuresTests(unittest.TestCase):
         self.assertEqual(suite.outcomes["unknown"], 1)
         self.assertEqual(suite.unknown["kv/k1"], [b"v1", b"v3"])
 
+    @staticmethod
+    def worker(pid):
+        return {"pid": pid, "max_bytes": "67108864", "high_bytes": "62914560",
+                "swap_max": "0", "cpu_max": "100000 100000", "tasks_max": "48",
+                "nofile": ["512", "512"], "peak_mib": 64, "oom": 0, "oom_kill": 0}
+
+    def test_worker_rejects_missing_stale_or_unbounded_evidence(self):
+        self.assertIsNone(harness.check_worker(self.worker(10), 10))
+        for missing in (None, {}, {"missing": "gone"}):
+            self.assertEqual(harness.check_worker(missing, 10), "cgroup_missing")
+        for field in self.worker(10):
+            with self.subTest(missing=field):
+                worker = self.worker(10)
+                del worker[field]
+                self.assertIsNotNone(harness.check_worker(worker, 10))
+        for field, value, failure in (
+            ("pid", 11, "cgroup_pid"), ("max_bytes", "max", "worker_limits"),
+            ("swap_max", "max", "worker_limits"), ("tasks_max", "49", "worker_limits"),
+            ("cpu_max", "max 100000", "worker_limits"), ("high_bytes", "max", "worker_limits"),
+            ("nofile", ["512", "1024"], "worker_limits"), ("oom_kill", 1, "cgroup_oom"),
+            ("oom", 1, "cgroup_oom"), ("peak_mib", 64.001, "cgroup_peak"),
+            ("peak_mib", float("nan"), "cgroup_peak"),
+        ):
+            with self.subTest(field=field, value=value):
+                self.assertEqual(harness.check_worker({**self.worker(10), field: value}, 10), failure)
+
+    def test_real_worker_report_passes_with_full_client_and_key_counts(self):
+        path = (Path(__file__).resolve().parents[2] / "benchmarks/results"
+                / "2026-12-13-harbor-worker-limits/sessions.json")
+        report = json.loads(path.read_text())
+        self.assertEqual(harness.evaluate_failures(report, report["write_outcomes"], True), [])
+        self.assertEqual(report["auto_wake"]["ok"], 8)
+        for phase in ("grow", "churn", "verify"):
+            self.assertEqual(report[phase]["calls"], 20003)
+            self.assertEqual(report[phase]["errors"], {})
+        self.assertEqual(report["write_outcomes"],
+                         {"acknowledged": 40006, "refused": 0, "unknown": 0})
+
+    def test_partitions_cover_every_requested_key(self):
+        for keys, clients in [(20003, 8), (8, 8), (16, 8), (1, 1)]:
+            parts = harness.partition_keys(keys, clients)
+            self.assertEqual([i for part in parts for i in part], list(range(keys)))
+            self.assertEqual(len(parts), clients)
+            self.assertLessEqual(max(map(len, parts)) - min(map(len, parts)), 1)
+
     def test_evaluate_failures_auto_mode_and_legacy_mode(self):
         legacy_report = {
-            "verify": {"mismatches": 0, "errors": {}, "unknown_keys": 0},
-            "reclaim": {"result": {"new_bytes": 100}, "cgroup_after": {"oom": 0, "oom_kill": 0}},
-            "cgroup_before_stop": {"oom": 0, "oom_kill": 0},
-            "cgroup_after_verify": {"oom": 0, "oom_kill": 0},
+            "keys": 123, "clients": 16,
+            "verify": {"calls": 123, "mismatches": 0, "errors": {}, "unknown_keys": 0},
+            "reclaim": {"result": {"new_bytes": 100}, "cgroup_after": self.worker(10)},
+            "cgroup_before_stop": self.worker(10),
+            "cgroup_after_verify": self.worker(20),
             "restart": {"stop_exit_status": 0, "pid_before_stop": 10, "pid_after_wake": 20, "wake_status": {"storage": "open"}},
         }
         self.assertEqual(harness.evaluate_failures(legacy_report, {"unknown": 0}, auto_mode=False), [])
 
+        scoped = {name: {"ok": True} for name in (
+            "doc_reader_get", "doc_reader_same_named_sql", "doc_reader_kv_get",
+            "sql_reader_query", "sql_reader_same_named_doc", "sql_reader_kv_get",
+            "kv_writer_get", "kv_writer_same_named_doc", "kv_writer_same_named_sql")}
+        refused = {name: {"ok": True} for name in (
+            "create_index", "drop_table", "dml_through_sql_read", "schema_out_of_range",
+            "duplicate_insert", "duplicate_primary_key")}
         auto_report = {
-            "verify": {"mismatches": 0, "errors": {}, "unknown_keys": 0},
-            "reclaim": {"result": {"new_bytes": 100}, "cgroup_after": {"oom": 0, "oom_kill": 0}},
-            "cgroup_before_idle": {"oom": 0, "oom_kill": 0},
-            "cgroup_after_verify": {"oom": 0, "oom_kill": 0},
+            "keys": 123, "clients": 16,
+            "verify": {"calls": 123, "mismatches": 0, "errors": {}, "unknown_keys": 0},
+            "reclaim": {"result": {"new_bytes": 100}, "cgroup_after": self.worker(10)},
+            "cgroup_before_idle": self.worker(10),
+            "cgroup_after_verify": self.worker(20),
             "auto_idle": {
                 "pid_before_idle": 10,
                 "timed_out": False,
@@ -442,6 +496,7 @@ class SameNameSuiteAndFailuresTests(unittest.TestCase):
                 "matching_pids": [],
             },
             "auto_wake": {
+                "pid_after_wake": 20,
                 "ok": 15,
                 "busy": 1,
                 "errors": {},
@@ -450,22 +505,36 @@ class SameNameSuiteAndFailuresTests(unittest.TestCase):
             "same_name": {
                 "outcomes": {"acknowledged": 10, "refused": 0, "unknown": 0},
                 "errors": {},
-                "setup": {"refusals": {"create_index": {"ok": True}}},
-                "scoped_before_reclaim": {"doc_reader_get": {"ok": True}},
-                "scoped_after_wake": {"doc_reader_get": {"ok": True}},
-                "verify_before_reclaim": {"mismatches": 0, "errors": {}},
-                "verify_after_reclaim": {"mismatches": 0, "errors": {}},
-                "verify_after_wake": {"mismatches": 0, "errors": {}},
+                "setup": {"refusals": refused},
+                "scoped_before_reclaim": scoped.copy(),
+                "scoped_after_wake": scoped.copy(),
+                "verify_before_reclaim": {"checked": 48, "mismatches": 0, "errors": {}},
+                "verify_after_reclaim": {"checked": 48, "mismatches": 0, "errors": {}},
+                "verify_after_wake": {"checked": 48, "mismatches": 0, "errors": {}},
             },
             "sql_store_file_created": False,
         }
         # Graceful busy during concurrent wake is allowed when ok >= 1 and errors == {}.
         self.assertEqual(harness.evaluate_failures(auto_report, {"unknown": 0}, auto_mode=True), [])
 
+        auto_report["cgroup_after_verify"] = self.worker(10)
+        self.assertEqual(harness.evaluate_failures(auto_report, {"unknown": 0}, auto_mode=True),
+                         ["cgroup_after_verify:cgroup_pid"])
+        auto_report["cgroup_after_verify"] = self.worker(20)
+        auto_report["verify"]["calls"] -= 1
+        auto_report["auto_wake"]["ok"] -= 1
+        del auto_report["same_name"]["scoped_after_wake"]["sql_reader_query"]
+        del auto_report["same_name"]["setup"]["refusals"]["drop_table"]
+        del auto_report["same_name"]["verify_after_reclaim"]
         auto_report["auto_idle"]["cgroup_gone"] = False
         auto_report["auto_wake"]["exactly_one_new_worker"] = False
         auto_report["sql_store_file_created"] = True
         failures = harness.evaluate_failures(auto_report, {"unknown": 0}, auto_mode=True)
+        self.assertIn("verify_incomplete", failures)
+        self.assertIn("auto_wake_incomplete", failures)
+        self.assertIn("same_name_scoped_after_wake_incomplete", failures)
+        self.assertIn("same_name_incomplete_refusals", failures)
+        self.assertIn("same_name_verify_after_reclaim_failed", failures)
         self.assertIn("idle_cgroup_not_gone", failures)
         self.assertIn("auto_wake_worker_count", failures)
         self.assertIn("separate_sql_store_created", failures)

@@ -40,6 +40,11 @@ threshold and 64 MiB without it. Monitor `memory.events`, `memory.peak`
 and `cpu.stat` alongside request latency. A low process RSS alone misses
 file cache pressure. Budget for ingress and clients separately.
 
+The [systemd wake drill](../../benchmarks/results/2026-12-13-harbor-worker-limits)
+checked the worker limits before and after automatic shutdown. All eight
+simultaneous wake requests succeeded in that run. The worker exited while
+ingress and the router remained available.
+
 Give the project an `economy_data_bytes` quota in its `server.json`. That one
 setting turns on the economy defaults: group commit for independent writes,
 the reclaim reserve, and admin-triggered reclaim with no extra quota. The

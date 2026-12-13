@@ -1,4 +1,4 @@
-"""KV (and optional 0.7 auto-idle + SQL/documents) acceptance for the EMDA-DB economy profile.
+"""KV (and optional auto-idle + SQL/documents) acceptance for the EMDA-DB economy profile.
 
 Runs as root on a Linux host with systemd, cgroup v2 and OpenSSL. Traffic
 flows through the full Harbor entry path:
@@ -169,7 +169,16 @@ def cgroup_snapshot(group):
         return {"missing": str(group)}
     stat = dict(line.split() for line in (group / "memory.stat").read_text().splitlines())
     events = dict(line.split() for line in (group / "memory.events").read_text().splitlines())
+    pid, = read_cgroup_pids(group)
+    nofile = next(line.split()[3:5] for line in Path(f"/proc/{pid}/limits").read_text().splitlines()
+                  if line.startswith("Max open files"))
+    cpu = dict(line.split() for line in (group / "cpu.stat").read_text().splitlines())
     snapshot = {
+        "pid": pid,
+        "nofile": nofile,
+        "cpu_max": (group / "cpu.max").read_text().strip(),
+        "cpu_throttled_usec": int(cpu["throttled_usec"]),
+        "tasks_max": (group / "pids.max").read_text().strip(),
         "max_bytes": (group / "memory.max").read_text().strip(),
         "swap_max": (group / "memory.swap.max").read_text().strip(),
         "peak_mib": int((group / "memory.peak").read_text()) / 2**20,
@@ -279,6 +288,7 @@ def phase(make_client, worker_slices, action, cgroup_path, failed_out=None, *, s
             errors[name] = errors.get(name, 0) + count
     return {
         "seconds": round(seconds, 2),
+        "calls": len(latencies),
         "ops_per_s": round(len(latencies) / seconds) if seconds > 0 else 0,
         "p50_ms": base.percentile(latencies, .5),
         "p99_ms": base.percentile(latencies, .99),
@@ -420,6 +430,11 @@ def sample_disk_peak(project_dir, stop_event, peak):
                 pass
         peak["bytes"] = max(peak["bytes"], total)
         stop_event.wait(0.005)
+
+
+def partition_keys(total_keys, clients):
+    return [range(i * total_keys // clients, (i + 1) * total_keys // clients)
+            for i in range(clients)]
 
 
 def run_verify(make_client, key_slices, total_keys, cgroup_path, *, sessions=False):
@@ -993,10 +1008,24 @@ def concurrent_auto_wake(
     }
 
 
-def has_oom(snapshot):
-    if not isinstance(snapshot, dict):
-        return False
-    return snapshot.get("oom", 0) > 0 or snapshot.get("oom_kill", 0) > 0
+def check_worker(snapshot, pid):
+    """Require evidence from the intended systemd worker, including after wake."""
+    if not isinstance(snapshot, dict) or not snapshot or "missing" in snapshot:
+        return "cgroup_missing"
+    if type(pid) is not int or pid <= 0 or snapshot.get("pid") != pid:
+        return "cgroup_pid"
+    expected = {"max_bytes": str(64 << 20), "swap_max": "0", "high_bytes": str(60 << 20),
+                "tasks_max": "48", "nofile": ["512", "512"], "cpu_max": "100000 100000"}
+    if any(snapshot.get(key) != value for key, value in expected.items()):
+        return "worker_limits"
+    if any(type(snapshot.get(k)) is not int or snapshot[k] < 0 for k in ("oom", "oom_kill")):
+        return "cgroup_events"
+    if snapshot["oom"] or snapshot["oom_kill"]:
+        return "cgroup_oom"
+    peak = snapshot.get("peak_mib")
+    if type(peak) not in (int, float) or not 0 < peak <= 64:
+        return "cgroup_peak"
+    return None
 
 
 def parse_args(argv=None):
@@ -1036,6 +1065,9 @@ def parse_args(argv=None):
 
 def evaluate_failures(report, write_outcomes, auto_mode=False):
     failures = []
+    for phase_name in ("verify", "verify_after_rewrite"):
+        if phase_name in report and report[phase_name].get("calls") != report["keys"]:
+            failures.append(f"{phase_name}_incomplete")
     if report["verify"]["mismatches"] or report["verify"]["errors"]:
         failures.append("verify_mismatch_or_error")
     if "verify_after_rewrite" in report and (
@@ -1051,12 +1083,20 @@ def evaluate_failures(report, write_outcomes, auto_mode=False):
         failures.append("unknown_outcome")
 
     cg_key = "cgroup_before_idle" if auto_mode else "cgroup_before_stop"
-    if any(has_oom(cg) for cg in (
-        report["reclaim"]["cgroup_after"],
-        report.get(cg_key),
-        report["cgroup_after_verify"],
-    )):
-        failures.append("cgroup_oom")
+    if auto_mode:
+        before = report["auto_idle"]["pid_before_idle"]
+        after = report["auto_wake"]["pid_after_wake"]
+    else:
+        before = report["restart"]["pid_before_stop"]
+        after = report["restart"]["pid_after_wake"]
+    for phase, snapshot, pid in (
+        ("reclaim", report["reclaim"].get("cgroup_after"), before),
+        (cg_key, report.get(cg_key), before),
+        ("cgroup_after_verify", report.get("cgroup_after_verify"), after),
+    ):
+        issue = check_worker(snapshot, pid)
+        if issue:
+            failures.append(f"{phase}:{issue}")
 
     reclaim_result = report["reclaim"]["result"]
     if (
@@ -1093,6 +1133,8 @@ def evaluate_failures(report, write_outcomes, auto_mode=False):
         failures.append("idle_process_not_gone")
 
     auto_wake = report["auto_wake"]
+    if auto_wake["ok"] + auto_wake["busy"] != report["clients"]:
+        failures.append("auto_wake_incomplete")
     if auto_wake["ok"] < 1:
         failures.append("auto_wake_no_ok")
     if auto_wake["errors"]:
@@ -1107,16 +1149,26 @@ def evaluate_failures(report, write_outcomes, auto_mode=False):
         failures.append("same_name_client_errors")
     if same_name.get("setup", {}).get("setup_error"):
         failures.append("same_name_setup_failed")
-    for name, check in same_name.get("setup", {}).get("refusals", {}).items():
+    refusals = same_name.get("setup", {}).get("refusals", {})
+    if set(refusals) != {"create_index", "drop_table", "dml_through_sql_read",
+                        "schema_out_of_range", "duplicate_insert", "duplicate_primary_key"}:
+        failures.append("same_name_incomplete_refusals")
+    for name, check in refusals.items():
         if not check.get("ok"):
             failures.append(f"same_name_refusal:{name}")
     for group in ("scoped_before_reclaim", "scoped_after_wake"):
-        for name, check in same_name.get(group, {}).items():
+        checks = same_name.get(group, {})
+        if set(checks) != {"doc_reader_get", "doc_reader_same_named_sql", "doc_reader_kv_get",
+                          "sql_reader_query", "sql_reader_same_named_doc", "sql_reader_kv_get",
+                          "kv_writer_get", "kv_writer_same_named_doc", "kv_writer_same_named_sql"}:
+            failures.append(f"same_name_{group}_incomplete")
+        for name, check in checks.items():
             if not check.get("ok"):
                 failures.append(f"same_name_{group}:{name}")
     for verify_key in ("verify_before_reclaim", "verify_after_reclaim", "verify_after_wake"):
         part = same_name.get(verify_key, {})
-        if part.get("mismatches") or part.get("errors"):
+        if (part.get("checked") != 3 * len(SAME_NAME_KEYS)
+                or part.get("mismatches") != 0 or part.get("errors") != {}):
             failures.append(f"same_name_{verify_key}_failed")
     if report.get("sql_store_file_created"):
         failures.append("separate_sql_store_created")
@@ -1165,8 +1217,7 @@ def main():
 
     worker_port = free_port()
     clients = args.clients
-    keys_per_client = args.keys // clients
-    total_keys = keys_per_client * clients
+    total_keys = args.keys
 
     route_max_connections = min(64, max(32, clients * 2))
     ingress_max_connections = min(128, max(32, clients * 2 + 8))
@@ -1340,6 +1391,9 @@ def main():
         "Environment=MALLOC_ARENA_MAX=2",
         f"ExecStart={server_bin} --single-project {worker_config_path}",
         "TimeoutStopSec=90s",
+        "CPUQuota=100%",
+        "TasksMax=48",
+        "LimitNOFILE=512",
         "MemoryHigh=60M",
         "MemoryMax=64M",
         "MemorySwapMax=0",
@@ -1361,7 +1415,7 @@ def main():
 
     report = {
         "label": (
-            "economy 0.7 Harbor acceptance (auto-idle + SQL/documents)"
+            "economy Harbor acceptance (auto-idle + SQL/documents)"
             if auto_mode
             else "economy KV Harbor acceptance"
         ),
@@ -1441,10 +1495,7 @@ def main():
             same_name_scoped_before = same_name.check_scoped(make_client, scoped_tokens)
             same_name_verify_before = same_name.verify(make_client)
 
-        key_slices = [
-            range(w * keys_per_client, (w + 1) * keys_per_client)
-            for w in range(clients)
-        ]
+        key_slices = partition_keys(total_keys, clients)
         failed = set()
 
         def grow_op(i):
