@@ -337,6 +337,7 @@ jobs:
       - name: Demonstrate concurrent clients, atomicity and acknowledged-write recovery across process kills under a 64 MiB address-space limit
         run: |
           source scripts/benchmarks/record_case.sh
+          cargo +stable test --release --locked --example exit_demonstration
           cargo +stable build --release --locked --example exit_demonstration
           binary=target/release/examples/exit_demonstration
           directory="$RUNNER_TEMP/exit-demonstration"

@@ -10,11 +10,11 @@
 //! transactions moving balance between accounts and advancing a per-client
 //! counter in the same transaction. A client prints an acknowledgement only
 //! after its commit returns. The parent kills the child with SIGKILL partway
-//! through, reopens the store and checks that:
+//! through, drains completed receipts, reopens the store and checks that:
 //!
 //! - the account total is unchanged, so no transfer was partly applied;
 //! - every acknowledged counter value is present;
-//! - at most one unacknowledged commit per client became durable;
+//! - at most one unacknowledged commit per client became durable per round;
 //! - the disk budget has nothing pending and charges no more than its limit.
 //!
 //! Run the whole demonstration under an address-space limit, such as
@@ -28,6 +28,7 @@ use database_engine::{
 use std::collections::BTreeMap;
 use std::error::Error;
 use std::io::{self, BufRead, BufReader, Write};
+use std::os::unix::process::ExitStatusExt;
 use std::path::Path;
 use std::process::{Command, Stdio};
 use std::time::{Duration, Instant};
@@ -150,8 +151,69 @@ fn clients(fixture: &Path, count: u64) -> Result<()> {
     })
 }
 
-// Checks the recovered store against the acknowledged counters.
-fn verify(fixture: &Path, acknowledged: &BTreeMap<u64, u64>, count: u64) -> Result<(u64, u64)> {
+// Sending SIGKILL does not empty the pipe or BufReader. Consume every
+// complete receipt, including those queued while the parent was descheduled.
+fn observe(
+    mut input: impl BufRead,
+    counters: &mut BTreeMap<u64, u64>,
+    count: u64,
+    target: u64,
+    mut stop: impl FnMut() -> io::Result<()>,
+) -> Result<u64> {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let mut seen = 0;
+    let mut line = String::new();
+    loop {
+        line.clear();
+        if input.read_line(&mut line)? == 0 {
+            break;
+        }
+        if !line.ends_with('\n') {
+            // An incomplete final receipt is never counted as an ACK.
+            break;
+        }
+        let mut parts = line.split_whitespace();
+        if parts.next() != Some("ack") {
+            return Err(format!("unexpected child output: {line}").into());
+        }
+        let id: u64 = parts.next().ok_or("missing client")?.parse()?;
+        let value: u64 = parts.next().ok_or("missing value")?.parse()?;
+        if id >= count || parts.next().is_some() {
+            return Err(format!("invalid receipt: {line}").into());
+        }
+        let entry = counters.entry(id).or_default();
+        if entry.checked_add(1) != Some(value) {
+            return Err(format!("client {id}: got {value} after {entry}").into());
+        }
+        *entry = value;
+        seen += 1;
+        if seen == target {
+            stop()?;
+        } else if seen < target && Instant::now() > deadline {
+            return Err("receipt deadline exceeded".into());
+        }
+    }
+    if seen < target {
+        return Err("client process ended before the kill target".into());
+    }
+    Ok(seen)
+}
+
+// A recovered in-flight commit advances the next round's starting
+// counter without becoming an acknowledgement in this round.
+fn reconcile(counters: &mut BTreeMap<u64, u64>, id: u64, stored: u64) -> Result<u64> {
+    let acked = counters.entry(id).or_default();
+    let extra = stored
+        .checked_sub(*acked)
+        .ok_or_else(|| format!("client {id}: expected at least {acked} but recovered {stored}"))?;
+    if extra > 1 {
+        return Err(format!("client {id}: {stored} exceeds {acked} plus one in flight").into());
+    }
+    *acked = stored;
+    Ok(extra)
+}
+
+fn verify(fixture: &Path, counters: &mut BTreeMap<u64, u64>, count: u64) -> Result<(u64, u64)> {
     let store = open(fixture)?;
     let mut total = 0;
     for index in 0..ACCOUNTS {
@@ -163,14 +225,7 @@ fn verify(fixture: &Path, acknowledged: &BTreeMap<u64, u64>, count: u64) -> Resu
     let mut unacknowledged = 0;
     for id in 0..count {
         let stored = number(store.get(&counter(id))?)?;
-        let acked = acknowledged.get(&id).copied().unwrap_or(0);
-        if stored < acked {
-            return Err(format!("client {id}: acknowledged {acked} but recovered {stored}").into());
-        }
-        if stored > acked + 1 {
-            return Err(format!("client {id}: {stored} exceeds {acked} plus one in flight").into());
-        }
-        unacknowledged += stored - acked;
+        unacknowledged += reconcile(counters, id, stored)?;
     }
     let status = store
         .disk_budget_status()?
@@ -194,7 +249,7 @@ fn demo(directory: &Path, rounds: u64, count: u64) -> Result<()> {
     }
     prepare(&fixture)?;
     let executable = std::env::current_exe()?;
-    let mut acknowledged = BTreeMap::<u64, u64>::new();
+    let mut counters = BTreeMap::<u64, u64>::new();
     let mut total_acks = 0_u64;
     let mut unacknowledged_durable = 0;
     let mut charged = 0;
@@ -209,30 +264,19 @@ fn demo(directory: &Path, rounds: u64, count: u64) -> Result<()> {
         let stdout = child.stdout.take().ok_or("no child stdout")?;
         // Kill after a varying number of acknowledgements.
         let target = 40 + round * 23 % 160;
-        let mut seen = 0;
-        let deadline = Instant::now() + Duration::from_secs(30);
-        for line in BufReader::new(stdout).lines() {
-            let line = line?;
-            let mut parts = line.split_whitespace();
-            if parts.next() != Some("ack") {
-                return Err(format!("unexpected child output: {line}").into());
-            }
-            let id: u64 = parts.next().ok_or("missing client")?.parse()?;
-            let value: u64 = parts.next().ok_or("missing value")?.parse()?;
-            let entry = acknowledged.entry(id).or_default();
-            *entry = (*entry).max(value);
-            seen += 1;
-            if seen >= target || Instant::now() > deadline {
-                child.kill()?;
-                break;
-            }
+        let receipts = observe(BufReader::new(stdout), &mut counters, count, target, || {
+            child.kill()
+        });
+        if receipts.is_err() {
+            let _ = child.kill();
         }
         let status = child.wait()?;
-        if status.success() {
-            return Err("client process exited before it was killed".into());
+        let seen = receipts?;
+        if status.signal() != Some(9) {
+            return Err(format!("expected SIGKILL, got {status}").into());
         }
         total_acks += seen;
-        let (unacknowledged, bytes) = verify(&fixture, &acknowledged, count)?;
+        let (unacknowledged, bytes) = verify(&fixture, &mut counters, count)?;
         unacknowledged_durable += unacknowledged;
         charged = bytes;
     }
@@ -263,5 +307,49 @@ fn main() -> Result<()> {
             clients(&Path::new(directory).join("fixture"), count.parse()?)
         }
         _ => Err("usage: exit_demonstration demo <directory> <rounds> <clients>".into()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn drain_queued_receipts_without_counting_a_partial_line() {
+        let mut counters = BTreeMap::from([(3, 135)]);
+        let mut kills = 0;
+        let input = b"ack 3 136\nack 3 137\nack 3 13";
+        let seen = observe(BufReader::new(&input[..]), &mut counters, 4, 1, || {
+            kills += 1;
+            Ok(())
+        })
+        .unwrap();
+        assert_eq!((kills, seen, counters[&3]), (1, 2, 137));
+        assert_eq!(reconcile(&mut counters, 3, 138).unwrap(), 1);
+    }
+
+    #[test]
+    fn consecutive_kills_rebase_only_on_verified_state() {
+        let mut counters = BTreeMap::from([(3, 136)]);
+        for stored in [137, 138] {
+            assert_eq!(reconcile(&mut counters, 3, stored).unwrap(), 1);
+        }
+        for bad in [137, 140] {
+            assert!(reconcile(&mut counters, 3, bad).is_err());
+        }
+        assert_eq!(counters[&3], 138);
+    }
+
+    #[test]
+    fn reject_gaps_duplicates_foreign_receipts_and_premature_eof() {
+        for input in [
+            "ack 0 2\n",
+            "ack 0 1\nack 0 1\n",
+            "ack 1 1\n",
+            "ack 0 1 extra\n",
+            "ack 0 1",
+        ] {
+            assert!(observe(input.as_bytes(), &mut BTreeMap::new(), 1, 1, || Ok(())).is_err());
+        }
     }
 }
