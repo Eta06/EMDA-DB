@@ -1,0 +1,551 @@
+{
+  "sha256": {
+    "before": "39c690f3638867a4570140d1442baab67d8446dbe2e63f6d48fc6e0f923d7116",
+    "after": "febe8ae9ddcffc9d872a8fe5b6391680debf4b8d0479b1c2f20b3a11726ff58f"
+  },
+  "sdk_sha256": {
+    "before": "51e063a40361f220bfc68e62bc69f43bc3bb6263d21261b0a445fc06f281b949",
+    "after": "51e063a40361f220bfc68e62bc69f43bc3bb6263d21261b0a445fc06f281b949"
+  },
+  "host": "macOS-27.0-arm64-arm-64bit-Mach-O",
+  "tls": "OpenSSL 4.1.0 23 Oct 2026",
+  "python": "3.15.2",
+  "pairs": [
+    {
+      "before": {
+        "ordinary": [
+          {
+            "value_bytes": 64,
+            "checked": 2048,
+            "p50_us": 27.791,
+            "p99_us": 101.167,
+            "max_us": 244.875,
+            "server_user_ns": 4370708,
+            "server_system_ns": 11805042,
+            "server_cpu_us_per_get": 7.8983154296875
+          },
+          {
+            "value_bytes": 4096,
+            "checked": 1024,
+            "p50_us": 30.5415,
+            "p99_us": 139.541,
+            "max_us": 208.75,
+            "server_user_ns": 4713708,
+            "server_system_ns": 6783125,
+            "server_cpu_us_per_get": 11.2273759765625
+          },
+          {
+            "value_bytes": 65536,
+            "checked": 768,
+            "p50_us": 164.104,
+            "p99_us": 289.084,
+            "max_us": 450.584,
+            "server_user_ns": 22921458,
+            "server_system_ns": 10676917,
+            "server_cpu_us_per_get": 43.747884114583336
+          }
+        ],
+        "economy": [
+          {
+            "value_bytes": 64,
+            "checked": 2048,
+            "p50_us": 20.083,
+            "p99_us": 37.875,
+            "max_us": 53.417,
+            "server_user_ns": 4458750,
+            "server_system_ns": 8888666,
+            "server_cpu_us_per_get": 6.51729296875
+          },
+          {
+            "value_bytes": 4096,
+            "checked": 1024,
+            "p50_us": 29.959,
+            "p99_us": 83.084,
+            "max_us": 190.583,
+            "server_user_ns": 4196959,
+            "server_system_ns": 5696083,
+            "server_cpu_us_per_get": 9.661173828125
+          },
+          {
+            "value_bytes": 65536,
+            "checked": 768,
+            "p50_us": 161.8955,
+            "p99_us": 270.583,
+            "max_us": 361.375,
+            "server_user_ns": 22213375,
+            "server_system_ns": 10013167,
+            "server_cpu_us_per_get": 41.96164322916667
+          }
+        ]
+      },
+      "after": {
+        "ordinary": [
+          {
+            "value_bytes": 64,
+            "checked": 2048,
+            "p50_us": 22.8955,
+            "p99_us": 82.417,
+            "max_us": 140.5,
+            "server_user_ns": 4593916,
+            "server_system_ns": 11192042,
+            "server_cpu_us_per_get": 7.7079873046875
+          },
+          {
+            "value_bytes": 4096,
+            "checked": 1024,
+            "p50_us": 28.125,
+            "p99_us": 58.208,
+            "max_us": 99.708,
+            "server_user_ns": 3622500,
+            "server_system_ns": 5398459,
+            "server_cpu_us_per_get": 8.8095302734375
+          },
+          {
+            "value_bytes": 65536,
+            "checked": 768,
+            "p50_us": 156.042,
+            "p99_us": 261.708,
+            "max_us": 322.209,
+            "server_user_ns": 17966125,
+            "server_system_ns": 10498833,
+            "server_cpu_us_per_get": 37.06374739583333
+          }
+        ],
+        "economy": [
+          {
+            "value_bytes": 64,
+            "checked": 2048,
+            "p50_us": 22.083,
+            "p99_us": 102.667,
+            "max_us": 246.083,
+            "server_user_ns": 4929583,
+            "server_system_ns": 11489292,
+            "server_cpu_us_per_get": 8.01702880859375
+          },
+          {
+            "value_bytes": 4096,
+            "checked": 1024,
+            "p50_us": 28.75,
+            "p99_us": 61.041,
+            "max_us": 103.25,
+            "server_user_ns": 3499375,
+            "server_system_ns": 5138833,
+            "server_cpu_us_per_get": 8.43575
+          },
+          {
+            "value_bytes": 65536,
+            "checked": 768,
+            "p50_us": 157.875,
+            "p99_us": 291.25,
+            "max_us": 452.458,
+            "server_user_ns": 18406250,
+            "server_system_ns": 10819208,
+            "server_cpu_us_per_get": 38.05398177083333
+          }
+        ]
+      }
+    },
+    {
+      "after": {
+        "ordinary": [
+          {
+            "value_bytes": 64,
+            "checked": 2048,
+            "p50_us": 21.417,
+            "p99_us": 67.5,
+            "max_us": 200.583,
+            "server_user_ns": 4268833,
+            "server_system_ns": 9737959,
+            "server_cpu_us_per_get": 6.83925390625
+          },
+          {
+            "value_bytes": 4096,
+            "checked": 1024,
+            "p50_us": 28.125,
+            "p99_us": 59.792,
+            "max_us": 111.834,
+            "server_user_ns": 3618500,
+            "server_system_ns": 5491083,
+            "server_cpu_us_per_get": 8.8960771484375
+          },
+          {
+            "value_bytes": 65536,
+            "checked": 768,
+            "p50_us": 155.4795,
+            "p99_us": 338.042,
+            "max_us": 456.125,
+            "server_user_ns": 18154208,
+            "server_system_ns": 9770334,
+            "server_cpu_us_per_get": 36.36008072916667
+          }
+        ],
+        "economy": [
+          {
+            "value_bytes": 64,
+            "checked": 2048,
+            "p50_us": 24.625,
+            "p99_us": 114.25,
+            "max_us": 297.666,
+            "server_user_ns": 5677334,
+            "server_system_ns": 13415125,
+            "server_cpu_us_per_get": 9.32248974609375
+          },
+          {
+            "value_bytes": 4096,
+            "checked": 1024,
+            "p50_us": 31.292,
+            "p99_us": 98.125,
+            "max_us": 308.375,
+            "server_user_ns": 3825959,
+            "server_system_ns": 6127208,
+            "server_cpu_us_per_get": 9.7198896484375
+          },
+          {
+            "value_bytes": 65536,
+            "checked": 768,
+            "p50_us": 156.8125,
+            "p99_us": 258.084,
+            "max_us": 330.166,
+            "server_user_ns": 18167583,
+            "server_system_ns": 10517875,
+            "server_cpu_us_per_get": 37.35085677083333
+          }
+        ]
+      },
+      "before": {
+        "ordinary": [
+          {
+            "value_bytes": 64,
+            "checked": 2048,
+            "p50_us": 23.7915,
+            "p99_us": 123.667,
+            "max_us": 280.25,
+            "server_user_ns": 5362083,
+            "server_system_ns": 12793209,
+            "server_cpu_us_per_get": 8.864888671875
+          },
+          {
+            "value_bytes": 4096,
+            "checked": 1024,
+            "p50_us": 32.375,
+            "p99_us": 88.125,
+            "max_us": 595.417,
+            "server_user_ns": 4445167,
+            "server_system_ns": 6246208,
+            "server_cpu_us_per_get": 10.4407958984375
+          },
+          {
+            "value_bytes": 65536,
+            "checked": 768,
+            "p50_us": 163.875,
+            "p99_us": 299.583,
+            "max_us": 362.667,
+            "server_user_ns": 22566750,
+            "server_system_ns": 10189708,
+            "server_cpu_us_per_get": 42.65163802083333
+          }
+        ],
+        "economy": [
+          {
+            "value_bytes": 64,
+            "checked": 2048,
+            "p50_us": 20.625,
+            "p99_us": 50.375,
+            "max_us": 93.209,
+            "server_user_ns": 4552958,
+            "server_system_ns": 9263292,
+            "server_cpu_us_per_get": 6.7462158203125
+          },
+          {
+            "value_bytes": 4096,
+            "checked": 1024,
+            "p50_us": 32.125,
+            "p99_us": 94.167,
+            "max_us": 236.458,
+            "server_user_ns": 4453250,
+            "server_system_ns": 6237417,
+            "server_cpu_us_per_get": 10.4401044921875
+          },
+          {
+            "value_bytes": 65536,
+            "checked": 768,
+            "p50_us": 161.291,
+            "p99_us": 262.709,
+            "max_us": 295.208,
+            "server_user_ns": 22484875,
+            "server_system_ns": 10107708,
+            "server_cpu_us_per_get": 42.43825911458333
+          }
+        ]
+      }
+    },
+    {
+      "before": {
+        "economy": [
+          {
+            "value_bytes": 64,
+            "checked": 2048,
+            "p50_us": 27.333,
+            "p99_us": 121.375,
+            "max_us": 1046.25,
+            "server_user_ns": 6038875,
+            "server_system_ns": 14173666,
+            "server_cpu_us_per_get": 9.86940478515625
+          },
+          {
+            "value_bytes": 4096,
+            "checked": 1024,
+            "p50_us": 32.125,
+            "p99_us": 96.5,
+            "max_us": 186.75,
+            "server_user_ns": 4422958,
+            "server_system_ns": 6255041,
+            "server_cpu_us_per_get": 10.4277333984375
+          },
+          {
+            "value_bytes": 65536,
+            "checked": 768,
+            "p50_us": 162.5,
+            "p99_us": 297.0,
+            "max_us": 350.833,
+            "server_user_ns": 22644375,
+            "server_system_ns": 10306542,
+            "server_cpu_us_per_get": 42.90483984375
+          }
+        ],
+        "ordinary": [
+          {
+            "value_bytes": 64,
+            "checked": 2048,
+            "p50_us": 20.333,
+            "p99_us": 42.708,
+            "max_us": 86.0,
+            "server_user_ns": 4598333,
+            "server_system_ns": 9214084,
+            "server_cpu_us_per_get": 6.74434423828125
+          },
+          {
+            "value_bytes": 4096,
+            "checked": 1024,
+            "p50_us": 36.479,
+            "p99_us": 140.583,
+            "max_us": 397.0,
+            "server_user_ns": 5295125,
+            "server_system_ns": 7892500,
+            "server_cpu_us_per_get": 12.8785400390625
+          },
+          {
+            "value_bytes": 65536,
+            "checked": 768,
+            "p50_us": 164.25,
+            "p99_us": 287.708,
+            "max_us": 402.375,
+            "server_user_ns": 23089792,
+            "server_system_ns": 10554917,
+            "server_cpu_us_per_get": 43.80821484375
+          }
+        ]
+      },
+      "after": {
+        "economy": [
+          {
+            "value_bytes": 64,
+            "checked": 2048,
+            "p50_us": 20.542,
+            "p99_us": 45.958,
+            "max_us": 107.542,
+            "server_user_ns": 4345792,
+            "server_system_ns": 9109250,
+            "server_cpu_us_per_get": 6.5698447265625
+          },
+          {
+            "value_bytes": 4096,
+            "checked": 1024,
+            "p50_us": 27.584,
+            "p99_us": 47.25,
+            "max_us": 68.375,
+            "server_user_ns": 3597625,
+            "server_system_ns": 5342458,
+            "server_cpu_us_per_get": 8.7305498046875
+          },
+          {
+            "value_bytes": 65536,
+            "checked": 768,
+            "p50_us": 157.5415,
+            "p99_us": 253.959,
+            "max_us": 343.208,
+            "server_user_ns": 18492250,
+            "server_system_ns": 9947083,
+            "server_cpu_us_per_get": 37.03038151041667
+          }
+        ],
+        "ordinary": [
+          {
+            "value_bytes": 64,
+            "checked": 2048,
+            "p50_us": 20.541,
+            "p99_us": 82.917,
+            "max_us": 242.75,
+            "server_user_ns": 4461292,
+            "server_system_ns": 9616250,
+            "server_cpu_us_per_get": 6.8737998046875
+          },
+          {
+            "value_bytes": 4096,
+            "checked": 1024,
+            "p50_us": 41.3125,
+            "p99_us": 173.916,
+            "max_us": 275.583,
+            "server_user_ns": 4975958,
+            "server_system_ns": 8534625,
+            "server_cpu_us_per_get": 13.1939287109375
+          },
+          {
+            "value_bytes": 65536,
+            "checked": 768,
+            "p50_us": 159.292,
+            "p99_us": 313.166,
+            "max_us": 439.833,
+            "server_user_ns": 19140584,
+            "server_system_ns": 10318542,
+            "server_cpu_us_per_get": 38.35823697916667
+          }
+        ]
+      }
+    },
+    {
+      "after": {
+        "economy": [
+          {
+            "value_bytes": 64,
+            "checked": 2048,
+            "p50_us": 22.208,
+            "p99_us": 123.625,
+            "max_us": 259.375,
+            "server_user_ns": 4670958,
+            "server_system_ns": 10715250,
+            "server_cpu_us_per_get": 7.512796875
+          },
+          {
+            "value_bytes": 4096,
+            "checked": 1024,
+            "p50_us": 30.208,
+            "p99_us": 59.334,
+            "max_us": 97.708,
+            "server_user_ns": 3429458,
+            "server_system_ns": 5532833,
+            "server_cpu_us_per_get": 8.7522373046875
+          },
+          {
+            "value_bytes": 65536,
+            "checked": 768,
+            "p50_us": 157.3125,
+            "p99_us": 244.167,
+            "max_us": 470.708,
+            "server_user_ns": 18433875,
+            "server_system_ns": 9400792,
+            "server_cpu_us_per_get": 36.24305598958333
+          }
+        ],
+        "ordinary": [
+          {
+            "value_bytes": 64,
+            "checked": 2048,
+            "p50_us": 20.333,
+            "p99_us": 37.667,
+            "max_us": 127.667,
+            "server_user_ns": 4287750,
+            "server_system_ns": 9119458,
+            "server_cpu_us_per_get": 6.54648828125
+          },
+          {
+            "value_bytes": 4096,
+            "checked": 1024,
+            "p50_us": 28.0,
+            "p99_us": 36.708,
+            "max_us": 50.666,
+            "server_user_ns": 3598084,
+            "server_system_ns": 5132666,
+            "server_cpu_us_per_get": 8.526123046875
+          },
+          {
+            "value_bytes": 65536,
+            "checked": 768,
+            "p50_us": 155.229,
+            "p99_us": 271.792,
+            "max_us": 526.125,
+            "server_user_ns": 17757333,
+            "server_system_ns": 10239958,
+            "server_cpu_us_per_get": 36.454805989583335
+          }
+        ]
+      },
+      "before": {
+        "economy": [
+          {
+            "value_bytes": 64,
+            "checked": 2048,
+            "p50_us": 20.5,
+            "p99_us": 36.708,
+            "max_us": 75.417,
+            "server_user_ns": 4454291,
+            "server_system_ns": 8988791,
+            "server_cpu_us_per_get": 6.5640048828125
+          },
+          {
+            "value_bytes": 4096,
+            "checked": 1024,
+            "p50_us": 28.958,
+            "p99_us": 54.417,
+            "max_us": 102.458,
+            "server_user_ns": 4123917,
+            "server_system_ns": 5385583,
+            "server_cpu_us_per_get": 9.28662109375
+          },
+          {
+            "value_bytes": 65536,
+            "checked": 768,
+            "p50_us": 158.229,
+            "p99_us": 215.625,
+            "max_us": 245.292,
+            "server_user_ns": 21896375,
+            "server_system_ns": 9486709,
+            "server_cpu_us_per_get": 40.863390625
+          }
+        ],
+        "ordinary": [
+          {
+            "value_bytes": 64,
+            "checked": 2048,
+            "p50_us": 20.25,
+            "p99_us": 33.125,
+            "max_us": 70.959,
+            "server_user_ns": 4615417,
+            "server_system_ns": 8905584,
+            "server_cpu_us_per_get": 6.60205126953125
+          },
+          {
+            "value_bytes": 4096,
+            "checked": 1024,
+            "p50_us": 28.792,
+            "p99_us": 40.625,
+            "max_us": 64.25,
+            "server_user_ns": 4140041,
+            "server_system_ns": 5275583,
+            "server_cpu_us_per_get": 9.1949453125
+          },
+          {
+            "value_bytes": 65536,
+            "checked": 768,
+            "p50_us": 158.479,
+            "p99_us": 200.167,
+            "max_us": 281.167,
+            "server_user_ns": 21579166,
+            "server_system_ns": 10437583,
+            "server_cpu_us_per_get": 41.688475260416666
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -2402,13 +2402,8 @@ impl Project {
 
     #[cfg(test)]
     pub fn execute(&self, request: Request, deadline: Instant) -> Result<Value, Failure> {
-        match self.execute_reply(request, deadline)? {
-            ProjectReply::Json(value) => Ok(value),
-            ProjectReply::Batch(frame) => {
-                let mut body: Value = serde_json::from_slice(&frame[4..]).unwrap();
-                Ok(body["result"].take())
-            }
-        }
+        self.execute_reply(request, deadline)
+            .map(ProjectReply::into_value)
     }
 
     pub fn execute_reply(
@@ -2677,10 +2672,10 @@ impl Project {
                     DocumentDatabase::with_checkpoint_store(&economy.store),
                     op,
                     deadline,
-                ),
+                )
+                .map(ProjectReply::Json),
             },
         }
-        .map(ProjectReply::Json)
     }
 
     fn status(&self) -> Value {
@@ -2893,7 +2888,7 @@ fn compare_kv(
     }
 }
 
-fn execute_data(store: &Store, op: Operation, deadline: Instant) -> Result<Value, Failure> {
+fn execute_data(store: &Store, op: Operation, deadline: Instant) -> Result<ProjectReply, Failure> {
     if Instant::now() >= deadline {
         return Err(Failure::Timeout);
     }
@@ -2908,17 +2903,17 @@ fn execute_data(store: &Store, op: Operation, deadline: Instant) -> Result<Value
             if Instant::now() >= deadline {
                 return Err(Failure::Timeout);
             }
-            return Ok(value.unwrap_or(Value::Null));
+            return Ok(ProjectReply::Json(value.unwrap_or(Value::Null)));
         }
         Operation::KvGet { key } => {
             let value = store
                 .get_bounded(&key_bytes(&key)?, protocol::MAX_KV_REPLY_BYTES)
-                .map_err(|error| io_failure(&error))?
-                .map_or(Value::Null, |value| protocol::hex(&value).into());
+                .map_err(|error| io_failure(&error))?;
+            let reply = protocol::kv_reply(value.as_deref())?;
             if Instant::now() >= deadline {
                 return Err(Failure::Timeout);
             }
-            return Ok(value);
+            return Ok(reply);
         }
         Operation::KvPut { key, value_hex } => {
             let value = protocol::from_hex(&value_hex).ok_or(Failure::InvalidOperation)?;
@@ -2937,11 +2932,12 @@ fn execute_data(store: &Store, op: Operation, deadline: Instant) -> Result<Value
             deadline,
         ),
         operation => {
-            return execute_document_request(DocumentDatabase::new(store), operation, deadline);
+            return execute_document_request(DocumentDatabase::new(store), operation, deadline)
+                .map(ProjectReply::Json);
         }
     };
     mutation
-        .map(|()| Value::Null)
+        .map(|()| ProjectReply::Json(Value::Null))
         .map_err(|failure| match failure {
             MutationFailure::Rejected(error) => io_failure(&error),
             MutationFailure::OutcomeUnknown(_) => Failure::OutcomeUnknown,
@@ -2956,7 +2952,7 @@ fn execute_economy_kv(
     store: &CheckpointStore,
     op: Operation,
     deadline: Instant,
-) -> Result<Value, Failure> {
+) -> Result<ProjectReply, Failure> {
     if Instant::now() >= deadline {
         return Err(Failure::Timeout);
     }
@@ -2965,12 +2961,12 @@ fn execute_economy_kv(
         Operation::KvGet { key } => {
             let value = store
                 .get_bounded(&key_bytes(&key)?, protocol::MAX_KV_REPLY_BYTES)
-                .map_err(|error| io_failure(&error))?
-                .map_or(Value::Null, |value| protocol::hex(&value).into());
+                .map_err(|error| io_failure(&error))?;
+            let reply = protocol::kv_reply(value.as_deref())?;
             if Instant::now() >= deadline {
                 return Err(Failure::Timeout);
             }
-            return Ok(value);
+            return Ok(reply);
         }
         Operation::KvPut { key, value_hex } => {
             let value = protocol::from_hex(&value_hex).ok_or(Failure::InvalidOperation)?;
@@ -2991,7 +2987,7 @@ fn execute_economy_kv(
         _ => return Err(Failure::InvalidOperation),
     };
     mutation
-        .map(|()| Value::Null)
+        .map(|()| ProjectReply::Json(Value::Null))
         .map_err(|failure| match failure {
             MutationFailure::Rejected(error) if error.kind() == io::ErrorKind::TimedOut => {
                 Failure::Timeout
@@ -3304,6 +3300,18 @@ fn io_failure(error: &io::Error) -> Failure {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn execute_data(store: &Store, op: Operation, deadline: Instant) -> Result<Value, Failure> {
+        super::execute_data(store, op, deadline).map(ProjectReply::into_value)
+    }
+
+    fn execute_economy_kv(
+        store: &CheckpointStore,
+        op: Operation,
+        deadline: Instant,
+    ) -> Result<Value, Failure> {
+        super::execute_economy_kv(store, op, deadline).map(ProjectReply::into_value)
+    }
 
     #[test]
     fn point_kv_works_when_full_index_snapshots_are_unavailable() {

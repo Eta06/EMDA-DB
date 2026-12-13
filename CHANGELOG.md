@@ -51,6 +51,10 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 ### Changed
 
+- The server encodes single-key KV reads directly into the response frame.
+  [Loopback tests](benchmarks/results/2026-12-13-point-frame/README.md)
+  measured lower server CPU per 4 KiB and 64 KiB read on macOS arm64.
+
 - Checkpoint point reads, including size-limited server reads, let
   writers append during log payload I/O. See the [mixed workload results](benchmarks/results/2026-12-13-point-concurrency).
 

@@ -289,12 +289,45 @@ pub(super) const MAX_BATCH_BYTES: usize = 127 * 1024;
 
 pub(super) enum ProjectReply {
     Json(Value),
-    Batch(Vec<u8>),
+    Framed(Vec<u8>),
+}
+
+#[cfg(test)]
+impl ProjectReply {
+    pub(super) fn into_value(self) -> Value {
+        match self {
+            Self::Json(value) => value,
+            Self::Framed(frame) => {
+                let mut body: Value = serde_json::from_slice(&frame[4..]).unwrap();
+                body["result"].take()
+            }
+        }
+    }
+}
+
+// Encode the bytes directly into the wire buffer. Only the hex encoder
+// writes between the static quotes, so no escaping or second pass is needed.
+pub(super) fn kv_reply(value: Option<&[u8]>) -> Result<ProjectReply, Failure> {
+    let Some(bytes) = value else {
+        return Ok(ProjectReply::Json(Value::Null));
+    };
+    if bytes.len() > MAX_KV_REPLY_BYTES {
+        return Err(Failure::Limit);
+    }
+    let len = HEX_PREFIX.len() + 2 * bytes.len() + HEX_SUFFIX.len();
+    let mut frame = Vec::with_capacity(len + 4);
+    frame.extend_from_slice(&(len as u32).to_be_bytes());
+    frame.extend_from_slice(HEX_PREFIX);
+    let start = frame.len();
+    frame.resize(start + 2 * bytes.len(), 0);
+    encode_hex(bytes, &mut frame[start..]);
+    frame.extend_from_slice(HEX_SUFFIX);
+    Ok(ProjectReply::Framed(frame))
 }
 
 pub(super) fn project_frame(reply: Result<ProjectReply, Failure>) -> io::Result<Vec<u8>> {
     match reply {
-        Ok(ProjectReply::Batch(frame)) => Ok(frame),
+        Ok(ProjectReply::Framed(frame)) => Ok(frame),
         Ok(ProjectReply::Json(value)) => response_frame(Ok(value)),
         Err(error) => response_frame(Err(error)),
     }
@@ -340,7 +373,7 @@ pub(super) fn batch_reply(values: &[Option<Vec<u8>>]) -> Result<ProjectReply, Fa
     }
     frame.extend_from_slice(SUFFIX);
     debug_assert_eq!(frame.len(), len + 4);
-    Ok(ProjectReply::Batch(frame))
+    Ok(ProjectReply::Framed(frame))
 }
 
 pub fn response_frame(result: Result<Value, Failure>) -> io::Result<Vec<u8>> {
@@ -348,32 +381,9 @@ pub fn response_frame(result: Result<Value, Failure>) -> io::Result<Vec<u8>> {
         Ok(result) => Response::Success { ok: true, result },
         Err(failure) => error_body(failure),
     };
-    let text = match &response {
-        Response::Success {
-            ok: true,
-            result: Value::String(text),
-        } => Some(text.as_bytes()),
-        _ => None,
-    };
-    let capacity = text.map_or(64, |s| s.len().saturating_add(32).min(MAX_FRAME + 4));
-    let mut body = Frame(Vec::with_capacity(capacity));
+    let mut body = Frame(Vec::with_capacity(64));
     body.0.extend_from_slice(&[0; 4]);
-
-    // KV GET returns lowercase hex, which needs no escaping. Use the
-    // bounded serializer for other shapes, short replies and overflow.
-    if let Some(bytes) = text.filter(|s| {
-        s.len() >= 128
-            && s.len() <= MAX_FRAME - HEX_PREFIX.len() - HEX_SUFFIX.len()
-            && s.len() % 2 == 0
-            // A non-short-circuiting fold enables vectorized validation.
-            && s.iter().fold(true, |valid, &b| {
-                valid & (b.is_ascii_digit() | matches!(b, b'a'..=b'f'))
-            })
-    }) {
-        body.0.extend_from_slice(HEX_PREFIX);
-        body.0.extend_from_slice(bytes);
-        body.0.extend_from_slice(HEX_SUFFIX);
-    } else if serde_json::to_writer(&mut body, &response).is_err() {
+    if serde_json::to_writer(&mut body, &response).is_err() {
         body.0.truncate(4);
         serde_json::to_writer(&mut body, &error_body(Failure::Limit))?;
     }
@@ -554,6 +564,34 @@ mod tests {
         let doc =
             r#"{"op":"document_insert","collection":"c","id":"1","document":{"params":[[1],{}]}}"#;
         assert!(request(doc).is_ok());
+    }
+
+    #[test]
+    fn point_frames_match_json_including_absence_empty_and_overflow() {
+        assert_eq!(
+            project_frame(kv_reply(None)).unwrap(),
+            response_frame(Ok(Value::Null)).unwrap()
+        );
+        let data: Vec<u8> = (0..=255).cycle().take(MAX_KV_REPLY_BYTES + 1).collect();
+        for n in [
+            0,
+            1,
+            63,
+            64,
+            65,
+            511,
+            512,
+            513,
+            4096,
+            65536,
+            MAX_KV_REPLY_BYTES,
+            MAX_KV_REPLY_BYTES + 1,
+        ] {
+            let bytes = &data[..n];
+            let actual = project_frame(kv_reply(Some(bytes))).unwrap();
+            let expected = response_frame(Ok(Value::String(hex(bytes)))).unwrap();
+            assert_eq!(actual, expected, "length {n}");
+        }
     }
 
     #[test]
