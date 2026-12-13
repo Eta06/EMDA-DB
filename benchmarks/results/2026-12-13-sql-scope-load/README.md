@@ -56,3 +56,30 @@ to validate the recorded reports. For fresh builds, copy the comparison
 script beside both new reports and set its OLD and NEW digests to those
 of the rebuilt binaries. CPU sampling is macOS-only. The short Linux
 workflow test checks correctness using the same driver.
+
+## Deferred allocation
+
+Repeated the same experiment comparing 205c65ba with the server change
+in this commit. The server now creates an Arc only after deciding to
+keep the parsed statement. Duplicate completions and misses that leave
+a busy pair intact avoid that allocation. Accepted insertions now allocate
+while holding the cache lock. The text budget, two slots and authorization
+checks are unchanged.
+
+| Profile | Schedule | Successful reads/s | Server µs/attempt | Worst reader p99 µs | CPU wins |
+|---|---|---:|---:|---:|---:|
+| Ordinary | Two | 84,607 → 85,087 | 14.46 → 14.46 | 70.31 → 69.75 | 11/24 |
+| Ordinary | Three | 82,038 → 82,387 | 16.53 → 16.50 | 71.92 → 71.58 | 15/24 |
+| Ordinary | Mixed | 59,295 → 59,488 | 16.60 → 16.56 | 73.65 → 72.92 | 16/24 |
+| Economy | Two | 76,870 → 77,177 | 15.49 → 15.46 | 88.58 → 88.67 | 16/24 |
+| Economy | Three | 69,917 → 70,344 | 17.47 → 17.34 | 95.06 → 94.94 | 19/24 |
+| Economy | Mixed | 50,378 → 50,467 | 17.85 → 17.77 | 97.69 → 97.62 | 20/24 |
+
+All 3,538,944 additional timed outcomes matched. Changes were small.
+Three-query economy CPU fell in both orders (0.77% and 0.64%).
+Two-query economy p99 rose 0.09% overall. The two-query control
+also moved even though steady hits need no insertion. Treat changes
+of this scale cautiously. The ordinary three-query regression in the
+first experiment remains a risk. Store this second pair of reports
+under `deferred/` and set DEFERRED to the third binary digest when
+reproducing both comparisons.

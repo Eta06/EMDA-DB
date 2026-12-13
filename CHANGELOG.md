@@ -24,6 +24,8 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
   Give both entries a second chance when a third query arrives.
   See [alternating queries](benchmarks/results/2026-12-13-sql-alternating)
   and [rotating queries](benchmarks/results/2026-12-13-sql-admission).
+  Allocate the shared statement only after cache admission.
+  See [concurrent reads](benchmarks/results/2026-12-13-sql-scope-load).
 
 - Reduced checkpoint directory memory for [fixed-width blocks](benchmarks/results/2026-12-13-fixed-stride).
   Readers derive the stride at open without rewriting existing files.

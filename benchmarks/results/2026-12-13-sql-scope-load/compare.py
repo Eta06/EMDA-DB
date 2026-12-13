@@ -7,6 +7,7 @@ from statistics import median
 
 OLD = "b58b2c5839adad0f97d2785512d8bcc87818180d904ebda26dce8dcc08f7ac57"
 NEW = "4501e9f7a9c1d74a104f858d9d8abfce3c90d88435e0edfc26c89991661742f2"
+DEFERRED = "0521ea27463379cc89180d163c2d4cfcaa446e86c7553348500ea6dd1f712705"
 N = 3072
 SCOPES = {
     "operator": (N, 0, 0), "red": (N//2, N//2, 0),
@@ -20,7 +21,7 @@ def check(valid):
 
 
 def collect(filename, first, second):
-    data = json.loads(Path(__file__).with_name(filename).read_text())
+    data = json.loads(Path(__file__).parent.joinpath(filename).read_text())
     check(data["binaries"] == {"baseline": first, "candidate": second})
     check((data["cycles"], data["requests"], data["warmup"]) == (6, N, 48))
     check([t["arm"] for t in data["trials"]] == ["baseline", "candidate", "candidate", "baseline"] * 6)
@@ -50,14 +51,14 @@ def collect(filename, first, second):
     return series
 
 
-def report(*sources):
+def report(old, new, *sources):
     print("profile case | reads/s | CPU us/attempt | worst reader p99 us")
     for profile in ("ordinary", "economy"):
         for case in ("two", "three", "mixed"):
             print(profile, case, end=" ")
             for col in range(3):
                 a, b = [[v[col] for s in sources for v in s[profile, case, arm]]
-                        for arm in (OLD, NEW)]
+                        for arm in (old, new)]
                 x, y = median(a), median(b)
                 wins = sum(j > i if col == 0 else j < i for i, j in zip(a, b))
                 print(f"| {x:.2f} {y:.2f} {100*(y/x-1):+.2f}% {wins}/{len(a)}", end=" ")
@@ -65,8 +66,9 @@ def report(*sources):
 
 
 if __name__ == "__main__":
-    forward = collect("forward.json", OLD, NEW)
-    reverse = collect("reverse.json", NEW, OLD)
-    report(forward)
-    report(reverse)
-    report(forward, reverse)
+    for prefix, old, new in (("", OLD, NEW), ("deferred/", NEW, DEFERRED)):
+        forward = collect(prefix + "forward.json", old, new)
+        reverse = collect(prefix + "reverse.json", new, old)
+        report(old, new, forward)
+        report(old, new, reverse)
+        report(old, new, forward, reverse)

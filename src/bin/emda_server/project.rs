@@ -894,7 +894,7 @@ struct CachedStatement {
 }
 
 impl ProjectStores {
-    fn remember_statement(&self, text: String, parsed: Arc<SqlStatement>) {
+    fn remember_statement(&self, text: String, parsed: impl Into<Arc<SqlStatement>>) {
         if text.len() > MAX_CACHED_STATEMENT_BYTES {
             return;
         }
@@ -925,7 +925,7 @@ impl ProjectStores {
         recent.push(CachedStatement {
             referenced: true,
             text,
-            parsed,
+            parsed: parsed.into(),
         });
     }
 }
@@ -2741,7 +2741,7 @@ impl Project {
         if let Some(parsed) =
             parsed.filter(|_| read_only && text.len() <= MAX_CACHED_STATEMENT_BYTES)
         {
-            lease.stores.remember_statement(text, Arc::new(parsed));
+            lease.stores.remember_statement(text, parsed);
         }
         protocol::sql_result(result)
     }
