@@ -23,6 +23,7 @@ impl Prepared {
             self.middle,
             boundary,
             &mut self.digest,
+            |_| Ok(()),
         )?;
         Ok(self.digest)
     }
@@ -75,7 +76,38 @@ impl CheckpointStore {
         let mut slots = Slot::capture(&state.view.overlay, self.max_tail_keys)?;
         drop(state);
         after_capture();
-        Slot::check(&mut slots, &self.log, start, middle, &mut digest)?;
+        if cancelled() {
+            return Ok(false);
+        }
+
+        // Poll outside the writer gate, amortizing the worker mutex over
+        // small operations. A batch is authenticated before its first
+        // callback, so this cannot interrupt I/O or a single large record.
+        let mut bytes = 0;
+        let mut operations = 0;
+        let mut stopped = false;
+        let replay = Slot::check(&mut slots, &self.log, start, middle, &mut digest, |loc| {
+            bytes += loc.map_or(0, ValueLocation::length);
+            operations += 1;
+            if bytes >= 1 << 20 || operations >= 256 {
+                bytes = 0;
+                operations = 0;
+                if cancelled() {
+                    stopped = true;
+                    return Err(io::ErrorKind::Interrupted.into());
+                }
+            }
+            Ok(())
+        });
+        // Only our own cancellation is a skip. Propagate real log errors,
+        // including Interrupted, even if shutdown was requested meanwhile.
+        if stopped {
+            return Ok(false);
+        }
+        replay?;
+        if cancelled() {
+            return Ok(false);
+        }
         let mut state = self.write()?;
         if cancelled()
             || state.log_generation != generation
@@ -133,6 +165,7 @@ impl Slot {
         start: u64,
         end: u64,
         digest: &mut Sha256,
+        mut checkpoint: impl FnMut(Option<ValueLocation>) -> io::Result<()>,
     ) -> io::Result<()> {
         let mut next = 0;
         log.visit_records_with_digest(start, end, end, digest, |key, loc| {
@@ -148,7 +181,7 @@ impl Slot {
             };
             slots[i].matched = slots[i].expected == loc;
             next = i + 1;
-            Ok(())
+            checkpoint(loc)
         })?;
         if slots.iter().all(|s| s.matched) {
             Ok(())

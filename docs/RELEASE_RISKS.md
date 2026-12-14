@@ -84,10 +84,13 @@ before making another change.
   replay. The worker checks disk space and quota before replay and again
   before publication. It charges up to 16,384 slots and 4 MiB of retained
   key payload plus reference counts against the maintenance budget.
-  It discards stale work and checks for pause or shutdown before entering
-  final publication. Shutdown joins any in-flight step. A missing cached
-  prefix skips speculative work. A verified base-only open and a successful
-  fold now retain the running digest. A newer run published during a fold
+  It discards stale work and [checks for pause or shutdown](../benchmarks/results/2026-12-14-replay-stop/)
+  after capture, during speculative replay and before final publication.
+  A check follows 256 visited operations or 1 MiB of visited value bytes,
+  whichever comes first. Shutdown still joins the worker and may wait for
+  a whole record or batch, blocked I/O, a gate or final publication.
+  A missing cached prefix skips speculative work. A verified base-only
+  open and a successful fold now retain the running digest. A newer run published during a fold
   keeps its own verified boundary. The foreground path checks a rebuilt
   hash against the last trusted digest before extending it. This prevents
   a fold from adopting post-open log damage through a newly computed

@@ -1628,3 +1628,73 @@ fn overlap_continues_after_fold_and_base_only_reopen() {
         assert_eq!(store.get(b"hot").unwrap(), Some(vec![round]));
     }
 }
+
+#[test]
+fn cancelled_replay_discards_partial_digest_and_rechecks_unvisited_bytes() {
+    use std::cell::Cell;
+    use std::os::unix::fs::FileExt;
+
+    for small in [false, true] {
+        let root = tempfile::tempdir().unwrap();
+        let path = managed(root.path(), 1);
+        let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+        if small {
+            let keys: Vec<_> = (0..256).map(|n| format!("key{n}")).collect();
+            let ops: Vec<_> = keys
+                .iter()
+                .map(|k| BatchOperation::Put {
+                    key: k.as_bytes(),
+                    value: b"x",
+                })
+                .collect();
+            store.write_batch(&ops).unwrap();
+        }
+        let value = vec![42; 8 << 20];
+        for _ in 0..7 {
+            store.put(b"hot", &value).unwrap();
+        }
+
+        // Damage the first large record after the first polling point.
+        // A cancelled scan must stop before it. A retry must detect it.
+        let file = std::fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(path.join("records.log"))
+            .unwrap();
+        let offset = file.metadata().unwrap().len() - (if small { 51 } else { 43 } << 20);
+        let mut original = [0];
+        file.read_exact_at(&mut original, offset).unwrap();
+        assert_eq!(original, [42]);
+        file.write_all_at(&[0], offset).unwrap();
+        let polls = Cell::new(0);
+        let published = store
+            .overlap(
+                || {
+                    polls.set(polls.get() + 1);
+                    polls.get() == 3
+                },
+                || {},
+            )
+            .unwrap();
+        assert!(!published);
+        assert_eq!(polls.get(), 3);
+        assert!(runs_on_disk(&path).is_empty());
+        assert_eq!(
+            store.overlap(|| false, || {}).unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+        assert!(runs_on_disk(&path).is_empty());
+        file.write_all_at(&original, offset).unwrap();
+        file.sync_all().unwrap();
+        drop(file);
+        store.put(b"late", b"ack").unwrap();
+        assert!(store.overlap(|| false, || {}).unwrap());
+        drop(store);
+        let reopened = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+        assert_eq!(reopened.get(b"hot").unwrap(), Some(value));
+        assert_eq!(reopened.get(b"late").unwrap().unwrap(), b"ack");
+        if small {
+            assert_eq!(reopened.get(b"key255").unwrap().unwrap(), b"x");
+        }
+    }
+}
