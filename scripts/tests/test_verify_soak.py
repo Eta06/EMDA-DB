@@ -141,7 +141,7 @@ class VerifySoakTests(unittest.TestCase):
         for ms in (1, 250, 500):
             economy["admission_wait_ms"] = info["wait_ms"] = ms
             self.assertEqual(verify_pair(ordinary, economy, SHIPPED_SHA256)["economy"]["economy_admission"], info)
-        for bad in (dict(wait_ms=50), dict(wait_ms=500.0), dict(sql_storage_busy=True),
+        for bad in (dict(unknown_outcomes=1), dict(wait_ms=50), dict(wait_ms=500.0), dict(sql_storage_busy=True),
                     dict(sql_storage_busy=100000), dict(statement=dict(counters, deadline=1)),
                     dict(transaction=dict(counters, expired=-1)), dict(transaction={"full": 0})):
             load["economy_admission"] = dict(info, **bad)
@@ -320,6 +320,24 @@ class VerifySoakTests(unittest.TestCase):
             with self.subTest(case=name):
                 ordinary, economy = self.pair()
                 mutate(ordinary, economy)
+                self.assert_rejected(ordinary, economy)
+
+    def test_workload_must_fit_driver_limits(self):
+        for field, value, pattern in (("keys", 16385, "16384 keys"), ("cycles", 121, "120 cycles"),
+                                      ("interval", 61, "60 seconds")):
+            with self.subTest(field=field):
+                ordinary, economy = self.pair()
+                ordinary[field] = economy[field] = value
+                self.assert_rejected(ordinary, economy, pattern=pattern)
+
+    def test_unrecognized_outcomes_cannot_pass_as_success(self):
+        for path in ((), ("load",), ("restart",), ("load", "result"), ("restart", "result")):
+            with self.subTest(path=path):
+                ordinary, economy = self.pair()
+                obj = ordinary
+                for key in path:
+                    obj = obj[key]
+                obj["unknown_outcomes"] = 1
                 self.assert_rejected(ordinary, economy)
 
     def test_six_lanes_complete_crud(self):

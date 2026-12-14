@@ -21,6 +21,9 @@ VERIFY_KEYS = frozenset(("verified", "missing", "model_sha256"))
 RECLAIM_KEYS = frozenset(("old_bytes", "new_bound_bytes", "new_bytes", "live_keys", "folded_runs"))
 HISTORY_KEYS = frozenset(("seconds", "peak", "anon", "file", "kernel"))
 RUNTIME_KEYS = ("server_runtime", "server_runtime_image", "server_version")
+REPORT_KEYS = frozenset((*RUNTIME_KEYS, "profile", "binary", "memory_mib", "arenas", "keys",
+                         "cycles", "interval", "atomic_probe", "reclaim_wait_ms",
+                         "admission_wait_ms", "load", "restart"))
 EXPECTED_MEMORY_MIB = {"ordinary": 512, "economy": 64}
 SHA256_RE = re.compile(r"[0-9a-f]{64}")
 UINT_RE = re.compile(r"[0-9]+")
@@ -249,6 +252,8 @@ def check_admission(load, profile, wait):
     """Reconcile refusal counters with a fresh, single-project soak server."""
     info = load.get("economy_admission")
     require(profile == "economy" and isinstance(info, dict), "missing or unexpected economy_admission")
+    require(set(info) == {"wait_ms", "statement", "transaction", "sql_storage_busy"},
+            "unexpected economy_admission counters")
     expected = 50 if wait is None else wait
     require(is_int(expected) and 1 <= expected <= 500 and is_int(info.get("wait_ms"))
             and info["wait_ms"] == expected, "incorrect admission_wait_ms")
@@ -322,6 +327,7 @@ def check_atomic(report):
 
 def verify_single(report, profile, binary_sha256):
     require(isinstance(report, dict), f"{profile}: report must be an object")
+    require(report.keys() <= REPORT_KEYS, f"{profile}: unexpected report fields")
     require(report.get("profile") == profile, f"{profile}: unexpected profile")
     require(is_sha256(report.get("binary")) and report["binary"] == binary_sha256,
             f"{profile}: binary digest does not match --binary-sha256")
@@ -352,9 +358,9 @@ def verify_single(report, profile, binary_sha256):
     keys = report.get("keys")
     cycles = report.get("cycles")
     interval = report.get("interval")
-    require(is_int(keys) and keys >= 8, f"{profile}: keys must be an integer >= 8")
-    require(is_int(cycles) and cycles >= 1, f"{profile}: cycles must be an integer >= 1")
-    require(is_int(interval) and interval >= 1, f"{profile}: interval must be an integer >= 1")
+    require(is_int(keys) and 8 <= keys <= 16384, f"{profile}: expected 8–16384 keys")
+    require(is_int(cycles) and 1 <= cycles <= 120, f"{profile}: expected 1–120 cycles")
+    require(is_int(interval) and 1 <= interval <= 60, f"{profile}: expected interval of 1–60 seconds")
     require(cycles * interval >= MIN_SECONDS,
             f"{profile}: scheduled duration {cycles * interval}s is below {MIN_SECONDS}s")
 
@@ -363,12 +369,22 @@ def verify_single(report, profile, binary_sha256):
     require(isinstance(load, dict), f"{profile}: missing load phase")
     require(isinstance(restart, dict), f"{profile}: missing restart phase")
 
+    for phase, data in (("load", load), ("restart", restart)):
+        require(set(data) == {"result", "cgroup", "history"}, f"{profile}.{phase}: invalid phase fields")
+
     load_res = load.get("result")
     restart_res = restart.get("result")
     load_verify = check_verification(load_res, keys, f"{profile}.load")
     restart_verify = check_verification(restart_res, keys, f"{profile}.restart")
     atomic = check_atomic(report)
     expected_keys = VERIFY_KEYS | ({"atomic_final"} if atomic else set())
+    # New outcome counters need explicit handling before a run can qualify.
+    load_keys = expected_keys | {"workers", "reclaims", "elapsed_seconds"}
+    if atomic:
+        load_keys |= {"atomic_cycles"}
+    if "economy_admission" in load_res:
+        load_keys |= {"economy_admission"}
+    require(set(load_res) == load_keys, f"{profile}.load: unexpected keys in result")
     require(set(restart_res) == expected_keys, f"{profile}.restart: unexpected keys in result")
     require(load_verify == restart_verify,
             f"{profile}: load and restart verification disagree")

@@ -323,6 +323,10 @@ probe fails the run without a retry. The verifier recomputes all expected
 digests. The extra requests are separate from worker CRUD counts and
 latency samples, but their CPU, I/O and elapsed time enter the run totals.
 A comparison needs matching modes. Legacy reports omit these probes.
+The hour-long verifier rejects unknown fields in the report, phase,
+result and admission objects. Keep experiment annotations in a separate
+file. When adding outcome counters, teach the verifier how to reconcile
+them before using the new driver for qualification.
 
 For a server that supports the economy queue controls, compare
 `--reclaim-wait-ms 250` with `--reclaim-wait-ms 250 --admission-wait-ms 250`.
