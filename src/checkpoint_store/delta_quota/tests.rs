@@ -1349,3 +1349,55 @@ fn buffered_reserve_rechecks_the_last_base_block_before_reusing_totals() {
     file.write_all_at(&original, at).unwrap();
     assert_eq!(store.live_bound_locked(&state, false).unwrap(), expected);
 }
+
+#[test]
+fn overlap_quota_late_append_and_retry() {
+    let root = tempfile::tempdir().unwrap();
+    let path = managed(root.path());
+    let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+    store.put(b"base", b"first").unwrap();
+    store.publish_delta().unwrap();
+    let value = vec![0x41; 8 << 20];
+    for _ in 0..7 {
+        store.put(b"hot", &value).unwrap();
+    }
+    let old = std::fs::read(path.join("checkpoint.selection")).unwrap();
+    let limit = used(&store) + 100;
+    store.set_delta_quota(Some(limit + 65536)).unwrap();
+    for pass in 0..2 {
+        let result = store.overlap(
+            || false,
+            || {
+                assert_eq!(pass, 0, "preflight should reject before replay");
+                assert_eq!(store.delta_quota_status().unwrap().reserved_bytes, 0);
+                store.set_delta_quota(Some(limit)).unwrap();
+                store.put(b"hot", b"new").unwrap();
+                store.delete(b"base").unwrap();
+                assert!(is_quota(&store.put(b"refused", &[1; 101]).unwrap_err()));
+            },
+        );
+        assert!(is_quota(&result.unwrap_err()));
+        assert!(store.read().unwrap().prefix_hash.is_some());
+        assert_eq!(
+            std::fs::read(path.join("checkpoint.selection")).unwrap(),
+            old
+        );
+        assert!(used(&store) <= limit);
+        assert_eq!(store.delta_quota_status().unwrap().reserved_bytes, 0);
+        assert_eq!(store.get(b"hot").unwrap().unwrap(), b"new");
+        assert_eq!(store.get(b"base").unwrap(), None);
+        assert_eq!(store.get(b"refused").unwrap(), None);
+    }
+    store.set_delta_quota(Some(limit + 65536)).unwrap();
+    store.overlap(|| false, || {}).unwrap();
+    assert_ne!(
+        std::fs::read(path.join("checkpoint.selection")).unwrap(),
+        old
+    );
+    assert_eq!(store.delta_quota_status().unwrap().reserved_bytes, 0);
+    drop(store);
+    let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+    assert_eq!(store.get(b"hot").unwrap().unwrap(), b"new");
+    assert_eq!(store.get(b"base").unwrap(), None);
+    assert_eq!(store.get(b"refused").unwrap(), None);
+}

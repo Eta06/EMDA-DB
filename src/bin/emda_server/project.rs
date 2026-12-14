@@ -3112,7 +3112,11 @@ fn start_economy_data(
         .then(|| IsolatedSqlReader::new(Arc::clone(&store), economy_sql_limits()).map(Box::new))
         .transpose()
         .map_err(io::Error::other)?;
-    let worker = CheckpointStore::start_delta_maintenance_worker(&store)?;
+    let worker = if std::env::var_os("EMDA_PROBE_DELTA_REPLAY").is_some_and(|v| v == "1") {
+        CheckpointStore::start_delta_maintenance_worker_with_replay(&store)?
+    } else {
+        CheckpointStore::start_delta_maintenance_worker(&store)?
+    };
     Ok(EconomyData {
         reader,
         worker: Some(worker),

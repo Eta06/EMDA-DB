@@ -180,7 +180,7 @@ fn publication_failures_are_classified_by_phase() {
         let mut state = store.write().unwrap();
         let error = store
             .fence_uncertain(&mut state, |store, state| {
-                store.publish_delta_inner(state, hooks(fail, sync_ok, ok), |_| {})
+                store.publish_delta_inner(state, None, hooks(fail, sync_ok, ok), |_| {})
             })
             .unwrap_err();
         assert_ne!(error.kind(), io::ErrorKind::Other, "{error}");
@@ -195,7 +195,7 @@ fn publication_failures_are_classified_by_phase() {
         let mut state = store.write().unwrap();
         let error = store
             .fence_uncertain(&mut state, |store, state| {
-                store.publish_delta_inner(state, hooks(ok, sync_fail, ok), |_| {})
+                store.publish_delta_inner(state, None, hooks(ok, sync_fail, ok), |_| {})
             })
             .unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::Other);
@@ -1322,7 +1322,7 @@ fn replay_allows_committed_reads_and_snapshot_but_excludes_writers() {
     {
         let mut state = store.write().unwrap();
         store
-            .publish_delta_inner(&mut state, no_hooks(), |phase| {
+            .publish_delta_inner(&mut state, None, no_hooks(), |phase| {
                 phases.push(phase);
                 assert!(matches!(
                     store.writers.try_read(),
@@ -1366,7 +1366,7 @@ fn poison_publication(at: PublishPhase) {
     {
         let mut state = store.write().unwrap();
         let err = store
-            .publish_delta_inner(&mut state, no_hooks(), |phase| {
+            .publish_delta_inner(&mut state, None, no_hooks(), |phase| {
                 if phase != at {
                     return;
                 }
@@ -1390,4 +1390,132 @@ fn poison_publication(at: PublishPhase) {
     let reopened = CheckpointStore::open_managed_with_deltas(path).unwrap();
     assert_eq!(reopened.delta_runs().unwrap(), 0);
     assert_eq!(reopened.get(b"k00000").unwrap().unwrap(), b"ack");
+}
+
+#[test]
+fn overlap_rechecks_late_changes_selection_and_log_integrity() {
+    use std::os::unix::fs::FileExt;
+    for case in ["late", "none", "stale", "early_damage", "late_damage"] {
+        let root = tempfile::tempdir().unwrap();
+        let path = managed(root.path(), 1);
+        let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+        let value = vec![5; 8 << 20];
+        for _ in 0..7 {
+            store.put(b"k", &value).unwrap();
+        }
+        let result = store.overlap(
+            || false,
+            || {
+                if case == "none" {
+                    return;
+                }
+                if case == "stale" {
+                    store.publish_delta().unwrap();
+                }
+                store.put(b"k", b"replacement").unwrap();
+                store.delete(b"k00000").unwrap();
+                store.put(b"new", b"late bytes").unwrap();
+                if case.ends_with("damage") {
+                    let f = std::fs::OpenOptions::new()
+                        .write(true)
+                        .open(path.join("records.log"))
+                        .unwrap();
+                    let pos = if case == "early_damage" {
+                        1234
+                    } else {
+                        f.metadata().unwrap().len() - 6
+                    };
+                    f.write_all_at(&[0xfa], pos).unwrap();
+                }
+            },
+        );
+        if case.ends_with("damage") {
+            assert_eq!(result.unwrap_err().kind(), io::ErrorKind::InvalidData);
+            assert!(runs_on_disk(&path).is_empty());
+            continue;
+        }
+        assert_eq!(result.unwrap(), case != "stale");
+        assert_eq!(runs_on_disk(&path).len(), 1);
+        assert_eq!(store.read().unwrap().view.tail_bytes > 0, case == "stale");
+        drop(store);
+        let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+        if case == "none" {
+            assert_eq!(store.get(b"k").unwrap(), Some(value));
+        } else {
+            assert_eq!(store.get(b"k").unwrap().unwrap(), b"replacement");
+            assert_eq!(store.get(b"new").unwrap().unwrap(), b"late bytes");
+            assert_eq!(store.get(b"k00000").unwrap(), None);
+        }
+    }
+}
+
+#[test]
+fn overlap_worker_requires_opt_in_and_clears_pending_work_on_stop() {
+    use std::time::{Duration, Instant};
+    for mode in ["default", "paused_stop", "batch", "group"] {
+        let root = tempfile::tempdir().unwrap();
+        let path = managed(root.path(), 1);
+        let store = Arc::new(CheckpointStore::open_managed_with_deltas(&path).unwrap());
+        store.set_delta_group_commit(mode == "group").unwrap();
+        let worker = if mode == "default" {
+            CheckpointStore::start_delta_maintenance_worker(&store)
+        } else {
+            CheckpointStore::start_delta_maintenance_worker_with_replay(&store)
+        }
+        .unwrap();
+        worker.pause();
+        let value = vec![7; 8 << 20];
+        for _ in 0..7 {
+            if mode == "group" {
+                store.put(b"hot", &value).unwrap();
+            } else {
+                store
+                    .write_batch(&[BatchOperation::Put {
+                        key: b"hot",
+                        value: &value,
+                    }])
+                    .unwrap();
+            }
+        }
+        assert!(runs_on_disk(&path).is_empty());
+        let wait = |ready: &dyn Fn() -> bool| {
+            let deadline = Instant::now() + Duration::from_secs(30);
+            while !ready() {
+                assert!(Instant::now() < deadline, "{mode}");
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        };
+        if mode == "paused_stop" {
+            worker.stop();
+            let next = CheckpointStore::start_delta_maintenance_worker_with_replay(&store).unwrap();
+            wait(&|| next.status().steps > 0);
+            assert_eq!(next.stop().errors, 0);
+        } else {
+            let steps = worker.status().steps;
+            store.delta_capacity.request();
+            worker.resume();
+            wait(&|| {
+                worker.status().steps > steps
+                    && (mode == "default" || store.read().unwrap().view.tail_bytes == 0)
+            });
+            assert_eq!(worker.stop().errors, 0);
+        }
+        if matches!(mode, "default" | "paused_stop") {
+            assert!(runs_on_disk(&path).is_empty());
+            let cancelled = std::cell::Cell::new(false);
+            assert!(
+                !store
+                    .overlap(|| cancelled.get(), || cancelled.set(true))
+                    .unwrap()
+            );
+            assert!(cancelled.get());
+            assert!(runs_on_disk(&path).is_empty());
+            // Crossing the hard bound still publishes synchronously.
+            store.put(b"hot", &value).unwrap();
+        }
+        assert_eq!(runs_on_disk(&path).len(), 1);
+        drop(store);
+        let reopened = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+        assert_eq!(reopened.get(b"hot").unwrap(), Some(value));
+    }
 }

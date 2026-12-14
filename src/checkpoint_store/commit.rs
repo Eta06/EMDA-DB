@@ -364,6 +364,7 @@ impl CheckpointStore {
                 .get_mut(key)
                 .expect("writer gate holds admitted key") = location;
         }
+        let previous_tail = state.view.tail_bytes;
         state.view.tail_bytes = next_tail;
         state.view.tail_operations = next_operations;
         state.overlay_key_bytes = new_key_bytes;
@@ -371,6 +372,7 @@ impl CheckpointStore {
         pending.published = true;
         drop(state);
         self.record_live_growth(growth);
+        self.delta_capacity.request_replay(previous_tail, next_tail);
         Ok(())
     }
 

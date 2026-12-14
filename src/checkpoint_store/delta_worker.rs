@@ -41,6 +41,8 @@ struct CapacityState {
     // Advances after every maintenance step and on worker stop.
     generation: u64,
     requested: bool,
+    replay_enabled: bool,
+    replay_requested: bool,
     worker: bool,
     stopping: bool,
     paused: bool,
@@ -81,7 +83,20 @@ pub(crate) struct Capacity {
     pub(crate) inline_values: std::sync::atomic::AtomicBool,
 }
 
+pub(super) const REPLAY_THRESHOLD: u64 = 56 << 20;
+
 impl Capacity {
+    pub(super) fn request_replay(&self, before: u64, after: u64) {
+        if before < REPLAY_THRESHOLD && after >= REPLAY_THRESHOLD {
+            let mut state = self.lock();
+            if state.worker && state.replay_enabled && !state.stopping {
+                state.replay_requested = true;
+                state.requested = true;
+                self.changed.notify_all();
+            }
+        }
+    }
+
     fn lock(&self) -> MutexGuard<'_, CapacityState> {
         self.state
             .lock()
@@ -262,10 +277,16 @@ impl Drop for DeltaMaintenanceWorker {
     }
 }
 
+enum Step {
+    ReplayPublished,
+    ReplaySkipped,
+    Maintenance(MaintenanceOutcome),
+}
+
 fn worker_loop(store: Arc<CheckpointStore>, status: Arc<Mutex<DeltaWorkerStatus>>) {
     let capacity = Arc::clone(&store.delta_capacity);
     loop {
-        {
+        let mut replay = {
             let mut state = capacity.lock();
             while (!state.requested || state.paused) && !state.stopping {
                 state = capacity
@@ -277,21 +298,48 @@ fn worker_loop(store: Arc<CheckpointStore>, status: Arc<Mutex<DeltaWorkerStatus>
                 return;
             }
             state.requested = false;
-        }
+            std::mem::take(&mut state.replay_requested)
+        };
         loop {
             if capacity.lock().stopping {
                 return;
             }
             let usage = thread_usage();
             let started = Instant::now();
-            let outcome = store.run_delta_maintenance();
+            // Consume once per crossing. Even a refused speculative step
+            // must allow ordinary merge/fold work to make progress.
+            let was_replay = std::mem::take(&mut replay);
+            let outcome = if was_replay {
+                store
+                    .overlap(
+                        || {
+                            let state = capacity.lock();
+                            state.stopping || state.paused
+                        },
+                        || {},
+                    )
+                    .map(|published| {
+                        if published {
+                            Step::ReplayPublished
+                        } else {
+                            Step::ReplaySkipped
+                        }
+                    })
+            } else {
+                store.run_delta_maintenance().map(Step::Maintenance)
+            };
             let elapsed = started.elapsed();
-            if timeline() && !matches!(outcome, Ok(MaintenanceOutcome::Idle)) {
+            if timeline() && !matches!(outcome, Ok(Step::Maintenance(MaintenanceOutcome::Idle))) {
+                let diagnostic = match &outcome {
+                    Ok(Step::ReplayPublished) => "Ok(ReplayPublished)".to_owned(),
+                    Ok(Step::ReplaySkipped) => "Ok(ReplaySkipped)".to_owned(),
+                    Ok(Step::Maintenance(step)) => format!("Ok({step:?})"),
+                    Err(error) => format!("Err({:?})", error.kind()),
+                };
                 eprintln!(
-                    "DELTA_TIMELINE step end_unix_ms={} ms={} outcome={:?}",
+                    "DELTA_TIMELINE step end_unix_ms={} ms={} outcome={diagnostic}",
                     unix_ms(),
                     elapsed.as_millis(),
-                    outcome.as_ref().map_err(|e| e.kind())
                 );
             }
             let after = thread_usage();
@@ -311,26 +359,30 @@ fn worker_loop(store: Arc<CheckpointStore>, status: Arc<Mutex<DeltaWorkerStatus>
                 }
                 _ => (0, 0),
             };
-            if matches!(outcome, Ok(MaintenanceOutcome::Folded { .. })) {
+            if matches!(
+                outcome,
+                Ok(Step::Maintenance(MaintenanceOutcome::Folded { .. }))
+            ) {
                 current.fold_busy += elapsed;
                 current.longest_fold = current.longest_fold.max(elapsed);
                 current.fold_read_bytes += io.0;
                 current.fold_write_bytes += io.1;
             }
             let stop = match &outcome {
-                Ok(MaintenanceOutcome::Merged { .. }) => {
+                Ok(Step::ReplayPublished | Step::ReplaySkipped) => false,
+                Ok(Step::Maintenance(MaintenanceOutcome::Merged { .. })) => {
                     current.merges += 1;
                     false
                 }
-                Ok(MaintenanceOutcome::Folded { .. }) => {
+                Ok(Step::Maintenance(MaintenanceOutcome::Folded { .. })) => {
                     current.folds += 1;
                     false
                 }
-                Ok(MaintenanceOutcome::Stale) => {
+                Ok(Step::Maintenance(MaintenanceOutcome::Stale)) => {
                     current.stale += 1;
                     false
                 }
-                Ok(MaintenanceOutcome::Idle) => true,
+                Ok(Step::Maintenance(MaintenanceOutcome::Idle)) => true,
                 Err(error) => {
                     current.errors += 1;
                     current.last_error = Some(error.to_string());
@@ -347,7 +399,7 @@ fn worker_loop(store: Arc<CheckpointStore>, status: Arc<Mutex<DeltaWorkerStatus>
                 capacity.changed.notify_all();
                 return;
             }
-            if stop {
+            if stop && !was_replay {
                 break;
             }
         }
@@ -360,6 +412,18 @@ impl CheckpointStore {
     /// refused by a full chain wait up to the configured time for it.
     #[doc(hidden)]
     pub fn start_delta_maintenance_worker(store: &Arc<Self>) -> io::Result<DeltaMaintenanceWorker> {
+        Self::start_worker(store, false)
+    }
+
+    /// Diagnostic opt-in for earlier publication with concurrent suffix replay.
+    #[doc(hidden)]
+    pub fn start_delta_maintenance_worker_with_replay(
+        store: &Arc<Self>,
+    ) -> io::Result<DeltaMaintenanceWorker> {
+        Self::start_worker(store, true)
+    }
+
+    fn start_worker(store: &Arc<Self>, replay: bool) -> io::Result<DeltaMaintenanceWorker> {
         if !store.delta_mode {
             return Err(io::Error::new(
                 io::ErrorKind::Unsupported,
@@ -375,6 +439,8 @@ impl CheckpointStore {
                 ));
             }
             state.worker = true;
+            state.replay_enabled = replay;
+            state.replay_requested = false;
             state.stopping = false;
             state.requested = true;
         }
@@ -451,6 +517,15 @@ impl CheckpointStore {
     /// and at most `output_bytes` written next to the inputs, which stay on
     /// disk until the new manifest is durable.
     pub(super) fn admit_maintenance(&self, inputs: usize, output_bytes: u64) -> io::Result<()> {
+        self.admit_maintenance_with_workspace(inputs, output_bytes, 0)
+    }
+
+    pub(super) fn admit_maintenance_with_workspace(
+        &self,
+        inputs: usize,
+        output_bytes: u64,
+        workspace: u64,
+    ) -> io::Result<()> {
         let refuse = |message: String| io::Error::new(io::ErrorKind::StorageFull, message);
         if inputs + 3 > MAX_MAINTENANCE_FDS {
             return Err(refuse(format!(
@@ -460,6 +535,7 @@ impl CheckpointStore {
         }
         let ram = (inputs as u64 + 2) * (super::delta_blocks::MAX_BLOCK as u64 * 2)
             + super::delta_store::MAX_RUN_DIRECTORY_BYTES;
+        let ram = ram.saturating_add(workspace);
         if ram > MAX_MAINTENANCE_RAM {
             return Err(refuse(format!(
                 "maintenance needs {ram} bytes of memory; the limit is {MAX_MAINTENANCE_RAM}"

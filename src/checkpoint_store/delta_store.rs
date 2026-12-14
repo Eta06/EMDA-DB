@@ -102,6 +102,8 @@ pub(super) const LARGE_RUN_LIMITS: LargeRunLimits = LargeRunLimits {
 
 type Changes = BTreeMap<Arc<[u8]>, Option<ValueLocation>>;
 
+mod overlap;
+
 /// Phase durations of one delta-mode open, for diagnosis.
 #[derive(Clone, Copy, Debug, Default)]
 pub(super) struct OpenTimings {
@@ -731,7 +733,7 @@ impl CheckpointStore {
     /// the writer gate. See the module notes for the verification model.
     pub(super) fn publish_delta_locked(&self, state: &mut StateWrite<'_>) -> io::Result<()> {
         let result = self.fence_uncertain(state, |store, state| {
-            store.publish_delta_inner(state, no_hooks(), |_| {})
+            store.publish_delta_inner(state, None, no_hooks(), |_| {})
         });
         if result.is_ok() {
             // A new run may make a merge or fold eligible.
@@ -759,9 +761,23 @@ impl CheckpointStore {
         result
     }
 
+    fn publication_bound(state: &StateWrite<'_>) -> u64 {
+        // The run's largest size: every entry, and a directory entry per
+        // block of at least `TARGET_BLOCK` bytes (one more for the last).
+        let data: u64 = state
+            .view
+            .overlay
+            .keys()
+            .map(|key| 2 + key.len() as u64 + 16)
+            .sum();
+        let blocks = data / delta_blocks::TARGET_BLOCK as u64 + 1;
+        delta_blocks::HEADER_BYTES as u64 + 40 + data + blocks * (2 + 1024 + 48)
+    }
+
     fn publish_delta_inner(
         &self,
         state: &mut StateWrite<'_>,
+        prepared: Option<overlap::Prepared>,
         hooks: Hooks<
             impl FnOnce() -> io::Result<()>,
             impl FnOnce(&std::path::Path) -> io::Result<()>,
@@ -800,16 +816,10 @@ impl CheckpointStore {
         // Admit the run against the quota (and reclaim reserve) before the
         // prefix hash and suffix replay: a refusal must stay cheap, and the
         // cached prefix hash must not be consumed by a refused attempt.
-        // The run's largest size: every entry, and a directory entry per
-        // block of at least `TARGET_BLOCK` bytes (one more for the last).
-        let data: u64 = state
-            .view
-            .overlay
-            .keys()
-            .map(|key| 2 + key.len() as u64 + 16)
-            .sum();
-        let blocks = data / delta_blocks::TARGET_BLOCK as u64 + 1;
-        let bound = delta_blocks::HEADER_BYTES as u64 + 40 + data + blocks * (2 + 1024 + 48);
+        let bound = Self::publication_bound(state);
+        if prepared.is_some() {
+            self.admit_maintenance(1, bound)?;
+        }
         let fold_files = self.fold_files_of(state);
         let _quota = self.reserve_delta_quota(bound, (ReserveUse::Run, fold_files))?;
         self.log.verify_witness()?;
@@ -823,6 +833,9 @@ impl CheckpointStore {
             .state
             .unlocked(|| {
                 observe(PublishPhase::Replay);
+                if let Some(prepared) = prepared {
+                    return prepared.finish(&self.log, boundary, &overlay, limits.max_keys);
+                }
                 let mut hasher = match cached {
                     Some(prefix) if prefix.boundary == start && prefix.log_id == Some(log_id) => {
                         prefix.hasher

@@ -566,6 +566,7 @@ impl CheckpointStore {
                 }
             }
         }
+        let previous_tail = state.view.tail_bytes;
         state.view.tail_bytes = tail_bytes;
         state.view.tail_operations = tail_operations;
         state.overlay_key_bytes = key_bytes;
@@ -573,6 +574,8 @@ impl CheckpointStore {
         append.published = true;
         drop(state);
         self.record_live_growth(growth);
+        self.delta_capacity
+            .request_replay(previous_tail, tail_bytes);
         for Admitted { request, .. } in admitted {
             request.finish(Ok(()));
         }

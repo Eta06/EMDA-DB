@@ -56,8 +56,20 @@ before making another change.
   cut requests above 50 ms from 228 to five in 51,200 calls per arm.
   All 32 restarts passed after file-cache eviction. Injected tmpfs ENOSPC
   and quota refusals preserved acknowledged writes. Overwrite p99 rose
-  3.66% by median pair. Check worker shutdown, budget admission, repeated
-  folds and foreground fallback before integration.
+  3.66% by median pair. These results describe the archived prototype.
+
+  The bounded implementation is available for diagnostics with
+  `EMDA_PROBE_DELTA_REPLAY=1` at economy worker startup. The default
+  remains synchronous. An append crossing 56 MiB requests one speculative
+  replay. The worker checks disk space and quota before replay and again
+  before publication. It charges up to 16,384 slots and 4 MiB of retained
+  key payload plus reference counts against the maintenance budget.
+  It discards stale work and checks for pause or shutdown before entering
+  final publication. Shutdown joins any in-flight step. A large uncached
+  log prefix (over 64 KiB, including after a fold) skips speculative work.
+  The existing hard-limit path still verifies and publishes under the
+  writer gate. Measure repeated folds, recovery time, peak memory and quota
+  pressure on the integrated build before considering a default change.
   Repeat p99 and maximum checks on the pinned build
   and controlled host load before claiming a tail latency improvement.
 

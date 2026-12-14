@@ -6,6 +6,10 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 ### Added
 
+- Opt-in [economy background log verification](docs/RELEASE_RISKS.md)
+  for diagnostics with `EMDA_PROBE_DELTA_REPLAY=1`. The existing
+  synchronous publication path remains the default.
+
 - Management gateways can check both client and intermediate revocation
   with [two DER lists](docs/CRL_OPERATIONS.md#management-clients-with-an-intermediate).
 
