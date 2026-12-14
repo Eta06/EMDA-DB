@@ -1,0 +1,19 @@
+running 1 test
+
+running 1 test
+test checkpoint_store::delta_store::tests::overlap_process_loss ... verified SIGKILL at capture with 0 selected runs
+
+running 1 test
+test checkpoint_store::delta_store::tests::overlap_process_loss ... verified SIGKILL at validated with 0 selected runs
+
+running 1 test
+test checkpoint_store::delta_store::tests::overlap_process_loss ... verified SIGKILL at staged with 0 selected runs
+
+running 1 test
+test checkpoint_store::delta_store::tests::overlap_process_loss ... verified SIGKILL at renamed with 1 selected runs
+
+running 1 test
+test checkpoint_store::delta_store::tests::overlap_process_loss ... verified SIGKILL at installed with 1 selected runs
+test checkpoint_store::delta_store::tests::overlap_process_loss ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 1112 filtered out; finished in 5.11s

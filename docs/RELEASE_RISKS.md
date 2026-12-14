@@ -49,7 +49,12 @@ before making another change.
   An [overlap prototype](../benchmarks/results/2026-12-14-overlap/)
   reduced maxima in 24/24 pairs but used more memory on inserts, left
   a longer recovery tail and showed mixed p99 results. It remains
-  outside the engine. Repeat p99 and maximum checks on the pinned build
+  outside the engine. The [bounded slot follow-up](../benchmarks/results/2026-12-14-overlap-slots/)
+  reduced peak insert RSS versus the first prototype in 6/6 pairs. Both
+  workloads retained a higher peak than synchronous publication. All 36
+  process kills recovered exact final values. Verify cold restart, disk
+  headroom, worker shutdown and multi-writer behavior before integration.
+  Repeat p99 and maximum checks on the pinned build
   and controlled host load before claiming a tail latency improvement.
 
 - **Memory and service availability.** In [mixed trials](../benchmarks/results/2026-12-12-mixed-soak)
