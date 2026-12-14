@@ -75,7 +75,9 @@ box. Repeat affected checks after any candidate change.
   A pending read can occupy the only ingress slot during a handoff.
   The [single-slot test](../scripts/tests/test_harbor_transfer_drill.py)
   forces this overlap on both profiles and checks both workers directly
-  for any part of the refused batch. Ten macOS repetitions passed.
+  for any part of the refused batch. Ten macOS repetitions and
+  [ten Linux arm64 repetitions](../benchmarks/results/2026-12-14-wide-admission/#harbor-handoff-and-tls)
+  passed.
   Repeat on the pinned build and qualify the actual fencing provider.
 - [ ] **Upgrade · release owner.** On clean supported hosts install the
   packaged binary, run 0.8 and 0.9 upgrade, SDK skew, old-reader, rollback

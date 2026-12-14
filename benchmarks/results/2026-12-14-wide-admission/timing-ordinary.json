@@ -1,0 +1,374 @@
+{
+  "server_runtime": "python",
+  "server_runtime_image": "python@sha256:b70a7fb3e60ceaf202ec9643be7d05cfddd334840ec58c54cda64242d743e41d",
+  "server_version": "emda-server 0.9.0",
+  "binary": "7f1b79e13024b3b089fae2b426e7a148732b02c9e138b6e73b9d51f9bd791bd9",
+  "memory_mib": 512,
+  "arenas": null,
+  "profile": "ordinary",
+  "keys": 8192,
+  "cycles": 6,
+  "interval": 5,
+  "atomic_probe": true,
+  "load": {
+    "result": {
+      "atomic_cycles": [
+        [
+          "0e0d1f3834435606a28c7dbc8d307ee15668d9432fbefe5e259eb9bcbcf62408",
+          "0e0d1f3834435606a28c7dbc8d307ee15668d9432fbefe5e259eb9bcbcf62408"
+        ],
+        [
+          "87ee89405b905b0f963d3623805eea4dbdf2c79e4ecb6fb050bdec9a9ff1e616",
+          "87ee89405b905b0f963d3623805eea4dbdf2c79e4ecb6fb050bdec9a9ff1e616"
+        ],
+        [
+          "2360f3455b0a87bda7a7db6fda089f4fa5e5df49c7b8d21a954482b521143c61",
+          "2360f3455b0a87bda7a7db6fda089f4fa5e5df49c7b8d21a954482b521143c61"
+        ],
+        [
+          "375bc119f32ff8bc6712dbf5a5703b8fc862cc240a44e98e74b439231e48bfdb",
+          "375bc119f32ff8bc6712dbf5a5703b8fc862cc240a44e98e74b439231e48bfdb"
+        ],
+        [
+          "02688c73c63420b79750602703773ca2f2fc9699aa49d46a2b74db00652d521b",
+          "02688c73c63420b79750602703773ca2f2fc9699aa49d46a2b74db00652d521b"
+        ],
+        [
+          "fb1749a3855edc4fa706982b34f9f1fad814cd16512c8909b999850e4ee3721d",
+          "fb1749a3855edc4fa706982b34f9f1fad814cd16512c8909b999850e4ee3721d"
+        ]
+      ],
+      "elapsed_seconds": 30.04144665,
+      "reclaims": [],
+      "workers": {
+        "kv_0": {
+          "update": {
+            "count": 29948,
+            "max_us": 58129,
+            "p50_us": 630,
+            "p99_us": 1314
+          },
+          "read": {
+            "count": 27248,
+            "max_us": 733,
+            "p50_us": 56,
+            "p99_us": 207
+          },
+          "delete": {
+            "count": 5936,
+            "max_us": 36821,
+            "p50_us": 628,
+            "p99_us": 1304
+          },
+          "insert": {
+            "count": 5406,
+            "max_us": 163892,
+            "p50_us": 632,
+            "p99_us": 1336
+          }
+        },
+        "document_0": {
+          "read": {
+            "count": 19297,
+            "max_us": 71817,
+            "p50_us": 534,
+            "p99_us": 968
+          },
+          "update": {
+            "count": 21024,
+            "max_us": 92009,
+            "p50_us": 629,
+            "p99_us": 1336
+          },
+          "delete": {
+            "count": 4198,
+            "max_us": 2741,
+            "p50_us": 632,
+            "p99_us": 1349
+          },
+          "insert": {
+            "count": 3689,
+            "max_us": 57612,
+            "p50_us": 631,
+            "p99_us": 1364
+          }
+        },
+        "sql_0": {
+          "read": {
+            "count": 33211,
+            "max_us": 915,
+            "p50_us": 58,
+            "p99_us": 189
+          },
+          "update": {
+            "count": 35666,
+            "max_us": 94921,
+            "p50_us": 556,
+            "p99_us": 842
+          },
+          "delete": {
+            "count": 7205,
+            "max_us": 51152,
+            "p50_us": 559,
+            "p99_us": 843
+          },
+          "insert": {
+            "count": 6631,
+            "max_us": 46752,
+            "p50_us": 554,
+            "p99_us": 837
+          }
+        },
+        "kv_1": {
+          "update": {
+            "count": 29737,
+            "max_us": 92066,
+            "p50_us": 628,
+            "p99_us": 1326
+          },
+          "read": {
+            "count": 27666,
+            "max_us": 553,
+            "p50_us": 55,
+            "p99_us": 202
+          },
+          "delete": {
+            "count": 6054,
+            "max_us": 2133,
+            "p50_us": 629,
+            "p99_us": 1298
+          },
+          "insert": {
+            "count": 5548,
+            "max_us": 72268,
+            "p50_us": 630,
+            "p99_us": 1304
+          }
+        },
+        "document_1": {
+          "update": {
+            "count": 21024,
+            "max_us": 94477,
+            "p50_us": 632,
+            "p99_us": 1329
+          },
+          "delete": {
+            "count": 4171,
+            "max_us": 57506,
+            "p50_us": 632,
+            "p99_us": 1312
+          },
+          "read": {
+            "count": 19259,
+            "max_us": 35990,
+            "p50_us": 534,
+            "p99_us": 966
+          },
+          "insert": {
+            "count": 3696,
+            "max_us": 2253,
+            "p50_us": 629,
+            "p99_us": 1343
+          }
+        },
+        "sql_1": {
+          "read": {
+            "count": 32952,
+            "max_us": 713,
+            "p50_us": 58,
+            "p99_us": 186
+          },
+          "update": {
+            "count": 35968,
+            "max_us": 94348,
+            "p50_us": 555,
+            "p99_us": 840
+          },
+          "delete": {
+            "count": 7037,
+            "max_us": 50962,
+            "p50_us": 559,
+            "p99_us": 831
+          },
+          "insert": {
+            "count": 6505,
+            "max_us": 72251,
+            "p50_us": 557,
+            "p99_us": 824
+          }
+        }
+      },
+      "timeline_ns": {
+        "reclaims": [],
+        "maxima": {
+          "kv_0": {
+            "update": [
+              1087024557,
+              58129128
+            ],
+            "read": [
+              23066621538,
+              733545
+            ],
+            "delete": [
+              26426667582,
+              36821553
+            ],
+            "insert": [
+              1875285748,
+              163892111
+            ]
+          },
+          "document_0": {
+            "read": [
+              1875257832,
+              71817667
+            ],
+            "update": [
+              1947081707,
+              92009238
+            ],
+            "delete": [
+              15448528594,
+              2741200
+            ],
+            "insert": [
+              1087588704,
+              57612021
+            ]
+          },
+          "sql_0": {
+            "read": [
+              27571784704,
+              915505
+            ],
+            "update": [
+              1947148580,
+              94921140
+            ],
+            "delete": [
+              22922181798,
+              51152872
+            ],
+            "insert": [
+              26587007774,
+              46752185
+            ]
+          },
+          "kv_1": {
+            "update": [
+              1947197745,
+              92066695
+            ],
+            "read": [
+              584388382,
+              553523
+            ],
+            "delete": [
+              2047209756,
+              2133678
+            ],
+            "insert": [
+              1874747641,
+              72268110
+            ]
+          },
+          "document_1": {
+            "update": [
+              1947859723,
+              94477780
+            ],
+            "delete": [
+              1088123728,
+              57506232
+            ],
+            "read": [
+              26427449378,
+              35990090
+            ],
+            "insert": [
+              2047984771,
+              2253091
+            ]
+          },
+          "sql_1": {
+            "read": [
+              20021514059,
+              713253
+            ],
+            "update": [
+              1948364956,
+              94348242
+            ],
+            "delete": [
+              22923020593,
+              50962705
+            ],
+            "insert": [
+              1874251449,
+              72251361
+            ]
+          }
+        }
+      },
+      "atomic_final": "fb1749a3855edc4fa706982b34f9f1fad814cd16512c8909b999850e4ee3721d",
+      "verified": 24576,
+      "missing": {
+        "kv": 1036,
+        "document": 984,
+        "sql": 1106
+      },
+      "model_sha256": "9acb8da661f61ffdb33b00f7de9b013f677cfa3d9d3b3a58eac62be38ed7ce62"
+    },
+    "cgroup": {
+      "cpu.stat": "usage_usec 17951328\nuser_usec 8680009\nsystem_usec 9271319\nnice_usec 0\ncore_sched.force_idle_usec 0\nnr_periods 364\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0",
+      "memory.peak": "41779200",
+      "memory.stat": "anon 18145280\nfile 20033536\nkernel 1130496\nkernel_stack 81920\npagetables 159744\nsec_pagetables 0\npercpu 2136\nsock 0\nvmalloc 8192\nshmem 0\nzswap 0\nzswapped 0\nzswap_incomp 0\nfile_mapped 4096\nfile_dirty 0\nfile_writeback 0\nswapcached 0\nanon_thp 0\nfile_thp 0\nshmem_thp 0\ninactive_anon 0\nactive_anon 18141184\ninactive_file 20037632\nactive_file 0\nunevictable 0\nslab_reclaimable 648960\nslab_unreclaimable 214336\nslab 863296\nhugetlb 0\nworkingset_refault_anon 0\nworkingset_refault_file 0\nworkingset_activate_anon 0\nworkingset_activate_file 0\nworkingset_restore_anon 0\nworkingset_restore_file 0\nworkingset_nodereclaim 0\npgdemote_kswapd 0\npgdemote_direct 0\npgdemote_khugepaged 0\npgdemote_proactive 0\npgsteal_kswapd 0\npgsteal_direct 0\npgsteal_khugepaged 0\npgsteal_proactive 0\npgscan_kswapd 0\npgscan_direct 0\npgscan_khugepaged 0\npgscan_proactive 0\npgrefill 0\npgpromote_success 0\npgscan 0\npgsteal 0\npswpin 0\npswpout 0\npgfault 125282\npgmajfault 0\npgactivate 0\npgdeactivate 0\npglazyfree 0\npglazyfreed 0\nswpin_zero 0\nswpout_zero 0\nzswpin 0\nzswpout 0\nzswpwb 0\nthp_fault_alloc 6\nthp_collapse_alloc 0\nthp_swpout 0\nthp_swpout_fallback 0\nnuma_pages_migrated 0\nnuma_pte_updates 0\nnuma_hint_faults 0",
+      "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\nsock_throttled 0",
+      "io.stat": "253:0 rbytes=0 wbytes=882528256 rios=0 wios=216884 dbytes=0 dios=0"
+    },
+    "history": [
+      {
+        "seconds": 10.0,
+        "peak": 24231936,
+        "anon": 18247680,
+        "file": 4300800,
+        "kernel": 794624
+      },
+      {
+        "seconds": 20.0,
+        "peak": 32411648,
+        "anon": 19668992,
+        "file": 10506240,
+        "kernel": 946176
+      },
+      {
+        "seconds": 30.0,
+        "peak": 39010304,
+        "anon": 19341312,
+        "file": 16666624,
+        "kernel": 1138688
+      }
+    ]
+  },
+  "restart": {
+    "result": {
+      "atomic_final": "fb1749a3855edc4fa706982b34f9f1fad814cd16512c8909b999850e4ee3721d",
+      "verified": 24576,
+      "missing": {
+        "kv": 1036,
+        "document": 984,
+        "sql": 1106
+      },
+      "model_sha256": "9acb8da661f61ffdb33b00f7de9b013f677cfa3d9d3b3a58eac62be38ed7ce62"
+    },
+    "cgroup": {
+      "cpu.stat": "usage_usec 377246\nuser_usec 183004\nsystem_usec 194241\nnice_usec 0\ncore_sched.force_idle_usec 0\nnr_periods 11\nnr_throttled 0\nthrottled_usec 0\nnr_bursts 0\nburst_usec 0",
+      "memory.peak": "12754944",
+      "memory.stat": "anon 3551232\nfile 0\nkernel 438272\nkernel_stack 49152\npagetables 98304\nsec_pagetables 0\npercpu 2136\nsock 0\nvmalloc 8192\nshmem 0\nzswap 0\nzswapped 0\nzswap_incomp 0\nfile_mapped 4096\nfile_dirty 0\nfile_writeback 0\nswapcached 0\nanon_thp 0\nfile_thp 0\nshmem_thp 0\ninactive_anon 0\nactive_anon 3547136\ninactive_file 4096\nactive_file 0\nunevictable 0\nslab_reclaimable 78128\nslab_unreclaimable 189568\nslab 267696\nhugetlb 0\nworkingset_refault_anon 0\nworkingset_refault_file 0\nworkingset_activate_anon 0\nworkingset_activate_file 0\nworkingset_restore_anon 0\nworkingset_restore_file 0\nworkingset_nodereclaim 0\npgdemote_kswapd 0\npgdemote_direct 0\npgdemote_khugepaged 0\npgdemote_proactive 0\npgsteal_kswapd 0\npgsteal_direct 0\npgsteal_khugepaged 0\npgsteal_proactive 0\npgscan_kswapd 0\npgscan_direct 0\npgscan_khugepaged 0\npgscan_proactive 0\npgrefill 0\npgpromote_success 0\npgscan 0\npgsteal 0\npswpin 0\npswpout 0\npgfault 2127\npgmajfault 0\npgactivate 0\npgdeactivate 0\npglazyfree 0\npglazyfreed 0\nswpin_zero 0\nswpout_zero 0\nzswpin 0\nzswpout 0\nzswpwb 0\nthp_fault_alloc 4\nthp_collapse_alloc 0\nthp_swpout 0\nthp_swpout_fallback 0\nnuma_pages_migrated 0\nnuma_pte_updates 0\nnuma_hint_faults 0",
+      "memory.events": "low 0\nhigh 0\nmax 0\noom 0\noom_kill 0\noom_group_kill 0\nsock_throttled 0",
+      "io.stat": ""
+    },
+    "history": []
+  }
+}
