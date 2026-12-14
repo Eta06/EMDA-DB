@@ -67,3 +67,7 @@ The [0.9.0 project and checkpoint archives](archive-v09/README.md) exercise
 coordinated recovery and authenticated index checkpoints. Run
 `cargo test --locked --features encrypted-backup --test archive_v09_fixture`.
 The fixture keys are public and only for tests.
+
+The [0.9.0 fold damage fixture](fold-damage-v09/README.md) preserves a
+superseded record with a bad checksum covered by a valid checkpoint digest.
+The physical log verifier must reject it during upgrade rehearsals.

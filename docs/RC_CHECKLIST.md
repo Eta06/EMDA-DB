@@ -72,6 +72,8 @@ box. Repeat affected checks after any candidate change.
   The [4d329076 development package](../benchmarks/results/2026-12-14-atomic-upgrade/)
   also passed atomic write skew and old-reader checks against both releases.
   The [591d8749 package](../benchmarks/results/2026-12-14-package-sdk/) passed all 70 Python SDK tests without skips.
+  The [de992a87 package](../benchmarks/results/2026-12-14-fold-upgrade/)
+  rejected historical fold damage and passed both published upgrade paths.
   See [Linux release](LINUX_RELEASE.md) and [upgrade drill](UPGRADE_DRILL.md).
 
 ## External evidence and decision

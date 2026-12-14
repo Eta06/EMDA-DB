@@ -156,3 +156,47 @@ fn correct_outer_crc_does_not_hide_a_damaged_batch_child() {
         &["1000", &format!("{:x}", Sha256::digest(&bytes))],
     );
 }
+
+#[path = "fixtures/selection_paths.rs"]
+mod selection_paths;
+
+#[test]
+fn v09_fold_digest_covers_corruption_but_physical_check_rejects_it() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().canonicalize().unwrap();
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o700)).unwrap();
+    let source = Path::new("tests/fixtures/fold-damage-v09");
+    for line in include_str!("fixtures/fold-damage-v09/SHA256SUMS").lines() {
+        let (expected, name) = line.split_once("  ").unwrap();
+        let data = fs::read(source.join(name)).unwrap();
+        assert_eq!(format!("{:x}", Sha256::digest(&data)), expected);
+    }
+    let mut bytes = fs::read(source.join("records.log")).unwrap();
+    let base = fs::read(source.join("base.bin")).unwrap();
+    assert_eq!(&base[..8], b"EMDAIDX1");
+    assert_eq!(&base[8..16], &(bytes.len() as u64).to_le_bytes());
+    assert_eq!(&base[36..68], &Sha256::digest(&bytes)[..]);
+    let selected = fs::read(source.join("checkpoint.selection")).unwrap();
+    let moved = selection_paths::rebase(&selected, |old| {
+        let target = path.join(old.file_name().unwrap());
+        fs::write(&target, &base).unwrap();
+        target
+    });
+    fs::write(path.join("checkpoint.selection"), &moved).unwrap();
+    fs::write(path.join("store.lock"), []).unwrap();
+    fs::copy(source.join("commit.state"), path.join("commit.state")).unwrap();
+    fs::write(path.join("records.log"), &bytes).unwrap();
+    let out = run(&path, &["124", &format!("{:x}", Sha256::digest(&bytes))]);
+    assert_eq!(out.status.code(), Some(1));
+    assert!(out.stdout.is_empty());
+    assert!(String::from_utf8_lossy(&out.stderr).contains("record checksum mismatch"));
+    assert_eq!(fs::read(path.join("records.log")).unwrap(), bytes);
+    assert_eq!(fs::read(path.join("checkpoint.selection")).unwrap(), moved);
+
+    // Control on synthetic bytes only. The old checkpoint now disagrees
+    // with the log, but the record scanner must be independent of it.
+    assert_eq!(&bytes[48..58], b"iistorical");
+    bytes[48] ^= 1;
+    fs::write(path.join("records.log"), bytes).unwrap();
+    check(&path, 3);
+}

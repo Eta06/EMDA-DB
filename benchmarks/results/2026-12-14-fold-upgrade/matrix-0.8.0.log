@@ -1,0 +1,75 @@
+candidate.tar.gz: OK
+BUILD-INFO.json: OK
+LICENSE: OK
+NOTICE: OK
+README.md: OK
+THIRD_PARTY_LICENSES.txt: OK
+bin/emda-server: OK
+Python 3.15.3
+v24.19.0
+OpenSSL 3.5.10 1 Dec 2026 (Library: OpenSSL 3.5.10 1 Dec 2026)
+2744a18d65e1249b1cacb2fb77763ab270044b88da759f35ba9144579e87472d  /lab/0.8.0/bin/emda-server
+b4d45769f8183bac8494c4dcf0b1540a92a030dc53c1eef513eb4128d831e017  /usr/local/bin/emda-server
+SHA-256 2744a18d65e1249b1cacb2fb77763ab270044b88da759f35ba9144579e87472d
+Worker released direct
+PASS ordinary released SDKs
+PASS ordinary atomic put unchanged Python + Node + Rust
+PASS ordinary batch rejected Python + Node + Rust
+PASS ordinary current SDKs
+PASS economy released SDKs
+PASS economy atomic put unchanged Python + Node + Rust
+PASS economy batch rejected Python + Node + Rust
+PASS economy current SDKs
+Worker released old-ingress
+PASS ordinary released SDKs
+PASS ordinary atomic put unchanged Python + Node + Rust
+PASS ordinary batch rejected Python + Node + Rust
+PASS ordinary current SDKs
+PASS economy released SDKs
+PASS economy atomic put unchanged Python + Node + Rust
+PASS economy batch rejected Python + Node + Rust
+PASS economy current SDKs
+Worker released new-ingress
+PASS ordinary released SDKs
+PASS ordinary atomic put unchanged Python + Node + Rust
+PASS ordinary batch rejected Python + Node + Rust
+PASS ordinary current SDKs
+PASS economy released SDKs
+PASS economy atomic put unchanged Python + Node + Rust
+PASS economy batch rejected Python + Node + Rust
+PASS economy current SDKs
+SHA-256 b4d45769f8183bac8494c4dcf0b1540a92a030dc53c1eef513eb4128d831e017
+Worker candidate direct
+PASS ordinary released SDKs
+PASS ordinary atomic put applied Python + Node + Rust
+PASS ordinary batch supported Python + Node + Rust
+PASS ordinary current SDKs
+PASS economy released SDKs
+PASS economy atomic put applied Python + Node + Rust
+PASS economy batch supported Python + Node + Rust
+PASS economy current SDKs
+Worker candidate old-ingress
+PASS ordinary released SDKs
+PASS ordinary atomic put unchanged Python + Node + Rust
+PASS ordinary batch rejected Python + Node + Rust
+PASS ordinary current SDKs
+PASS economy released SDKs
+PASS economy atomic put unchanged Python + Node + Rust
+PASS economy batch rejected Python + Node + Rust
+PASS economy current SDKs
+Worker candidate new-ingress
+PASS ordinary released SDKs
+PASS ordinary atomic put applied Python + Node + Rust
+PASS ordinary batch supported Python + Node + Rust
+PASS ordinary current SDKs
+PASS economy released SDKs
+PASS economy atomic put applied Python + Node + Rust
+PASS economy batch supported Python + Node + Rust
+PASS economy current SDKs
+PASS historical fold checksum refusal
+PASS storage seed
+PASS storage upgrade
+PASS storage old-reader-upgrade
+PASS storage reclaim
+PASS storage old-reader-reclaim
+PASS storage rollback

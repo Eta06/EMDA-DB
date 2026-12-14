@@ -281,9 +281,30 @@ def check_generation(data, expected):
         raise RuntimeError("generation files or metadata witnesses changed")
 
 
+def check_historical_fold(root, candidate):
+    """A v0.9 fold covered an injected error in an obsolete record."""
+    fixture = ROOT / "tests" / "fixtures" / "fold-damage-v09"
+    data = drill.make_private_dir(root / "historical")
+    (data / "store.lock").touch()
+    for name in ("records.log", "commit.state"):
+        shutil.copyfile(fixture / name, data / name)
+    baseline = generation_manifest(data)
+    info = baseline["records.log"]
+    # Even supplying the SHA of the damaged file must not bypass record checks.
+    result = subprocess.run([
+        candidate, "verify-plain-log", data, str(info["size"]), info["sha256"],
+    ], capture_output=True, timeout=30)
+    if (result.returncode != 1 or result.stdout
+            or b"record checksum mismatch" not in result.stderr):
+        raise RuntimeError(f"historical damage was not correctly refused: {result!r}")
+    check_generation(data, baseline)
+    print("PASS historical fold checksum refusal", flush=True)
+
+
 def check_storage(root, released, candidate, old, new):
     """Use only disposable, stopped copies for the previous reader."""
     root.mkdir(mode=0o700)
+    check_historical_fold(root, candidate)
     cert, key = drill.generate_self_signed_tls(root / "tls", [])
     tokens = {name: secrets.token_hex(32) for name in ("ordinary", "economy")}
     ordinary = drill.build_project_spec("ordinary", tokens["ordinary"])

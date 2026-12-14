@@ -72,7 +72,8 @@ before making another change.
   hash against the last trusted digest before extending it. This prevents
   a fold from adopting post-open log damage through a newly computed
   first-run digest. It cannot retroactively detect damage already included
-  in an older folded checkpoint's digest. Run the candidate's
+  in an older folded checkpoint's digest. A [synthetic reproducer](../tests/fixtures/fold-damage-v09/)
+  succeeded on 0.9.0 and failed closed during fold on `de992a87`. Run the candidate's
   [offline record check](SELF_HOSTED_SERVER.md#offline-plain-log-verification)
   before upgrading plain stores. Compare historical data with
   independent records when investigating suspected damage.

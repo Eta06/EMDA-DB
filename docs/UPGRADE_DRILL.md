@@ -146,6 +146,12 @@ and restart. This exercise used the default witness mode.
 
 ## SDK pairings
 
+The matrix first checks a [damaged 0.9.0 log](../tests/fixtures/fold-damage-v09/).
+The released engine folded over a deliberately changed byte in a superseded
+record and still returned both current values. The candidate must reject the
+copy with a record checksum error, leave it untouched and emit no success
+report, even when the supplied SHA-256 matches the damaged bytes.
+
 After every storage phase the candidate runs
 [verify-plain-log](SELF_HOSTED_SERVER.md#offline-plain-log-verification)
 on the stopped ordinary data and SQL logs and the shared economy log.

@@ -73,7 +73,7 @@ jobs:
       - name: Lint
         run: cargo +${{ matrix.toolchain }} clippy --all-targets --locked -- -D warnings
       - name: Test TLS service and project authorization
-        run: cargo +${{ matrix.toolchain }} test --locked --features server,packed-sql --bin emda-server --test service --test encrypted_backup --test encrypted_v08_fixture --test public_consumer --test archive_v09_fixture --test mixed_v09_fixture --test mixed_v3_fixture --test optional_v09_fixture
+        run: cargo +${{ matrix.toolchain }} test --locked --features server,packed-sql --bin emda-server --test service --test verify_plain_log --test encrypted_backup --test encrypted_v08_fixture --test public_consumer --test archive_v09_fixture --test mixed_v09_fixture --test mixed_v3_fixture --test optional_v09_fixture
       - name: Collect release notices from the Linux dependency graph
         if: matrix.toolchain == 'stable'
         run: |
