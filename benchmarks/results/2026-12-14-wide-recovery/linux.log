@@ -1,0 +1,165 @@
+d883f5718098e72d708974220149f821e1f390d7eeba79a2e814709b419701d9  target/release/emda-server
+a31d30d0be9ed5c5baae8cd972e9760fd421c6067a61684a42c104573271067a  scripts/tests/test_wide_kv_recovery.py
+6.12.118+deb13-amd64 x86_64
+Python 3.15.3
+OpenSSL 3.5.10 1 Dec 2026 (Library: OpenSSL 3.5.10 1 Dec 2026)
+Trial 1
+test_every_member_is_required (scripts.tests.test_wide_kv_recovery.WideRecoveryTest.test_every_member_is_required) ... ok
+test_tls_wide_restart (scripts.tests.test_wide_kv_recovery.WideRecoveryTest.test_tls_wide_restart) ... ordinary truncated recovered before
+ordinary sent recovered before
+ordinary visible recovered after
+ordinary ack recovered after
+economy truncated recovered before
+economy sent recovered before
+economy visible recovered after
+economy ack recovered after
+ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 1.853s
+
+OK
+Trial 2
+test_every_member_is_required (scripts.tests.test_wide_kv_recovery.WideRecoveryTest.test_every_member_is_required) ... ok
+test_tls_wide_restart (scripts.tests.test_wide_kv_recovery.WideRecoveryTest.test_tls_wide_restart) ... ordinary truncated recovered before
+ordinary sent recovered before
+ordinary visible recovered after
+ordinary ack recovered after
+economy truncated recovered before
+economy sent recovered before
+economy visible recovered after
+economy ack recovered after
+ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 2.054s
+
+OK
+Trial 3
+test_every_member_is_required (scripts.tests.test_wide_kv_recovery.WideRecoveryTest.test_every_member_is_required) ... ok
+test_tls_wide_restart (scripts.tests.test_wide_kv_recovery.WideRecoveryTest.test_tls_wide_restart) ... ordinary truncated recovered before
+ordinary sent recovered before
+ordinary visible recovered after
+ordinary ack recovered after
+economy truncated recovered before
+economy sent recovered before
+economy visible recovered after
+economy ack recovered after
+ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 1.715s
+
+OK
+Trial 4
+test_every_member_is_required (scripts.tests.test_wide_kv_recovery.WideRecoveryTest.test_every_member_is_required) ... ok
+test_tls_wide_restart (scripts.tests.test_wide_kv_recovery.WideRecoveryTest.test_tls_wide_restart) ... ordinary truncated recovered before
+ordinary sent recovered before
+ordinary visible recovered after
+ordinary ack recovered after
+economy truncated recovered before
+economy sent recovered before
+economy visible recovered after
+economy ack recovered after
+ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 1.649s
+
+OK
+Trial 5
+test_every_member_is_required (scripts.tests.test_wide_kv_recovery.WideRecoveryTest.test_every_member_is_required) ... ok
+test_tls_wide_restart (scripts.tests.test_wide_kv_recovery.WideRecoveryTest.test_tls_wide_restart) ... ordinary truncated recovered before
+ordinary sent recovered before
+ordinary visible recovered after
+ordinary ack recovered after
+economy truncated recovered before
+economy sent recovered before
+economy visible recovered after
+economy ack recovered after
+ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 1.580s
+
+OK
+Trial 6
+test_every_member_is_required (scripts.tests.test_wide_kv_recovery.WideRecoveryTest.test_every_member_is_required) ... ok
+test_tls_wide_restart (scripts.tests.test_wide_kv_recovery.WideRecoveryTest.test_tls_wide_restart) ... ordinary truncated recovered before
+ordinary sent recovered before
+ordinary visible recovered after
+ordinary ack recovered after
+economy truncated recovered before
+economy sent recovered before
+economy visible recovered after
+economy ack recovered after
+ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 1.759s
+
+OK
+Trial 7
+test_every_member_is_required (scripts.tests.test_wide_kv_recovery.WideRecoveryTest.test_every_member_is_required) ... ok
+test_tls_wide_restart (scripts.tests.test_wide_kv_recovery.WideRecoveryTest.test_tls_wide_restart) ... ordinary truncated recovered before
+ordinary sent recovered before
+ordinary visible recovered after
+ordinary ack recovered after
+economy truncated recovered before
+economy sent recovered before
+economy visible recovered after
+economy ack recovered after
+ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 1.701s
+
+OK
+Trial 8
+test_every_member_is_required (scripts.tests.test_wide_kv_recovery.WideRecoveryTest.test_every_member_is_required) ... ok
+test_tls_wide_restart (scripts.tests.test_wide_kv_recovery.WideRecoveryTest.test_tls_wide_restart) ... ordinary truncated recovered before
+ordinary sent recovered before
+ordinary visible recovered after
+ordinary ack recovered after
+economy truncated recovered before
+economy sent recovered before
+economy visible recovered after
+economy ack recovered after
+ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 1.549s
+
+OK
+Trial 9
+test_every_member_is_required (scripts.tests.test_wide_kv_recovery.WideRecoveryTest.test_every_member_is_required) ... ok
+test_tls_wide_restart (scripts.tests.test_wide_kv_recovery.WideRecoveryTest.test_tls_wide_restart) ... ordinary truncated recovered before
+ordinary sent recovered before
+ordinary visible recovered after
+ordinary ack recovered after
+economy truncated recovered before
+economy sent recovered before
+economy visible recovered after
+economy ack recovered after
+ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 1.525s
+
+OK
+Trial 10
+test_every_member_is_required (scripts.tests.test_wide_kv_recovery.WideRecoveryTest.test_every_member_is_required) ... ok
+test_tls_wide_restart (scripts.tests.test_wide_kv_recovery.WideRecoveryTest.test_tls_wide_restart) ... ordinary truncated recovered before
+ordinary sent recovered before
+ordinary visible recovered after
+ordinary ack recovered after
+economy truncated recovered before
+economy sent recovered before
+economy visible recovered after
+economy ack recovered after
+ok
+
+----------------------------------------------------------------------
+Ran 2 tests in 1.570s
+
+OK
