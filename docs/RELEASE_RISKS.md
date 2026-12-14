@@ -70,8 +70,9 @@ before making another change.
   The existing hard-limit path still verifies and publishes under the
   writer gate. In the [integrated Linux trial](../benchmarks/results/2026-12-14-integrated-replay/)
   requests above 50 ms fell from 243 to 32 per 51,200 calls. The worst
-  overwrite still took 1,001 ms with replay enabled. Peak server RSS
-  increased slightly and the recovery tail grew. Keep replay opt-in
+  overwrite still took 1,001 ms with replay enabled. [Submission bounds](../benchmarks/results/2026-12-14-replay-timing/)
+  place it before the first replay. It did not recur under instrumentation.
+  Peak server RSS increased slightly and the recovery tail grew. Keep replay opt-in
   pending time-correlated I/O measurements, sustained mixed loads,
   repeated folds and quota pressure with independent writers.
   Repeat p99 and maximum checks on the pinned build
