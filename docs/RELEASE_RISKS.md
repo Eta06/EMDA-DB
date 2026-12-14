@@ -22,6 +22,12 @@ before making another change.
 
 ## High impact
 
+- **Separate server budget.** [Sixteen Linux trials](../benchmarks/results/2026-12-14-isolated-atomic/)
+  completed without OOM with an independent 64 MiB server limit and 128 MiB
+  client limit. Server peaks reached 64.41 MiB during writes. Account for
+  this when sizing hosts. Background replay cut calls above 50 ms from 98
+  to three across 25,600 calls per arm but improved p99 in only three of
+  eight pairs. Keep it opt-in.
 - **Economy lock queue.** [Four-writer Linux measurements](../benchmarks/results/2026-12-14-deadline-queue/)
   found a lower p99 with a single deadline wait at 128 MiB with independent
   clients, but lower throughput at 64 MiB with threaded clients. Keep

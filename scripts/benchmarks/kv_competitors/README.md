@@ -416,3 +416,34 @@ worker's cpu.stat. Samples bracket the timer, include a small sampling
 cost and can include background work in the same cgroup. They exclude
 connection setup, the warmup call and verification. Keep atomic reports
 separate from mixed-workload report.py inputs.
+
+## Separate economy and client memory budgets
+
+On a disposable Linux Docker host with cgroup v2, CPUs 2–5 and the
+pinned Python image already cached, run from the repository root.
+
+```sh
+cargo build --locked --release --features server,packed-sql --bin emda-server
+TMPDIR=/var/tmp python3 -B -m scripts.benchmarks.kv_competitors.isolated_atomic \
+    target/release/emda-server --pairs 4 --mib 64 > runs.jsonl
+```
+
+The host needs Python 3.11+, OpenSSL, Docker access and permission to
+read container cgroup files. Use a disk-backed scratch directory.
+The server gets CPUs 2 and 3 and a 64 or 128 MiB memory limit. The
+driver and its four independent writers share CPUs 4 and 5 and their
+own 128 MiB limit. Both containers disable swap and share only a
+loopback network. Each fresh project alternates between foreground
+publication and experimental background replay across paired launches.
+Each writer submits 800 atomic groups of 16 values (4 KiB each). Each
+key has one writer and the first eight bytes identify its revision.
+
+Per-request timing covers the SDK call. Wall time includes batch
+construction. After the driver exits, the host samples server counters,
+kills the server and checks final values through a fresh container.
+The process kill preserves the kernel and cache. This is neither an
+immediate cut at acknowledgement nor a physical power-loss drill.
+The peak counters include file cache. The end-of-phase anonymous
+memory reading does not capture transient peaks. Do not sum separate
+peaks as if they occurred together. Preserve stderr and any incomplete
+output on failure and check the exit status before using the report.
