@@ -199,6 +199,33 @@ mod tests {
     }
 
     #[test]
+    fn deadline_alone_expires_while_writer_stays_held() {
+        for read in [false, true] {
+            let lock = Arc::new(ControlledRwLock::new(()));
+            let held = lock.write().unwrap();
+            let worker_lock = Arc::clone(&lock);
+            let (tx, rx) = mpsc::channel();
+            let worker = std::thread::spawn(move || {
+                let deadline = Instant::now() + Duration::from_millis(25);
+                let poison = || io::Error::other("unexpected poison");
+                let result = if read {
+                    read_lock(&worker_lock, Some(deadline), None, poison).map(drop)
+                } else {
+                    write_lock(&worker_lock, Some(deadline), None, poison).map(drop)
+                };
+                tx.send((result, Instant::now() >= deadline)).unwrap();
+            });
+            let result = rx.recv_timeout(Duration::from_secs(5));
+            drop(held);
+            worker.join().unwrap();
+            assert!(matches!(
+                result,
+                Ok((Err(TimedTransactionError::DeadlineExceeded), true))
+            ));
+        }
+    }
+
+    #[test]
     fn cancelled_and_expired_waits_finish_while_read_or_write_lock_is_busy() {
         for read in [false, true] {
             for cancelled in [false, true] {

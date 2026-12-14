@@ -22,6 +22,10 @@ before making another change.
 
 ## High impact
 
+- **Economy lock queue.** [Four-writer Linux measurements](../benchmarks/results/2026-12-14-deadline-queue/)
+  found a lower p99 with a single deadline wait at 128 MiB with independent
+  clients, but lower throughput at 64 MiB with threaded clients. Keep
+  the existing poll interval. Repeat at equal memory and client topology.
 - **Economy atomic write p99.** In [paired Linux TLS trials](../benchmarks/results/2026-12-14-paired-tls/)
   with 16 × 4 KiB inserts, median p99 rose 27.4% and 13.0% against
   c4ade235. The crossed test did not isolate a consistent regression
