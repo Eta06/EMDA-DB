@@ -54,7 +54,8 @@ class Tenant:
             id="restricted", role="read", expires_unix_seconds=drill.EXPIRES_FAR_FUTURE,
             token_sha256=hashlib.sha256(bytes.fromhex(self.reader_token)).hexdigest(),
             scope=dict(kv_prefixes={"items": "read", "handoff/": "read"},
-                       document_collections={"items": "read"}, sql_tables={"items": "read"},
+                       document_collections={"items": "read", "handoff": "read"},
+                       sql_tables={"items": "read", "handoff": "read"},
                        sql_row_filters={"items": {"column": "tenant", "equals": self.name}})))
         self.writer_token = secrets.token_hex(32)
         self.spec["credentials"].append(dict(
@@ -111,9 +112,11 @@ class Tenant:
             tls_key=self.root / "tls/key.pem", projects=[self.spec])
         settings = json.loads(config.read_text())
         if worker == "beta":
-            # Only the destination drops this grant. Ingress continues to permit it.
+            # Only the destination drops these grants. Ingress continues to permit them.
             reader = next(c for c in settings["projects"][0]["credentials"] if c["id"] == "restricted")
             del reader["scope"]["kv_prefixes"]["handoff/"]
+            del reader["scope"]["document_collections"]["handoff"]
+            del reader["scope"]["sql_tables"]["handoff"]
             writer = next(c for c in settings["projects"][0]["credentials"] if c["id"] == "batch-writer")
             del writer["scope"]["kv_prefixes"]["handoff/"]
         settings["bind"] = f"{self.workers[worker]}:{self.settings['port']}"
@@ -179,6 +182,20 @@ class Tenant:
         actual = admin.kv_get_many([*keys, "batch/denied", "batch/pending"])
         require(actual == [*values, None, None], "partial, misrouted or unauthorized atomic write")
 
+    def check_handoff_data(self, session, *, allowed):
+        def document():
+            return session.document_get("handoff", "1")
+
+        def sql():
+            return session.sql_read("SELECT tag FROM handoff WHERE id=1")
+
+        if allowed:
+            require(document() == {"tag": self.name}, "wrong handoff document")
+            require(sql()["rows"] == [[self.name]], "wrong handoff SQL row")
+        else:
+            forbidden(document)
+            forbidden(sql)
+
     def verify_scope(self, session, admin, rev, owner):
         require(self.owner == owner, "unexpected owner during scope check")
         tag = f"{self.name}/{rev}"
@@ -192,6 +209,7 @@ class Tenant:
         else:
             require(session.kv_get_many(handoff) == [tag.encode(), self.name.encode()],
                     "original worker grant missing")
+        self.check_handoff_data(session, allowed=owner != "beta")
         forbidden(lambda: session.kv_get_many(["items"] * 63 + ["private"]))
         forbidden(lambda: session.document_get("private", "1"))
         forbidden(lambda: session.kv_compare_put("items", tag.encode(), b"denied"))
@@ -200,6 +218,7 @@ class Tenant:
         require(session.kv_get("items") == tag.encode(), "session failed after refusals")
         hidden = f"{self.name}/hidden"
         with admin.open_session() as full:
+            self.check_handoff_data(full, allowed=True)
             require(full.sql_read("SELECT tag FROM items ORDER BY id")["rows"] ==
                     [[tag], [hidden]], "missing control row or unauthorized SQL change")
             require(full.document_get("items", "1") == {"tag": tag}, "unauthorized document change")
@@ -207,7 +226,8 @@ class Tenant:
                     [tag.encode(), self.name.encode(), hidden.encode()], "unauthorized KV change")
             require(full.document_get("private", "1") == {"tag": hidden}, "missing private document")
         self.scope_checks.append(dict(owner=owner, epoch=self.epoch, revision=rev,
-                                      generation=len(self.starts), handoff_read=owner != "beta"))
+                                      generation=len(self.starts), handoff_read=owner != "beta",
+                                      handoff_document_read=owner != "beta", handoff_sql_read=owner != "beta"))
 
     def move(self, target):
         return request_routed_move(self.control, self.name, target, 12)
@@ -232,6 +252,10 @@ class Tenant:
                 s.sql("CREATE TABLE items (id INTEGER PRIMARY KEY, tenant TEXT, tag TEXT)")
                 s.sql("INSERT INTO items VALUES (1, ?, ?), (2, 'other', ?)", [self.name, tag, hidden])
                 s.kv_put("private", hidden.encode())
+                s.document_create("handoff", {"fields": []})
+                s.document_insert("handoff", "1", {"tag": self.name})
+                s.sql("CREATE TABLE handoff (id INTEGER PRIMARY KEY, tag TEXT)")
+                s.sql("INSERT INTO handoff VALUES (1, ?)", [self.name])
                 s.kv_put("handoff/marker", self.name.encode())
                 s.kv_compare_put("items", None, tag.encode())
             else:
@@ -561,9 +585,6 @@ def main():
         tenants = [Tenant(root, binary, i, stack) for i in range(args.tenants)]
         routes = [dict(id=t.name, socket=str(t.path), server_name="localhost", ca_file=str(ca))
                   for t in tenants]
-        if args.stalled_replies or args.overload:
-            for spec in routes:
-                spec["max_in_flight"] = 1
         # Preserve the original 16 connection slots for operator traffic
         # alongside two persistent scoped sessions per tenant.
         port = launch_ingress(stack, binary, root, ca, [t.spec for t in tenants], routes,
@@ -591,8 +612,18 @@ def main():
         with ThreadPoolExecutor(args.tenants) as pool:
             for row, checks in zip(results, pool.map(lambda t: idle_refusals(t, port), tenants)):
                 row["idle_refusals"] = checks
+        # A forwarded reply holds its slot through the TLS flush. An unrelated
+        # session may still see busy just after the client receives that reply.
+        # Reserve the single-slot configuration for the admission tests. No
+        # transfer or authorization check may accept busy or retry a write.
+        if args.stalled_replies or args.overload:
+            limited = launch_ingress(
+                stack, binary, drill.make_private_dir(root / "limited"), ca,
+                [t.spec for t in tenants], [dict(route, max_in_flight=1) for route in routes],
+                tls_key=root / "tls/key.pem",
+            )
         if args.overload:
-            reports = overload(tenants, port)
+            reports = overload(tenants, limited)
             for row in results:
                 row["overload"] = reports[row["project"]]
         with ThreadPoolExecutor(args.tenants) as pool:
@@ -624,7 +655,7 @@ def main():
             require(t.client(port).kv_get("drain") == t.name.encode(), "wake lost the drain write")
         if args.stalled_replies:
             for i in (0, 1):
-                results[i]["stall"] = stalled_reply(tenants[i], tenants[1-i], port)
+                results[i]["stall"] = stalled_reply(tenants[i], tenants[1-i], limited)
     group = Path("/sys/fs/cgroup")
     events = dict(line.split() for line in (group / "memory.events").read_text().splitlines())
     require(events["oom"] == events["oom_kill"] == "0", "out of memory")

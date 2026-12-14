@@ -1,0 +1,1607 @@
+{
+  "binary": "7f1b79e13024b3b089fae2b426e7a148732b02c9e138b6e73b9d51f9bd791bd9",
+  "peak_bytes": 45281280,
+  "memory_events": {
+    "low": "0",
+    "high": "0",
+    "max": "0",
+    "oom": "0",
+    "oom_kill": "0",
+    "oom_group_kill": "0",
+    "sock_throttled": "0"
+  },
+  "results": [
+    {
+      "project": "t0",
+      "cold_seed_ms": 147.18,
+      "starts": [
+        [
+          "alpha",
+          1,
+          49
+        ],
+        [
+          "beta",
+          2,
+          337
+        ],
+        [
+          "alpha",
+          3,
+          596
+        ],
+        [
+          "alpha",
+          3,
+          846
+        ],
+        [
+          "alpha",
+          3,
+          1063
+        ]
+      ],
+      "audit": [
+        [
+          "t0",
+          1,
+          "alpha",
+          "transfer_intent",
+          "recorded"
+        ],
+        [
+          "t0",
+          1,
+          "alpha",
+          "claim",
+          "confirmed"
+        ],
+        [
+          "t0",
+          1,
+          "alpha",
+          "route",
+          "ready"
+        ],
+        [
+          "t0",
+          2,
+          "beta",
+          "transfer_intent",
+          "recorded"
+        ],
+        [
+          "t0",
+          2,
+          "beta",
+          "claim",
+          "uncertain"
+        ],
+        [
+          "t0",
+          2,
+          "beta",
+          "claim",
+          "uncertain"
+        ],
+        [
+          "t0",
+          2,
+          "beta",
+          "claim",
+          "confirmed"
+        ],
+        [
+          "t0",
+          2,
+          "beta",
+          "route",
+          "ready"
+        ],
+        [
+          "t0",
+          2,
+          "beta",
+          "route",
+          "ready"
+        ],
+        [
+          "t0",
+          3,
+          "alpha",
+          "transfer_intent",
+          "recorded"
+        ],
+        [
+          "t0",
+          3,
+          "alpha",
+          "claim",
+          "confirmed"
+        ],
+        [
+          "t0",
+          3,
+          "alpha",
+          "route",
+          "ready"
+        ],
+        [
+          "t0",
+          3,
+          "alpha",
+          "route",
+          "ready"
+        ],
+        [
+          "t0",
+          3,
+          "alpha",
+          "route",
+          "ready"
+        ]
+      ],
+      "profile": "ordinary",
+      "scope_checks": [
+        {
+          "owner": "alpha",
+          "epoch": 1,
+          "revision": 0,
+          "generation": 1,
+          "handoff_read": true,
+          "handoff_document_read": true,
+          "handoff_sql_read": true
+        },
+        {
+          "owner": "beta",
+          "epoch": 2,
+          "revision": 1,
+          "generation": 2,
+          "handoff_read": false,
+          "handoff_document_read": false,
+          "handoff_sql_read": false
+        },
+        {
+          "owner": "alpha",
+          "epoch": 3,
+          "revision": 1,
+          "generation": 3,
+          "handoff_read": true,
+          "handoff_document_read": true,
+          "handoff_sql_read": true
+        },
+        {
+          "owner": "alpha",
+          "epoch": 3,
+          "revision": 2,
+          "generation": 4,
+          "handoff_read": true,
+          "handoff_document_read": true,
+          "handoff_sql_read": true
+        },
+        {
+          "owner": "alpha",
+          "epoch": 3,
+          "revision": 2,
+          "generation": 5,
+          "handoff_read": true,
+          "handoff_document_read": true,
+          "handoff_sql_read": true
+        }
+      ],
+      "atomic_transfer": true,
+      "idle_refusals": {
+        "operations": [
+          "write",
+          "read",
+          "document",
+          "sql",
+          "status",
+          "usage",
+          "wake",
+          "reclaim"
+        ],
+        "provider_calls": 0,
+        "starts": 0
+      },
+      "wide_write": {
+        "verified": 64,
+        "elapsed_ms": 74.467,
+        "cold": true
+      }
+    },
+    {
+      "project": "t1",
+      "cold_seed_ms": 210.05,
+      "starts": [
+        [
+          "alpha",
+          1,
+          51
+        ],
+        [
+          "beta",
+          2,
+          371
+        ],
+        [
+          "alpha",
+          3,
+          650
+        ],
+        [
+          "alpha",
+          3,
+          885
+        ],
+        [
+          "alpha",
+          3,
+          1065
+        ]
+      ],
+      "audit": [
+        [
+          "t1",
+          1,
+          "alpha",
+          "transfer_intent",
+          "recorded"
+        ],
+        [
+          "t1",
+          1,
+          "alpha",
+          "claim",
+          "confirmed"
+        ],
+        [
+          "t1",
+          1,
+          "alpha",
+          "route",
+          "ready"
+        ],
+        [
+          "t1",
+          2,
+          "beta",
+          "transfer_intent",
+          "recorded"
+        ],
+        [
+          "t1",
+          2,
+          "beta",
+          "claim",
+          "uncertain"
+        ],
+        [
+          "t1",
+          2,
+          "beta",
+          "claim",
+          "uncertain"
+        ],
+        [
+          "t1",
+          2,
+          "beta",
+          "claim",
+          "confirmed"
+        ],
+        [
+          "t1",
+          2,
+          "beta",
+          "route",
+          "ready"
+        ],
+        [
+          "t1",
+          2,
+          "beta",
+          "route",
+          "ready"
+        ],
+        [
+          "t1",
+          3,
+          "alpha",
+          "transfer_intent",
+          "recorded"
+        ],
+        [
+          "t1",
+          3,
+          "alpha",
+          "claim",
+          "confirmed"
+        ],
+        [
+          "t1",
+          3,
+          "alpha",
+          "route",
+          "ready"
+        ],
+        [
+          "t1",
+          3,
+          "alpha",
+          "route",
+          "ready"
+        ],
+        [
+          "t1",
+          3,
+          "alpha",
+          "route",
+          "ready"
+        ]
+      ],
+      "profile": "economy",
+      "scope_checks": [
+        {
+          "owner": "alpha",
+          "epoch": 1,
+          "revision": 0,
+          "generation": 1,
+          "handoff_read": true,
+          "handoff_document_read": true,
+          "handoff_sql_read": true
+        },
+        {
+          "owner": "beta",
+          "epoch": 2,
+          "revision": 1,
+          "generation": 2,
+          "handoff_read": false,
+          "handoff_document_read": false,
+          "handoff_sql_read": false
+        },
+        {
+          "owner": "alpha",
+          "epoch": 3,
+          "revision": 1,
+          "generation": 3,
+          "handoff_read": true,
+          "handoff_document_read": true,
+          "handoff_sql_read": true
+        },
+        {
+          "owner": "alpha",
+          "epoch": 3,
+          "revision": 2,
+          "generation": 4,
+          "handoff_read": true,
+          "handoff_document_read": true,
+          "handoff_sql_read": true
+        },
+        {
+          "owner": "alpha",
+          "epoch": 3,
+          "revision": 2,
+          "generation": 5,
+          "handoff_read": true,
+          "handoff_document_read": true,
+          "handoff_sql_read": true
+        }
+      ],
+      "atomic_transfer": true,
+      "idle_refusals": {
+        "operations": [
+          "write",
+          "read",
+          "document",
+          "sql",
+          "status",
+          "usage",
+          "wake",
+          "reclaim"
+        ],
+        "provider_calls": 0,
+        "starts": 0
+      },
+      "wide_write": {
+        "verified": 64,
+        "elapsed_ms": 89.815,
+        "cold": true
+      }
+    },
+    {
+      "project": "t2",
+      "cold_seed_ms": 140.2,
+      "starts": [
+        [
+          "alpha",
+          1,
+          55
+        ],
+        [
+          "beta",
+          2,
+          321
+        ],
+        [
+          "alpha",
+          3,
+          602
+        ],
+        [
+          "alpha",
+          3,
+          851
+        ],
+        [
+          "alpha",
+          3,
+          1064
+        ]
+      ],
+      "audit": [
+        [
+          "t2",
+          1,
+          "alpha",
+          "transfer_intent",
+          "recorded"
+        ],
+        [
+          "t2",
+          1,
+          "alpha",
+          "claim",
+          "confirmed"
+        ],
+        [
+          "t2",
+          1,
+          "alpha",
+          "route",
+          "ready"
+        ],
+        [
+          "t2",
+          2,
+          "beta",
+          "transfer_intent",
+          "recorded"
+        ],
+        [
+          "t2",
+          2,
+          "beta",
+          "claim",
+          "uncertain"
+        ],
+        [
+          "t2",
+          2,
+          "beta",
+          "claim",
+          "uncertain"
+        ],
+        [
+          "t2",
+          2,
+          "beta",
+          "claim",
+          "confirmed"
+        ],
+        [
+          "t2",
+          2,
+          "beta",
+          "route",
+          "ready"
+        ],
+        [
+          "t2",
+          2,
+          "beta",
+          "route",
+          "ready"
+        ],
+        [
+          "t2",
+          3,
+          "alpha",
+          "transfer_intent",
+          "recorded"
+        ],
+        [
+          "t2",
+          3,
+          "alpha",
+          "claim",
+          "confirmed"
+        ],
+        [
+          "t2",
+          3,
+          "alpha",
+          "route",
+          "ready"
+        ],
+        [
+          "t2",
+          3,
+          "alpha",
+          "route",
+          "ready"
+        ],
+        [
+          "t2",
+          3,
+          "alpha",
+          "route",
+          "ready"
+        ]
+      ],
+      "profile": "ordinary",
+      "scope_checks": [
+        {
+          "owner": "alpha",
+          "epoch": 1,
+          "revision": 0,
+          "generation": 1,
+          "handoff_read": true,
+          "handoff_document_read": true,
+          "handoff_sql_read": true
+        },
+        {
+          "owner": "beta",
+          "epoch": 2,
+          "revision": 1,
+          "generation": 2,
+          "handoff_read": false,
+          "handoff_document_read": false,
+          "handoff_sql_read": false
+        },
+        {
+          "owner": "alpha",
+          "epoch": 3,
+          "revision": 1,
+          "generation": 3,
+          "handoff_read": true,
+          "handoff_document_read": true,
+          "handoff_sql_read": true
+        },
+        {
+          "owner": "alpha",
+          "epoch": 3,
+          "revision": 2,
+          "generation": 4,
+          "handoff_read": true,
+          "handoff_document_read": true,
+          "handoff_sql_read": true
+        },
+        {
+          "owner": "alpha",
+          "epoch": 3,
+          "revision": 2,
+          "generation": 5,
+          "handoff_read": true,
+          "handoff_document_read": true,
+          "handoff_sql_read": true
+        }
+      ],
+      "atomic_transfer": true,
+      "idle_refusals": {
+        "operations": [
+          "write",
+          "read",
+          "document",
+          "sql",
+          "status",
+          "usage",
+          "wake",
+          "reclaim"
+        ],
+        "provider_calls": 0,
+        "starts": 0
+      },
+      "wide_write": {
+        "verified": 64,
+        "elapsed_ms": 83.255,
+        "cold": true
+      }
+    },
+    {
+      "project": "t3",
+      "cold_seed_ms": 195.97,
+      "starts": [
+        [
+          "alpha",
+          1,
+          50
+        ],
+        [
+          "beta",
+          2,
+          359
+        ],
+        [
+          "alpha",
+          3,
+          624
+        ],
+        [
+          "alpha",
+          3,
+          888
+        ],
+        [
+          "alpha",
+          3,
+          1062
+        ]
+      ],
+      "audit": [
+        [
+          "t3",
+          1,
+          "alpha",
+          "transfer_intent",
+          "recorded"
+        ],
+        [
+          "t3",
+          1,
+          "alpha",
+          "claim",
+          "confirmed"
+        ],
+        [
+          "t3",
+          1,
+          "alpha",
+          "route",
+          "ready"
+        ],
+        [
+          "t3",
+          2,
+          "beta",
+          "transfer_intent",
+          "recorded"
+        ],
+        [
+          "t3",
+          2,
+          "beta",
+          "claim",
+          "uncertain"
+        ],
+        [
+          "t3",
+          2,
+          "beta",
+          "claim",
+          "uncertain"
+        ],
+        [
+          "t3",
+          2,
+          "beta",
+          "claim",
+          "confirmed"
+        ],
+        [
+          "t3",
+          2,
+          "beta",
+          "route",
+          "ready"
+        ],
+        [
+          "t3",
+          2,
+          "beta",
+          "route",
+          "ready"
+        ],
+        [
+          "t3",
+          3,
+          "alpha",
+          "transfer_intent",
+          "recorded"
+        ],
+        [
+          "t3",
+          3,
+          "alpha",
+          "claim",
+          "confirmed"
+        ],
+        [
+          "t3",
+          3,
+          "alpha",
+          "route",
+          "ready"
+        ],
+        [
+          "t3",
+          3,
+          "alpha",
+          "route",
+          "ready"
+        ],
+        [
+          "t3",
+          3,
+          "alpha",
+          "route",
+          "ready"
+        ]
+      ],
+      "profile": "economy",
+      "scope_checks": [
+        {
+          "owner": "alpha",
+          "epoch": 1,
+          "revision": 0,
+          "generation": 1,
+          "handoff_read": true,
+          "handoff_document_read": true,
+          "handoff_sql_read": true
+        },
+        {
+          "owner": "beta",
+          "epoch": 2,
+          "revision": 1,
+          "generation": 2,
+          "handoff_read": false,
+          "handoff_document_read": false,
+          "handoff_sql_read": false
+        },
+        {
+          "owner": "alpha",
+          "epoch": 3,
+          "revision": 1,
+          "generation": 3,
+          "handoff_read": true,
+          "handoff_document_read": true,
+          "handoff_sql_read": true
+        },
+        {
+          "owner": "alpha",
+          "epoch": 3,
+          "revision": 2,
+          "generation": 4,
+          "handoff_read": true,
+          "handoff_document_read": true,
+          "handoff_sql_read": true
+        },
+        {
+          "owner": "alpha",
+          "epoch": 3,
+          "revision": 2,
+          "generation": 5,
+          "handoff_read": true,
+          "handoff_document_read": true,
+          "handoff_sql_read": true
+        }
+      ],
+      "atomic_transfer": true,
+      "idle_refusals": {
+        "operations": [
+          "write",
+          "read",
+          "document",
+          "sql",
+          "status",
+          "usage",
+          "wake",
+          "reclaim"
+        ],
+        "provider_calls": 0,
+        "starts": 0
+      },
+      "wide_write": {
+        "verified": 64,
+        "elapsed_ms": 77.676,
+        "cold": true
+      }
+    },
+    {
+      "project": "t4",
+      "cold_seed_ms": 149.75,
+      "starts": [
+        [
+          "alpha",
+          1,
+          52
+        ],
+        [
+          "beta",
+          2,
+          339
+        ],
+        [
+          "alpha",
+          3,
+          598
+        ],
+        [
+          "alpha",
+          3,
+          803
+        ],
+        [
+          "alpha",
+          3,
+          1066
+        ]
+      ],
+      "audit": [
+        [
+          "t4",
+          1,
+          "alpha",
+          "transfer_intent",
+          "recorded"
+        ],
+        [
+          "t4",
+          1,
+          "alpha",
+          "claim",
+          "confirmed"
+        ],
+        [
+          "t4",
+          1,
+          "alpha",
+          "route",
+          "ready"
+        ],
+        [
+          "t4",
+          2,
+          "beta",
+          "transfer_intent",
+          "recorded"
+        ],
+        [
+          "t4",
+          2,
+          "beta",
+          "claim",
+          "uncertain"
+        ],
+        [
+          "t4",
+          2,
+          "beta",
+          "claim",
+          "uncertain"
+        ],
+        [
+          "t4",
+          2,
+          "beta",
+          "claim",
+          "confirmed"
+        ],
+        [
+          "t4",
+          2,
+          "beta",
+          "route",
+          "ready"
+        ],
+        [
+          "t4",
+          2,
+          "beta",
+          "route",
+          "ready"
+        ],
+        [
+          "t4",
+          3,
+          "alpha",
+          "transfer_intent",
+          "recorded"
+        ],
+        [
+          "t4",
+          3,
+          "alpha",
+          "claim",
+          "confirmed"
+        ],
+        [
+          "t4",
+          3,
+          "alpha",
+          "route",
+          "ready"
+        ],
+        [
+          "t4",
+          3,
+          "alpha",
+          "route",
+          "ready"
+        ],
+        [
+          "t4",
+          3,
+          "alpha",
+          "route",
+          "ready"
+        ]
+      ],
+      "profile": "ordinary",
+      "scope_checks": [
+        {
+          "owner": "alpha",
+          "epoch": 1,
+          "revision": 0,
+          "generation": 1,
+          "handoff_read": true,
+          "handoff_document_read": true,
+          "handoff_sql_read": true
+        },
+        {
+          "owner": "beta",
+          "epoch": 2,
+          "revision": 1,
+          "generation": 2,
+          "handoff_read": false,
+          "handoff_document_read": false,
+          "handoff_sql_read": false
+        },
+        {
+          "owner": "alpha",
+          "epoch": 3,
+          "revision": 1,
+          "generation": 3,
+          "handoff_read": true,
+          "handoff_document_read": true,
+          "handoff_sql_read": true
+        },
+        {
+          "owner": "alpha",
+          "epoch": 3,
+          "revision": 2,
+          "generation": 4,
+          "handoff_read": true,
+          "handoff_document_read": true,
+          "handoff_sql_read": true
+        },
+        {
+          "owner": "alpha",
+          "epoch": 3,
+          "revision": 2,
+          "generation": 5,
+          "handoff_read": true,
+          "handoff_document_read": true,
+          "handoff_sql_read": true
+        }
+      ],
+      "atomic_transfer": true,
+      "idle_refusals": {
+        "operations": [
+          "write",
+          "read",
+          "document",
+          "sql",
+          "status",
+          "usage",
+          "wake",
+          "reclaim"
+        ],
+        "provider_calls": 0,
+        "starts": 0
+      },
+      "wide_write": {
+        "verified": 64,
+        "elapsed_ms": 83.1,
+        "cold": true
+      }
+    },
+    {
+      "project": "t5",
+      "cold_seed_ms": 189.34,
+      "starts": [
+        [
+          "alpha",
+          1,
+          53
+        ],
+        [
+          "beta",
+          2,
+          358
+        ],
+        [
+          "alpha",
+          3,
+          621
+        ],
+        [
+          "alpha",
+          3,
+          906
+        ],
+        [
+          "alpha",
+          3,
+          1069
+        ]
+      ],
+      "audit": [
+        [
+          "t5",
+          1,
+          "alpha",
+          "transfer_intent",
+          "recorded"
+        ],
+        [
+          "t5",
+          1,
+          "alpha",
+          "claim",
+          "confirmed"
+        ],
+        [
+          "t5",
+          1,
+          "alpha",
+          "route",
+          "ready"
+        ],
+        [
+          "t5",
+          2,
+          "beta",
+          "transfer_intent",
+          "recorded"
+        ],
+        [
+          "t5",
+          2,
+          "beta",
+          "claim",
+          "uncertain"
+        ],
+        [
+          "t5",
+          2,
+          "beta",
+          "claim",
+          "uncertain"
+        ],
+        [
+          "t5",
+          2,
+          "beta",
+          "claim",
+          "confirmed"
+        ],
+        [
+          "t5",
+          2,
+          "beta",
+          "route",
+          "ready"
+        ],
+        [
+          "t5",
+          2,
+          "beta",
+          "route",
+          "ready"
+        ],
+        [
+          "t5",
+          3,
+          "alpha",
+          "transfer_intent",
+          "recorded"
+        ],
+        [
+          "t5",
+          3,
+          "alpha",
+          "claim",
+          "confirmed"
+        ],
+        [
+          "t5",
+          3,
+          "alpha",
+          "route",
+          "ready"
+        ],
+        [
+          "t5",
+          3,
+          "alpha",
+          "route",
+          "ready"
+        ],
+        [
+          "t5",
+          3,
+          "alpha",
+          "route",
+          "ready"
+        ]
+      ],
+      "profile": "economy",
+      "scope_checks": [
+        {
+          "owner": "alpha",
+          "epoch": 1,
+          "revision": 0,
+          "generation": 1,
+          "handoff_read": true,
+          "handoff_document_read": true,
+          "handoff_sql_read": true
+        },
+        {
+          "owner": "beta",
+          "epoch": 2,
+          "revision": 1,
+          "generation": 2,
+          "handoff_read": false,
+          "handoff_document_read": false,
+          "handoff_sql_read": false
+        },
+        {
+          "owner": "alpha",
+          "epoch": 3,
+          "revision": 1,
+          "generation": 3,
+          "handoff_read": true,
+          "handoff_document_read": true,
+          "handoff_sql_read": true
+        },
+        {
+          "owner": "alpha",
+          "epoch": 3,
+          "revision": 2,
+          "generation": 4,
+          "handoff_read": true,
+          "handoff_document_read": true,
+          "handoff_sql_read": true
+        },
+        {
+          "owner": "alpha",
+          "epoch": 3,
+          "revision": 2,
+          "generation": 5,
+          "handoff_read": true,
+          "handoff_document_read": true,
+          "handoff_sql_read": true
+        }
+      ],
+      "atomic_transfer": true,
+      "idle_refusals": {
+        "operations": [
+          "write",
+          "read",
+          "document",
+          "sql",
+          "status",
+          "usage",
+          "wake",
+          "reclaim"
+        ],
+        "provider_calls": 0,
+        "starts": 0
+      },
+      "wide_write": {
+        "verified": 64,
+        "elapsed_ms": 72.71,
+        "cold": true
+      }
+    },
+    {
+      "project": "t6",
+      "cold_seed_ms": 191.82,
+      "starts": [
+        [
+          "alpha",
+          1,
+          54
+        ],
+        [
+          "beta",
+          2,
+          370
+        ],
+        [
+          "alpha",
+          3,
+          622
+        ],
+        [
+          "alpha",
+          3,
+          890
+        ],
+        [
+          "alpha",
+          3,
+          1067
+        ]
+      ],
+      "audit": [
+        [
+          "t6",
+          1,
+          "alpha",
+          "transfer_intent",
+          "recorded"
+        ],
+        [
+          "t6",
+          1,
+          "alpha",
+          "claim",
+          "confirmed"
+        ],
+        [
+          "t6",
+          1,
+          "alpha",
+          "route",
+          "ready"
+        ],
+        [
+          "t6",
+          2,
+          "beta",
+          "transfer_intent",
+          "recorded"
+        ],
+        [
+          "t6",
+          2,
+          "beta",
+          "claim",
+          "uncertain"
+        ],
+        [
+          "t6",
+          2,
+          "beta",
+          "claim",
+          "uncertain"
+        ],
+        [
+          "t6",
+          2,
+          "beta",
+          "claim",
+          "confirmed"
+        ],
+        [
+          "t6",
+          2,
+          "beta",
+          "route",
+          "ready"
+        ],
+        [
+          "t6",
+          2,
+          "beta",
+          "route",
+          "ready"
+        ],
+        [
+          "t6",
+          3,
+          "alpha",
+          "transfer_intent",
+          "recorded"
+        ],
+        [
+          "t6",
+          3,
+          "alpha",
+          "claim",
+          "confirmed"
+        ],
+        [
+          "t6",
+          3,
+          "alpha",
+          "route",
+          "ready"
+        ],
+        [
+          "t6",
+          3,
+          "alpha",
+          "route",
+          "ready"
+        ],
+        [
+          "t6",
+          3,
+          "alpha",
+          "route",
+          "ready"
+        ]
+      ],
+      "profile": "ordinary",
+      "scope_checks": [
+        {
+          "owner": "alpha",
+          "epoch": 1,
+          "revision": 0,
+          "generation": 1,
+          "handoff_read": true,
+          "handoff_document_read": true,
+          "handoff_sql_read": true
+        },
+        {
+          "owner": "beta",
+          "epoch": 2,
+          "revision": 1,
+          "generation": 2,
+          "handoff_read": false,
+          "handoff_document_read": false,
+          "handoff_sql_read": false
+        },
+        {
+          "owner": "alpha",
+          "epoch": 3,
+          "revision": 1,
+          "generation": 3,
+          "handoff_read": true,
+          "handoff_document_read": true,
+          "handoff_sql_read": true
+        },
+        {
+          "owner": "alpha",
+          "epoch": 3,
+          "revision": 2,
+          "generation": 4,
+          "handoff_read": true,
+          "handoff_document_read": true,
+          "handoff_sql_read": true
+        },
+        {
+          "owner": "alpha",
+          "epoch": 3,
+          "revision": 2,
+          "generation": 5,
+          "handoff_read": true,
+          "handoff_document_read": true,
+          "handoff_sql_read": true
+        }
+      ],
+      "atomic_transfer": true,
+      "idle_refusals": {
+        "operations": [
+          "write",
+          "read",
+          "document",
+          "sql",
+          "status",
+          "usage",
+          "wake",
+          "reclaim"
+        ],
+        "provider_calls": 0,
+        "starts": 0
+      },
+      "wide_write": {
+        "verified": 64,
+        "elapsed_ms": 78.994,
+        "cold": true
+      }
+    },
+    {
+      "project": "t7",
+      "cold_seed_ms": 188.6,
+      "starts": [
+        [
+          "alpha",
+          1,
+          48
+        ],
+        [
+          "beta",
+          2,
+          338
+        ],
+        [
+          "alpha",
+          3,
+          586
+        ],
+        [
+          "alpha",
+          3,
+          799
+        ],
+        [
+          "alpha",
+          3,
+          1068
+        ]
+      ],
+      "audit": [
+        [
+          "t7",
+          1,
+          "alpha",
+          "transfer_intent",
+          "recorded"
+        ],
+        [
+          "t7",
+          1,
+          "alpha",
+          "claim",
+          "confirmed"
+        ],
+        [
+          "t7",
+          1,
+          "alpha",
+          "route",
+          "ready"
+        ],
+        [
+          "t7",
+          2,
+          "beta",
+          "transfer_intent",
+          "recorded"
+        ],
+        [
+          "t7",
+          2,
+          "beta",
+          "claim",
+          "uncertain"
+        ],
+        [
+          "t7",
+          2,
+          "beta",
+          "claim",
+          "uncertain"
+        ],
+        [
+          "t7",
+          2,
+          "beta",
+          "claim",
+          "confirmed"
+        ],
+        [
+          "t7",
+          2,
+          "beta",
+          "route",
+          "ready"
+        ],
+        [
+          "t7",
+          2,
+          "beta",
+          "route",
+          "ready"
+        ],
+        [
+          "t7",
+          3,
+          "alpha",
+          "transfer_intent",
+          "recorded"
+        ],
+        [
+          "t7",
+          3,
+          "alpha",
+          "claim",
+          "confirmed"
+        ],
+        [
+          "t7",
+          3,
+          "alpha",
+          "route",
+          "ready"
+        ],
+        [
+          "t7",
+          3,
+          "alpha",
+          "route",
+          "ready"
+        ],
+        [
+          "t7",
+          3,
+          "alpha",
+          "route",
+          "ready"
+        ]
+      ],
+      "profile": "economy",
+      "scope_checks": [
+        {
+          "owner": "alpha",
+          "epoch": 1,
+          "revision": 0,
+          "generation": 1,
+          "handoff_read": true,
+          "handoff_document_read": true,
+          "handoff_sql_read": true
+        },
+        {
+          "owner": "beta",
+          "epoch": 2,
+          "revision": 1,
+          "generation": 2,
+          "handoff_read": false,
+          "handoff_document_read": false,
+          "handoff_sql_read": false
+        },
+        {
+          "owner": "alpha",
+          "epoch": 3,
+          "revision": 1,
+          "generation": 3,
+          "handoff_read": true,
+          "handoff_document_read": true,
+          "handoff_sql_read": true
+        },
+        {
+          "owner": "alpha",
+          "epoch": 3,
+          "revision": 2,
+          "generation": 4,
+          "handoff_read": true,
+          "handoff_document_read": true,
+          "handoff_sql_read": true
+        },
+        {
+          "owner": "alpha",
+          "epoch": 3,
+          "revision": 2,
+          "generation": 5,
+          "handoff_read": true,
+          "handoff_document_read": true,
+          "handoff_sql_read": true
+        }
+      ],
+      "atomic_transfer": true,
+      "idle_refusals": {
+        "operations": [
+          "write",
+          "read",
+          "document",
+          "sql",
+          "status",
+          "usage",
+          "wake",
+          "reclaim"
+        ],
+        "provider_calls": 0,
+        "starts": 0
+      },
+      "wide_write": {
+        "verified": 64,
+        "elapsed_ms": 81.174,
+        "cold": true
+      }
+    }
+  ]
+}

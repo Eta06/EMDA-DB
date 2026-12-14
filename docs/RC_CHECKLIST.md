@@ -70,6 +70,9 @@ box. Repeat affected checks after any candidate change.
   The [wide wake drill](../benchmarks/results/2026-12-14-harbor-wide-wake/)
   recorded 192 refusals without provider calls after idle stop and verified
   1,536 tenant-specific values after synchronized wake and overload.
+  The [Linux arm64 handoff drill](../benchmarks/results/2026-12-14-harbor-handoff/)
+  checked worker-side KV, document and SQL grant removal on both profiles.
+  One-slot transfers saw busy refusals. Overload checks now run separately.
   Repeat on the pinned build and qualify the actual fencing provider.
 - [ ] **Upgrade · release owner.** On clean supported hosts install the
   packaged binary, run 0.8 and 0.9 upgrade, SDK skew, old-reader, rollback

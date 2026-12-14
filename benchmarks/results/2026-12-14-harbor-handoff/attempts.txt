@@ -1,0 +1,21 @@
+overload.log:  File "/repo/scripts/harbor_transfer_drill.py", line 374, in transfer
+overload.log:emda_db.ServerError: busy
+overload.log:  File "/repo/scripts/harbor_transfer_drill.py", line 376, in transfer
+overload.log:RuntimeError: wrong pending-claim write refusal
+repeat1.log:  File "/repo/scripts/harbor_transfer_drill.py", line 374, in transfer
+repeat1.log:emda_db.ServerError: busy
+repeat1.log:  File "/repo/scripts/harbor_transfer_drill.py", line 376, in transfer
+repeat1.log:RuntimeError: wrong pending-claim write refusal
+repeat2.log:  File "/repo/scripts/harbor_transfer_drill.py", line 368, in transfer
+repeat2.log:emda_db.ServerError: busy
+repeat2.log:  File "/repo/scripts/harbor_transfer_drill.py", line 370, in transfer
+repeat2.log:RuntimeError: wrong pending-claim read refusal
+repeat3.log:  File "/repo/scripts/harbor_transfer_drill.py", line 440, in transfer
+repeat3.log:  File "/repo/scripts/harbor_transfer_drill.py", line 202, in verify_scope
+repeat3.log:emda_db.ServerError: busy
+both1.log:RuntimeError: Unexpected emda-server startup line: ''; stderr='emda-server harbor-ingress: No such file or directory (os error 2)\n'
+both1.log:RuntimeError: Server 'ingress' exited with status 1
+both2.log:RuntimeError: Unexpected emda-server startup line: ''; stderr='emda-server harbor-ingress: No such file or directory (os error 2)\n'
+both2.log:RuntimeError: Server 'ingress' exited with status 1
+both3.log:RuntimeError: Unexpected emda-server startup line: ''; stderr='emda-server harbor-ingress: No such file or directory (os error 2)\n'
+both3.log:RuntimeError: Server 'ingress' exited with status 1

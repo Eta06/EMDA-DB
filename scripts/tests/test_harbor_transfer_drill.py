@@ -23,6 +23,32 @@ class IsolationTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "unexpectedly succeeded"):
             transfer.forbidden(lambda: None)
 
+    def test_destination_must_refuse_both_datasets_and_admin_must_see_exact_markers(self):
+        tenant = object.__new__(transfer.Tenant)
+        tenant.name = "t0"
+        session = MagicMock()
+        session.document_get.return_value = {"tag": "t0"}
+        session.sql_read.return_value = {"rows": [["t0"]]}
+        tenant.check_handoff_data(session, allowed=True)
+        for method in ("document_get", "sql_read"):
+            with self.subTest(method=method):
+                other = "sql_read" if method == "document_get" else "document_get"
+                getattr(session, other).side_effect = transfer.SDK.ServerError("forbidden")
+                with self.assertRaisesRegex(RuntimeError, "unexpectedly succeeded"):
+                    tenant.check_handoff_data(session, allowed=False)
+                getattr(session, method).side_effect = transfer.SDK.ServerError("busy")
+                with self.assertRaisesRegex(RuntimeError, "expected forbidden"):
+                    tenant.check_handoff_data(session, allowed=False)
+                getattr(session, method).side_effect = transfer.SDK.ServerError("forbidden")
+                tenant.check_handoff_data(session, allowed=False)
+                session.reset_mock(side_effect=True)
+        session.sql_read.return_value = {"rows": [["t1"]]}
+        with self.assertRaisesRegex(RuntimeError, "wrong handoff SQL"):
+            tenant.check_handoff_data(session, allowed=True)
+        session.document_get.return_value = None
+        with self.assertRaisesRegex(RuntimeError, "wrong handoff document"):
+            tenant.check_handoff_data(session, allowed=True)
+
     def test_idle_rejection_must_not_reach_provider(self):
         tenant = MagicMock(proc=None, provider_calls=4)
         tenant.router.endpoint = None
