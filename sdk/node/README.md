@@ -50,6 +50,12 @@ Upgrade ingress and workers together. All keys require write permission.
 Reconcile the whole batch after an uncertain result. Splitting it into
 individual writes would lose atomicity.
 
+For bulk imports with entries already available, [compare groups of 16 and
+64](../../benchmarks/results/2026-12-14-atomic-width/) against your latency
+budget. The Python lab saw higher throughput and longer median request
+times with 64 entries. Hex encoding doubles the value bytes before keys
+and JSON overhead. Even 64 values of exactly 2 KiB exceed the frame limit.
+
 ## Listing KV keys (`kvKeys`)
 
 `client.kvKeys(prefix = '', after = null, limit = 64)` and

@@ -22,6 +22,28 @@ class AtomicTest(unittest.TestCase):
                 options(engine, "--atomic-width", "16", "--ops", "64", "--preload", "0", *extra)
         self.assertEqual(options("postgres", "--atomic-width", "4", "--preload", "0").atomic_width, 4)
 
+    def test_emda_width_64_matches_sdk_frame_boundary(self):
+        from sdk.python import emda_db
+
+        args = ("--atomic-width", "64", "--ops", "64", "--preload", "0", "--value-bytes")
+        client = object.__new__(emda_db.Client)
+        client._project = "kvbench-disposable-test"
+        client._credential = "owner"
+        client._token = "0" * 64
+
+        def frame(size):
+            rows = [(f"kvbench_disposable_trial_r0:k{i:07}", bytes(size)) for i in range(64)]
+            return client._encode_request(emda_db._kv_put_many_operation(rows), None)
+
+        self.assertEqual(len(frame(2015)), 4 + 4158 + 128 * 2015)
+        with self.assertRaises(ValueError):
+            frame(2016)
+        for profile in ("ordinary", "economy"):
+            self.assertEqual(options(profile, *args, "2015").value_bytes, 2015)
+            with redirect_stderr(StringIO()), self.assertRaises(SystemExit):
+                options(profile, *args, "2016")
+        self.assertEqual(options("sqlite", *args, "4096").value_bytes, 4096)
+
     def test_sqlite_reopen(self):
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp) / "kvbench_disposable_trial"

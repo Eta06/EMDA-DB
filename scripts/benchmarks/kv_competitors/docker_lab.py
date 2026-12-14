@@ -339,6 +339,11 @@ def parse_args(argv=None):
     ):
         parser.error("atomic mode needs --preload 0, one client and round, 1..4096 keys divisible "
                      "by width, values <=4096 B, no hot set, large fixture or standalone MongoDB")
+    # With the fixed lab keys and credentials, 64 entries use 4,158
+    # bytes of JSON before the two hex digits per payload byte.
+    if opts.engine in ("ordinary", "economy") and opts.atomic_width == 64 and opts.value_bytes > 2015:
+        parser.error("64 EMDA entries exceed the 256 KiB frame above 2015 bytes/value. "
+                     "Use --atomic-width 16 or reduce --value-bytes.")
     opts.binary = opts.binary.resolve(strict=True)
     opts.drivers = opts.drivers.resolve(strict=True)
     return opts

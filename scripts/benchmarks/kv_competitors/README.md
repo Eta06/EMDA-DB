@@ -397,7 +397,10 @@ cannot commit multiple documents in a single transaction in this lab.
 Choose widths 1, 4, 16 or 64. This mode always uses the grouped API
 (including width 1), with one client and one round per invocation.
 The key count must be divisible by the width, up to 4096 keys of up
-to 4096 value bytes each. All keys are new. The driver submits one
+to 4096 value bytes each. With 64 keys, both EMDA profiles allow up to
+2015 bytes per value with the lab's fixed keys and credentials. Larger
+requests exceed the 256 KiB frame after hex encoding. Use width 16 for
+4 KiB comparisons across all deployments. All keys are new. The driver submits one
 untimed warmup group on distinct keys, then one request per group
 using EMDA kv_put_many, Redis MSET or a multi-row SQL upsert in
 autocommit mode. There is no client-side accumulation delay.
