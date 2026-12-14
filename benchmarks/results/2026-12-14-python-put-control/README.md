@@ -86,3 +86,23 @@ PYTHONPATH="$root/scripts:$root/benchmarks/results/2026-12-12-payload" \
 gzip -n control.jsonl
 python3.15 -B review.py
 ```
+
+## Follow-up diagnostics
+
+The current driver records `failure.json` inside the retained directory
+when a measured call, warmup or verification fails. It identifies the
+phase, synthetic key, trial, binaries, SDKs, exception and cause types,
+OS error number when available, and server exit status at observation.
+A null exit status means the process had not exited when polled.
+`gap_ns` measures from the previous call's return on the same session
+(or its opening) to the failing call's start. `elapsed_ns` measures
+the failing call. These are client timestamps. Neither duration can
+prove a server timeout or commit.
+
+On macOS a deliberate 1.4 s pause before ordinary/64/-17/A produced
+`ResponseUnknownError` caused by EOF with a 1.415 s gap and a live
+server. The [integration test](../../../sdk/python/test_kv_session_loss.py)
+also shows that a missing reply after a successful write produces the
+same client error. It checks the actual state in both profiles on a
+fresh connection and again after restart. These reproductions leave
+the original failure unexplained.

@@ -30,6 +30,19 @@ def trial_root():
         shutil.rmtree(root)
 
 
+def save_failure(root, server, trial, binary, hashes, phase, name, previous, start, error):
+    # Capture timing before any file I/O. Report exception types only, since
+    # exception text can include a frame or local credential paths.
+    end = time.monotonic_ns()
+    cause = error.__cause__
+    report = dict(trial=trial, binary=binary, sdk=hashes, phase=phase, key=name,
+                  error=type(error).__name__, cause=type(cause).__name__ if cause else None,
+                  errno=getattr(cause, "errno", None), server_exit=server.poll(),
+                  gap_ns=start - previous, elapsed_ns=end - start)
+    (root / "failure.json").write_text(json.dumps(report, indent=2) + "\n")
+    print(json.dumps(report), file=sys.stderr)
+
+
 def run(trial):
     duplicate = "AB"[trial % 2]
     order = ORDERS[trial]
@@ -54,39 +67,40 @@ def run(trial):
         rows = []
         for verify in (False, True):
             with ExitStack() as stack:
-                _, port = drill.start_server(stack, binary, config, "paired", [])
+                server, port = drill.start_server(stack, binary, config, "paired", [])
                 profiles = ("ordinary", "economy")
                 for profile in reversed(profiles) if trial % 2 else profiles:
                     token = tokens[profile]
                     sessions = {}
+                    last = {}
                     for arm, (_, sdk, _) in builds.items():
                         client = drill.make_client(sdk, port=port, project=profile,
                                                    token=token, ca_file=ca)
                         sessions[arm] = stack.enter_context(client.open_session())
+                        last[arm] = time.monotonic_ns()
                     for size in ((64, 1024) if trial % 2 == 0 else (1024, 64)):
                         for i in range(-18, 600):
                             for arm in ORDERS[(i + trial) % 6]:
                                 name = f"{profile}/{size}/{i}/{arm}"
                                 value = hashlib.shake_256(name.encode()).digest(size)
                                 session = sessions[arm]
-                                if verify:
-                                    try:
-                                        actual = session.kv_get(name)
-                                    except Exception:
-                                        print("read failed", trial, name, file=sys.stderr)
-                                        raise
-                                    if actual != value:
-                                        raise ValueError(name)
-                                    continue
                                 start = time.monotonic_ns()
-                                cpu = time.process_time_ns()
                                 try:
+                                    if verify:
+                                        if session.kv_get(name) != value:
+                                            raise ValueError(name)
+                                        last[arm] = time.monotonic_ns()
+                                        continue
+                                    cpu = time.process_time_ns()
                                     session.kv_put(name, value)
-                                except Exception:
-                                    print("write failed", trial, name, file=sys.stderr)
+                                    elapsed = time.process_time_ns() - cpu
+                                except Exception as error:
+                                    save_failure(root, server, trial, sha, hashes,
+                                                 "read" if verify else "write", name,
+                                                 last[arm], start, error)
                                     raise
-                                elapsed = time.process_time_ns() - cpu
-                                wall = time.monotonic_ns() - start
+                                last[arm] = time.monotonic_ns()
+                                wall = last[arm] - start
                                 if i >= 0:
                                     rows.append([profile, size, i, arm, elapsed, wall])
         print(json.dumps(dict(trial=trial, binary=sha, sdk=hashes, rows=rows)), flush=True)

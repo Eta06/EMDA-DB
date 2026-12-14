@@ -153,3 +153,18 @@ returns a boolean. A malformed success raises `ResponseUnknownError`
 and closes the session. The write may have committed. Read the current
 state before deciding what to do next. These checks apply to the typed
 methods. Callers of raw `request` validate the operation result themselves.
+
+### Idle sessions and missing replies
+
+The server waits up to one second between requests, or less if its
+configured request timeout is shorter. Open a fresh session after a pause.
+An existing session does not reconnect or replay a write. A connection
+closed while idle can surface as `ResponseUnknownError` when the next
+write attempts to use it. Losing the reply to a committed write can
+produce the same error.
+
+Use a new connection to read the affected keys before deciding what to
+do. Account for other writers when interpreting the result. A current
+value alone cannot identify which request wrote it. The
+[session loss tests](test_kv_session_loss.py) exercise both outcomes
+with an isolated writer, including readback after a server restart.
