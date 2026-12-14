@@ -313,6 +313,17 @@ can make a dictionary more expensive than a list. The server cgroup
 excludes the driver. Use the same driver revision for both arms because
 counter updates and final aggregation affect the workload timing.
 
+Each load now records `timeline_ns` using the six workers' common start
+barrier. Each pair is [start offset, duration] in monotonic nanoseconds.
+The driver keeps one longest call per lane and action (first on an exact
+tie) and every admin reclaim interval. Reports contain no keys or values
+in these timings. The verifier matches durations against the recorded
+maxima and lists calls that overlapped a reclaim in
+`maxima_overlapping_reclaim`. Intervals that only touch do not overlap.
+These are client observations. They include network time and scheduling,
+so overlap alone cannot attribute a slow call to server maintenance.
+Earlier runs without timing windows remain comparable in legacy pairs.
+
 For builds with `kv_put_many`, pass `--atomic-probe` to both profiles and
 `--require-atomic-probe` to the verifier. Each cycle writes a new revision
 of 64 dedicated 1 KiB values in one request, reads it immediately, then

@@ -302,6 +302,45 @@ def check_reclaims(reclaims, profile, cycles, label):
     return len(reclaims), round(statistics.median(durations) * 1000, 2), round(max(durations) * 1000, 2)
 
 
+def check_timeline(load):
+    """Match every recorded maximum and reclaim to the same monotonic clock."""
+    timeline = load["timeline_ns"]
+    require(isinstance(timeline, dict) and set(timeline) == {"maxima", "reclaims"},
+            "invalid timing evidence")
+    end = round(load["elapsed_seconds"] * 1_000_000_000)
+
+    def bounds(span):
+        require(isinstance(span, list) and len(span) == 2 and all(is_int(n) for n in span)
+                and span[0] >= 0 and span[1] > 0 and sum(span) <= end, "invalid timing span")
+        return span[0], sum(span)
+
+    windows = timeline["reclaims"]
+    require(isinstance(windows, list) and len(windows) == len(load["reclaims"]),
+            "missing reclaim timings")
+    intervals = []
+    for span, phase in zip(windows, load["reclaims"]):
+        start, stop = bounds(span)
+        require((not intervals or start >= intervals[-1][1])
+                and (stop - start) / 1e9 == phase["seconds"], "inconsistent reclaim timing")
+        intervals.append((start, stop))
+
+    maxima = timeline["maxima"]
+    require(isinstance(maxima, dict) and maxima.keys() == load["workers"].keys(),
+            "missing worker timings")
+    overlaps = {}
+    for lane, ops in load["workers"].items():
+        times = maxima[lane]
+        require(isinstance(times, dict) and times.keys() == ops.keys(), "missing action timings")
+        previous = 0
+        for start, stop, action in sorted((*bounds(span), op) for op, span in times.items()):
+            require(start >= previous and (stop - start) // 1000 == ops[action]["max_us"],
+                    "inconsistent worker timing")
+            previous = stop
+            if any(start < b and stop > a for a, b in intervals):
+                overlaps.setdefault(lane, []).append(action)
+    return overlaps
+
+
 def check_atomic(report):
     load, restart = (report[phase]["result"] for phase in ("load", "restart"))
     if "atomic_probe" not in report:
@@ -382,6 +421,8 @@ def verify_single(report, profile, binary_sha256):
     load_keys = expected_keys | {"workers", "reclaims", "elapsed_seconds"}
     if atomic:
         load_keys |= {"atomic_cycles"}
+    if "timeline_ns" in load_res:
+        load_keys |= {"timeline_ns"}
     if "economy_admission" in load_res:
         load_keys |= {"economy_admission"}
     require(set(load_res) == load_keys, f"{profile}.load: unexpected keys in result")
@@ -443,6 +484,8 @@ def verify_single(report, profile, binary_sha256):
             "max_kernel_mib": round(max_kernel / MIB, 2),
         },
     }
+    if "timeline_ns" in load_res:
+        summary["maxima_overlapping_reclaim"] = check_timeline(load_res)
     if atomic:
         summary["atomic_probe"] = dict(batches=cycles, width=64, bytes_per_value=1024,
                                        verified_reads=2 * cycles + 2)
@@ -471,6 +514,8 @@ def verify_pair(first, second, binary_sha256):
     economy_summary, economy_cfg, economy_runtime = verify_single(
         by_profile["economy"], "economy", binary_sha256)
 
+    require(("maxima_overlapping_reclaim" in ordinary_summary) == ("maxima_overlapping_reclaim" in economy_summary),
+            "timing modes do not match")
     require(ordinary_summary.get("atomic_probe") == economy_summary.get("atomic_probe"),
             "atomic probes do not match")
     require(ordinary_cfg == economy_cfg, "ordinary and economy keys/cycles/interval do not match")

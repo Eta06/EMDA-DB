@@ -87,7 +87,13 @@ def atomic_probe(admin, cycle, *, write=False):
 
 def exercise(args, connect, model, busy_error):
     stop = threading.Event()
-    gate = threading.Barrier(7, timeout=15)
+    begin = 0
+
+    def start_clock():
+        nonlocal begin
+        begin = time.monotonic_ns()
+
+    gate = threading.Barrier(7, action=start_clock, timeout=15)
 
     def drive(worker):
         kind = KINDS[worker % 3]
@@ -95,6 +101,7 @@ def exercise(args, connect, model, busy_error):
         rng = random.Random(8040 + worker)
         state = model[kind]
         samples = defaultdict(dict)
+        maxima = {}
         rev = 0
         conn = connect()
         gate.wait()
@@ -117,21 +124,26 @@ def exercise(args, connect, model, busy_error):
                             raise
                         action = "busy"
                     counts = samples[action]
-                    us = (time.monotonic_ns() - start) // 1000
+                    end = time.monotonic_ns()
+                    ns = end - start
+                    us = ns // 1000
+                    # Bound timing evidence to one interval per lane and action.
+                    if action not in maxima or ns > maxima[action][1]:
+                        maxima[action] = (start - begin, ns)
                     counts[us] = counts.get(us, 0) + 1
                     if action == "busy":
                         time.sleep(.01)
         require("read" in samples and "update" in samples, "participant made no progress")
-        return {name: summary(values) for name, values in samples.items()}
+        return {name: summary(values) for name, values in samples.items()}, maxima
 
     phases = []
+    reclaim_windows = []
     probes = []
     admin = connect()
     with ThreadPoolExecutor(6) as pool:
         writers = [pool.submit(drive, i) for i in range(6)]
         try:
             gate.wait()
-            begin = time.monotonic()
             for cycle in range(1, args.cycles + 1):
                 for _ in range(args.interval):
                     time.sleep(1)
@@ -142,16 +154,21 @@ def exercise(args, connect, model, busy_error):
                 if args.atomic_probe:
                     before = atomic_probe(admin, cycle, write=True)
                 if args.profile == "economy":
-                    start = time.monotonic()
+                    start = time.monotonic_ns()
                     result = admin.request({"op": "economy_reclaim", "grant_bytes": 0})
-                    phases.append(dict(seconds=time.monotonic() - start, result=result))
+                    ns = time.monotonic_ns() - start
+                    phases.append(dict(seconds=ns / 1e9, result=result))
+                    reclaim_windows.append((start - begin, ns))
                 if args.atomic_probe:
                     probes.append([before, atomic_probe(admin, cycle)])
         finally:
             stop.set()
+    outcomes = {f"{KINDS[i%3]}_{i//3}": job.result() for i, job in enumerate(writers)}
     return dict(**({"atomic_cycles": probes} if args.atomic_probe else {}),
-                elapsed_seconds=time.monotonic() - begin, reclaims=phases,
-                workers={f"{KINDS[i%3]}_{i//3}": job.result() for i, job in enumerate(writers)})
+                elapsed_seconds=(time.monotonic_ns() - begin) / 1e9, reclaims=phases,
+                workers={lane: stats for lane, (stats, _) in outcomes.items()},
+                timeline_ns=dict(reclaims=reclaim_windows,
+                                 maxima={lane: spans for lane, (_, spans) in outcomes.items()}))
 
 
 def client(args):
@@ -206,13 +223,15 @@ def require_restart(report):
     # Only the host loads the verifier. The client container mounts this
     # file alone and produces one result per phase.
     if __package__:
-        from .verify_soak import check_verification, check_atomic
+        from .verify_soak import check_verification, check_atomic, check_timeline
     else:
-        from verify_soak import check_verification, check_atomic
+        from verify_soak import check_verification, check_atomic, check_timeline
     load, restart = (check_verification(report[phase]["result"], report["keys"], phase)
                      for phase in ("load", "restart"))
     require(load == restart, "model changed on restart")
     check_atomic(report)
+    if "timeline_ns" in report["load"]["result"]:
+        check_timeline(report["load"]["result"])
 
 
 def run(args, folder):

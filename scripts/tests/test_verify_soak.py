@@ -15,6 +15,7 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from scripts.benchmarks.kv_competitors.verify_soak import (
+    check_timeline,
     load_report,
     main,
     verify_files,
@@ -321,6 +322,50 @@ class VerifySoakTests(unittest.TestCase):
                 ordinary, economy = self.pair()
                 mutate(ordinary, economy)
                 self.assert_rejected(ordinary, economy)
+
+    def test_maxima_overlap_uses_half_open_monotonic_windows(self):
+        load = dict(elapsed_seconds=1, reclaims=[dict(seconds=0.001)],
+                    workers={"kv_0": {op: dict(max_us=1000) for op in ("read", "busy", "insert")}},
+                    timeline_ns=dict(reclaims=[[1_000_000, 1_000_000]], maxima={"kv_0": {
+                        "read": [0, 1_000_000], "busy": [1_000_000, 1_000_000],
+                        "insert": [2_000_000, 1_000_999]}}))
+        self.assertEqual(check_timeline(load), {"kv_0": ["busy"]})
+        for bad in ([1_999_999, 1_000_000], [2_000_000, 1_001_000], [999_999_999, 1_000_000],
+                    [False, 1_000_000], [], None):
+            with self.subTest(span=bad), self.assertRaises(ValueError):
+                copy_load = copy.deepcopy(load)
+                copy_load["timeline_ns"]["maxima"]["kv_0"]["insert"] = bad
+                check_timeline(copy_load)
+        for bad in ([], [[1_000_000, 999_999]], [[-1, 1_000_000]]):
+            with self.subTest(reclaims=bad), self.assertRaises(ValueError):
+                copy_load = copy.deepcopy(load)
+                copy_load["timeline_ns"]["reclaims"] = bad
+                check_timeline(copy_load)
+
+    def test_paired_reports_require_matching_timing_coverage(self):
+        ordinary, economy = self.pair()
+        for report in (ordinary, economy):
+            load = report["load"]["result"]
+            maxima = {}
+            for name, ops in load["workers"].items():
+                t = 0
+                maxima[name] = {}
+                for op, bucket in ops.items():
+                    duration = bucket["max_us"] * 1000
+                    maxima[name][op] = [t, duration]
+                    t += duration
+            windows = []
+            for i, phase in enumerate(load["reclaims"]):
+                ns = round(phase["seconds"] * 1e9)
+                phase["seconds"] = ns / 1e9
+                windows.append([(i+1) * 30_000_000_000, ns])
+            load["timeline_ns"] = dict(maxima=maxima, reclaims=windows)
+        result = verify_pair(ordinary, economy, SHIPPED_SHA256)
+        self.assertEqual(result["ordinary"]["maxima_overlapping_reclaim"], {})
+        del ordinary["load"]["result"]["timeline_ns"]
+        self.assert_rejected(ordinary, economy, pattern="timing modes")
+        del economy["load"]["result"]["timeline_ns"]["maxima"]["sql_0"]
+        self.assert_rejected(ordinary, economy, pattern="missing worker timings")
 
     def test_workload_must_fit_driver_limits(self):
         for field, value, pattern in (("keys", 16385, "16384 keys"), ("cycles", 121, "120 cycles"),
