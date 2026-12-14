@@ -20,6 +20,9 @@ mod encrypted_log_io;
 #[cfg(feature = "server")]
 pub mod kv_shard;
 mod log;
+#[cfg(feature = "server")]
+#[doc(hidden)]
+pub use log::verify_plain_log;
 mod log_io;
 mod metadata_witness;
 mod publication_outcome;

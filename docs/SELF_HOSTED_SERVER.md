@@ -2023,6 +2023,36 @@ can still match. A zero-length value has its own digest and is distinct
 from absence. Prefix write permission and the project write gate still apply.
 Do not automatically retry a conflict or an uncertain result.
 
+## Offline plain log verification
+
+Before upgrading, stop the service and preserve a separate copy of each
+generation, including V3 extended attributes. Use the candidate binary as
+the store owner with stable, trusted parent directories. Run once per
+ordinary data and SQL directory, or once for the shared economy data store.
+The last argument is optional and must be a trusted, lowercase SHA-256 of
+the exact records.log generation. Set the decimal byte ceiling to the
+largest log you intend to inspect.
+
+```sh
+emda-server verify-plain-log "$store_dir" 1073741824
+emda-server verify-plain-log "$store_dir" 1073741824 "$expected_sha256"
+```
+
+The directory must be private. The command takes the existing store lock
+exclusively and reads the entire witnessed plain V2 or V3 log, including
+superseded entries and batch children. It refuses an unwitnessed tail.
+Legacy, preallocated and natively encrypted stores are outside its scope.
+Success prints JSON with `log_bytes`, `operations` (each batch child counts
+once), `sha256` and `expected_sha256_checked`. On failure stop the upgrade,
+preserve the files and investigate the diagnostic. No repair is attempted.
+
+A prior economy fold could incorporate damaged bytes into its prefix
+digest. This scan checks record checksums independently of the checkpoint.
+It cannot prove freshness, recover discarded history, validate indexes or
+establish agreement with acknowledged application state. Compare against
+independent receipts and a verified restore. A hash taken from the same
+suspect file only checks consistency between reads.
+
 ## Portable single-log restore (0.8 development)
 
 For an authenticated V2 or V3 archive on a new host, including a Linux V3

@@ -328,6 +328,22 @@ def check_storage(root, released, candidate, old, new):
                 if phase not in ("seed", "rollback"):
                     with client.open_session() as session:
                         verify(session, "after")
+        # Inspect each stopped log with the candidate, even after an old reader.
+        baseline = generation_manifest(data)
+        logs = [name for name in baseline if Path(name).name == "records.log"]
+        if len(logs) != 3:
+            raise RuntimeError(f"expected ordinary data + SQL and economy data, got {logs}")
+        for name in logs:
+            info = baseline[name]
+            output = subprocess.check_output([
+                candidate, "verify-plain-log", (data / name).parent,
+                str(info["size"]), info["sha256"],
+            ], timeout=30)
+            report = json.loads(output)
+            if (report["log_bytes"] != info["size"] or report["sha256"] != info["sha256"]
+                    or report["expected_sha256_checked"] is not True or report["operations"] <= 0):
+                raise RuntimeError(f"log verification failed for {phase} {name}")
+        check_generation(data, baseline)
         print("PASS storage", phase, flush=True)
 
     # Managed selections contain absolute paths. Only one generation can

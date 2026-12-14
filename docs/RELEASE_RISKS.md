@@ -72,7 +72,9 @@ before making another change.
   hash against the last trusted digest before extending it. This prevents
   a fold from adopting post-open log damage through a newly computed
   first-run digest. It cannot retroactively detect damage already included
-  in an older folded checkpoint's digest. Compare historical data with
+  in an older folded checkpoint's digest. Run the candidate's
+  [offline record check](SELF_HOSTED_SERVER.md#offline-plain-log-verification)
+  before upgrading plain stores. Compare historical data with
   independent records when investigating suspected damage.
   The existing hard-limit path still verifies and publishes under the
   writer gate. In the [integrated Linux trial](../benchmarks/results/2026-12-14-integrated-replay/)

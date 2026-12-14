@@ -146,6 +146,14 @@ and restart. This exercise used the default witness mode.
 
 ## SDK pairings
 
+After every storage phase the candidate runs
+[verify-plain-log](SELF_HOSTED_SERVER.md#offline-plain-log-verification)
+on the stopped ordinary data and SQL logs and the shared economy log.
+The driver checks lengths and digests against its own pre-scan manifest
+and compares all files and V3 witnesses again after the scan. These
+locally generated hashes detect changes during the drill. Historical
+integrity still requires independent evidence.
+
 [The upgrade matrix](../scripts/sdk_upgrade_matrix.py) takes a released
 binary and a candidate binary on the local machine. It reads client
 sources from commit `aad4bbdd` for 0.7.0 (default) or `09d5af8e` for

@@ -878,6 +878,15 @@ fn main() -> ExitCode {
                 }
             };
         }
+        if command == "verify-plain-log" {
+            return match project::verify_plain_log(rest) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(error) => {
+                    eprintln!("emda-server verify-plain-log: {error}");
+                    ExitCode::FAILURE
+                }
+            };
+        }
         if command == "rebuild-economy-data" {
             return match project::rebuild_economy_data(rest) {
                 Ok(()) => ExitCode::SUCCESS,

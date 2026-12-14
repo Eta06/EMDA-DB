@@ -13,6 +13,48 @@ use std::path::{Path, PathBuf};
 /// Exactly what a plain restore publishes.
 const RESTORED_FILES: [&str; 3] = ["commit.state", "records.log", "store.lock"];
 
+pub(crate) fn verify_plain_log(args: &[OsString]) -> io::Result<()> {
+    let usage = || {
+        config_error(
+            "usage: emda-server verify-plain-log DATA_DIRECTORY MAX_LOG_BYTES [EXPECTED_SHA256]",
+        )
+    };
+    let [directory, limit, rest @ ..] = args else {
+        return Err(usage());
+    };
+    let expected = match rest {
+        [] => None,
+        [hex] => Some(
+            hex.to_str()
+                .and_then(super::protocol::from_hex_array::<32>)
+                .ok_or_else(usage)?,
+        ),
+        _ => return Err(usage()),
+    };
+    let limit = limit
+        .to_str()
+        .filter(|s| s.bytes().all(|b| b.is_ascii_digit()))
+        .and_then(|s| s.parse::<u64>().ok())
+        .ok_or_else(usage)?;
+    let directory: PathBuf = Path::new(directory).components().collect();
+    ensure_private_directory(&directory)?;
+    let (length, operations, digest) = database_engine::verify_plain_log(&directory, limit)?;
+    if expected.is_some_and(|hash| hash != digest) {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "records.log SHA-256 mismatch",
+        ));
+    }
+    println!(
+        "{}",
+        serde_json::json!({
+            "log_bytes": length, "operations": operations, "sha256": super::protocol::hex(&digest),
+            "expected_sha256_checked": expected.is_some(),
+        })
+    );
+    Ok(())
+}
+
 pub(crate) fn rebuild_economy_data(args: &[OsString]) -> io::Result<()> {
     let [directory] = args else {
         return Err(config_error(

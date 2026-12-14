@@ -3,6 +3,11 @@
 #[cfg(target_os = "linux")]
 mod preallocated;
 
+#[cfg(feature = "server")]
+mod scrub;
+#[cfg(feature = "server")]
+pub use scrub::verify_plain_log;
+
 use crate::checkpoint;
 use crate::log_io::LogIo;
 use crate::metadata_witness;
@@ -749,6 +754,13 @@ impl Log {
     /// view. The caller must hold a shared lock for the log's lifetime.
     pub(crate) fn open_checkpoint_view(path: &Path) -> io::Result<(Self, u64)> {
         let file = File::open(path.join("records.log"))?;
+        Self::open_witnessed_view(file, |id| Witness::open_readonly(path, id))
+    }
+
+    fn open_witnessed_view(
+        file: File,
+        open_witness: impl FnOnce(LogId) -> io::Result<(Witness, u64)>,
+    ) -> io::Result<(Self, u64)> {
         let (id, metadata) = log_identity(&file)?;
         let id = id.ok_or_else(|| {
             io::Error::new(
@@ -762,14 +774,14 @@ impl Log {
             ));
         }
         let (anchor, witness, boundary) = if metadata {
-            let (anchor, initial) = Witness::open_readonly(path, id)?;
+            let (anchor, initial) = open_witness(id)?;
             if initial != LOG_HEADER_SIZE as u64 {
                 return Err(record::invalid_data("invalid metadata log identity anchor"));
             }
             let (witness, boundary) = metadata_witness::open(file.try_clone()?, id)?;
             (Some(anchor), witness, boundary)
         } else {
-            let (witness, boundary) = Witness::open_readonly(path, id)?;
+            let (witness, boundary) = open_witness(id)?;
             (None, witness, boundary)
         };
         if boundary < LOG_HEADER_SIZE as u64 || boundary > file.metadata()?.len() {

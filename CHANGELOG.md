@@ -6,6 +6,10 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 ### Added
 
+- [Offline log verification](docs/SELF_HOSTED_SERVER.md#offline-plain-log-verification)
+  for stopped plain V2 and V3 stores before upgrade, including superseded
+  records and individual operations inside atomic batches.
+
 - Opt-in [economy background log verification](docs/RELEASE_RISKS.md)
   for diagnostics with `EMDA_PROBE_DELTA_REPLAY=1`. The existing
   synchronous publication path remains the default.
