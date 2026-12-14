@@ -129,10 +129,11 @@ fn killed_writers_keep_every_acknowledged_write() {
     let mut seed = 0x9e37_79b9_u64;
     // Past 4 x 16,384 + 16,384 distinct keys, where merging within the
     // overlay bound used to stall the writer.
-    let target = 120_000;
+    let target = 120_000_u64;
+    let max_rounds = 80;
     let mut round = 0;
     while acknowledged < target {
-        assert!(round < 80, "no progress past {acknowledged} keys");
+        assert!(round < max_rounds, "no progress past {acknowledged} keys");
         let mut child = Command::new(&exe)
             .args([
                 "--exact",
@@ -148,15 +149,14 @@ fn killed_writers_keep_every_acknowledged_write() {
         seed ^= seed << 13;
         seed ^= seed >> 7;
         seed ^= seed << 17;
-        // The random kill point is counted from the child's first
-        // acknowledgement (its first numeric line; the test harness prints
-        // its own header first): opening a grown store and finishing
-        // pending maintenance take long on slow hosts, and a child killed
-        // before acknowledging makes no progress.
+        // Start the random timer at the first ACK on fast hosts and for
+        // at least the first 20 cuts everywhere. If debug builds fall behind,
+        // wait for enough additional ACKs to leave at most 2,000 keys per
+        // remaining round. Never count startup or pending maintenance time.
+        let floor = target.saturating_sub((max_rounds - round - 1) * 2_000);
         let mut output = std::io::BufReader::new(child.stdout.take().unwrap());
-        let mut first = None;
         let mut line = String::new();
-        while first.is_none() {
+        loop {
             line.clear();
             if output.read_line(&mut line).unwrap() == 0 {
                 let mut stderr = String::new();
@@ -164,12 +164,23 @@ fn killed_writers_keep_every_acknowledged_write() {
                     std::io::Read::read_to_string(&mut child.stderr.take().unwrap(), &mut stderr);
                 panic!("round {round}: the child exited before acknowledging: {stderr}");
             }
-            first = line.trim().parse::<u64>().ok();
+            if let Ok(n) = line.trim().parse::<u64>() {
+                assert_eq!(n, acknowledged + BATCH, "round {round}: ACK gap");
+                acknowledged = n;
+                if acknowledged >= floor {
+                    break;
+                }
+            }
         }
-        acknowledged = acknowledged.max(first.unwrap());
         std::thread::sleep(Duration::from_millis(150 + seed % 900));
         child.kill().unwrap();
-        child.wait().unwrap();
+        let status = child.wait().unwrap();
+        #[cfg(unix)]
+        assert_eq!(
+            std::os::unix::process::ExitStatusExt::signal(&status),
+            Some(9)
+        );
+        assert!(!status.success(), "unexpected clean shutdown");
         for line in output.lines() {
             if let Ok(n) = line.unwrap().trim().parse::<u64>() {
                 acknowledged = acknowledged.max(n);
