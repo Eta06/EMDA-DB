@@ -1,0 +1,74 @@
+     Running tests/archive_v09_fixture.rs (target/release/build/database-engine/c83fe7aeded6b7c9/out/archive_v09_fixture-c83fe7aeded6b7c9)
+test project_archive_and_checkpoint_refuse_wrong_keys ... ok
+test released_bytes_match_the_archived_digests ... ok
+test damaged_project_files_are_refused_without_output ... ok
+test project_archive_and_checkpoint_recover_exact_contents ... ok
+test encrypted_checkpoints_recover_the_tail_and_refuse_wrong_secrets_and_damage ... ok
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.22s
+     Running tests/commit_crash_matrix.rs (target/release/build/database-engine/d3cacfbe6e34f223/out/commit_crash_matrix-d3cacfbe6e34f223)
+test v2_independent_record_persisted_prefix_and_torn_witness_matrix ... ok
+test v3_independent_record_persisted_prefix_and_torn_witness_matrix ... ok
+test v2_atomic_batch_persisted_prefix_and_torn_witness_matrix ... ok
+test v3_atomic_batch_persisted_prefix_and_torn_witness_matrix ... ok
+test result: ok. 4 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 4.73s
+     Running tests/metadata_witness.rs (target/release/build/database-engine/fef19785442088e3/out/metadata_witness-fef19785442088e3)
+test batch_nested_corruption_is_rejected_even_with_recomputed_outer_checksum ... ok
+test checkpoint_ahead_of_witness_is_rejected_without_adopting_tail ... ok
+test checkpoint_replay_rejects_every_partial_batch_tail_and_adopts_complete_tail ... ok
+test invalid_checkpoint_configuration_preserves_pending_v3_boundary ... ok
+test live_metadata_or_log_damage_blocks_writes_and_backup ... ok
+test metadata_without_a_valid_v3_header_never_opens_as_legacy_or_v2 ... ok
+test atomic_batch_torn_tails_and_corruption_fail_closed_at_every_byte ... ok
+test new_stores_use_metadata_and_each_acknowledgement_advances_it ... ok
+test persistent_v3_fixture_rejects_missing_and_corrupt_metadata_without_modification ... ok
+test persistent_v3_mixed_fixture_opens_without_rewriting_and_supports_later_writes ... ok
+test replay_key_limit_does_not_advance_witness_for_unacknowledged_tail ... ok
+test restore_recreates_metadata_and_protects_the_restored_boundary ... ok
+test missing_corrupt_wrong_identity_nonboundary_and_short_metadata_fail_closed ... ok
+test rolling_back_only_log_bytes_cannot_hide_an_acknowledged_write ... ok
+test upgrade_refuses_corrupt_source_identity_and_record_bytes ... ok
+test v2_and_legacy_upgrade_to_v3_without_modifying_source_or_replacing_destination ... ok
+test every_shorter_log_length_and_byte_corruption_is_rejected ... ok
+test all_new_record_prefixes_and_torn_metadata_states_preserve_acknowledged_data_or_fail ... ok
+test result: ok. 18 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.57s
+     Running tests/mixed_v09_fixture.rs (target/release/build/database-engine/087a23eaa91c2903/out/mixed_v09_fixture-087a23eaa91c2903)
+test released_bytes_match_the_archived_digests ... ok
+test damaged_released_files_are_refused ... ok
+test reads_and_rejected_edits_leave_released_files_unchanged ... ok
+test upgraded_stores_resume_the_index_build_and_append_v09_bytes ... ok
+test native_encrypted_store_opens_only_with_its_key_and_stays_writable ... ok
+test upgraded_economy_store_survives_reclaim ... ok
+test the_same_workload_writes_the_bytes_v09_wrote ... ok
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.04s
+     Running tests/mixed_v3_fixture.rs (target/release/build/database-engine/21ce2c712b49ad3f/out/mixed_v3_fixture-21ce2c712b49ad3f)
+test linux::reads_and_rejected_edits_leave_released_files_unchanged ... ok
+test linux::missing_or_damaged_boundaries_and_lost_records_are_refused ... ok
+test released_bytes_are_v3_and_match_the_archived_digests ... ok
+test linux::later_writes_append_the_bytes_and_boundary_v09_wrote ... ok
+test linux::economy_reclaim_keeps_a_v3_log_and_every_value ... ok
+test linux::the_same_workload_writes_the_bytes_v09_wrote ... ok
+test result: ok. 6 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.02s
+     Running tests/optional_v09_fixture.rs (target/release/build/database-engine/297cf59611b4beea/out/optional_v09_fixture-297cf59611b4beea)
+test fixed_kv_shard::binds_and_reads_released_shards_without_modifying_files ... ok
+test fixed_kv_shard::the_same_workload_writes_the_shard_bytes_v09_wrote ... ok
+test packed_sql::reads_and_attaches_released_pack_without_modifying_files ... ok
+test packed_sql::appends_v09_sql_bytes_overlays_tail_and_rebuilds_pack ... ok
+test packed_sql::the_same_workload_writes_the_packed_sql_bytes_v09_wrote ... ok
+test released_bytes_match_archived_digests_and_format_headers ... ok
+test packed_sql::refuses_wrong_key_damaged_pack_wrong_table_and_mismatched_log ... ok
+test fixed_kv_shard::refuses_wrong_binding_retired_witness_fences_and_damaged_files ... ok
+test fixed_kv_shard::appends_v09_shard_bytes_and_reshards_into_three_shards ... ok
+test result: ok. 9 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.03s
+     Running tests/rc_durability.rs (target/release/build/database-engine/1d318ddad74870ac/out/rc_durability-1d318ddad74870ac)
+test v2_and_economy_crash_and_corruption_matrix ... ok
+test economy_mixed_kv_document_sql_survives_sigkill_and_reclaim ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.09s
+     Running tests/remote_session.rs (target/release/build/database-engine/a764a930f8d854ed/out/remote_session-a764a930f8d854ed)
+test session_exchanges_are_scoped_and_survive_process_exit ... ok
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.21s
+sdk.log
+Ran 73 tests in 13.396s
+OK
+pi.log
+Ran 44 tests in 0.443s
+OK
