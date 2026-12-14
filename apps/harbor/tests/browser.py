@@ -218,7 +218,6 @@ def assert_visible_focus(page, state, stops):
     page.mouse.move(0, 0)
     previous, seen = None, set()
     contrast = []
-    forced = page.evaluate("matchMedia('(forced-colors: active)').matches")
     # Compare each stop after Tab has left it. Blurring in place would be undone
     # by modal focus containment.
     for _ in range(stops + 1):
@@ -234,12 +233,11 @@ def assert_visible_focus(page, state, stops):
                 assert element.evaluate("e => e !== document.activeElement"), (state, "Focus stuck", name)
             _, blurred = screenshot_around(page, element)
             assert focused != blurred, (state, "No visible focus indicator", name)
-            if not forced:
-                scores = focus_contrast(page, focused, blurred)
-                visible = [score for score, complete in zip(scores, edges) if complete]
-                assert len(visible) >= 3 and min(visible) >= 3, (
-                    state, name, "Insufficient focus contrast", scores, edges)
-                contrast.extend(visible)
+            scores = focus_contrast(page, focused, blurred)
+            visible = [score for score, complete in zip(scores, edges) if complete]
+            assert len(visible) >= 3 and min(visible) >= 3, (
+                state, name, "Insufficient focus contrast", scores, edges)
+            contrast.extend(visible)
             seen.add(name)
             previous = None
         if page.evaluate("document.activeElement === document.body"):
@@ -1103,6 +1101,7 @@ def exercise_keyboard(browser, scheme, forced_colors):
     page.on("pageerror", lambda e: failures.append(str(e)))
     page.goto((APP / "index.html").as_uri())
     page.locator("#import-dropzone").wait_for()
+    assert page.evaluate("matchMedia('(forced-colors: active)').matches") == (forced_colors == "active")
     assert_visible_focus(page, "onboarding", 6)
 
     page.locator("#empty-import-btn").focus()

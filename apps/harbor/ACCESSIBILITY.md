@@ -10,11 +10,11 @@ Environment on macOS included Google Chrome 158.0.8127.108,
 Playwright Firefox 162.0 and Playwright WebKit 27.2,
 Python 3.15.2, Playwright 1.66.0 and assets rebuilt with Deno 2.9.8.
 The live TLS rerun used a local debug server (SHA-256
-`965af28ae38f8b52ba17a41c2795194503bee6ffa10d2b676f562688f1ff1fd5`).
+`be0916af3a0fb4eaab79af54a8aa67e0de836084ecb535f5326d88e22ad5ced8`).
 Repeat against the packaged candidate.
 
 Shipped asset digests (SHA-256):
-- `assets/harbor.css`: `fdac51b0f0f0c5e4144bbcf8582fb677aad43e241d27f4b14938c5e23ac58c39`
+- `assets/harbor.css`: `e91fb0eedf4c65a7695b15368af35e8525b6da4855863ad0c0f89449abfe5fc3`
 - `assets/harbor.js`: `d36d52c2b16c9e43e2e67dc0e03eea942d10f3607360d55d2781ac9673d19699`
 - `assets/LICENSES.txt`: `ed751400aeb6325db71bc2feef6d695d8eab0422cde8dd3bc1ebeb19cf1e8616` (unchanged)
 
@@ -60,8 +60,8 @@ or an unfocused page. The key hint in the search field is unchanged.
   and reclaim dialog, Cancel returning focus, and focus after import, Clear,
   reset, refresh and reclaim.
 - Visible focus at each sampled tab stop, light and dark, with and without
-  forced colors. Forced colors use a screenshot change check. In normal
-  colors, each fully sampled edge must reach 3:1, with at least three
+  forced colors. The test confirms that the requested media query matches.
+  Each fully sampled edge must reach 3:1, with at least three
   edges per control. A crop near the viewport boundary can lack the
   outer pixels needed for the fourth edge.
 - The contrast test decodes focused and blurred screenshots as sRGB.
@@ -72,9 +72,14 @@ or an unfocused page. The key hint in the search field is unchanged.
   the lower of those two comparisons. This catches clipped rings and
   ignores unchanged borders. It does not establish indicator thickness,
   complete perimeter coverage or contrast for unvisited controls.
-  The minimum edge score was 3.60:1 in each engine across 286 Chrome,
-  278 Firefox and 286 WebKit samples, including repeat visits. A separate
-  Chrome run with a deliberately faint tab outline failed at 1.20:1.
+  In each color mode the two themes together yielded 286 Chrome, 278
+  Firefox and 286 WebKit edge samples, including repeat visits. The normal
+  minimum was 3.60:1 in each engine. With forced colors the minima were
+  9.10:1 in Chrome, 17.34:1 in Firefox and 3.67:1 in WebKit. The earlier
+  Highlight outline scored 2.94:1 on the Firefox appearance button and
+  1.46:1 on the Chrome dark Overview tab's top edge. The current outline
+  uses CanvasText and keeps the tab's 6px inset. A separate Chrome run
+  with a deliberately faint normal tab outline failed at 1.20:1.
 - File drops with the project sheet open. Synthetic file drags over the
   sheet and backdrop show a close-first alert inside the dialog. Neither a
   credential file nor a valid snapshot reaches FileReader. The project stays

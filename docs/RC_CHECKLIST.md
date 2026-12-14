@@ -32,6 +32,9 @@ box. Repeat affected checks after any candidate change.
   on the stapled build. Match the downloaded ZIP to the printed SHA-256. Record keyboard, VoiceOver, permissions and clean-machine results.
 - [ ] **Distribution · Harbor web owner.** Repeat the [automated and manual checks](../apps/harbor/ACCESSIBILITY.md) on shipped offline and live
   assets with keyboard, zoom, contrast, reduced motion and assistive technology.
+  The pre-freeze run passed 75 browser scenarios, including 850 forced-color
+  edge samples across three engines, and 24 live-suite tests. Repeat on the
+  candidate with real high-contrast settings and screen readers.
   Verify safe recovery after failed or ambiguous maintenance operations.
 
 ## One pinned build after integration

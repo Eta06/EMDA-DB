@@ -1322,10 +1322,14 @@ html {
 @media (forced-colors: active) {
   :focus-visible,
   .command-code:focus-visible,
-  .detail-tabs .tabs__tab[data-focus-visible="true"],
   [data-focus-visible="true"] {
-    outline: 2px solid Highlight;
+    outline: 2px solid CanvasText;
     outline-offset: -2px;
+  }
+
+  /* Preserve the deeper inset that clears the tab list boundary. */
+  .detail-tabs .tabs__tab[data-focus-visible="true"] {
+    outline-color: CanvasText;
   }
 
   .detail-tabs .tabs__tab[aria-selected="true"] {
