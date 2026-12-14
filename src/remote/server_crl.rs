@@ -19,17 +19,7 @@ impl ServerCrl {
                 .with_crls([leaf.into()])
                 .only_check_end_entity_revocation(),
             Self::Chain { leaf, issuer } => {
-                let issuer_name = |der: &[u8]| {
-                    if der.len() > 1024 * 1024 {
-                        return Err("server chain CRL exceeds 1 MiB");
-                    }
-                    CertificateList::from_der(der)
-                        .map(|list| list.tbs_cert_list.issuer)
-                        .map_err(|_| "invalid server chain CRL")
-                };
-                if issuer_name(&leaf)? == issuer_name(&issuer)? {
-                    return Err("server chain CRLs must have distinct issuers");
-                }
+                validate_pair(&leaf, &issuer)?;
                 // Keep rustls's full-chain checks and rejection of unknown status.
                 builder.with_crls([leaf.into(), issuer.into()])
             }
@@ -37,4 +27,20 @@ impl ServerCrl {
         .build()
         .map_err(|_| "invalid server CRL or trust roots")
     }
+}
+
+/// A second list for the same issuer can make revocation ambiguous.
+pub(crate) fn validate_pair(leaf: &[u8], issuer: &[u8]) -> Result<(), &'static str> {
+    let issuer_name = |der: &[u8]| {
+        if der.len() > 1024 * 1024 {
+            return Err("server chain CRL exceeds 1 MiB");
+        }
+        CertificateList::from_der(der)
+            .map(|list| list.tbs_cert_list.issuer)
+            .map_err(|_| "invalid server chain CRL")
+    };
+    if issuer_name(leaf)? == issuer_name(issuer)? {
+        return Err("server chain CRLs must have distinct issuers");
+    }
+    Ok(())
 }

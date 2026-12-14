@@ -104,6 +104,80 @@ class ChainTest(unittest.TestCase):
             for field in ("client_to_server_bytes", "server_to_client_bytes", "total_us"):
                 self.assertGreater(sample[field], 0)
 
+    @unittest.skipUnless("EMDA_SERVER" in os.environ, "EMDA_SERVER is not set")
+    def test_client_chain_revocation_and_atomic_reload(self):
+        home = rotation.drill.make_private_dir(self.root / "revocation")
+        lists = rotation.chain_lists(self.openssl, home, self.client, self.other)
+        gateway = management.Gateway(Path(os.environ["EMDA_SERVER"]).resolve(), home / "gateway",
+                                     self.server, self.client.root.read_bytes())
+        manager = management.Manager(0, gateway.issue_account(), home)
+        config = json.loads(gateway.config.read_text())
+        leaf, issuer = gateway.root / "leaf.der", gateway.root / "issuer.der"
+
+        def install(path, name):
+            management.publish(path, Path(lists[name]).read_bytes())
+
+        def accepted():
+            response, _ = manager.call(self.server.root, self.server, self.client, {"op": "list"})
+            management.check_list(response, [])
+
+        def refused(alert):
+            management.expect_alert(lambda: manager.greet(self.server.root, self.client), alert)
+
+        install(leaf, "leaf")
+        install(issuer, "root")
+        for options in (dict(client_issuer_crl=issuer.name),
+                        dict(client_crl=leaf.name, client_issuer_crl=None),
+                        dict(client_crl=leaf.name, client_issuer_crl=leaf.name),
+                        dict(client_crl=leaf.name, client_issuer_crl="missing.der")):
+            with self.subTest(options=options):
+                gateway.save(gateway.config, dict(config, **options))
+                result = subprocess.run(gateway.command, capture_output=True, timeout=10)
+                self.assertEqual(result.returncode, 1)
+                self.assertFalse(result.stdout)
+        # A leaf CRL alone must not silently disable intermediate checks.
+        gateway.save(gateway.config, dict(config, client_crl=leaf.name))
+        with ExitStack() as stack:
+            manager.port = gateway.start(stack)
+            refused("TLSV1_ALERT_UNKNOWN_CA")
+
+        gateway.save(gateway.config, dict(config, client_crl=leaf.name, client_issuer_crl=issuer.name))
+        with ExitStack() as stack:
+            manager.port = gateway.start(stack)
+            accepted()
+            for path, name, alert in (
+                (leaf, "revoked_leaf", "TLS_ALERT_CERTIFICATE_REVOKED"),
+                (issuer, "revoked_ca", "TLS_ALERT_CERTIFICATE_REVOKED"),
+                (leaf, "stale_leaf", "TLSV1_ALERT_UNKNOWN_CA"),
+                (issuer, "stale_ca", "TLSV1_ALERT_UNKNOWN_CA"),
+                (issuer, "foreign", "TLSV1_ALERT_UNKNOWN_CA"),
+                (issuer, "damaged", "TLS_ALERT_HANDSHAKE_FAILURE"),
+            ):
+                with self.subTest(name=name):
+                    install(path, name)
+                    gateway.reload()
+                    refused(alert)
+                    install(path, "leaf" if path == leaf else "root")
+                    gateway.reload()
+                    accepted()
+
+            # Neither half of a failed replacement should become active.
+            install(leaf, "revoked_leaf")
+            for bad in (b"", b"broken", leaf.read_bytes(), bytes(1024*1024 + 1)):
+                management.publish(issuer, bad)
+                gateway.reload(success=False)
+                accepted()
+            install(issuer, "root")
+            gateway.reload()
+            refused("TLS_ALERT_CERTIFICATE_REVOKED")
+            install(leaf, "leaf")
+            issuer.unlink()
+            gateway.reload(success=False)
+            refused("TLS_ALERT_CERTIFICATE_REVOKED")
+            install(issuer, "root")
+            gateway.reload()
+            accepted()
+
     def verify_client(self, client, certs):
         """Let an OpenSSL server judge the same chains the probe presents."""
         path = self.root / "presented.pem"

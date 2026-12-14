@@ -2,6 +2,10 @@
 
 ## Decision
 
+The [management chain rehearsal](../benchmarks/results/2026-12-14-management-chain-crl/)
+tested revocation of either the client or its intermediate and failed reloads
+on macOS and Linux development builds. Repeat against the signed candidate.
+
 **`acceptance:cryptography` remains open.** The initial audit inspected `41ce2e16`. A [follow-up run at 3ce170a6](../benchmarks/results/2026-12-13-contracts-tls/) exercised local TLS, revocation, key management and encrypted restore. The matrix below records the earlier evidence and remaining candidate checks.
 
 The governing requirements are [`acceptance:cryptography`](RELEASE_PLAN.md) and the [post-quantum migration checks](PROJECT_ISOLATION.md#post-quantum-migration-checks). A passing test in source, a recorded run on an older binary, and a passing run on the final artifact are different evidence states.

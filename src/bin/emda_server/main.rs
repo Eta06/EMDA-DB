@@ -148,11 +148,17 @@ fn tls_provider(require_hybrid: bool) -> rustls::crypto::CryptoProvider {
     provider
 }
 
+struct ClientTrust {
+    ca: PathBuf,
+    crl: Option<PathBuf>,
+    issuer_crl: Option<PathBuf>,
+}
+
 fn load_server_tls(
     certificate: &Path,
     key: &Path,
     require_hybrid: bool,
-    client_auth: Option<(&Path, Option<&Path>)>,
+    client_auth: Option<&ClientTrust>,
 ) -> Result<ServerConfig, Box<dyn std::error::Error>> {
     // Reload runs on the listener thread. Refuse FIFOs without blocking.
     let certificates = CertificateDer::pem_reader_iter(open_config_file(certificate)?)
@@ -162,20 +168,27 @@ fn load_server_tls(
     let builder = ServerConfig::builder_with_provider(Arc::clone(&provider))
         .with_protocol_versions(&[&rustls::version::TLS13])?;
     let mut trust_window = None;
-    let builder = if let Some((path, crl)) = client_auth {
+    let builder = if let Some(trust) = client_auth {
         let (roots, window) = trust_window::TrustWindow::load(CertificateDer::pem_reader_iter(
-            open_config_file(path)?,
+            open_config_file(&trust.ca)?,
         ))?;
         trust_window = Some(window);
         let mut verifier =
             rustls::server::WebPkiClientVerifier::builder_with_provider(Arc::new(roots), provider);
-        if let Some(crl) = crl {
-            // Pass exactly one full DER list. An empty collection would silently
-            // disable revocation checking. Keep unknown status fatal.
-            let bytes = read_config_bytes(open_config_file(crl)?)?;
-            verifier = verifier
-                .with_crls([CertificateRevocationListDer::from(bytes)])
-                .enforce_revocation_expiration();
+        if let Some(crl) = &trust.crl {
+            // Keep full-chain checks and unknown status fatal even with one list.
+            let leaf = read_config_bytes(open_config_file(crl)?)?;
+            if let Some(path) = &trust.issuer_crl {
+                let issuer = read_config_bytes(open_config_file(path)?)?;
+                server_crl::validate_pair(&leaf, &issuer)
+                    .map_err(|_| "invalid management client CRL pair")?;
+                verifier = verifier.with_crls([leaf.into(), issuer.into()]);
+            } else {
+                verifier = verifier.with_crls([CertificateRevocationListDer::from(leaf)]);
+            }
+            verifier = verifier.enforce_revocation_expiration();
+        } else if trust.issuer_crl.is_some() {
+            return Err("client_issuer_crl requires client_crl".into());
         }
         builder.with_client_cert_verifier(verifier.build()?)
     } else {

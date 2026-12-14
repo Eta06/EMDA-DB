@@ -5,6 +5,11 @@ a single authoritative worker per project. The 1.0 contract is still open.
 A successful connection tells you which protocol the server accepts.
 It cannot establish support for a particular operation or project profile.
 
+After 0.9.0, management gateways accept an optional `client_issuer_crl`
+alongside `client_crl`. Upgrade gateways before configuring the new field.
+Older gateways reject it. Keep both checks in force during rollback by
+routing through a compatible gateway.
+
 ## Pick a deployment
 
 | Capability | Ordinary | Economy |

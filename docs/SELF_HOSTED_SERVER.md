@@ -308,9 +308,15 @@ For a dedicated CA that signs client leaves directly, set
 `"client_crl": "management-clients.der"` in `gateway.json`. The path is
 relative to the gateway configuration. Supply one full, signed DER X.509
 certificate revocation list with a current `nextUpdate`. The issuer must
-permit CRL signing. Each gateway supports a single list. Use a separate
-gateway for a different client issuer. Omitting this setting preserves
-the previous client CA checks without a revocation list.
+permit CRL signing. Omitting both CRL settings leaves revocation checks off.
+
+For clients signed by one intermediate, trust only the root in `client_ca`.
+Set `client_crl` to the intermediate's list of client certificates and
+`client_issuer_crl` to the root's list covering the intermediate. Supply
+both files with distinct issuer names. The issuer list alone prevents
+startup. A leaf list alone leaves the intermediate's status unknown.
+Use separate gateways when rotation requires more than two lists.
+See the [two-list rollout](CRL_OPERATIONS.md#management-clients-with-an-intermediate).
 
 A missing, empty, malformed or non-regular file, a file larger than 1 MiB,
 or an explicit JSON null prevents startup. The verifier checks the signed
@@ -322,7 +328,7 @@ A ready listener alone cannot confirm that the issuer matches.
 #### Reloading management TLS material
 
 The `key-api-tls` process reads its server certificate, private key,
-client CA and optional client CRL at startup and again on SIGHUP. Keep
+client CA and optional client CRLs at startup and again on SIGHUP. Keep
 these paths private and use regular files. The gateway keeps the paths
 from startup. Changing paths, enabling or disabling CRL checking, or
 changing listener settings in `gateway.json` requires a restart.

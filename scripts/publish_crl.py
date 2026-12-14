@@ -754,6 +754,7 @@ def publish_crl(
     target_path: Path,
     fmt: str,
     issuer_path: Path | None = None,
+    management_issuer_crl: Path | None = None,
     initial: bool = False,
     min_crl_number: int | None = None,
     min_validity_seconds: int = 0,
@@ -788,11 +789,16 @@ def publish_crl(
     ca_pem_bytes = b"".join(cert.pem for cert in ca_certs)
     explicit_issuer = load_single_cert(openssl_bin, issuer_path, "issuer") if issuer_path else None
 
-    # The management verifier needs revocation status at every non-anchor
-    # depth. One DER CRL cannot cover a separate intermediate and its leaf.
-    if (fmt == "der" and purpose == "sslclient" and explicit_issuer is not None
-            and explicit_issuer.pem not in {cert.pem for cert in ca_certs}):
-        raise PublishError("management client CRLs require a direct issuer in --ca")
+    # The intermediate must itself have a current, trusted revocation status.
+    intermediate = (fmt == "der" and purpose == "sslclient" and explicit_issuer is not None
+                    and explicit_issuer.pem not in {cert.pem for cert in ca_certs})
+    if intermediate and management_issuer_crl is None:
+        raise PublishError("management client CRLs require a direct issuer in --ca or --management-issuer-crl")
+    if management_issuer_crl is not None:
+        if not intermediate:
+            raise PublishError("--management-issuer-crl requires DER, sslclient and an intermediate --issuer")
+        if management_issuer_crl.resolve() == target_path.resolve():
+            raise PublishError("management CRLs require separate targets")
 
     candidate_raw = read_regular_file(crl_path, MAX_PEM_INPUT_BYTES)
     candidate = parse_crl_bytes(openssl_bin, candidate_raw, expected_encoding=None, label=f"candidate CRL {crl_path}")
@@ -809,6 +815,21 @@ def publish_crl(
             signing_candidates = [explicit_issuer]
         else:
             signing_candidates = ca_certs
+
+        if management_issuer_crl is not None:
+            parent = parse_crl_bytes(
+                openssl_bin, read_regular_file(management_issuer_crl, MAX_DER_CRL_BYTES, forbid_symlink=True),
+                expected_encoding="der", label="management issuer CRL",
+            )
+            if parent.issuer == candidate.issuer:
+                raise PublishError("management CRLs require distinct issuers")
+            select_signing_issuer(openssl_bin, parent, ca_certs, check_time, scratch)
+            verify_freshness(parent, check_time, min_validity_seconds=min_validity_seconds,
+                             max_clock_skew_seconds=max_clock_skew_seconds, min_crl_number=None)
+            parent_tmp = scratch / "management-issuer.crl"
+            parent_tmp.write_bytes(parent.pem)
+            verify_leaf_expectations(openssl_bin, ca_tmp, None, parent_tmp, check_time,
+                                     expect_valid=[issuer_tmp], expect_revoked=[], purpose=None, hostname=None)
 
         signer = select_signing_issuer(openssl_bin, candidate, signing_candidates, check_time, scratch)
         verify_freshness(
@@ -928,6 +949,8 @@ def build_parser() -> argparse.ArgumentParser:
         type=Path,
         help="explicit intermediate CA certificate PEM signing the CRL (verified against --ca)",
     )
+    parser.add_argument("--management-issuer-crl", type=Path,
+                        help="root-issued DER list for a management client intermediate (--issuer)")
     parser.add_argument("--target", required=True, type=Path, help="explicitly configured destination CRL path")
     parser.add_argument(
         "--format",
@@ -980,7 +1003,7 @@ def build_parser() -> argparse.ArgumentParser:
         type=Path,
         help="certificate PEM that must be valid without CRL and revoked under the candidate CRL (repeatable)",
     )
-    parser.add_argument("--purpose", choices=PURPOSES, help="OpenSSL leaf purpose (sslclient with DER requires a direct management CA)")
+    parser.add_argument("--purpose", choices=PURPOSES, help="OpenSSL leaf purpose (sslclient for management)")
     parser.add_argument("--hostname", help="expected server DNS name for leaf or listener TLS preflight")
     parser.add_argument(
         "--chain",
@@ -1003,6 +1026,7 @@ def main(argv: list[str] | None = None) -> int:
             target_path=args.target,
             fmt=args.format,
             issuer_path=args.issuer,
+            management_issuer_crl=args.management_issuer_crl,
             initial=args.initial,
             min_crl_number=args.min_crl_number,
             min_validity_seconds=args.min_validity_seconds,

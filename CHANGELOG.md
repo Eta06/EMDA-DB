@@ -6,6 +6,9 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 ### Added
 
+- Management gateways can check both client and intermediate revocation
+  with [two DER lists](docs/CRL_OPERATIONS.md#management-clients-with-an-intermediate).
+
 - [Atomic KV writes](docs/SELF_HOSTED_SERVER.md#writing-kv-pairs-atomically)
   for up to 64 distinct keys on unsharded ordinary and economy projects
   in Rust, Python and Node. `CheckpointStore::write_batch_detailed_until`

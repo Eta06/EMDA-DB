@@ -21,7 +21,7 @@ reloaded or restarted according to the component:
 | Harbor router readiness probe | `route.json` `"check_server_crl": true` or `"check_server_crl_chain": true`, `ca_file` ([deploy/harbor/README.md](../deploy/harbor/README.md#on-demand-routing)) | `pem-bundle` (CA certs + required PEM CRLs) | Each new readiness attempt reloads `ca_file` | Does **not** recheck cached routes or existing connections; drain and restart the router to evict a cached worker route |
 | Harbor ingress static worker route | `ingress.json` `projects[].worker_crl` and optional `worker_issuer_crl` alongside `ca_file` ([deploy/harbor/README.md](../deploy/harbor/README.md#worker-certificate-revocation)) | `der` (one per configured issuer, `<= 1 MiB` each) | **Restart ingress.** `SIGHUP` reloads only the client-facing listener certificate/key, not worker trust or `worker_crl` | Worker TLS session resumption is disabled when `worker_crl` is set, but worker trust is read only at startup |
 | Harbor ingress KV group shards | Active/candidate manifest `shards[].route.worker_crl` and optional `worker_issuer_crl` ([SELF_HOSTED_SERVER.md](SELF_HOSTED_SERVER.md#switch-harbor-ingress-to-an-activated-kv-layout)) | `der` (one per configured issuer, `<= 1 MiB` each) | **Restart ingress** for a same-generation CRL update, or activate a new-generation candidate manifest; all shards must share one policy and replacement layouts cannot weaken it | Same-generation candidate rewrites do not refresh the active layout |
-| Management gateway (`key-api-tls`) | `gateway.json` `"client_crl"` alongside `"client_ca"` ([SELF_HOSTED_SERVER.md](SELF_HOSTED_SERVER.md#management-client-certificate-revocation)) | `der` (single DER CRL, `<= 1 MiB`) | Send `SIGHUP` (`kill -HUP`) and verify stderr logs `emda-server key API TLS configuration reloaded` (if deployed with systemd `LoadCredential=`, restart the service instead) | An already-admitted connection can finish its single request; enabling/disabling `client_crl` or changing paths requires a restart |
+| Management gateway (`key-api-tls`) | `gateway.json` `"client_crl"` and optional `"client_issuer_crl"` alongside `"client_ca"` ([SELF_HOSTED_SERVER.md](SELF_HOSTED_SERVER.md#management-client-certificate-revocation)) | `der` (one or two DER CRLs, `<= 1 MiB` each) | Send `SIGHUP` (`kill -HUP`) and verify stderr logs `emda-server key API TLS configuration reloaded` (if deployed with systemd `LoadCredential=`, restart the service instead) | An already-admitted connection can finish its single request; enabling/disabling either list or changing paths requires a restart |
 
 ## Local publication tool (`scripts/publish_crl.py`)
 
@@ -109,11 +109,10 @@ python3.15 -B scripts/publish_crl.py \
   --purpose sslclient
 ```
 
-Use a dedicated CA that signs the management client leaves and CRL directly.
-The gateway checks every non-anchor certificate and accepts one DER CRL.
-A leaf issuer's list alone leaves its own status unknown. With
-`--format der --purpose sslclient` the publisher rejects an explicit issuer
-outside the configured trust bundle. Always set the purpose for management.
+A single list works for a dedicated CA signing management clients directly.
+The gateway checks every non-anchor certificate. When an intermediate
+signs clients, follow the [two-list procedure](#management-clients-with-an-intermediate).
+Always set `--purpose sslclient` for management client checks.
 
 For server leaf checks with a three-level hierarchy, pass
 `--issuer /etc/emda/trust/intermediate-ca.pem` while keeping `--ca` pointed at
@@ -252,6 +251,34 @@ ingress-to-worker forwarding (`worker_crl` and optional `worker_issuer_crl`). Up
 
 ### 4. Management gateway (`key-api-tls`)
 
+#### Management clients with an intermediate
+
+Before first startup, configure `client_ca` with just the root, set
+`client_issuer_crl` to the first target below and `client_crl` to the second.
+Use a private staging directory and serialize updates.
+
+```sh
+set -e
+python3.15 -B scripts/publish_crl.py --crl staged/root.der \
+  --ca /etc/emda/management/client-ca.pem --format der --purpose sslclient \
+  --target /etc/emda/management/client-issuer-crl.der \
+  --min-validity-seconds 3600 --initial
+python3.15 -B scripts/publish_crl.py --crl staged/intermediate.der \
+  --ca /etc/emda/management/client-ca.pem --issuer staged/intermediate.pem \
+  --management-issuer-crl /etc/emda/management/client-issuer-crl.der \
+  --target /etc/emda/management/client-crl.der --format der --purpose sslclient \
+  --min-validity-seconds 3600 --expect-valid-cert staged/operator-sibling.pem --initial
+```
+
+For updates omit `--initial` on existing files. Each rename is atomic.
+A crash between renames can leave a mixed pair. Verify both files before
+restart or reload, then follow steps 2–4 below. Adding the second path
+requires a restart. If the root revokes the intermediate, restrict access
+and deploy that revocation immediately even though the second command
+will reject the retired issuer. Provision a replacement chain separately.
+
+#### Direct client issuer and common reload checks
+
 1. Publish the replacement DER CRL to the `client_crl` path configured in
    `gateway.json`:
 
@@ -357,7 +384,7 @@ The drill checks:
   reloading/restarting affects new handshakes only where documented above.
   Close open direct sessions, recreate SDK clients, drain/restart Harbor
   routers, and restart Harbor ingress to enforce revocation immediately.
-- **Full CRLs.** Each `key-api-tls` gateway accepts one list. Each Harbor
+- **Full CRLs.** Each `key-api-tls` gateway accepts up to two lists. Each Harbor
   worker route accepts one or two full DER CRLs (`<= 1 MiB` each). Delta CRLs,
   indirect/partial CRLs, OCSP, and CDP network fetching are not supported.
 - **Opt-in enforcement:** Omitting CRL configuration leaves revocation checks

@@ -108,6 +108,8 @@ struct Gateway {
     client_ca: PathBuf,
     #[serde(default, deserialize_with = "crate::configured_crl")]
     client_crl: Option<PathBuf>,
+    #[serde(default, deserialize_with = "crate::configured_crl")]
+    client_issuer_crl: Option<PathBuf>,
     max_connections: usize,
     timeout_ms: u64,
 }
@@ -336,13 +338,17 @@ fn run_tls(authority: Authority, path: &Path) -> Result<(), Box<dyn std::error::
     let parent = path.parent().unwrap_or_else(|| Path::new("."));
     // Pin the paths and revocation policy at startup. SIGHUP replaces the
     // entire TLS configuration for subsequent accepts, never individual parts.
-    let crl = gateway.client_crl.map(|path| parent.join(path));
+    let trust = crate::ClientTrust {
+        ca: parent.join(gateway.client_ca),
+        crl: gateway.client_crl.map(|path| parent.join(path)),
+        issuer_crl: gateway.client_issuer_crl.map(|path| parent.join(path)),
+    };
     let load_tls = || {
         crate::load_server_tls(
             &parent.join(&gateway.tls_cert),
             &parent.join(&gateway.tls_key),
             true,
-            Some((&parent.join(&gateway.client_ca), crl.as_deref())),
+            Some(&trust),
         )
         .map(Arc::new)
     };

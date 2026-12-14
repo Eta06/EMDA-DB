@@ -789,6 +789,24 @@ class PublishCrlTest(unittest.TestCase):
                 )
             self.assertFalse(target.exists())
 
+        _, parent = root_ca.gencrl("parent", last_update=now - timedelta(minutes=5))
+        _, stale = root_ca.gencrl("stale", last_update=now - timedelta(days=2),
+                                   next_update=now - timedelta(days=1))
+        _, unrelated = other_root.gencrl("foreign", last_update=now - timedelta(minutes=5))
+        root_ca.revoke(inter_ca.cert)
+        _, revoked_parent = root_ca.gencrl("revoked-parent", last_update=now - timedelta(minutes=5))
+        options = dict(crl_path=crl_der, ca_path=root_ca.cert, issuer_path=inter_ca.cert,
+                       target_path=target, fmt="der", initial=True, now=now, expect_valid=[client],
+                       purpose="sslclient", openssl=self.openssl)
+        for bad in (stale, unrelated, revoked_parent, crl_der, target):
+            with self.subTest(parent=bad), self.assertRaises(tool.PublishError):
+                tool.publish_crl(**options, management_issuer_crl=bad)
+            self.assertFalse(target.exists())
+        tool.publish_crl(**options, management_issuer_crl=parent, check_only=True)
+        self.assertFalse(target.exists())
+        tool.publish_crl(**options, management_issuer_crl=parent)
+        self.assertEqual(target.read_bytes(), crl_der.read_bytes())
+
         # Untrusted root fails --issuer chain verification
         with self.assertRaisesRegex(tool.PublishError, "does not chain to --ca"):
             tool.publish_crl(
