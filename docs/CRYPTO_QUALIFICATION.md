@@ -6,6 +6,12 @@
 
 The governing requirements are [`acceptance:cryptography`](RELEASE_PLAN.md) and the [post-quantum migration checks](PROJECT_ISOLATION.md#post-quantum-migration-checks). A passing test in source, a recorded run on an older binary, and a passing run on the final artifact are different evidence states.
 
+The [Linux package rehearsal](../benchmarks/results/2026-12-14-linux-sdk-tls/)
+at `797f118d` covers Node and Rust chain revocation directly and through
+Harbor ingress, management rotation, both SDK suites and same-host
+archive restore against the same extracted development server. Signed
+candidate checks and independent review remain open.
+
 ## Trust-anchor lifetime
 
 On [Linux x86-64](../benchmarks/results/2026-12-13-package-rotation/) and

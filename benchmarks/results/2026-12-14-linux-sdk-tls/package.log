@@ -1,0 +1,13 @@
+/out/emda-db-0.9.0-x86_64-unknown-linux-gnu.tar.gz
+/out/emda-db-0.9.0-x86_64-unknown-linux-gnu.tar.gz
+emda-db-0.9.0-x86_64-unknown-linux-gnu.tar.gz: OK
+25daebced01665777df312baef2f7ae9309bac74975a37c510eef593215339ff  emda-db-0.9.0-x86_64-unknown-linux-gnu.tar.gz
+BUILD-INFO.json: OK
+LICENSE: OK
+NOTICE: OK
+README.md: OK
+THIRD_PARTY_LICENSES.txt: OK
+bin/emda-server: OK
+04fb9fba39172c9ee11200a40a12ccabecc00479038310be4d6d93b222aa4fb6  unpack/bin/emda-server
+d0f09db6ac342069d58ce426cf7fa0d873373d2a78933f6e79092ef416b8afff  target/release/examples/tls_identity_client
+bc17c508ffeed0ec622934f9b7fa72f8e78da65350e63c3eceb56fa688aa5e12  node

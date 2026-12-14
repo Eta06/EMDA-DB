@@ -22,7 +22,9 @@ box. Repeat affected checks after any candidate change.
 - [ ] **Cryptography · security owner.** See the [evidence matrix](CRYPTO_QUALIFICATION.md). Inventory certificate, federation
   and release signers. Check [per-hop requirements](PROJECT_ISOLATION.md#post-quantum-migration-checks),
   rotation, encrypted volumes and restore. Identify external reviewers.
-  [SDK chain revocation](../benchmarks/results/2026-12-14-sdk-chain-crl/) passed for Rust on Linux and macOS and Node on macOS. Repeat on the signed candidate.
+  [SDK chain revocation](../benchmarks/results/2026-12-14-sdk-chain-crl/) passed for Rust and Node on macOS.
+  [Linux packaged checks](../benchmarks/results/2026-12-14-linux-sdk-tls/)
+  passed for both at `797f118d`. Repeat on the signed candidate.
 - [ ] **Distribution · Lens owner.** The [packaged checks](../apps/lens/README.md) passed on arm64 at
   `f71af4fb` with ad-hoc signing. At `42a5619d` a temporary ad-hoc copy
   with hardened runtime also passed runtime, accessibility and seal checks.
