@@ -1,0 +1,14 @@
+ 01:00:00 up 17 days,  3:06,  5 users,  load average: 1.91, 1.76, 1.35
+some avg10=0.86 avg60=0.76 avg300=0.41 total=9837353767
+full avg10=0.00 avg60=0.00 avg300=0.00 total=0
+some avg10=6.93 avg60=5.81 avg300=3.03 total=27069123663
+full avg10=6.66 avg60=5.54 avg300=2.88 total=25411984253
+some avg10=0.20 avg60=0.14 avg300=0.04 total=293623962
+full avg10=0.20 avg60=0.14 avg300=0.04 total=277836372
+ 01:01:38 up 17 days,  3:07,  5 users,  load average: 1.33, 1.58, 1.33
+some avg10=1.09 avg60=0.99 avg300=0.61 total=9838911322
+full avg10=0.00 avg60=0.00 avg300=0.00 total=0
+some avg10=8.13 avg60=8.22 avg300=4.69 total=27078229823
+full avg10=7.52 avg60=7.76 avg300=4.44 total=25420629082
+some avg10=0.18 avg60=0.27 avg300=0.11 total=294266543
+full avg10=0.18 avg60=0.27 avg300=0.11 total=278471727

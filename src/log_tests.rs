@@ -682,6 +682,33 @@ fn an_incomplete_large_record_is_rejected_without_reading_its_value() {
 }
 
 #[test]
+fn streamed_batch_reuses_large_value_crc_without_losing_child_validation() {
+    for (key_len, value_len) in [(1, 4095), (9, 4096), (1024, 4097), (8, 5119), (31, 60013)] {
+        let key = vec![0x91; key_len];
+        let value: Vec<_> = (0..value_len).map(|i| (i * 37) as u8).collect();
+        let mut payload = record::batch::encode_payload(&[crate::BatchOperation::Put {
+            key: &key,
+            value: &value,
+        }])
+        .unwrap();
+        let key_start = 4 + record::HEADER_SIZE;
+        let value_start = key_start + key_len;
+        assert_scanner_matches_prepare_batch(&payload);
+        for byte in [
+            key_start,
+            value_start,
+            value_start + value_len - 1,
+            payload.len() - 1,
+        ] {
+            payload[byte] ^= 1;
+            assert!(projected_batch(&payload, 0).is_err());
+            assert_scanner_matches_prepare_batch(&payload);
+            payload[byte] ^= 1;
+        }
+    }
+}
+
+#[test]
 fn streamed_batch_matches_prepare_batch_for_valid_and_malformed_payloads() {
     let small = sample_batch(&[
         BatchOp::Put {

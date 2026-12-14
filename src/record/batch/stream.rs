@@ -8,6 +8,10 @@ pub(crate) trait ValueHash: Default {
     type Output;
     fn update_value(&mut self, bytes: &[u8]);
     fn finish(self) -> Self::Output;
+    // Reuse a value digest when it also contributes to the child CRC.
+    fn child_crc(bytes: &[u8], _key_end: usize) -> (u32, Option<Self::Output>) {
+        (record::crc32_ieee(bytes), None)
+    }
     fn hash_value(bytes: &[u8]) -> Self::Output {
         let mut hash = Self::default();
         hash.update_value(bytes);
@@ -22,6 +26,21 @@ impl ValueHash for crc32fast::Hasher {
     }
     fn finish(self) -> u32 {
         self.finalize()
+    }
+    fn child_crc(bytes: &[u8], key_end: usize) -> (u32, Option<u32>) {
+        // crc32fast combines once per set bit in the suffix length.
+        // For short, irregular lengths that can cost more than rereading.
+        let len = bytes.len() - key_end;
+        if len < 4096 || (len < 16384 && len.count_ones() > 2) {
+            return (record::crc32_ieee(bytes), None);
+        }
+        let (prefix, value) = bytes.split_at(key_end);
+        let mut child = crc32fast::Hasher::new();
+        child.update(prefix);
+        let mut tail = crc32fast::Hasher::new();
+        tail.update(value);
+        child.combine(&tail);
+        (child.finalize(), Some(tail.finalize()))
     }
     fn hash_value(bytes: &[u8]) -> u32 {
         record::crc32_ieee(bytes)
@@ -267,7 +286,8 @@ impl<D: ValueHash, Admit: FnOnce(usize) -> io::Result<()>> BatchScan<D, Admit> {
         let next_pos = self.pos.checked_add(end)?;
         let value_offset = self.pos + key_end;
         let checksum = u32::from_le_bytes(input[value_end..end].try_into().expect("four bytes"));
-        if record::crc32_ieee(&input[..value_end]) != checksum {
+        let (actual, digest) = D::child_crc(&input[..value_end], key_end);
+        if actual != checksum {
             self.fail(record::invalid_data("record checksum mismatch"));
             return Some(&[]);
         }
@@ -283,7 +303,7 @@ impl<D: ValueHash, Admit: FnOnce(usize) -> io::Result<()>> BatchScan<D, Admit> {
             key,
             value_offset,
             header.value_len,
-            || D::hash_value(&input[key_end..value_end]),
+            || digest.unwrap_or_else(|| D::hash_value(&input[key_end..value_end])),
         );
         Some(rest)
     }
