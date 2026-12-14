@@ -105,7 +105,8 @@ fn put_entries_share_one_exact_frame_limit() {
     .unwrap();
     let encode = |key: &str, size: usize| {
         let value = vec![0xab; size];
-        let op = put_many_operation(&[(key, &value), ("b", b"")])?;
+        let entries = [(key, value.as_slice()), ("b", b"")];
+        let op = put_many_operation(&entries)?;
         client.encode_request(&op, None)
     };
     // Pad the key so the largest request is exactly one full frame.
@@ -133,4 +134,48 @@ fn put_acknowledgment_must_be_null() {
     for bad in [json!(true), json!([]), json!({}), json!(""), json!(0)] {
         assert!(matches!(expect_null(bad), Err(Error::ResponseUnknown(_))));
     }
+}
+
+#[test]
+fn borrowed_put_entries_match_owned_wire_bytes_when_scratch_shrinks_and_grows() {
+    #[derive(Serialize)]
+    struct Owned {
+        op: &'static str,
+        entries: Vec<KvPutEntry>,
+    }
+
+    let sizes = [513, 0, 1, 511, 512, 15, 16, 17, 4096, 64];
+    let data: Vec<_> = (0..64)
+        .map(|i| {
+            let value: Vec<_> = (0..=255u8)
+                .cycle()
+                .skip(i)
+                .take(sizes[i % sizes.len()])
+                .collect();
+            (format!("猫/\"\\\0\n{i}"), value)
+        })
+        .collect();
+    let entries: Vec<_> = data
+        .iter()
+        .map(|(k, v)| (k.as_str(), v.as_slice()))
+        .collect();
+    let expected = Owned {
+        op: "kv_put_many",
+        entries: entries
+            .iter()
+            .map(|&(key, value)| {
+                let value_hex = value.iter().map(|b| format!("{b:02x}")).collect::<String>();
+                assert_eq!(to_hex(value), value_hex);
+                KvPutEntry {
+                    key: key.to_owned(),
+                    value_hex,
+                }
+            })
+            .collect(),
+    };
+    let op = put_many_operation(&entries).unwrap();
+    assert_eq!(
+        serde_json::to_vec(&op).unwrap(),
+        serde_json::to_vec(&expected).unwrap()
+    );
 }

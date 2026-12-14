@@ -1,4 +1,4 @@
-//! Canonical lowercase decoding for both sides of the TLS protocol.
+//! Canonical lowercase hex for both sides of the TLS protocol.
 
 pub(super) const CHUNK_BYTES: usize = 512;
 
@@ -88,5 +88,22 @@ fn chunk_matches_canonical_pairs_for_every_byte_combination() {
             assert_eq!(actual, expected, "pair {digits:?} at {pos}");
             text[2 * pos..2 * pos + 2].fill(b'0');
         }
+    }
+}
+
+pub(super) fn encode_hex(input: &[u8], out: &mut [u8]) {
+    fn digit(nibble: u8) -> u8 {
+        if nibble < 10 {
+            b'0' + nibble
+        } else {
+            b'a' + (nibble - 10)
+        }
+    }
+
+    // Independent two-byte destinations let the compiler vectorize long values.
+    debug_assert_eq!(out.len(), input.len() * 2);
+    for (pair, &byte) in out.chunks_exact_mut(2).zip(input) {
+        pair[0] = digit(byte >> 4);
+        pair[1] = digit(byte & 15);
     }
 }

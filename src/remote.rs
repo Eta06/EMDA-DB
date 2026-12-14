@@ -544,12 +544,38 @@ fn many_operation<'a>(keys: &'a [&'a str]) -> Result<ManyOperation<'a>, Error> {
 }
 
 #[derive(Serialize)]
-struct PutManyOperation {
+struct PutManyOperation<'a> {
     op: &'static str,
-    entries: Vec<KvPutEntry>,
+    #[serde(serialize_with = "serialize_put_entries")]
+    entries: &'a [(&'a str, &'a [u8])],
 }
 
-fn put_many_operation(entries: &[(&str, &[u8])]) -> Result<PutManyOperation, Error> {
+// Borrow keys and reuse one buffer for the longest value. Serde consumes
+// each entry before we overwrite the scratch bytes for the next one.
+fn serialize_put_entries<S: serde::Serializer>(
+    entries: &[(&str, &[u8])],
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    use serde::ser::SerializeSeq;
+    #[derive(Serialize)]
+    struct Entry<'a> {
+        key: &'a str,
+        value_hex: &'a str,
+    }
+    let mut seq = serializer.serialize_seq(Some(entries.len()))?;
+    let mut scratch = vec![0; entries.iter().map(|(_, v)| v.len()).max().unwrap_or(0) * 2];
+    for &(key, value) in entries {
+        let out = &mut scratch[..2 * value.len()];
+        wire_hex::encode_hex(value, out);
+        let value_hex = std::str::from_utf8(out).expect("ASCII hex digits");
+        seq.serialize_element(&Entry { key, value_hex })?;
+    }
+    seq.end()
+}
+
+fn put_many_operation<'a>(
+    entries: &'a [(&'a str, &'a [u8])],
+) -> Result<PutManyOperation<'a>, Error> {
     let mut seen = HashSet::new();
     if !(1..=64).contains(&entries.len())
         || !entries
@@ -568,24 +594,14 @@ fn put_many_operation(entries: &[(&str, &[u8])]) -> Result<PutManyOperation, Err
         .ok_or(Error::Limit)?;
     Ok(PutManyOperation {
         op: "kv_put_many",
-        entries: entries
-            .iter()
-            .map(|(key, value)| KvPutEntry {
-                key: (*key).to_owned(),
-                value_hex: to_hex(value),
-            })
-            .collect(),
+        entries,
     })
 }
 
 fn to_hex(value: &[u8]) -> String {
-    const DIGITS: &[u8] = b"0123456789abcdef";
-    let mut hex = String::with_capacity(value.len() * 2);
-    for &byte in value {
-        hex.push(char::from(DIGITS[usize::from(byte >> 4)]));
-        hex.push(char::from(DIGITS[usize::from(byte & 15)]));
-    }
-    hex
+    let mut out = vec![0; value.len() * 2];
+    wire_hex::encode_hex(value, &mut out);
+    String::from_utf8(out).expect("ASCII hex digits")
 }
 
 // Any other acknowledgment leaves the outcome of the write unverified.

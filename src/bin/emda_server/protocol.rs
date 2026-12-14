@@ -9,6 +9,7 @@ use std::io::{self, Read, Write};
 
 #[path = "../../remote/wire_hex.rs"]
 mod wire_hex;
+use wire_hex::encode_hex;
 pub(crate) use wire_hex::from_hex;
 
 /// Keep the request allocation only for the duration of the point write.
@@ -587,23 +588,6 @@ pub fn hex(input: &[u8]) -> String {
     let mut out = vec![0; input.len() * 2];
     encode_hex(input, &mut out);
     String::from_utf8(out).expect("ASCII hex digits")
-}
-
-fn encode_hex(input: &[u8], out: &mut [u8]) {
-    fn digit(nibble: u8) -> u8 {
-        if nibble < 10 {
-            b'0' + nibble
-        } else {
-            b'a' + (nibble - 10)
-        }
-    }
-
-    // Independent two-byte destinations let the compiler vectorize long values.
-    debug_assert_eq!(out.len(), input.len() * 2);
-    for (pair, &byte) in out.chunks_exact_mut(2).zip(input) {
-        pair[0] = digit(byte >> 4);
-        pair[1] = digit(byte & 15);
-    }
 }
 
 pub fn sql_value(value: Value) -> Result<SqlValue, Failure> {
