@@ -1,0 +1,17 @@
+--- a/src/checkpoint_store/commit.rs
++++ b/src/checkpoint_store/commit.rs
+@@ -154,6 +154,14 @@
+             length,
+             operations,
+         );
++        let current = current.and_then(|next| {
++            static TARGET: std::sync::OnceLock<u64> = std::sync::OnceLock::new();
++            let target = TARGET.get_or_init(|| std::env::var("EMDA_TEST_MIB").unwrap().parse::<u64>().unwrap() << 20);
++            if self.delta_mode && can_rollover && next.0 > *target {
++                return Err(io::Error::other("probe rollover"));
++            }
++            Ok(next)
++        });
+         let current = match current {
+             Err(error) if !can_rollover => return Err(error.into()),
+             current => current,

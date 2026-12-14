@@ -38,7 +38,10 @@ before making another change.
   reduced paired replay time by 6.45% while request p99 rose 4.66%
   and throughput fell 2.70%. [Earlier publication](../benchmarks/results/2026-12-14-publication-target/)
   reduced the maximum in all 24 pairs but raised p99 in 22. Keep
-  the current threshold. [Concurrent reads during replay](../benchmarks/results/2026-12-14-replay-readers/)
+  the current threshold. The [32 MiB follow-up](../benchmarks/results/2026-12-14-publication-cadence/)
+  reduced maximum latency in all 12 pairs but increased the second
+  slowest request in all 12, including repeated overwrites.
+  [Concurrent reads during replay](../benchmarks/results/2026-12-14-replay-readers/)
   took a median 0.39 ms versus 145.42 ms when aligned with replay start.
   [Reads issued at file staging](../benchmarks/results/2026-12-14-stage-readers/)
   took a median 0.59 ms versus 12.07 ms. Neither test covers contention
