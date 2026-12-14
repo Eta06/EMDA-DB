@@ -60,6 +60,9 @@ box. Repeat affected checks after any candidate change.
   the complete outputs, including any busy or uncertain outcomes.
   The [development package soak](../benchmarks/results/2026-12-13-package-soak/)
   passed restart verification with six economy busy replies and none on ordinary.
+  A [one-hour run with 64-key probes](../benchmarks/results/2026-12-14-wide-soak/)
+  verified all 484 batch reads across both profiles. Economy reported
+  seven busy replies. Successful updates reached 1.84 seconds.
 - [ ] **Production · isolation owner.** Verify tenant boundaries, scoped
   credentials, row filters, key handling and ownership fencing during
   transfer and recovery. Test both ordinary and economy deployments.

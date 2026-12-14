@@ -142,6 +142,9 @@ before making another change.
   replies from 526 to three. Median completions/s fell 3.6%. In two
   follow-up economy runs the longest successful calls fell outside the
   observed reclaim intervals. Investigate stalls outside maintenance too.
+  The [hour-long wide probe run](../benchmarks/results/2026-12-14-wide-soak/)
+  recorded a 1.840 s ordinary KV update and a 1.835 s economy SQL update.
+  Recheck overlap with maintenance and host stalls on the pinned build.
   Periodically resuming grouped reads after a scattered prefix improved mixed medians but showed
   long Linux stalls. The experimental patch remains outside the engine.
 - **SQL point reads.** The [Linux 64 MiB trials](../benchmarks/results/2026-12-13-sql-linux)
