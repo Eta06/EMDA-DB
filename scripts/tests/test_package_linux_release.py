@@ -50,6 +50,40 @@ class PackageLinuxReleaseTests(unittest.TestCase):
         self.write_metadata()
         self.output = self.directory / "dist"
 
+    def test_review_binds_only_the_verified_archive_and_graph(self):
+        import argparse
+        import copy
+        sys.path.insert(0, str(REPOSITORY / "scripts"))
+        self.addCleanup(sys.path.pop, 0)
+        import dependency_review as review
+
+        result = self.build()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        args = argparse.Namespace(root=self.root, directory=self.output,
+            commit=COMMIT, tag="v0.1.0", source_date_epoch=1700000000, cargo_metadata=self.metadata)
+        report = dict(inputs_sha256={"Cargo.lock": hashlib.sha256(self.lock.read_bytes()).hexdigest()},
+                      packages=[dict(name="dep", version="1.0.0", ecosystem="crates.io",
+                                     scopes=["linux-normal-or-build"])])
+        for fault in ("commit", "lock", "scope", "version"):
+            candidate = copy.deepcopy(report)
+            params = copy.copy(args)
+            if fault == "commit":
+                params.commit = "a" * 40
+            elif fault == "lock":
+                candidate["inputs_sha256"]["Cargo.lock"] = "0" * 64
+            elif fault == "scope":
+                candidate["packages"][0]["scopes"] = ["Cargo.lock"]
+            else:
+                candidate["packages"][0]["version"] = "1.1.0"
+            with self.subTest(fault=fault), self.assertRaises(ValueError):
+                review.bind_release(candidate, params)
+            self.assertNotIn("linux_release", candidate)
+        review.bind_release(report, args)
+        release = report["linux_release"]
+        self.assertEqual(release["commit"], COMMIT)
+        self.assertEqual(release["archive_sha256"], hashlib.sha256((self.output / ARCHIVE).read_bytes()).hexdigest())
+        self.assertEqual(release["binary_sha256"], hashlib.sha256(elf()).hexdigest())
+
     def write(self, path, text):
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(text)
@@ -508,7 +542,7 @@ class Case(unittest.TestCase):
     def test_tls_runs_on_extracted_server_before_upload(self):
         packaging = self.verify_job.split("Package Linux x86_64 release", 1)[1]
         self.assertIn("cargo +stable build --release --locked --features server,packed-sql --example tls_identity_client --example kv_upgrade_client", self.verify_job)
-        steps = ("tar -xzf", 'export EMDA_SERVER="$unpack/$package/bin/emda-server"',
+        steps = ("scripts/dependency_review.py --tag", '> "$RUNNER_TEMP/release-dependencies.json"', "tar -xzf", 'export EMDA_SERVER="$unpack/$package/bin/emda-server"',
                  'cmp target/release/emda-server "$EMDA_SERVER"',
                  "python -B -m scripts.tests.test_sql_scope_load",
                  "for phase in create verify",
@@ -535,7 +569,8 @@ class Case(unittest.TestCase):
                  "EMDA_SERVER=/server python -B scripts/benchmarks/tls_chain_rotation.py --openssl /usr/bin/openssl --node /node --rust-client /rust-client",
                  "EMDA_SERVER=/server python -B scripts/benchmarks/tls_management_rotation.py --openssl /usr/bin/openssl",
                  "scripts/harbor_transfer_drill.py /server --tenants 8",
-                 "actions/upload-artifact@")
+                 "actions/upload-artifact@", "name: linux-x86_64-release", "name: release-dependencies",
+                 "path: ${{ runner.temp }}/release-dependencies.json")
         positions = [packaging.index(step) for step in steps]
         self.assertEqual(positions, sorted(positions))
 

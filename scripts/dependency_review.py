@@ -6,10 +6,11 @@ import json
 from pathlib import Path
 import re
 import sys
+import tarfile
 import tomllib
 import urllib.request
 
-from package_linux_release import ROOT, release_crates
+from package_linux_release import ROOT, release_crates, verify_details
 
 OSV = "https://api.osv.dev/v1/querybatch"
 CRATES = "registry+https://github.com/rust-lang/crates.io-index"
@@ -70,6 +71,18 @@ def inventory(root, metadata):
     }
 
 
+def bind_release(report, args):
+    """Require identical Linux scope in the resolved graph and verified archive."""
+    _, release = verify_details(args)
+    reviewed = {(p["name"], p["version"]) for p in report["packages"]
+                if p["ecosystem"] == "crates.io" and "linux-normal-or-build" in p["scopes"]}
+    packaged = {(p["name"], p["version"]) for p in release["crates_io"]}
+    if (reviewed != packaged or not reviewed
+            or report["inputs_sha256"]["Cargo.lock"] != release["cargo_lock_sha256"]):
+        raise ValueError("review and verified Linux inventory disagree")
+    report["linux_release"] = release
+
+
 def query(queries):
     request = urllib.request.Request(OSV, json.dumps({"queries": queries}).encode(),
                                      {"Content-Type": "application/json"})
@@ -106,12 +119,22 @@ def main():
     parser.add_argument("--cargo-metadata", type=Path, required=True)
     parser.add_argument("--query-osv", action="store_true",
                         help="send public registry names, ecosystems and exact versions to OSV")
+    parser.add_argument("--directory", type=Path, help="verify and bind Linux release artifacts")
+    parser.add_argument("--tag")
+    parser.add_argument("--commit")
+    parser.add_argument("--source-date-epoch", type=int)
     args = parser.parse_args()
+    release_args = (args.directory, args.tag, args.commit, args.source_date_epoch)
+    if any(v is not None for v in release_args) and any(v is None for v in release_args):
+        parser.error("provide --directory, --tag, --commit and --source-date-epoch together")
     try:
         report = inventory(ROOT, args.cargo_metadata)
+        if args.directory is not None:
+            args.root = ROOT
+            bind_release(report, args)
         if args.query_osv:
             check(report)
-    except (KeyError, ValueError, TypeError, OSError, IndexError) as exc:
+    except (KeyError, ValueError, TypeError, OSError, IndexError, EOFError, tarfile.TarError) as exc:
         print(f"Dependency review incomplete: {exc}", file=sys.stderr)
         return 2
     print(json.dumps(report, indent=2, sort_keys=True))

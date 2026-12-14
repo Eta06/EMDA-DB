@@ -123,6 +123,24 @@ Rerun after changes. Exit 2 means incomplete evidence, including partial
 responses. Require the report's `osv.checked` to equal the package count.
 Keep the report and provenance. Raw Cargo metadata contains local paths.
 
+For a packaged candidate, verify provenance first. With the exact tag
+checked out and only the archive and SHA256SUMS in `RELEASE_DIRECTORY`,
+run the following with the same metadata as above. This verifies the
+archive, checks the packaged notices against the resolved graph and
+records the archive, BUILD-INFO and executable digests before querying OSV.
+
+```sh
+python3 scripts/dependency_review.py --cargo-metadata "$lab/metadata.json" \
+  --directory "$RELEASE_DIRECTORY" --tag "$(git describe --tags --exact-match HEAD)" \
+  --commit "$(git rev-parse HEAD)" --source-date-epoch "$(git log -1 --format=%ct)" \
+  --query-osv > "$lab/verified-dependencies.json"
+```
+
+Release CI retains the offline `release-dependencies` report separately.
+Compare it to the online report after excluding the latter's `osv` section.
+Keep both with the review record. The CI report itself is unsigned.
+The [package rehearsal](../benchmarks/results/2026-12-14-dependencies/)
+covered 214 registry versions and 67 Linux normal and build dependencies.
 The [development rehearsal](../benchmarks/results/2026-12-13-dependencies/)
 lists scope limits. Also review toolchains, CI actions, native and vendored
 libraries, system packages, SDK build requirements, the installed Python

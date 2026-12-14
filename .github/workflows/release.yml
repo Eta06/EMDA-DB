@@ -126,6 +126,10 @@ jobs:
           python3 scripts/package_linux_release.py verify --tag "$GITHUB_REF_NAME" \
             --commit "$(git rev-parse HEAD)" --source-date-epoch "$(git log -1 --format=%ct)" \
             --directory "$RUNNER_TEMP/linux-release" --cargo-metadata "$RUNNER_TEMP/cargo-metadata.json"
+          python3 scripts/dependency_review.py --tag "$GITHUB_REF_NAME" \
+            --commit "$(git rev-parse HEAD)" --source-date-epoch "$(git log -1 --format=%ct)" \
+            --directory "$RUNNER_TEMP/linux-release" --cargo-metadata "$RUNNER_TEMP/cargo-metadata.json" \
+            > "$RUNNER_TEMP/release-dependencies.json"
       - name: Set up Node.js for the client integration test
         if: matrix.toolchain == 'stable'
         uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
@@ -221,6 +225,13 @@ jobs:
         with:
           name: linux-x86_64-release
           path: ${{ runner.temp }}/linux-release/
+          if-no-files-found: error
+      - name: Preserve verified dependency inventory separately from signed assets
+        if: matrix.toolchain == 'stable'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: release-dependencies
+          path: ${{ runner.temp }}/release-dependencies.json
           if-no-files-found: error
 
   attest:

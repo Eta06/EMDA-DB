@@ -215,6 +215,11 @@ def build(args: argparse.Namespace) -> Path:
 
 
 def verify(args: argparse.Namespace) -> Path:
+    return verify_details(args)[0]
+
+
+def verify_details(args: argparse.Namespace) -> tuple[Path, dict]:
+    """Return provenance from the same bytes that passed all archive checks."""
     version = release_version(args.tag, args.root)
     check_source(args.commit, args.source_date_epoch)
     prefix = package_name(version)
@@ -255,7 +260,11 @@ def verify(args: argparse.Namespace) -> Path:
             raise ValueError("third-party license text differs from the Cargo dependency graph")
     if tar_bytes != canonical_tar(files, prefix, args.source_date_epoch):
         raise ValueError("archive metadata or layout is not canonical")
-    return args.directory / name
+    return args.directory / name, dict(
+        archive_sha256=digest(compressed),
+        build_info_sha256=digest(files[INFO_MEMBER]),
+        **json.loads(files[INFO_MEMBER]),
+    )
 
 
 def main() -> int:
