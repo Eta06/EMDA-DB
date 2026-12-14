@@ -709,6 +709,32 @@ fn streamed_batch_reuses_large_value_crc_without_losing_child_validation() {
 }
 
 #[test]
+fn streamed_batch_outer_crc_covers_mixed_children_and_bytes_after_a_failure() {
+    let value: Vec<u8> = (0..4096).map(|i| (i ^ (i >> 8)) as u8).collect();
+    let mut payload = sample_batch(&[
+        BatchOp::Put {
+            key: b"a",
+            value: &value,
+        },
+        BatchOp::Delete { key: b"b" },
+        BatchOp::Put {
+            key: b"c",
+            value: &value,
+        },
+        BatchOp::Put {
+            key: b"d",
+            value: &value,
+        },
+    ]);
+    assert_scanner_matches_prepare_batch(&payload);
+    assert_legacy_replay_matches_prepare_batch(&payload);
+    // A failed first child leaves two more large values in the input.
+    payload[4 + record::HEADER_SIZE + 1] ^= 1;
+    assert_scanner_matches_prepare_batch(&payload);
+    assert_legacy_replay_matches_prepare_batch(&payload);
+}
+
+#[test]
 fn streamed_batch_matches_prepare_batch_for_valid_and_malformed_payloads() {
     let small = sample_batch(&[
         BatchOp::Put {
@@ -1209,16 +1235,24 @@ fn projected_batch(payload: &[u8], base: u64) -> io::Result<Vec<Projected>> {
 
 fn assert_scanner_matches_prepare_batch(payload: &[u8]) {
     let expected = projected_batch(payload, (record::HEADER_SIZE + 1) as u64);
-    for chunk in [1_usize, 2, 3, 7, 16, 17, 31, 64, 1024, 65_536] {
+    for chunk in [1_usize, 2, 3, 7, 16, 17, 31, 64, 1024, 5000, 9000, 65_536] {
         let mut scan = record::batch::stream::BatchScan::<crc32fast::Hasher, _>::new(
             (record::HEADER_SIZE + 1) as u64,
             |_| Ok(()),
         );
-        if !payload.is_empty() {
-            for piece in payload.chunks(chunk) {
-                scan.push(piece);
-            }
+        let mut outer = crc32fast::Hasher::new();
+        outer.update(b"prefix");
+        for piece in payload.chunks(chunk) {
+            scan.push(piece, &mut outer);
         }
+        let mut direct = crc32fast::Hasher::new();
+        direct.update(b"prefix");
+        direct.update(payload);
+        assert_eq!(
+            outer.finalize(),
+            direct.finalize(),
+            "outer CRC, chunk {chunk}"
+        );
         let actual = scan.finish().map(|updates| {
             updates
                 .into_iter()

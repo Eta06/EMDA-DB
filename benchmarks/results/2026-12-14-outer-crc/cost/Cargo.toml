@@ -1,0 +1,6 @@
+[package]
+name="crc_cost"
+edition="2024"
+version="0.0.0"
+[dependencies]
+crc32fast="=1.5.4"

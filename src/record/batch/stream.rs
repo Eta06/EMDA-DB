@@ -9,7 +9,11 @@ pub(crate) trait ValueHash: Default {
     fn update_value(&mut self, bytes: &[u8]);
     fn finish(self) -> Self::Output;
     // Reuse a value digest when it also contributes to the child CRC.
-    fn child_crc(bytes: &[u8], _key_end: usize) -> (u32, Option<Self::Output>) {
+    fn child_crc(
+        bytes: &[u8],
+        _key_end: usize,
+        _reuse: impl FnOnce(&crc32fast::Hasher),
+    ) -> (u32, Option<Self::Output>) {
         (record::crc32_ieee(bytes), None)
     }
     fn hash_value(bytes: &[u8]) -> Self::Output {
@@ -27,7 +31,11 @@ impl ValueHash for crc32fast::Hasher {
     fn finish(self) -> u32 {
         self.finalize()
     }
-    fn child_crc(bytes: &[u8], key_end: usize) -> (u32, Option<u32>) {
+    fn child_crc(
+        bytes: &[u8],
+        key_end: usize,
+        reuse: impl FnOnce(&crc32fast::Hasher),
+    ) -> (u32, Option<u32>) {
         // crc32fast combines once per set bit in the suffix length.
         // For short, irregular lengths that can cost more than rereading.
         let len = bytes.len() - key_end;
@@ -40,6 +48,7 @@ impl ValueHash for crc32fast::Hasher {
         let mut tail = crc32fast::Hasher::new();
         tail.update(value);
         child.combine(&tail);
+        reuse(&tail);
         (child.finalize(), Some(tail.finalize()))
     }
     fn hash_value(bytes: &[u8]) -> u32 {
@@ -138,13 +147,28 @@ impl<D: ValueHash, Admit: FnOnce(usize) -> io::Result<()>> BatchScan<D, Admit> {
         }
     }
 
-    pub(crate) fn push(&mut self, mut chunk: &[u8]) {
-        while !chunk.is_empty() {
-            if matches!(self.phase, BatchPhase::Draining) {
-                return;
+    /// Hash the entire chunk even if nested decoding fails. For large
+    /// contiguous values fold the freshly computed value CRC into both
+    /// enclosing checksums. Never trust a checksum from the input.
+    pub(crate) fn push(&mut self, chunk: &[u8], outer: &mut crc32fast::Hasher) {
+        let mut rest = chunk;
+        let mut hashed = 0;
+        while !rest.is_empty() && !matches!(self.phase, BatchPhase::Draining) {
+            if matches!(self.phase, BatchPhase::Header { filled: 0, .. }) {
+                let start = chunk.len() - rest.len();
+                if let Some(next) = self.consume_complete_child(rest, |range, value| {
+                    outer.update(&chunk[hashed..start + range.start]);
+                    outer.combine(value);
+                    hashed = start + range.end;
+                }) {
+                    rest = next;
+                    continue;
+                }
             }
-            chunk = self.consume(chunk);
+            rest = self.consume(rest);
         }
+        // Includes the last child's stored checksum and any unparsed bytes.
+        outer.update(&chunk[hashed..]);
     }
 
     pub(crate) fn finish(self) -> io::Result<Vec<Update<D::Output>>> {
@@ -201,11 +225,6 @@ impl<D: ValueHash, Admit: FnOnce(usize) -> io::Result<()>> BatchScan<D, Admit> {
                 rest
             }
             BatchPhase::Header { mut bytes, filled } => {
-                if filled == 0 {
-                    if let Some(rest) = self.consume_complete_child(input) {
-                        return rest;
-                    }
-                }
                 let (got, rest) = split_at_most(input, HEADER_SIZE - filled);
                 bytes[filled..filled + got.len()].copy_from_slice(got);
                 let filled = filled + got.len();
@@ -273,7 +292,11 @@ impl<D: ValueHash, Admit: FnOnce(usize) -> io::Result<()>> BatchScan<D, Admit> {
 
     /// Consume a full child already present in one bounded input chunk.
     /// The streaming state handles children that span chunks or fail header checks.
-    fn consume_complete_child<'a>(&mut self, input: &'a [u8]) -> Option<&'a [u8]> {
+    fn consume_complete_child<'a>(
+        &mut self,
+        input: &'a [u8],
+        reuse: impl FnOnce(std::ops::Range<usize>, &crc32fast::Hasher),
+    ) -> Option<&'a [u8]> {
         let bytes: &[u8; HEADER_SIZE] = input.get(..HEADER_SIZE)?.try_into().ok()?;
         let header = Header::parse(bytes).ok()?;
         if header.operation == Operation::Batch {
@@ -286,7 +309,9 @@ impl<D: ValueHash, Admit: FnOnce(usize) -> io::Result<()>> BatchScan<D, Admit> {
         let next_pos = self.pos.checked_add(end)?;
         let value_offset = self.pos + key_end;
         let checksum = u32::from_le_bytes(input[value_end..end].try_into().expect("four bytes"));
-        let (actual, digest) = D::child_crc(&input[..value_end], key_end);
+        let (actual, digest) = D::child_crc(&input[..value_end], key_end, |value| {
+            reuse(key_end..value_end, value)
+        });
         if actual != checksum {
             self.fail(record::invalid_data("record checksum mismatch"));
             return Some(&[]);
@@ -469,9 +494,10 @@ pub(crate) fn read<D: ValueHash>(
     let mut scan = BatchScan::<D, _>::new(payload_base, admit);
     reader.read_with(header.value_len, |chunk| {
         observe(chunk);
-        record_hasher.update(chunk);
         if key_ok {
-            scan.push(chunk);
+            scan.push(chunk, &mut record_hasher);
+        } else {
+            record_hasher.update(chunk);
         }
     })?;
     let mut checksum = [0_u8; 4];
