@@ -16,6 +16,7 @@ def main() -> int:
         "test_durability_observer.ObserverTest.test_tls_restart",
         "test_durability_observer.ObserverTest.test_tls_atomic_restart",
         "test_wide_kv_recovery.WideRecoveryTest.test_tls_wide_restart",
+        "test_wide_kv_recovery.WideRecoveryTest.test_tls_point_restart",
     ]
     suite = unittest.defaultTestLoader.loadTestsFromNames(names)
     result = unittest.TextTestRunner(verbosity=2).run(suite)

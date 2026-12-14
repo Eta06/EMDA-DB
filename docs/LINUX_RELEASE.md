@@ -160,11 +160,15 @@ both profiles after each earlier baseline server is killed with an unread
 reply. The [successive crash drill](UPGRADE_DRILL.md#successive-writer-crashes)
 also kills the candidate twice on the upgraded copy and checks SQL
 atomicity and persistence after a separate session observes a write.
-The [64-key KV drill](../scripts/tests/test_wide_kv_recovery.py)
+The [64-key and maximum-frame KV drill](../scripts/tests/test_wide_kv_recovery.py)
 kills a fresh candidate on each profile with a truncated TLS application
 frame, a fully sent request, an independently visible write with an unread
 reply, and an acknowledged write. It checks point reads, grouped reads,
-the complete key listing and a fresh post-recovery write. This exercises
+the complete key listing and a fresh post-recovery write. The single-key
+case fills the entire 256 KiB JSON frame with a PUT including its envelope.
+It checks an unchanged control key and exact old or new bytes at each cut.
+Only the full-send cut without an observed result allows either state.
+The SDK must retire the session on a simulated lost reply. This exercises
 process loss with the operating system still running.
 The workflow pins the 0.8.0 and 0.9.0 archives by SHA-256, uses only
 baselines older than the candidate version core and rejects
