@@ -1,0 +1,60 @@
+running 31 tests
+test checkpoint_store::delta_store::tests::admission_refuses_a_run_one_over_the_large_bound_before_reading_it ... ok
+test checkpoint_store::delta_store::tests::chain_admission_is_checked_from_the_manifest_before_any_run_is_read ... ok
+test checkpoint_store::delta_store::tests::a_consistent_forged_run_is_refused_by_the_replay_check ... ok
+test checkpoint_store::delta_store::tests::a_snapshot_keeps_merged_inputs_on_disk_and_readable ... ok
+test checkpoint_store::delta_store::tests::a_long_snapshot_keeps_maintenance_inputs_until_released ... ok
+test checkpoint_store::delta_store::tests::cleanup_spares_a_run_staged_by_in_flight_maintenance ... ok
+test checkpoint_store::delta_store::tests::concurrent_folds_publish_once_and_the_other_is_stale ... ok
+test checkpoint_store::delta_store::tests::fold_publication_failures_are_classified_by_phase ... ok
+test checkpoint_store::delta_store::tests::folding_applies_runs_to_the_base_and_keeps_the_overlay ... ok
+test checkpoint_store::delta_store::tests::a_fold_tolerates_appends_while_it_builds_the_new_base ... ok
+test checkpoint_store::delta_store::tests::cleanup_keeps_old_bases_while_a_snapshot_is_active ... ok
+test checkpoint_store::delta_store::tests::a_damaged_run_block_fails_reads_and_scans_without_falling_back ... ok
+test checkpoint_store::delta_store::tests::intervening_state_poison_prevents_staging_or_publication ... ok
+test checkpoint_store::delta_store::tests::publication_checks_last_change_and_requires_every_key_in_both_directions ... ok
+test checkpoint_store::delta_store::tests::injected_merge_failures_keep_old_runs ... ok
+test checkpoint_store::delta_store::tests::publication_failures_are_classified_by_phase ... ok
+test checkpoint_store::delta_store::tests::publication_replays_shared_prefixes_and_checks_superseded_record_crc ... ok
+test checkpoint_store::delta_store::tests::selection_never_mixes_levels_never_skips_and_bounds_the_chain ... ok
+test checkpoint_store::delta_store::tests::orphan_cleanup_refuses_when_the_manifest_changed_on_disk ... ok
+test checkpoint_store::delta_store::tests::maintenance_publication_failures_are_classified_by_phase ... ok
+test checkpoint_store::delta_store::tests::maintenance_merges_while_writes_and_new_runs_continue ... ok
+test checkpoint_store::delta_store::tests::replay_allows_committed_reads_and_snapshot_but_excludes_writers ... ok
+test checkpoint_store::delta_store::tests::orphan_cleanup_spares_selected_held_and_foreign_entries_and_repeats ... ok
+test checkpoint_store::delta_store::tests::maintenance_with_changed_inputs_or_manifest_is_stale_and_cleans_up ... ok
+test checkpoint_store::delta_store::tests::merging_runs_keeps_reads_and_reopen_exact_and_removes_unheld_files ... ok
+test checkpoint_store::delta_store::tests::writes_and_runs_during_a_fold_survive_and_later_tombstones_still_hide_base_keys ... ok
+test checkpoint_store::delta_store::tests::overlap_probe ... ok
+test checkpoint_store::delta_store::tests::a_late_damaged_log_record_in_a_large_run_fails_the_open_and_cleans_scratch ... ok
+test checkpoint_store::delta_store::tests::a_merged_run_above_the_overlay_bound_reopens_through_spill_verification ... ok
+test checkpoint_store::delta_store::tests::repeated_folds_let_a_chain_that_used_to_fill_keep_growing ... ok
+test checkpoint_store::delta_store::tests::spill_verification_honors_each_budget_and_always_removes_its_scratch ... ok
+test result: ok. 31 passed; 0 failed; 0 ignored; 0 measured; 1080 filtered out; finished in 30.72s
+running 7 tests
+test checkpoint_store::delta_worker::tests::stopping_the_worker_wakes_waiting_writers ... ok
+test checkpoint_store::delta_worker::tests::snapshots_keep_their_view_while_the_worker_merges_and_folds ... ok
+test checkpoint_store::delta_worker::tests::a_wait_that_times_out_refuses_the_write_with_the_log_unchanged ... ok
+test checkpoint_store::delta_worker::tests::a_full_chain_makes_writers_wait_without_the_gate_then_proceed ... ok
+test checkpoint_store::delta_worker::tests::detailed_writes_wait_for_room_and_report_a_timeout_as_rejected ... ok
+test checkpoint_store::delta_worker::tests::transactions_wait_before_the_callback_and_never_run_it_twice ... ok
+test checkpoint_store::delta_worker::tests::the_worker_keeps_small_runs_flowing_and_reopen_matches ... ok
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 1104 filtered out; finished in 9.66s
+running 7 tests
+test an_empty_overlay_publishes_nothing ... ok
+test large_publications_extend_the_verified_prefix_and_reject_damaged_values ... ok
+test automatic_rollover_publishes_runs_in_delta_mode ... ok
+test prefix_damage_after_open_is_detected_at_the_next_open ... ok
+test a_damaged_or_missing_run_fails_the_open_without_falling_back ... ok
+test a_full_chain_refuses_the_write_before_appending_it ... ok
+test delta_runs_match_the_model_across_reopen ... ok
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 12.24s
+running 3 tests
+test paired_reopen_after_kills ... ignored, diagnostic; run with --ignored --nocapture
+test torn_batch_after_published_delta_requires_explicit_repair ... ok
+test killed_writers_keep_every_acknowledged_write ... ok
+test result: ok. 2 passed; 0 failed; 1 ignored; 0 measured; 0 filtered out; finished in 22.02s
+running 2 tests
+test v2_and_economy_crash_and_corruption_matrix ... ok
+test economy_mixed_kv_document_sql_survives_sigkill_and_reclaim ... ok
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 2.38s

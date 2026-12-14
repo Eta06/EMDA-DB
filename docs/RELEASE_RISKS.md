@@ -45,7 +45,11 @@ before making another change.
   took a median 0.39 ms versus 145.42 ms when aligned with replay start.
   [Reads issued at file staging](../benchmarks/results/2026-12-14-stage-readers/)
   took a median 0.59 ms versus 12.07 ms. Neither test covers contention
-  during manifest replacement. The triggering writer and queued writers still wait. Repeat p99 and maximum checks on the pinned build
+  during manifest replacement. The triggering writer and queued writers still wait.
+  An [overlap prototype](../benchmarks/results/2026-12-14-overlap/)
+  reduced maxima in 24/24 pairs but used more memory on inserts, left
+  a longer recovery tail and showed mixed p99 results. It remains
+  outside the engine. Repeat p99 and maximum checks on the pinned build
   and controlled host load before claiming a tail latency improvement.
 
 - **Memory and service availability.** In [mixed trials](../benchmarks/results/2026-12-12-mixed-soak)
