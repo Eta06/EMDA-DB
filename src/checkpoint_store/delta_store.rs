@@ -364,24 +364,16 @@ pub(super) fn verify_large_run(
     Ok(())
 }
 
-/// Requires `entries` to equal `expected` exactly, in order.
-fn require_equal(
-    entries: impl Iterator<Item = io::Result<RunEntry>>,
-    expected: &Changes,
-    message: &'static str,
-) -> io::Result<()> {
-    let mut expected = expected.iter();
-    for entry in entries {
-        let (key, location) = entry?;
-        match expected.next() {
-            Some((want_key, want)) if want_key[..] == key[..] && *want == location => {}
-            _ => return Err(record::invalid_data(message)),
-        }
+fn require_equal(run: &BlockRun, expected: &Changes, message: &'static str) -> io::Result<()> {
+    if run.matches_entries(
+        expected
+            .iter()
+            .map(|(key, location)| (key.as_ref(), *location)),
+    )? {
+        Ok(())
+    } else {
+        Err(record::invalid_data(message))
     }
-    if expected.next().is_some() {
-        return Err(record::invalid_data(message));
-    }
-    Ok(())
 }
 
 fn written(reference: &DeltaRef) -> Written {
@@ -440,7 +432,7 @@ pub(super) fn verify_chain(
             )?;
             check_prefix(hasher, &run)?;
             require_equal(
-                run.stream(),
+                &run,
                 &replayed,
                 "delta run does not match the replay of its log range",
             )?;
@@ -868,11 +860,7 @@ impl CheckpointStore {
                 overlay.iter().map(|(k, v)| Ok((k.as_ref(), *v))),
                 |run| {
                     observe(PublishPhase::Readback);
-                    require_equal(
-                        run.stream(),
-                        &overlay,
-                        "staged delta run does not read back",
-                    )
+                    require_equal(run, &overlay, "staged delta run does not read back")
                 },
             )
         });

@@ -564,3 +564,46 @@ fn a_failed_stream_builds_no_filter() {
         "without a filter a miss reads the block"
     );
 }
+
+#[test]
+fn borrowed_comparison_requires_an_exact_match_before_installing_the_filter() {
+    let dir = tempfile::tempdir().unwrap();
+    let changes = model(&mut Rng(0xcafe), 1024, 1000, 1_000_000);
+    let (path, written) = write(dir.path(), "run", header(1000, 1_000_000), &changes);
+    let run = BlockRun::open(&path, written, LIMITS).unwrap();
+    let expected = || changes.iter().map(|(key, value)| (key.as_slice(), *value));
+    assert!(
+        !run.matches_entries(expected().take(changes.len() - 1))
+            .unwrap()
+    );
+    assert!(
+        !run.matches_entries(expected().chain(expected().take(1)))
+            .unwrap()
+    );
+    assert!(!run.matches_entries(expected().rev()).unwrap());
+    assert!(
+        !run.matches_entries(expected().map(|(key, _)| (key, None)))
+            .unwrap()
+    );
+    assert_eq!(run.filter_bytes(), 0);
+    assert!(run.matches_entries(expected()).unwrap());
+    let reference = BlockRun::open(&path, written, LIMITS).unwrap();
+    assert_eq!(collect(&reference), changes);
+    assert_eq!(
+        run.filter.get().unwrap().bits,
+        reference.filter.get().unwrap().bits
+    );
+
+    let fresh = BlockRun::open(&path, written, LIMITS).unwrap();
+    assert!(run.blocks.len() > 1);
+    let mut bytes = std::fs::read(&path).unwrap();
+    bytes[HEADER_BYTES + run.blocks.last().unwrap().offset as usize] ^= 1;
+    std::fs::write(&path, bytes).unwrap();
+    for candidate in [&fresh, &run] {
+        assert_eq!(
+            candidate.matches_entries(expected()).unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+    }
+    assert_eq!(fresh.filter_bytes(), 0);
+}

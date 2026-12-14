@@ -581,17 +581,52 @@ impl BlockRun {
         Ok(found)
     }
 
+    fn pending_filter(&self) -> Option<KeyFilter> {
+        self.filter
+            .get()
+            .is_none()
+            .then(|| KeyFilter::new(self.entries))
+    }
+
+    /// Compare in order while keys still borrow the verified block buffer.
+    /// A partial traversal or a failed block must never publish a filter.
+    pub(super) fn matches_entries<'a>(
+        &self,
+        mut expected: impl Iterator<Item = (&'a [u8], Option<ValueLocation>)>,
+    ) -> io::Result<bool> {
+        let mut filter = self.pending_filter();
+        let mut seen = 0;
+        for index in 0..self.blocks.len() {
+            let mut matches = true;
+            self.visit_block(index, |key, location| {
+                matches = matches && expected.next() == Some((key, location));
+                if matches {
+                    seen += 1;
+                    if let Some(filter) = &mut filter {
+                        filter.insert(key);
+                    }
+                }
+            })?;
+            if !matches {
+                return Ok(false);
+            }
+        }
+        if seen != self.entries || expected.next().is_some() {
+            return Ok(false);
+        }
+        if let Some(filter) = filter {
+            let _ = self.filter.set(filter);
+        }
+        Ok(true)
+    }
+
     /// Streams every entry in key order, verifying each block as it is read.
     pub(crate) fn stream(&self) -> RunStream<'_> {
         RunStream {
             run: self,
             block: 0,
             entries: Vec::new().into_iter(),
-            filter: self
-                .filter
-                .get()
-                .is_none()
-                .then(|| KeyFilter::new(self.entries)),
+            filter: self.pending_filter(),
             seen: 0,
             failed: false,
         }
