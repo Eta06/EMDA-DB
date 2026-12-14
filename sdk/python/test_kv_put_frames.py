@@ -1,4 +1,5 @@
 """Compare persistent PUTs with independent protocol-v1 JSON serialization."""
+from contextlib import nullcontext
 import io
 import json
 import struct
@@ -33,16 +34,41 @@ class PutFrameTest(unittest.TestCase):
 
     def test_unicode_binary_and_layout_frames(self):
         key = '🐈/çığ\x00\n"\\,"value_hex":"'
-        for size in (0, 64, 511, 512, 1024, 4096, 65536):
+        for size in (0, 64, 511, 512, 513, 1024, 4096, 65536, 65537):
             for layout in (None, "layout-1"):
-                with self.subTest(size=size, layout=layout):
-                    value = bytearray(range(256)) * 256
-                    del value[size:]
-                    wire = self.wire()
-                    with sdk.Session(self.client, wire) as session:
-                        session.kv_put(key, value, kv_layout=layout)
-                    op = dict(op="kv_put", key=key, value_hex=value.hex())
-                    wire.sendall.assert_called_once_with(self.expected(op, layout))
+                for kind in (bytes, bytearray):
+                    with self.subTest(size=size, layout=layout, kind=kind):
+                        value = kind(bytes(range(256)) * 257)[:size]
+                        wire = self.wire()
+                        with sdk.Session(self.client, wire) as session:
+                            session.kv_put(key, value, kv_layout=layout)
+                        op = dict(op="kv_put", key=key, value_hex=value.hex())
+                        wire.sendall.assert_called_once_with(self.expected(op, layout))
+
+    def test_one_shot_large_put_and_subclass_dispatch(self):
+        key = '🐈/a"b'
+        value = bytes(range(256)) * 16
+        op = dict(op="kv_put", key=key, value_hex=value.hex())
+        wire = self.wire()
+        with patch.object(self.client, "_connect", return_value=nullcontext(wire)):
+            self.assertIsNone(self.client.kv_put(key, value))
+        wire.sendall.assert_called_once_with(self.expected(op))
+
+        class CustomClient(sdk.Client):
+            def request(self, operation, *, kv_layout=None):
+                self.operation = operation
+
+        client = object.__new__(CustomClient)
+        client.kv_put(key, value)
+        self.assertEqual(client.operation, op)
+
+    def test_large_raw_put_unicode_error_includes_entire_document(self):
+        op = dict(op="kv_put", key="\ud800", value_hex="af" * 512)
+        with self.assertRaises(UnicodeEncodeError) as expected:
+            self.expected(op)
+        with self.assertRaises(UnicodeEncodeError) as actual:
+            self.client._encode_request(op, None)
+        self.assertEqual(actual.exception.args, expected.exception.args)
 
     def test_untrusted_raw_operations_retain_order_and_escaping(self):
         class Spoof(str):

@@ -204,6 +204,33 @@ def _check_batch_size(values):
     return values
 
 
+class _LargePut(dict):
+    """Private PUT with an immutable byte payload for direct hex encoding."""
+
+
+def _frame_body(body):
+    if len(body) > MAX_FRAME_BYTES:
+        raise ValueError("EMDA-DB request exceeds the frame limit")
+    return struct.pack("!I", len(body)) + body
+
+
+def _put_frame(envelope, fields, raw):
+    # Only generated hex or checked ASCII alphanumerics bypass JSON escaping.
+    envelope["operation"] = fields
+    try:
+        prefix = _REQUEST_ENCODER.encode(envelope)[:-2].encode("utf-8")
+    except UnicodeEncodeError:
+        # Preserve the full source document on the encoding error.
+        fields["value_hex"] = raw.decode("ascii")
+        body = _REQUEST_ENCODER.encode(envelope).encode("utf-8")
+        return _frame_body(body)
+    middle, suffix = b',"value_hex":"', b'"}}'
+    size = len(prefix) + len(middle) + len(raw) + len(suffix)
+    if size > MAX_FRAME_BYTES:
+        raise ValueError("EMDA-DB request exceeds the frame limit")
+    return b"".join((struct.pack("!I", size), prefix, middle, raw, suffix))
+
+
 class _OperationMethods:
     def _checked_request(self, operation, kv_layout, validate):
         return validate(operation, self.request(operation, kv_layout=kv_layout))
@@ -273,6 +300,9 @@ class _OperationMethods:
             raise TypeError("KV value must be bytes")
         if len(value) > MAX_FRAME_BYTES // 2:
             raise ValueError("KV value exceeds the frame limit")
+        if (kv_layout is None and type(value) is bytes and len(value) >= 512
+                and type(key) is str and type(self) in (Client, Session)):
+            return self._write(_LargePut(op="kv_put", key=key, value=value))
         return self._write({"op": "kv_put", "key": key, "value_hex": value.hex()}, kv_layout=kv_layout)
 
     def kv_put_many(self, entries):
@@ -393,6 +423,9 @@ class Client(_OperationMethods):
             if not isinstance(kv_layout, str) or not _KV_LAYOUT.fullmatch(kv_layout):
                 raise ValueError("Invalid KV shard layout")
             envelope["kv_layout"] = kv_layout
+        elif type(operation) is _LargePut:
+            fields = {"op": "kv_put", "key": operation["key"]}
+            return _put_frame(envelope, fields, binascii.hexlify(operation["value"]))
         elif type(operation) is _LargePutMany:
             # Raw request dictionaries always take the regular JSON path.
             envelope["operation"] = {"op": "kv_put_many", "entries": []}
@@ -415,23 +448,9 @@ class Client(_OperationMethods):
             if (type(last) is str and last == "value_hex" and payload is value
                     and type(fields.get("op")) is str and fields["op"] == "kv_put"
                     and value.isascii() and (raw := value.encode("ascii")).isalnum()):
-                envelope["operation"] = fields
-                # Drop the closing braces of operation and its envelope.
-                try:
-                    prefix = _REQUEST_ENCODER.encode(envelope)[:-2].encode("utf-8") + b',"value_hex":"'
-                except UnicodeEncodeError:
-                    # Preserve the full source document on the encoding error.
-                    envelope["operation"] = operation
-                else:
-                    suffix = b'"}}'
-                    size = len(prefix) + len(raw) + len(suffix)
-                    if size > MAX_FRAME_BYTES:
-                        raise ValueError("EMDA-DB request exceeds the frame limit")
-                    return b"".join((struct.pack("!I", size), prefix, raw, suffix))
+                return _put_frame(envelope, fields, raw)
         body = _REQUEST_ENCODER.encode(envelope).encode("utf-8")
-        if len(body) > MAX_FRAME_BYTES:
-            raise ValueError("EMDA-DB request exceeds the frame limit")
-        return struct.pack("!I", len(body)) + body
+        return _frame_body(body)
 
     def _connect(self, context, deadline, session=False):
         family = socket.AF_INET if self._ip.version == 4 else socket.AF_INET6
