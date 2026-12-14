@@ -1,0 +1,11 @@
+
+running 2 tests
+test checkpoint_store::delta_quota::tests::overlap_enospc_after_late_append ... OVERLAP 58720538 0
+inode=false: ENOSPC, original selection, reopen, retry and second reopen verified
+OVERLAP 58720538 0
+inode=true: ENOSPC, original selection, reopen, retry and second reopen verified
+ok
+test checkpoint_store::delta_quota::tests::overlap_quota_late_append_and_retry ... OVERLAP 58720476 0
+ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 1207 filtered out; finished in 16.28s

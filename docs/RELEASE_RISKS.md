@@ -52,8 +52,12 @@ before making another change.
   outside the engine. The [bounded slot follow-up](../benchmarks/results/2026-12-14-overlap-slots/)
   reduced peak insert RSS versus the first prototype in 6/6 pairs. Both
   workloads retained a higher peak than synchronous publication. All 36
-  process kills recovered exact final values. Verify cold restart, disk
-  headroom, worker shutdown and multi-writer behavior before integration.
+  process kills recovered exact final values. The [four-writer follow-up](../benchmarks/results/2026-12-14-overlap-multi/)
+  cut requests above 50 ms from 228 to five in 51,200 calls per arm.
+  All 32 restarts passed after file-cache eviction. Injected tmpfs ENOSPC
+  and quota refusals preserved acknowledged writes. Overwrite p99 rose
+  3.66% by median pair. Check worker shutdown, budget admission, repeated
+  folds and foreground fallback before integration.
   Repeat p99 and maximum checks on the pinned build
   and controlled host load before claiming a tail latency improvement.
 
