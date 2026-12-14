@@ -191,6 +191,7 @@ fn publication_failures_are_classified_by_phase() {
         "the certain failure removed its run"
     );
     assert_eq!(store.get(b"k00002").unwrap().unwrap(), b"changed");
+    assert_cached_prefix(&store);
     {
         let mut state = store.write().unwrap();
         let error = store
@@ -973,10 +974,12 @@ fn folding_applies_runs_to_the_base_and_keeps_the_overlay() {
     assert_eq!(model_of(&store), before);
     assert!(store.get(b"k00005").unwrap().is_none());
     assert!(runs_on_disk(&path).is_empty(), "unheld folded runs removed");
+    assert_cached_prefix(&store);
     assert_eq!(base_files(&path).len(), 1);
     drop(store);
     // Without runs the manifest is V1 again, so both opens work.
     let reopened = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+    assert_cached_prefix(&reopened);
     assert_eq!(model_of(&reopened), before);
     drop(reopened);
     let plain = CheckpointStore::open_managed(&path).unwrap();
@@ -1013,6 +1016,7 @@ fn writes_and_runs_during_a_fold_survive_and_later_tombstones_still_hide_base_ke
         outcome,
         MaintenanceOutcome::Folded { runs: 3, .. }
     ));
+    assert_cached_prefix(&store);
     assert_eq!(store.delta_runs().unwrap(), 1, "the newer run is kept");
     for key in [&b"k00010"[..], b"a000010", b"k00011"] {
         assert!(store.get(key).unwrap().is_none(), "{key:?} came back");
@@ -1517,5 +1521,110 @@ fn overlap_worker_requires_opt_in_and_clears_pending_work_on_stop() {
         drop(store);
         let reopened = CheckpointStore::open_managed_with_deltas(&path).unwrap();
         assert_eq!(reopened.get(b"hot").unwrap(), Some(value));
+    }
+}
+
+#[test]
+fn fold_never_rebinds_a_damaged_base_after_first_publication() {
+    use std::os::unix::fs::FileExt;
+    let root = tempfile::tempdir().unwrap();
+    let path = managed(root.path(), 100);
+    let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+    let log = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(path.join("records.log"))
+        .unwrap();
+    let mut byte = [0];
+    log.read_exact_at(&mut byte, 200).unwrap();
+    log.write_all_at(&[byte[0] ^ 0xff], 200).unwrap();
+    store.put(b"added", b"value").unwrap();
+    store.publish_delta().unwrap();
+    let selected = std::fs::read(path.join("checkpoint.selection")).unwrap();
+    assert_eq!(
+        store.fold_deltas_into_base().unwrap_err().kind(),
+        io::ErrorKind::InvalidData
+    );
+    assert_eq!(
+        std::fs::read(path.join("checkpoint.selection")).unwrap(),
+        selected
+    );
+    drop(store);
+    assert!(CheckpointStore::open_managed_with_deltas(&path).is_err());
+    log.write_all_at(&byte, 200).unwrap();
+    let reopened = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+    assert_eq!(reopened.get(b"added").unwrap().unwrap(), b"value");
+}
+
+fn assert_cached_prefix(store: &CheckpointStore) {
+    let state = store.read().unwrap();
+    let cached = state.prefix_hash.as_ref().unwrap();
+    assert_eq!(cached.log_id, store.log.id());
+    assert_eq!(cached.boundary, state.view.suffix_start());
+    let actual = crate::checkpoint::hash_log_prefix(&store.log, cached.boundary).unwrap();
+    assert_eq!(cached.hasher.clone().finalize(), actual.finalize());
+}
+
+#[test]
+fn missing_hash_rechecks_the_selected_base_or_latest_run_before_publication() {
+    use std::os::unix::fs::FileExt;
+    let root = tempfile::tempdir().unwrap();
+    let path = managed(root.path(), 100);
+    let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+    let log = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(path.join("records.log"))
+        .unwrap();
+    for key in [b"first".as_slice(), b"second"] {
+        store.put(key, b"present").unwrap();
+        let selected = std::fs::read(path.join("checkpoint.selection")).unwrap();
+        let at = store.read().unwrap().view.suffix_start() - 1;
+        store.write().unwrap().prefix_hash = None;
+        let mut byte = [0];
+        log.read_exact_at(&mut byte, at).unwrap();
+        log.write_all_at(&[byte[0] ^ 0xff], at).unwrap();
+        assert_eq!(
+            store.publish_delta().unwrap_err().kind(),
+            io::ErrorKind::InvalidData
+        );
+        assert_eq!(
+            std::fs::read(path.join("checkpoint.selection")).unwrap(),
+            selected
+        );
+        log.write_all_at(&byte, at).unwrap();
+        store.publish_delta().unwrap();
+        assert_cached_prefix(&store);
+    }
+    drop(store);
+    let reopened = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+    assert_cached_prefix(&reopened);
+    assert_eq!(reopened.get(b"second").unwrap().unwrap(), b"present");
+}
+
+#[test]
+fn overlap_continues_after_fold_and_base_only_reopen() {
+    let root = tempfile::tempdir().unwrap();
+    let path = managed(root.path(), 1);
+    let mut store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+    let value = vec![0x42; 8 << 20];
+    for round in 0..3 {
+        assert_cached_prefix(&store);
+        for _ in 0..7 {
+            store.put(b"hot", &value).unwrap();
+        }
+        assert!(
+            store
+                .overlap(|| false, || store.put(b"hot", &[round]).unwrap())
+                .unwrap()
+        );
+        assert_cached_prefix(&store);
+        store.fold_deltas_into_base().unwrap();
+        assert_cached_prefix(&store);
+        if round != 0 {
+            drop(store);
+            store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+        }
+        assert_eq!(store.get(b"hot").unwrap(), Some(vec![round]));
     }
 }

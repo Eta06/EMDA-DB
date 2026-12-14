@@ -826,7 +826,17 @@ impl CheckpointStore {
         // The writer gate still excludes appends and selection changes.
         // Readers (including new snapshots) may pin this committed overlay
         // throughout replay. Reacquire exclusive state before staging files.
-        let cached = state.prefix_hash.take();
+        // Leave the verified state intact if replay or staging fails.
+        let cached = state
+            .prefix_hash
+            .as_ref()
+            .filter(|p| p.boundary == start && p.log_id == Some(log_id))
+            .map(|p| p.hasher.clone());
+        let expected = state.view.deltas.last().map_or_else(
+            || state.view.base.log_digest(),
+            |run| run.header.prefix_digest,
+        );
+
         let overlay = Arc::clone(&state.view.overlay);
         let limits = self.delta_limits();
         let replay = state
@@ -837,10 +847,16 @@ impl CheckpointStore {
                     return prepared.finish(&self.log, boundary, &overlay, limits.max_keys);
                 }
                 let mut hasher = match cached {
-                    Some(prefix) if prefix.boundary == start && prefix.log_id == Some(log_id) => {
-                        prefix.hasher
+                    Some(hash) => hash,
+                    None => {
+                        // A cold cache (e.g. after adoption) must not let a
+                        // changed base become the next run's trusted prefix.
+                        let hash = crate::checkpoint::hash_log_prefix(&self.log, start)?;
+                        if <[u8; 32]>::from(hash.clone().finalize()) != expected {
+                            return Err(record::invalid_data("delta parent log prefix mismatch"));
+                        }
+                        hash
                     }
-                    _ => crate::checkpoint::hash_log_prefix(&self.log, start)?,
                 };
                 verify_overlay(
                     &self.log,
@@ -1493,7 +1509,7 @@ impl CheckpointStore {
         // Open it as a reopen would, under the same limits.
         // Writers keep appending, so the log only has to still hold the
         // fully hashed prefix.
-        let new_base = crate::checkpoint_view::CheckpointView::prepare_locked(
+        let (new_base, verified_hash) = crate::checkpoint_view::CheckpointView::prepare_locked(
             &self.path,
             &claim.path,
             &digest,
@@ -1568,7 +1584,23 @@ impl CheckpointStore {
             tail_bytes: state.view.tail_bytes,
             tail_operations: state.view.tail_operations,
         };
+        // A concurrent publication can extend the chain while the fold
+        // verifies its output. Never rewind the cached digest to the base
+        // when a newer run still covers part of the prefix.
+        let prefix = if view.deltas.is_empty() {
+            Some(Box::new(PrefixHash {
+                log_id: self.log.id(),
+                boundary,
+                hasher: verified_hash,
+            }))
+        } else {
+            state
+                .prefix_hash
+                .take()
+                .filter(|p| p.log_id == self.log.id() && p.boundary == view.suffix_start())
+        };
         self.install_view(&mut state, view)?;
+        state.prefix_hash = prefix;
         self.set_live_bound(
             folded_live
                 .add(overlay_at_capture)

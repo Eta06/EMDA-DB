@@ -1008,6 +1008,10 @@ impl CheckpointStore {
                         &path,
                     )?;
                     timings.runs_verify = at.elapsed();
+                }
+                // Even a base without runs has a trusted prefix. Extend the
+                // hash we verified, never an unchecked reread of those bytes.
+                if delta_mode {
                     prefix_hash = Some(Box::new(delta_store::PrefixHash {
                         log_id: base.log.id(),
                         boundary: suffix_start,

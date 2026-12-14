@@ -599,14 +599,14 @@ impl PreparedCheckpoint {
     /// Like [`Self::verify`] for a checkpoint of a prefix of a log that may
     /// keep growing while it is verified, such as a delta-run fold: the
     /// covered prefix is hashed in full and the log must still contain it.
-    pub(crate) fn verify_prefix_of_growing_log(self) -> io::Result<CheckpointView> {
-        checkpoint::verify_log_prefix(&self.base.log, &self.verified)?;
+    pub(crate) fn verify_prefix_of_growing_log(self) -> io::Result<(CheckpointView, Sha256)> {
+        let hash = checkpoint::verify_log_prefix(&self.base.log, &self.verified)?;
         if self.base.log.len()? < self.log_length {
             return Err(record::invalid_data(
                 "log shrank while opening checkpoint view",
             ));
         }
-        Ok(self.base)
+        Ok((self.base, hash))
     }
 
     /// The covered log prefix length and its digest from the checkpoint.
@@ -1049,6 +1049,10 @@ impl CheckpointView {
     /// Byte boundary covered by this checkpoint in the source log.
     pub fn log_boundary(&self) -> u64 {
         self.prefix
+    }
+
+    pub(crate) fn log_digest(&self) -> [u8; 32] {
+        self.log_digest
     }
 
     pub(crate) fn historical_peak(&self) -> usize {

@@ -47,6 +47,14 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 ### Fixed
 
+- Economy delta publication now retains the SHA-256 state verified at
+  base-only open and after folding. Previously, a change to already
+  verified log bytes before the first delta could be incorporated into
+  the new digest and survive a fold. A missing cached state now requires
+  a match against the selected base or newest run before extending it.
+  An active handle can still publish from a cached digest without seeing
+  later disk damage. A fold or reopen rechecks the covered bytes.
+
 - Enforce [PEM trust bundle dates](docs/SELF_HOSTED_SERVER.md#live-listener-certificate-rotation)
   on load and new handshakes for Rust clients, Harbor workers reached
   through ingress and management client authentication. Renew before the

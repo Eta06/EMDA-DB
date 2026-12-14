@@ -50,16 +50,16 @@ impl CheckpointStore {
             return Err(record::invalid_data("checkpoint suffix length changed"));
         }
         let id = self.log.id();
-        let cached = state
+        let Some(mut digest) = state
             .prefix_hash
             .as_ref()
             .filter(|p| p.log_id == id && p.boundary == start)
-            .map(|p| p.hasher.clone());
-        // A new base may lack a cached prefix. Never replay an unbounded
-        // historical log as a speculative job.
-        if cached.is_none() && start > 64 << 10 {
+            .map(|p| p.hasher.clone())
+        else {
+            // Only foreground work may rebuild and authenticate a missing
+            // prefix. Speculative replay stays bounded by the tail limit.
             return Ok(false);
-        }
+        };
         let bound = Self::publication_bound(&state);
         // Slots pin individual keys, never the overlay tree. Allow Arc headers
         // in addition to the retained key payload and fixed slot allocation.
@@ -75,10 +75,6 @@ impl CheckpointStore {
         let mut slots = Slot::capture(&state.view.overlay, self.max_tail_keys)?;
         drop(state);
         after_capture();
-        let mut digest = match cached {
-            Some(d) => d,
-            None => crate::checkpoint::hash_log_prefix(&self.log, start)?,
-        };
         Slot::check(&mut slots, &self.log, start, middle, &mut digest)?;
         let mut state = self.write()?;
         if cancelled()

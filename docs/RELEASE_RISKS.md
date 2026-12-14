@@ -65,8 +65,15 @@ before making another change.
   before publication. It charges up to 16,384 slots and 4 MiB of retained
   key payload plus reference counts against the maintenance budget.
   It discards stale work and checks for pause or shutdown before entering
-  final publication. Shutdown joins any in-flight step. A large uncached
-  log prefix (over 64 KiB, including after a fold) skips speculative work.
+  final publication. Shutdown joins any in-flight step. A missing cached
+  prefix skips speculative work. A verified base-only open and a successful
+  fold now retain the running digest. A newer run published during a fold
+  keeps its own verified boundary. The foreground path checks a rebuilt
+  hash against the last trusted digest before extending it. This prevents
+  a fold from adopting post-open log damage through a newly computed
+  first-run digest. It cannot retroactively detect damage already included
+  in an older folded checkpoint's digest. Compare historical data with
+  independent records when investigating suspected damage.
   The existing hard-limit path still verifies and publishes under the
   writer gate. In the [integrated Linux trial](../benchmarks/results/2026-12-14-integrated-replay/)
   requests above 50 ms fell from 243 to 32 per 51,200 calls. The worst
