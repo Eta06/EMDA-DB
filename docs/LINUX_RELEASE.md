@@ -147,7 +147,10 @@ peers on each path. It checks revocation with Python, Node and Rust
 clients and rejects writes through ingress to a revoked worker. The
 Rust client example is a test tool built separately from the archive.
 The [packaged TLS gate](../scripts/check_packaged_tls.py) also runs the
-revocation and rotation suites. Empty suites, skips and failures stop
+revocation and rotation suites and a single-slot Harbor handoff check.
+A read waiting for ownership confirmation must cause a concurrent batch
+to receive `busy`. Both workers must retain the original data across
+the round trip on ordinary and economy. Empty suites, skips and failures stop
 publication. The listener preflight must reject an unused out-of-date
 CA even if a different CA authenticates the listener.
 

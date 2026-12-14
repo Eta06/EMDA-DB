@@ -6,6 +6,7 @@ from pathlib import Path
 import socket
 import sys
 import tempfile
+import threading
 import time
 import unittest
 from unittest.mock import MagicMock
@@ -185,3 +186,75 @@ class BurstTest(unittest.TestCase):
                     self.assertEqual(report["verified"], report["attempted"])
                     self.assertEqual(report["busy"] > 0, report["noisy_project"] == t.name)
                     self.assertGreaterEqual(report["acknowledged"], transfer.BURSTS)
+
+
+@unittest.skipUnless(os.environ.get("EMDA_SERVER") and sys.version_info >= (3, 15),
+                     "set EMDA_SERVER and use Python 3.15 for the loopback drill")
+class SingleSlotTest(unittest.TestCase):
+    def test_pending_claim_occupies_one_slot_and_refused_batch_stays_absent(self):
+        for index, profile in enumerate(("ordinary", "economy")):
+            with self.subTest(profile=profile), tempfile.TemporaryDirectory(dir="/tmp") as tmp, ExitStack() as stack:
+                root = Path(tmp)
+                binary = Path(os.environ["EMDA_SERVER"]).resolve(strict=True)
+                ca, _ = transfer.drill.generate_self_signed_tls(root / "tls", [])
+                t = transfer.Tenant(root, binary, index, stack)
+                # Successive workers use one ephemeral port, never concurrently.
+                with socket.socket() as sock:
+                    sock.bind(("127.0.0.1", 0))
+                    t.settings["port"] = sock.getsockname()[1]
+                t.workers.update(alpha="127.0.0.1", beta="127.0.0.1")
+                route = dict(id=t.name, socket=str(t.path), server_name="localhost",
+                             ca_file=str(ca), max_in_flight=1)
+                port = transfer.launch_ingress(stack, binary, root, ca, [t.spec], [route])
+                # Read back directly from each worker, independently of
+                # the single ingress slot and its TLS response flush.
+                admin = t.client(t.settings["port"])
+                reader = stack.enter_context(t.reader(port).open_session())
+                writer = stack.enter_context(t.writer(port).open_session())
+                writer.kv_put_many(t.batch(0))
+                t.fault = "lost-claim"
+                transfer.refused_move(t, "beta")
+                self.assertIsNone(t.proc)
+                self.assertEqual(t.router.project.read(), dict(owner="alpha", target="beta", epoch=2))
+
+                # Pause the real provider at the next attempt to confirm the
+                # claim. The scoped read now owns the only ingress slot.
+                arrived, release = threading.Event(), threading.Event()
+                provide = t.provide
+
+                def hold_claim(request, timeout):
+                    if request["action"] == "claim":
+                        arrived.set()
+                        if not release.wait(4):
+                            raise RuntimeError("claim barrier timeout")
+                    return provide(request, timeout)
+
+                with t.router.lock:
+                    t.router.project.provider = hold_claim
+                with ThreadPoolExecutor(1) as pool:
+                    pending = pool.submit(reader.kv_get_many, ["handoff/b", "items"])
+                    try:
+                        self.assertTrue(arrived.wait(3), "pending read missed the provider")
+                        with self.assertRaises(transfer.SDK.ServerError) as busy:
+                            writer.kv_put_many([("batch/pending", b"new"), ("batch/a", b"overwrite")])
+                        self.assertEqual(busy.exception.code, "busy")
+                    finally:
+                        release.set()
+                    with self.assertRaises(transfer.SDK.ServerError) as unavailable:
+                        pending.result(timeout=5)
+                    self.assertEqual(unavailable.exception.code, "unavailable")
+                self.assertIsNone(t.proc)
+                self.assertEqual(len(t.starts), 1)
+                with t.router.lock:
+                    t.router.project.provider = provide
+                t.fault = None
+                self.assertEqual(t.move("beta"), dict(owner="beta", epoch=2))
+                # A fresh batch on the original session is allowed again.
+                # Keep both targets of the refused write untouched.
+                writer.kv_put_many([("batch/after", b"confirmed")])
+                t.verify_batch(admin, 0)
+                self.assertEqual(t.move("alpha"), dict(owner="alpha", epoch=3))
+                t.verify_batch(admin, 0)
+                self.assertEqual(admin.kv_get("batch/after"), b"confirmed")
+                self.assertEqual([start[:2] for start in t.starts],
+                                 [["alpha", 1], ["beta", 2], ["alpha", 3]])

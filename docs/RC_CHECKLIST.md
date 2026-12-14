@@ -72,7 +72,10 @@ box. Repeat affected checks after any candidate change.
   1,536 tenant-specific values after synchronized wake and overload.
   The [Linux arm64 handoff drill](../benchmarks/results/2026-12-14-harbor-handoff/)
   checked worker-side KV, document and SQL grant removal on both profiles.
-  One-slot transfers saw busy refusals. Overload checks now run separately.
+  A pending read can occupy the only ingress slot during a handoff.
+  The [single-slot test](../scripts/tests/test_harbor_transfer_drill.py)
+  forces this overlap on both profiles and checks both workers directly
+  for any part of the refused batch. Ten macOS repetitions passed.
   Repeat on the pinned build and qualify the actual fencing provider.
 - [ ] **Upgrade · release owner.** On clean supported hosts install the
   packaged binary, run 0.8 and 0.9 upgrade, SDK skew, old-reader, rollback
