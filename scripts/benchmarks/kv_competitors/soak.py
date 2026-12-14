@@ -63,6 +63,17 @@ def summary(times):
             for name, p in (("p50_us", 50), ("p99_us", 99), ("max_us", 100))}}
 
 
+def atomic_probe(admin, cycle, *, write=False):
+    """Use a disjoint key set and a fresh, deterministic revision per cycle."""
+    keys = [f"probe/{i:02}" for i in range(64)]
+    values = [hashlib.shake_256(f"{cycle}/{key}".encode()).digest(1024) for key in keys]
+    if write:
+        admin.kv_put_many(list(zip(keys, values)))
+    actual = admin.kv_get_many(keys)
+    require(actual == values, f"atomic probe mismatch at cycle {cycle}")
+    return hashlib.sha256(b"".join(actual)).hexdigest()
+
+
 def exercise(args, connect, model, busy_error):
     stop = threading.Event()
     gate = threading.Barrier(7, timeout=15)
@@ -101,26 +112,32 @@ def exercise(args, connect, model, busy_error):
         return {name: summary(values) for name, values in samples.items()}
 
     phases = []
+    probes = []
     admin = connect()
     with ThreadPoolExecutor(6) as pool:
         writers = [pool.submit(drive, i) for i in range(6)]
         try:
             gate.wait()
             begin = time.monotonic()
-            for _ in range(args.cycles):
+            for cycle in range(1, args.cycles + 1):
                 for _ in range(args.interval):
                     time.sleep(1)
                     for job in writers:
                         if job.done():
                             job.result()
                             raise RuntimeError("early worker exit")
+                if args.atomic_probe:
+                    before = atomic_probe(admin, cycle, write=True)
                 if args.profile == "economy":
                     start = time.monotonic()
                     result = admin.request({"op": "economy_reclaim", "grant_bytes": 0})
                     phases.append(dict(seconds=time.monotonic() - start, result=result))
+                if args.atomic_probe:
+                    probes.append([before, atomic_probe(admin, cycle)])
         finally:
             stop.set()
-    return dict(elapsed_seconds=time.monotonic() - begin, reclaims=phases,
+    return dict(**({"atomic_cycles": probes} if args.atomic_probe else {}),
+                elapsed_seconds=time.monotonic() - begin, reclaims=phases,
                 workers={f"{KINDS[i%3]}_{i//3}": job.result() for i, job in enumerate(writers)})
 
 
@@ -165,6 +182,8 @@ def client(args):
             for i in range(start, min(args.keys, start + 512)):
                 for kind in KINDS:
                     operation(session, kind, i, None, model[kind][i], "read")
+    if args.atomic_probe:
+        report["atomic_final"] = atomic_probe(admin, args.cycles)
     report.update(verified=3 * args.keys, missing={k: model[k].count(None) for k in KINDS},
                   model_sha256=hashlib.sha256(path.read_bytes()).hexdigest())
     print(json.dumps(report))
@@ -174,12 +193,13 @@ def require_restart(report):
     # Only the host loads the verifier. The client container mounts this
     # file alone and produces one result per phase.
     if __package__:
-        from .verify_soak import check_verification
+        from .verify_soak import check_verification, check_atomic
     else:
-        from verify_soak import check_verification
+        from verify_soak import check_verification, check_atomic
     load, restart = (check_verification(report[phase]["result"], report["keys"], phase)
                      for phase in ("load", "restart"))
     require(load == restart, "model changed on restart")
+    check_atomic(report)
 
 
 def run(args, folder):
@@ -209,6 +229,8 @@ def run(args, folder):
     report = dict(**runtime, binary=hashlib.sha256(binary.read_bytes()).hexdigest(),
                   memory_mib=args.memory_mib, arenas=2 if args.profile == "economy" else args.arenas,
                   profile=args.profile, keys=args.keys, cycles=args.cycles, interval=args.interval)
+    if args.atomic_probe:
+        report["atomic_probe"] = True
     if args.reclaim_wait_ms is not None:
         report["reclaim_wait_ms"] = args.reclaim_wait_ms
     if args.admission_wait_ms is not None:
@@ -236,6 +258,7 @@ def run(args, folder):
                             "-e", "PYTHONPATH=/sdk", PY, "python", "-B", "/drive.py", "client",
                             args.profile, "--phase", phase, "--keys", str(args.keys),
                             "--interval", str(args.interval), "--cycles", str(args.cycles),
+                            *(["--atomic-probe"] if args.atomic_probe else []),
                             env=dict(os.environ, BENCH_TOKEN=token))
             done.set()
             monitor.result()
@@ -274,6 +297,7 @@ def parse_args(argv=None):
                         help="combined economy SQL and transaction queue budget (1–500 ms)")
     parser.add_argument("--reclaim-wait-ms", type=int,
                         help="optional economy project wait for an active reclaim (0–500 ms)")
+    parser.add_argument("--atomic-probe", action="store_true", help="verify 64-key writes across each cycle and restart")
     parser.add_argument("--keys", type=int, default=8192)
     parser.add_argument("--cycles", type=int, default=20)
     parser.add_argument("--interval", type=int, default=15)

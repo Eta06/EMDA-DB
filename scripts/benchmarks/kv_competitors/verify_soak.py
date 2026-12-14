@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Offline verifier for paired ordinary and economy endurance soak reports."""
 import argparse
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -296,6 +297,29 @@ def check_reclaims(reclaims, profile, cycles, label):
     return len(reclaims), round(statistics.median(durations) * 1000, 2), round(max(durations) * 1000, 2)
 
 
+def check_atomic(report):
+    load, restart = (report[phase]["result"] for phase in ("load", "restart"))
+    if "atomic_probe" not in report:
+        require(all("atomic_cycles" not in r and "atomic_final" not in r for r in (load, restart)),
+                "undeclared atomic result")
+        return False
+    require(report["atomic_probe"] is True, "invalid atomic mode")
+    cycles = report.get("cycles")
+    require(is_int(cycles) and 1 <= cycles <= 120, "invalid atomic cycle count")
+    samples = load.get("atomic_cycles")
+    require(isinstance(samples, list) and len(samples) == cycles and "atomic_cycles" not in restart,
+            "incomplete atomic cycles")
+    for cycle, pair in enumerate(samples, 1):
+        digest = hashlib.sha256()
+        for i in range(64):
+            digest.update(hashlib.shake_256(f"{cycle}/probe/{i:02}".encode()).digest(1024))
+        expected = digest.hexdigest()
+        require(pair == [expected, expected], f"atomic cycle {cycle} mismatch")
+    require(load.get("atomic_final") == restart.get("atomic_final") == expected,
+            "atomic restart mismatch")
+    return True
+
+
 def verify_single(report, profile, binary_sha256):
     require(isinstance(report, dict), f"{profile}: report must be an object")
     require(report.get("profile") == profile, f"{profile}: unexpected profile")
@@ -343,7 +367,9 @@ def verify_single(report, profile, binary_sha256):
     restart_res = restart.get("result")
     load_verify = check_verification(load_res, keys, f"{profile}.load")
     restart_verify = check_verification(restart_res, keys, f"{profile}.restart")
-    require(set(restart_res) == VERIFY_KEYS, f"{profile}.restart: unexpected keys in result")
+    atomic = check_atomic(report)
+    expected_keys = VERIFY_KEYS | ({"atomic_final"} if atomic else set())
+    require(set(restart_res) == expected_keys, f"{profile}.restart: unexpected keys in result")
     require(load_verify == restart_verify,
             f"{profile}: load and restart verification disagree")
 
@@ -401,6 +427,9 @@ def verify_single(report, profile, binary_sha256):
             "max_kernel_mib": round(max_kernel / MIB, 2),
         },
     }
+    if atomic:
+        summary["atomic_probe"] = dict(batches=cycles, width=64, bytes_per_value=1024,
+                                       verified_reads=2 * cycles + 2)
     if profile == "economy":
         if "reclaim_wait_ms" in report:
             summary["reclaim_wait_ms"] = report["reclaim_wait_ms"]
@@ -426,6 +455,8 @@ def verify_pair(first, second, binary_sha256):
     economy_summary, economy_cfg, economy_runtime = verify_single(
         by_profile["economy"], "economy", binary_sha256)
 
+    require(ordinary_summary.get("atomic_probe") == economy_summary.get("atomic_probe"),
+            "atomic probes do not match")
     require(ordinary_cfg == economy_cfg, "ordinary and economy keys/cycles/interval do not match")
     require(ordinary_runtime == economy_runtime, "ordinary and economy server runtimes do not match")
 
@@ -448,6 +479,8 @@ def parse_args(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("reports", nargs=2, type=Path, metavar="REPORT",
                         help="paired ordinary and economy soak report JSON files")
+    parser.add_argument("--require-atomic-probe", action="store_true",
+                        help="reject legacy reports without per-cycle 64-key checks")
     parser.add_argument("--binary-sha256", required=True,
                         help="expected 64-character lowercase hex SHA-256 of the EMDA binary")
     return parser.parse_args(argv)
@@ -457,6 +490,8 @@ def main(argv=None):
     args = parse_args(argv)
     try:
         summary = verify_files(args.reports[0], args.reports[1], args.binary_sha256)
+        if args.require_atomic_probe:
+            require("atomic_probe" in summary["ordinary"], "missing required atomic probes")
     except (OSError, ValueError) as error:
         print(f"error: {error}", file=sys.stderr)
         return 1

@@ -305,6 +305,17 @@ Economy uses two glibc arenas. For an ordinary allocator comparison use
 records memory samples every ten seconds and a final cgroup snapshot.
 Failure diagnostics go to stderr. Keep incomplete runs out of rate summaries.
 
+For builds with `kv_put_many`, pass `--atomic-probe` to both profiles and
+`--require-atomic-probe` to the verifier. Each cycle writes a new revision
+of 64 dedicated 1 KiB values in one request, reads it immediately, then
+reads it again after economy reclaim (ordinary performs the second read
+without reclaim). The six existing workers keep running. The final group
+is checked after load and after a clean restart. A refused or uncertain
+probe fails the run without a retry. The verifier recomputes all expected
+digests. The extra requests are separate from worker CRUD counts and
+latency samples, but their CPU, I/O and elapsed time enter the run totals.
+A comparison needs matching modes. Legacy reports omit these probes.
+
 For a server that supports the economy queue controls, compare
 `--reclaim-wait-ms 250` with `--reclaim-wait-ms 250 --admission-wait-ms 250`.
 The first option sets the storage wait. The second sets a combined SQL and

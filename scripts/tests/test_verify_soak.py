@@ -1,6 +1,7 @@
 """Offline tests for the paired endurance soak report verifier."""
 from contextlib import redirect_stderr, redirect_stdout
 import copy
+import hashlib
 from io import StringIO
 import json
 from pathlib import Path
@@ -43,6 +44,43 @@ class VerifySoakTests(unittest.TestCase):
         else:
             with self.assertRaisesRegex(ValueError, pattern):
                 verify_pair(ordinary, economy, digest)
+
+    def test_atomic_evidence_requires_all_cycles_both_profiles_and_restart(self):
+        ordinary, economy = self.pair()
+        pairs = []
+        for cycle in range(1, ordinary["cycles"] + 1):
+            data = b"".join(hashlib.shake_256(f"{cycle}/probe/{i:02}".encode()).digest(1024)
+                            for i in range(64))
+            pairs.append([hashlib.sha256(data).hexdigest()] * 2)
+        for report in (ordinary, economy):
+            report["atomic_probe"] = True
+            report["load"]["result"]["atomic_cycles"] = copy.deepcopy(pairs)
+            for phase in ("load", "restart"):
+                report[phase]["result"]["atomic_final"] = pairs[-1][0]
+        result = verify_pair(ordinary, economy, SHIPPED_SHA256)
+        self.assertEqual(result["ordinary"]["atomic_probe"]["verified_reads"], 242)
+        self.assert_rejected(ordinary, self.economy_base)
+        for fault in ("missing", "stale", "partial", "restart", "undeclared"):
+            bad = copy.deepcopy(economy)
+            samples = bad["load"]["result"]["atomic_cycles"]
+            if fault == "missing":
+                samples.pop()
+            elif fault == "stale":
+                samples[1] = samples[0]
+            elif fault == "partial":
+                samples[0][1] = "0" * 64
+            elif fault == "restart":
+                bad["restart"]["result"]["atomic_final"] = pairs[-2][0]
+            else:
+                del bad["atomic_probe"]
+            with self.subTest(fault=fault):
+                self.assert_rejected(ordinary, bad, pattern="atomic")
+
+    def test_required_atomic_cli_refuses_legacy_pair(self):
+        with redirect_stderr(StringIO()) as errors:
+            self.assertEqual(main([str(SHIPPED_ORDINARY), str(SHIPPED_ECONOMY),
+                                   "--binary-sha256", SHIPPED_SHA256, "--require-atomic-probe"]), 1)
+        self.assertIn("missing required atomic probes", errors.getvalue())
 
     def test_memory_history_must_cover_the_load_and_reclaims_must_fit(self):
         ordinary, economy = self.pair()

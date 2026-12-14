@@ -8,10 +8,30 @@ from unittest.mock import Mock, patch
 
 from scripts.benchmarks.kv_competitors import docker_lab
 
-from scripts.benchmarks.kv_competitors.soak import operation, parse_args, require_restart, run, summary
+from scripts.benchmarks.kv_competitors.soak import atomic_probe, operation, parse_args, require_restart, run, summary
 
 
 class SoakTest(unittest.TestCase):
+    def test_atomic_probe_checks_every_revision_without_retry(self):
+        admin = Mock()
+        state = {}
+        admin.kv_put_many.side_effect = state.update
+        admin.kv_get_many.side_effect = lambda keys: [state.get(k) for k in keys]
+        first = atomic_probe(admin, 1, write=True)
+        self.assertEqual(len(state), 64)
+        self.assertTrue(all(len(v) == 1024 for v in state.values()))
+        self.assertEqual(first, atomic_probe(admin, 1))
+        stale = state["probe/63"]
+        self.assertNotEqual(first, atomic_probe(admin, 2, write=True))
+        state["probe/63"] = stale
+        with self.assertRaisesRegex(RuntimeError, "atomic probe mismatch"):
+            atomic_probe(admin, 2)
+        self.assertEqual(admin.kv_put_many.call_count, 2)
+        admin.kv_put_many.side_effect = ConnectionResetError
+        with self.assertRaises(ConnectionResetError):
+            atomic_probe(admin, 3, write=True)
+        self.assertEqual(admin.kv_put_many.call_count, 3)
+
     def test_restart_needs_full_model_proof(self):
         proof = dict(verified=24, model_sha256="a" * 64, missing=dict(kv=1, document=0, sql=2))
         for bad in ({}, {"verified": 24}, dict(proof, verified=23), dict(proof, model_sha256="b" * 64)):
