@@ -56,16 +56,33 @@ pub(crate) fn verify_plain_log(args: &[OsString]) -> io::Result<()> {
 }
 
 pub(crate) fn rebuild_economy_data(args: &[OsString]) -> io::Result<()> {
-    let [directory] = args else {
-        return Err(config_error(
-            "usage: emda-server rebuild-economy-data DATA_DIRECTORY",
-        ));
+    let (directory, uuid) = match args {
+        [directory] => (directory, None),
+        [directory, flag, uuid] if flag == "--luks2-volume-uuid" => {
+            let uuid = uuid
+                .to_str()
+                .filter(|u| super::valid_luks2_uuid(u))
+                .ok_or_else(|| config_error("invalid LUKS2 UUID"))?;
+            (directory, Some(uuid))
+        }
+        _ => {
+            return Err(config_error(
+                "usage: emda-server rebuild-economy-data DATA_DIRECTORY [--luks2-volume-uuid UUID]",
+            ));
+        }
     };
     // Dropping a trailing separator keeps a symlinked directory visible.
     let directory: PathBuf = Path::new(directory).components().collect();
     ensure_private_directory(&directory)?;
     let directory = fs::canonicalize(&directory)?;
-    let log_bytes = check_restored_store(&directory)?;
+    let device = uuid
+        .map(|uuid| -> io::Result<u64> {
+            let device = fs::metadata(&directory)?.dev();
+            super::verify_luks2_device(device, uuid)?;
+            Ok(device)
+        })
+        .transpose()?;
+    let log_bytes = check_restored_store(&directory, device)?;
     // The engine takes the store lock again, replays and verifies the whole
     // log with disk spill, and refuses an existing destination.
     CheckpointStore::rebuild_restored_economy_data(
@@ -101,7 +118,7 @@ fn open_file(path: &Path) -> io::Result<File> {
 
 /// Read-only admission of an offline, clean plain restore. Returns the log
 /// length. Anything unexpected is refused; nothing is repaired or removed.
-fn check_restored_store(directory: &Path) -> io::Result<u64> {
+fn check_restored_store(directory: &Path, device: Option<u64>) -> io::Result<u64> {
     let refused = || {
         config_error(
             "directory must hold only the private, unlinked commit.state, records.log and \
@@ -112,6 +129,9 @@ fn check_restored_store(directory: &Path) -> io::Result<u64> {
     for entry in fs::read_dir(directory)? {
         let entry = entry?;
         let info = fs::symlink_metadata(entry.path())?;
+        if device.is_some_and(|expected| info.dev() != expected) {
+            return Err(config_error("restored file is outside the LUKS2 device"));
+        }
         if !RESTORED_FILES.iter().any(|name| entry.file_name() == *name)
             || !info.is_file()
             || info.nlink() != 1
@@ -265,6 +285,31 @@ mod tests {
 
         // An existing selection, here with a delta run, is never replaced.
         refused(&data);
+    }
+
+    #[test]
+    fn rebuild_checks_volume_before_creating_checkpoint() {
+        let fixture = fixture();
+        let data = fixture.restore("guarded");
+        let before = contents(&data);
+        for (flag, uuid) in [
+            ("--luks2-volume-uuid", "invalid"),
+            (
+                "--luks2-volume-uuid",
+                "00000000-0000-0000-0000-000000000000",
+            ),
+            ("--unknown", "00000000-0000-0000-0000-000000000000"),
+        ] {
+            let error =
+                rebuild_economy_data(&[data.as_os_str().to_owned(), flag.into(), uuid.into()])
+                    .unwrap_err();
+            assert!(error.to_string().to_lowercase().contains("luks2"));
+            assert_eq!(contents(&data), before);
+        }
+        let dev = fs::metadata(&data).unwrap().dev();
+        assert!(check_restored_store(&data, Some(dev.wrapping_add(1))).is_err());
+        check_restored_store(&data, Some(dev)).unwrap();
+        assert_eq!(contents(&data), before);
     }
 
     #[test]

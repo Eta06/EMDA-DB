@@ -712,10 +712,11 @@ economy_drill() {
     rm -- "$data/unexpected"
     rebuild_refused "$unexpected" "$volume/retired-economy"
 
-    # The command is not bound to the project volume, so check placement first.
+    # Check the fresh restore before allowing any spill or checkpoint writes.
+    refuse_unchanged "does not match its LUKS2 UUID" rebuild-economy-data "$data" --luks2-volume-uuid 00000000-0000-0000-0000-000000000000
     assert_on_volume "$data" "$data/records.log" "$data/commit.state" "$data/store.lock"
     before=$(fingerprint "$data/records.log" "$data/commit.state" "$data/store.lock")
-    timeout 60 "$binary" rebuild-economy-data "$data"
+    timeout 60 "$binary" rebuild-economy-data "$data" --luks2-volume-uuid "$uuid"
     after=$(fingerprint "$data/records.log" "$data/commit.state" "$data/store.lock")
     [[ "$before" == "$after" ]] || fail "the rebuild changed the restored files"
     [[ "$(LC_ALL=C ls -A "$data" | tr '\n' ' ')" == \

@@ -6,6 +6,9 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 ### Added
 
+- Optional `--luks2-volume-uuid UUID` for offline economy rebuilds on Linux.
+  The [restore drill](docs/LUKS2_DRILL.md) checks refusal on a mismatched volume.
+
 - [Offline log verification](docs/SELF_HOSTED_SERVER.md#offline-plain-log-verification)
   for stopped plain V2 and V3 stores before upgrade, including superseded
   records and individual operations inside atomic batches.

@@ -9,6 +9,16 @@ creates a 48 MiB image, loop device, mapper and ext4 mount under
 
 ## Linux evidence
 
+The [guarded rebuild run](../benchmarks/results/2026-12-14-luks2/linux.log)
+used a disposable ARM64 Lima guest and the source at `a29a467b` plus
+the rebuild and drill changes identified by SHA-256 in the log.
+All three passes completed with a debug server built using
+`CARGO_PROFILE_DEV_DEBUG=0 CARGO_INCREMENTAL=0 cargo build --locked --features server,packed-sql --bin emda-server`.
+The incorrect UUID left the project fingerprint unchanged. The matching UUID
+allowed rebuilding and reopening. Both file-size interruptions were expected.
+The guest retained no drill mapper, loop association or scratch directory.
+Repeat on the signed candidate.
+
 The [extended ARM64 run](../benchmarks/results/2026-12-13-luks2/native-linux.log)
 passed all three sequences on ext4 over a real dm-crypt mapping in a
 disposable Lima guest. The executable came from a clean export of
@@ -189,8 +199,9 @@ interrupted. No offline test exercises LUKS2, volume enforcement or
 - The economy pass uses a few records and default economy options. Folds,
   reclaim, idle sleep, inline values and the 64 MiB memory limit are not
   covered.
-- `rebuild-economy-data` takes only a directory. It does not check the LUKS2
-  UUID or mount. The drill checks the device itself; operators must do the same.
+- `rebuild-economy-data` checks the mapper UUID and file devices only with
+  `--luks2-volume-uuid UUID`. Keep the mount and directory stable throughout
+  the offline operation. This check does not enforce the project quota.
 - `project-maintenance` is run directly, not through
   `emda-maintenance@.service` and its credentials, mounts or memory limit.
 - Archives stay on the project volume. Off-host copies, and recovery after

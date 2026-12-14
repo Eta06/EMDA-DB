@@ -1,0 +1,21 @@
+7.3.0-10-generic aarch64
+ce65a56390f92ed62c6723c999870ea82ea853576c3b29b76a5e78d81952f94c  drill.sh
+cfaca31e6e31b2bf541a76c885ad4b0ec009c04c40b7e09fe6c7f87c4a6a818f  target/debug/emda-server
+e0234d38a2065f52e1ecb79ff74de70c1b487961c7992d33ecc63f330f8b11fd  src/bin/emda_server/project/rebuild_economy.rs
+cfaca31e6e31b2bf541a76c885ad4b0ec009c04c40b7e09fe6c7f87c4a6a818f  /tmp/emda-guard/target/debug/emda-server
+emda-server 0.9.0
+Linux 7.3.0-10-generic aarch64
+cryptsetup 2.8.7 flags: UDEV BLKID KEYRING FIPS KERNEL_CAPI HW_OPAL
+/dev/mapper/emda-luks2-9mnRfM6d ext4 rw,nosuid,nodev,noexec,relatime
+No key available with this passphrase.
+ordinary backup, restore and reopen passed
+drill.sh: line 613:  4745 File size limit exceeded   (core dumped) ( ulimit -c 0 || exit 1; if [[ $OSTYPE == linux* ]]; then
+    printf '0\n' > /proc/self/coredump_filter || exit 1;
+fi; ulimit -f 1 || exit 1; exec "$binary" project-maintenance "$scratch/native.json" "$scratch/restore-native-$1.json" "$scratch/archive.key" ) > "$scratch/refusal" 2>&1
+drill.sh: line 613:  4768 File size limit exceeded   (core dumped) ( ulimit -c 0 || exit 1; if [[ $OSTYPE == linux* ]]; then
+    printf '0\n' > /proc/self/coredump_filter || exit 1;
+fi; ulimit -f 1 || exit 1; exec "$binary" project-maintenance "$scratch/native.json" "$scratch/restore-native-$1.json" "$scratch/archive.key" ) > "$scratch/refusal" 2>&1
+native encrypted backup, restore, interruption and cold wake passed
+economy backup, restore, rebuild and reopen passed
+LUKS2 project volume verification passed
+cleanup-ok

@@ -2063,6 +2063,12 @@ emda-server encrypted-restore ./data.emda ./restored/data ./archive.key --new-wi
 emda-server rebuild-economy-data ./restored/data
 ```
 
+For a Linux LUKS2 project, verify placement before restoring plaintext.
+Append `--luks2-volume-uuid UUID` to the rebuild command using the trusted
+`luks2_volume_uuid` from project configuration. The command checks the
+directory's mapper and all three restored files before writing. Without
+the option it performs no mapper check. Keep the mount stable during recovery.
+
 The second command is only for economy projects. Create the private parent
 first and leave the data destination absent. The new store is plaintext.
 This option cannot be combined with `--store-key-file`. It creates a new

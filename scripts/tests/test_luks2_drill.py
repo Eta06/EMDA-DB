@@ -324,6 +324,11 @@ mounted = pathlib.Path(root, "mounted").exists()
 def refuse(message):
     sys.exit(f"emulated: {message}")
 
+if args[0] == "rebuild-economy-data" and len(args) == 4:
+    assert args[2] == "--luks2-volume-uuid"
+    if not mounted or args[3] != "uuid-under-test":
+        refuse("project volume does not match its LUKS2 UUID")
+    args = args[:2]
 if args[0] == "project-maintenance":
     if not mounted:
         refuse("maintenance requires a dedicated project filesystem")
@@ -417,7 +422,7 @@ assert_on_volume() {
         [[ "$(ls -ld "$path")" == ?rw?------* ]] || fail "not private: $path"
     done
 }
-binary=$ROOT/emda-server scratch=$ROOT/scratch server_pid=''
+uuid=uuid-under-test binary=$ROOT/emda-server scratch=$ROOT/scratch server_pid=''
 volume=$scratch/projects/app marker=$KV sql_marker=$SQL
 trap stop_server EXIT
 # The ordinary drill leaves these behind.

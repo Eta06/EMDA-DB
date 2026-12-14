@@ -1052,6 +1052,12 @@ emda-server encrypted-restore free-123.emda \
 emda-server rebuild-economy-data /srv/emda/restored/free-123/data
 ```
 
+For a Linux LUKS2 project, verify placement before restoring plaintext.
+Append `--luks2-volume-uuid UUID` to the rebuild command using the trusted
+`luks2_volume_uuid` from project configuration. The command checks the
+directory's mapper and all three restored files before writing. Without
+the option it performs no mapper check. Keep the mount stable during recovery.
+
 Use the final absolute path as seen by the worker for both commands,
 including inside a container. The checkpoint selection records an absolute
 path. Moving it to another mount point can leave storage unavailable.
