@@ -64,6 +64,9 @@ box. Repeat affected checks after any candidate change.
   checked both profiles across ownership changes, process loss and idle wake.
   The [atomic transfer runs](../benchmarks/results/2026-12-14-atomic-upgrade/)
   checked scoped writes across both moves and after a worker kill.
+  The [wide wake drill](../benchmarks/results/2026-12-14-harbor-wide-wake/)
+  recorded 192 refusals without provider calls after idle stop and verified
+  1,536 tenant-specific values after synchronized wake and overload.
   Repeat on the pinned build and qualify the actual fencing provider.
 - [ ] **Upgrade · release owner.** On clean supported hosts install the
   packaged binary, run 0.8 and 0.9 upgrade, SDK skew, old-reader, rollback

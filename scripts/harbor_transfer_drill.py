@@ -71,6 +71,7 @@ class Tenant:
         self.wake_gate = None
         self.fault = None
         self.audit = []
+        self.provider_calls = 0
         self.scope_checks = []
         self.config = dict(project=self.name, workers=self.workers, timeout_seconds=8)
         self.settings = dict(preferred_worker="alpha", port=PORT, max_connections=12,
@@ -127,6 +128,7 @@ class Tenant:
         self.starts.append([worker, self.epoch, self.proc.pid])
 
     def provide(self, request, timeout):
+        self.provider_calls += 1
         action, owner, epoch = (request[k] for k in ("action", "worker", "epoch"))
         require(request["project"] == self.name and timeout > 0, "misrouted provider call")
         if action == "claim":
@@ -248,6 +250,51 @@ def forbidden(operation):
     raise RuntimeError("restricted operation unexpectedly succeeded")
 
 
+def idle_refusals(tenant, port):
+    """After a move and idle stop, forbid every request before routing."""
+    starts = len(tenant.starts)
+    audit = len(tenant.audit)
+    calls = tenant.provider_calls
+    with tenant.writer(port).open_session() as writer:
+        checks = {
+            "write": lambda: writer.kv_put_many(
+                [("batch/a", b"denied")] +
+                [(f"batch/refused/{i}", b"x" * 1024) for i in range(62)] +
+                [("outside/refused", b"denied")]),
+            "read": lambda: writer.kv_get_many(["batch/a"] * 64),
+            "document": lambda: writer.document_get("items", "1"),
+            "sql": lambda: writer.sql_read("SELECT * FROM items"),
+            "status": writer.project_status,
+            "usage": writer.project_usage,
+            "wake": writer.project_wake,
+            "reclaim": lambda: writer.request({"op": "economy_reclaim", "grant_bytes": 0}),
+        }
+        for name, call in checks.items():
+            forbidden(call)
+            require(len(tenant.starts) == starts and len(tenant.audit) == audit
+                    and tenant.provider_calls == calls
+                    and tenant.proc is None and tenant.router.endpoint is None,
+                    f"{name}: denied request disturbed idle project")
+    return dict(operations=list(checks), provider_calls=tenant.provider_calls - calls,
+                starts=len(tenant.starts) - starts)
+
+
+def wide_write(tenant, port):
+    entries = [(f"batch/wake/{i}", hashlib.shake_256(f"{tenant.name}/{i}".encode()).digest(1024))
+               for i in range(64)]
+    writer = tenant.writer(port)
+    start = time.monotonic()
+    writer.kv_put_many(entries)
+    elapsed = time.monotonic() - start
+    with tenant.client(port).open_session() as admin:
+        require(admin.kv_get_many([k for k, _ in entries]) == [v for _, v in entries],
+                "wrong tenant or incomplete wake write")
+        keys = ["batch/a", *[f"batch/refused/{i}" for i in range(62)], "outside/refused"]
+        require(admin.kv_get_many(keys) == [tenant.batch(2)[0][1]] + [None] * 63,
+                "partial denied write after wake")
+    return dict(verified=len(entries), elapsed_ms=round(elapsed * 1000, 3))
+
+
 def refused_move(tenant, target):
     try:
         tenant.move(target)
@@ -272,6 +319,7 @@ def exercise(tenant, port, gate):
         tenant.verify_batch(client, 0)
         transfer(tenant, client, reader, writer, port)
     return dict(project=tenant.name, cold_seed_ms=cold_ms, starts=tenant.starts, audit=tenant.audit,
+                profile="economy" if "economy_data_bytes" in tenant.spec else "ordinary",
                 scope_checks=tenant.scope_checks, atomic_transfer=True)
 
 
@@ -540,11 +588,27 @@ def main():
         for t in tenants:
             t.router.sleep_if_idle()
             require(t.proc is None, "failed to suspend")
+        with ThreadPoolExecutor(args.tenants) as pool:
+            for row, checks in zip(results, pool.map(lambda t: idle_refusals(t, port), tenants)):
+                row["idle_refusals"] = checks
         if args.overload:
             reports = overload(tenants, port)
             for row in results:
                 row["overload"] = reports[row["project"]]
         with ThreadPoolExecutor(args.tenants) as pool:
+            # Overload drives its own synchronized cold start. In the standard
+            # release drill the scoped 64-entry write must wake every worker.
+            gate = threading.Barrier(args.tenants)
+            for t in tenants:
+                t.wake_gate = None if args.overload else gate
+            try:
+                writes = list(pool.map(lambda t: wide_write(t, port), tenants))
+            finally:
+                gate.abort()
+                for t in tenants:
+                    t.wake_gate = None
+            for row, write in zip(results, writes):
+                row["wide_write"] = dict(write, cold=not args.overload)
             list(pool.map(lambda t: t.verify(t.client(port), 2), tenants))
         for t in tenants:
             require([(w, e) for w, e, _ in t.starts] ==

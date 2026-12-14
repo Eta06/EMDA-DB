@@ -23,6 +23,51 @@ class IsolationTest(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "unexpectedly succeeded"):
             transfer.forbidden(lambda: None)
 
+    def test_idle_rejection_must_not_reach_provider(self):
+        tenant = MagicMock(proc=None, provider_calls=4)
+        tenant.router.endpoint = None
+        writer = tenant.writer.return_value.open_session.return_value.__enter__.return_value
+        for method in ("kv_put_many", "kv_get_many", "document_get", "sql_read",
+                       "project_status", "project_usage", "project_wake", "request"):
+            getattr(writer, method).side_effect = transfer.SDK.ServerError("forbidden")
+        result = transfer.idle_refusals(tenant, 0)
+        self.assertEqual((result["provider_calls"], result["starts"]), (0, 0))
+        self.assertEqual(len(result["operations"]), 8)
+        entries, = writer.kv_put_many.call_args.args
+        self.assertEqual(len(set(k for k, _ in entries)), 64)
+        self.assertTrue(all(k.startswith("batch/") for k, _ in entries[:-1]))
+        self.assertFalse(entries[-1][0].startswith("batch/"))
+
+        def wake_then_refuse():
+            tenant.provider_calls += 1
+            raise transfer.SDK.ServerError("forbidden")
+
+        writer.project_wake.side_effect = wake_then_refuse
+        with self.assertRaisesRegex(RuntimeError, "wake: denied request disturbed"):
+            transfer.idle_refusals(tenant, 0)
+
+    def test_wide_write_detects_leaked_or_misrouted_keys(self):
+        tenant = MagicMock()
+        tenant.name = "t0"
+        tenant.batch.return_value = [("batch/a", b"t0/2")]
+        writer = tenant.writer.return_value
+        admin = tenant.client.return_value.open_session.return_value.__enter__.return_value
+        data = {"batch/a": b"t0/2"}
+        writer.kv_put_many.side_effect = data.update
+        admin.kv_get_many.side_effect = lambda keys: [data.get(k) for k in keys]
+        self.assertEqual(transfer.wide_write(tenant, 0)["verified"], 64)
+        self.assertEqual(len(data), 65)
+        for key in ("batch/a", "batch/refused/61", "outside/refused"):
+            with self.subTest(key=key), self.assertRaisesRegex(RuntimeError, "partial denied"):
+                data[key] = b"denied"
+                transfer.wide_write(tenant, 0)
+            data.pop(key)
+            data["batch/a"] = b"t0/2"
+        writer.kv_put_many.side_effect = lambda entries: data.update(entries[:-1])
+        tenant.name = "t1"
+        with self.assertRaisesRegex(RuntimeError, "wrong tenant"):
+            transfer.wide_write(tenant, 0)
+
     def test_batch_requires_exact_values_and_no_partial_writes(self):
         tenant = object.__new__(transfer.Tenant)
         tenant.name = "t0"
