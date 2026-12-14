@@ -1,5 +1,6 @@
 """Mixed-model TLS workload, maintenance and restart in an isolated Docker lab."""
 import argparse
+from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 import hashlib
 import json
@@ -57,10 +58,20 @@ def operation(session, kind, index, rev, old, action):
     return None if action == "delete" else rev
 
 
-def summary(times):
-    times.sort()
-    return {"count": len(times), **{name: times[(p * len(times) - 1) // 100]
-            for name, p in (("p50_us", 50), ("p99_us", 99), ("max_us", 100))}}
+def summary(counts):
+    """Exact nearest ranks from microsecond frequencies, including tied samples."""
+    total = sum(counts.values())
+    require(total > 0, "no latency samples")
+    result = {"count": total, "max_us": max(counts)}
+    seen = 0
+    for us in sorted(counts):
+        seen += counts[us]
+        if 2 * seen >= total:
+            result.setdefault("p50_us", us)
+        if 100 * seen >= 99 * total:
+            result["p99_us"] = us
+            break
+    return result
 
 
 def atomic_probe(admin, cycle, *, write=False):
@@ -83,7 +94,7 @@ def exercise(args, connect, model, busy_error):
         keys = range(worker // 3, args.keys, 2)
         rng = random.Random(8040 + worker)
         state = model[kind]
-        samples = {}
+        samples = defaultdict(dict)
         rev = 0
         conn = connect()
         gate.wait()
@@ -105,7 +116,9 @@ def exercise(args, connect, model, busy_error):
                         if error.code != "busy":
                             raise
                         action = "busy"
-                    samples.setdefault(action, []).append((time.monotonic_ns() - start) // 1000)
+                    counts = samples[action]
+                    us = (time.monotonic_ns() - start) // 1000
+                    counts[us] = counts.get(us, 0) + 1
                     if action == "busy":
                         time.sleep(.01)
         require("read" in samples and "update" in samples, "participant made no progress")

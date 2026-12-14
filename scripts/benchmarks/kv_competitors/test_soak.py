@@ -1,6 +1,8 @@
+from collections import Counter
 from contextlib import redirect_stderr, redirect_stdout
 from io import StringIO
 import json
+import random
 from pathlib import Path
 import tempfile
 import unittest
@@ -97,8 +99,24 @@ class SoakTest(unittest.TestCase):
         for flag, value in [("--keys", 1), ("--keys", 16385), ("--cycles", 0), ("--interval", 61)]:
             with self.subTest(flag=flag), redirect_stderr(StringIO()), self.assertRaises(SystemExit):
                 parse_args(["server", "ordinary", flag, str(value)])
-        self.assertEqual(summary(list(range(100, 0, -1))),
+        self.assertEqual(summary(Counter(range(100, 0, -1))),
                          {"count": 100, "p50_us": 50, "p99_us": 99, "max_us": 100})
+
+    def test_exact_latency_ranks_with_ties_and_long_tails(self):
+        rng = random.Random(78)
+        with self.assertRaisesRegex(RuntimeError, "no latency samples"):
+            summary({})
+        for n in (1, 2, 3, 98, 99, 100, 101, 199, 200, 201, 10001):
+            for values in ([0] * n, list(range(n)), [rng.randrange(8) for _ in range(n)]):
+                values[-1] = 15_000_001
+                rng.shuffle(values)
+                ordered = sorted(values)
+                self.assertEqual(summary(Counter(values)), {
+                    "count": n, "p50_us": ordered[(50 * n - 1) // 100],
+                    "p99_us": ordered[(99 * n - 1) // 100], "max_us": ordered[-1],
+                })
+        self.assertEqual(summary({0: 99_000_000, 20_000_000: 1_000_000}),
+                         dict(count=100_000_000, p50_us=0, p99_us=0, max_us=20_000_000))
 
     def test_oracle_checks_deletes_and_distinguishes_integers_from_booleans(self):
         client = Mock()

@@ -305,6 +305,14 @@ Economy uses two glibc arenas. For an ordinary allocator comparison use
 records memory samples every ten seconds and a final cgroup snapshot.
 Failure diagnostics go to stderr. Keep incomplete runs out of rate summaries.
 
+The driver counts exact integer microsecond frequencies separately for
+each worker and action, including busy responses. Nearest-rank p50, p99
+and maximum retain the previous sorted-sample definitions. Driver memory
+now grows with distinct durations in each bucket. Nearly unique durations
+can make a dictionary more expensive than a list. The server cgroup
+excludes the driver. Use the same driver revision for both arms because
+counter updates and final aggregation affect the workload timing.
+
 For builds with `kv_put_many`, pass `--atomic-probe` to both profiles and
 `--require-atomic-probe` to the verifier. Each cycle writes a new revision
 of 64 dedicated 1 KiB values in one request, reads it immediately, then
