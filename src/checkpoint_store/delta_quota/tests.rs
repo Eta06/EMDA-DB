@@ -1401,3 +1401,87 @@ fn overlap_quota_late_append_and_retry() {
     assert_eq!(store.get(b"base").unwrap(), None);
     assert_eq!(store.get(b"refused").unwrap(), None);
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "only on exclusive, bounded container tmpfs"]
+fn overlap_enospc_after_late_append() {
+    use rustix::fs::statfs;
+    use std::fs;
+    use std::io::Write;
+    assert_eq!(
+        std::env::var("EMDA_ENOSPC_CONFIRM").as_deref(),
+        Ok("disposable-tmpfs-only")
+    );
+    let mount = std::path::Path::new("/emda-fill");
+    let info = statfs(mount).unwrap();
+    assert_eq!(info.f_type as i64, 0x0102_1994);
+    assert_eq!(info.f_blocks * info.f_bsize as u64, 80 << 20);
+    assert!(info.f_files <= 256);
+    assert_eq!(fs::read_dir(mount).unwrap().count(), 0);
+    for inode in [false, true] {
+        let root = tempfile::tempdir_in(mount).unwrap();
+        let path = managed(root.path());
+        let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+        store.set_delta_quota(Some(128 << 20)).unwrap();
+        let value = vec![0x31; 8 << 20];
+        for _ in 0..7 {
+            store.put(b"replace", &value).unwrap();
+        }
+        store.put(b"preserve", b"a").unwrap();
+        let old = fs::read(path.join("checkpoint.selection")).unwrap();
+        let fill = tempfile::tempdir_in(root.path()).unwrap();
+        let result = store.overlap(
+            || false,
+            || {
+                store.put(b"replace", b"b").unwrap();
+                store.delete(b"k00000").unwrap();
+                let err = if inode {
+                    (0..=256)
+                        .find_map(|i| fs::File::create_new(fill.path().join(i.to_string())).err())
+                        .unwrap()
+                } else {
+                    let mut f = fs::File::create_new(fill.path().join("fill")).unwrap();
+                    (0..=1280)
+                        .find_map(|_| f.write_all(&[1; 65536]).err())
+                        .unwrap()
+                };
+                assert_eq!(err.raw_os_error(), Some(28));
+            },
+        );
+        let err = result.unwrap_err();
+        if inode {
+            // Free bytes cannot predict failure to create a new run.
+            assert_eq!(err.raw_os_error(), Some(28), "{err:?}");
+        } else {
+            // Re-admission checks free blocks before staging any file.
+            assert_eq!(err.kind(), std::io::ErrorKind::StorageFull);
+            assert!(err.to_string().contains("bytes of disk"), "{err:?}");
+        }
+        assert_eq!(fs::read(path.join("checkpoint.selection")).unwrap(), old);
+        assert_eq!(store.delta_quota_status().unwrap().reserved_bytes, 0);
+        assert!(!fs::read_dir(&path).unwrap().any(|p| {
+            p.unwrap()
+                .path()
+                .extension()
+                .is_some_and(|e| e == "emda-run")
+        }));
+        drop(fill);
+        drop(store);
+        let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+        let check = |s: &CheckpointStore| {
+            assert_eq!(s.get(b"replace").unwrap().unwrap(), b"b");
+            assert_eq!(s.get(b"preserve").unwrap().unwrap(), b"a");
+            assert_eq!(s.get(b"k00000").unwrap(), None);
+        };
+        check(&store);
+        assert!(store.overlap(|| false, || {}).unwrap());
+        assert_ne!(fs::read(path.join("checkpoint.selection")).unwrap(), old);
+        drop(store);
+        let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+        check(&store);
+        eprintln!(
+            "inode={inode}: ENOSPC, original selection, reopen, retry and second reopen verified"
+        );
+    }
+}

@@ -1,0 +1,10 @@
+    Finished `test` profile [unoptimized] target(s) in 1m 51s
+     Running unittests src/lib.rs (target/debug/build/database-engine/35b8341778010942/out/database_engine-35b8341778010942)
+
+running 2 tests
+test checkpoint_store::delta_quota::tests::overlap_enospc_after_late_append ... inode=false: ENOSPC, original selection, reopen, retry and second reopen verified
+inode=true: ENOSPC, original selection, reopen, retry and second reopen verified
+ok
+test checkpoint_store::delta_quota::tests::overlap_quota_late_append_and_retry ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 1208 filtered out; finished in 14.98s
