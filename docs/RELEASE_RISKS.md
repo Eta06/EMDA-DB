@@ -22,6 +22,13 @@ before making another change.
 
 ## High impact
 
+- **Single-key PUT follow-up · SDK owner.** The [small PUT control](../benchmarks/results/2026-12-14-python-put-control/)
+  recorded an unknown TLS reply in one incomplete launch. The operation
+  and cause remain unknown. The replacement run passed on fresh storage.
+  Ordinary 1 KiB p99 was higher in five of six completed pairs. Repeat
+  on Linux with operation diagnostics and preserve failed stores before
+  assessing the candidate. Do not infer an ACK or retry a write on error.
+
 - **Separate server budget.** [Sixteen Linux trials](../benchmarks/results/2026-12-14-isolated-atomic/)
   completed without OOM with an independent 64 MiB server limit and 128 MiB
   client limit. Server peaks reached 64.41 MiB during writes. Account for
