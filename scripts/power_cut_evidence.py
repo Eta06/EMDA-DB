@@ -102,9 +102,13 @@ def receipt(binary, ordinary, before_digest):
                 ordinary=ordinary, economy_before_sha256=before_digest)
 
 
-def verify(root, binary, *, preflight_economy=False, preflight_sha256=None):
+def verify(root, binary, *, preflight_economy=False, preflight_sha256=None, require_atomic=False):
     check(re.fullmatch("[a-f0-9]{64}", binary), "invalid candidate digest")
     stack, boots, ordinary = inspect_profile(root / "ordinary", "ordinary", binary)
+    # Check before issuing a preflight receipt. The final comparison below
+    # also requires the economy workload to match the ordinary one.
+    if require_atomic:
+        check("atomic_batches_acknowledged" in ordinary, "atomic workload required")
     directory = root / "economy"
     if preflight_economy:
         # Never mistake an existing or interrupted run for a fresh trial.
@@ -139,6 +143,8 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("root", type=Path)
     parser.add_argument("--binary-sha256", required=True)
+    parser.add_argument("--require-atomic", action="store_true",
+                        help="require acknowledged atomic KV batches in every completed trial")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--preflight-sha256", help="pin the independent economy-preflight.json digest")
     mode.add_argument("--preflight-economy", action="store_true",
@@ -146,7 +152,7 @@ def main(argv=None):
     args = parser.parse_args(argv)
     try:
         result = verify(args.root, args.binary_sha256, preflight_economy=args.preflight_economy,
-                        preflight_sha256=args.preflight_sha256)
+                        preflight_sha256=args.preflight_sha256, require_atomic=args.require_atomic)
     except (ValueError, OSError, RecursionError, observer.ObserverError):
         print("Incomplete, unsafe or inconsistent evidence. Preserve originals for review.", file=sys.stderr)
         return 1

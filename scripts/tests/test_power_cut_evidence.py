@@ -101,6 +101,31 @@ class EvidenceTest(unittest.TestCase):
         self.assertEqual(out.getvalue(), "")
         self.assertNotIn(str(self.root), err.getvalue())
 
+    def test_candidate_refuses_two_matching_legacy_trials(self):
+        self.assertIn("profiles", evidence.verify(self.root, BINARY))
+        args = [str(self.root), "--binary-sha256", BINARY, "--require-atomic"]
+        with redirect_stdout(io.StringIO()) as out, redirect_stderr(io.StringIO()):
+            self.assertEqual(evidence.main(args), 1)
+        self.assertEqual(out.getvalue(), "")
+        self.generate("ordinary", 4, True, atomic=True)
+        self.generate("economy", 5, False, atomic=True)
+        with redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(evidence.main(args), 0)
+        self.assertIn("profiles", json.loads(out.getvalue()))
+
+    def test_candidate_requires_atomic_before_preflight_receipt(self):
+        for path in (self.root / "economy").iterdir():
+            if path.name != "before.json":
+                path.unlink()
+        args = [str(self.root), "--binary-sha256", BINARY, "--preflight-economy"]
+        with redirect_stdout(io.StringIO()) as out, redirect_stderr(io.StringIO()):
+            self.assertEqual(evidence.main(args + ["--require-atomic"]), 1)
+        self.assertEqual(out.getvalue(), "")
+        self.generate("ordinary", 4, True, atomic=True)
+        with redirect_stdout(io.StringIO()) as out:
+            self.assertEqual(evidence.main(args + ["--require-atomic"]), 0)
+        self.assertEqual(json.loads(out.getvalue())["ordinary"]["atomic_batches_acknowledged"], 1)
+
     def test_atomic_requires_a_batch_ack(self):
         self.generate("ordinary", 1, True, atomic=True)
         self.generate("economy", 5, False, atomic=True)

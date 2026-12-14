@@ -236,13 +236,17 @@ trial. Keep both projects on disk throughout the paired trial. Each needs
 a distinct log inode on the same filesystem. Earlier captures missing
 `log_access` cannot qualify. Collect fresh captures before starting.
 
+Use `--require-atomic` for both checks below. Each completed trial must
+include at least one acknowledged atomic batch. Omitting the flag allows
+review of older conditional-only journals and cannot qualify this workload.
+
 For the second trial, run this offline check **before recording**.
 The economy directory should contain only the new `before.json`. Keep
 the output outside that directory. Require exit zero and status
 `economy_preflight_only`. A failure means stop and preserve the attempt.
 
 ```bash
-python3.15 -B scripts/power_cut_evidence.py "$root" --binary-sha256 "$PI_BINARY_SHA256" \
+python3.15 -B scripts/power_cut_evidence.py "$root" --require-atomic --binary-sha256 "$PI_BINARY_SHA256" \
     --preflight-economy > "$root/economy-preflight.json"
 shasum -a 256 "$root/economy-preflight.json"
 ```
@@ -287,7 +291,7 @@ connecting and reports whether verification used the pinned journal digest.
 After both profiles, use the independently retained executable digest.
 
 ```bash
-python3.15 -B scripts/power_cut_evidence.py "$root" --binary-sha256 "$PI_BINARY_SHA256" \
+python3.15 -B scripts/power_cut_evidence.py "$root" --require-atomic --binary-sha256 "$PI_BINARY_SHA256" \
     --preflight-sha256 "${PREFLIGHT_SHA256:?use the independently retained digest}"
 ```
 
