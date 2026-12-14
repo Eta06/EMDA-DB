@@ -490,6 +490,12 @@ pub(super) struct Hooks<B, S, C> {
 type NoHooks =
     Hooks<fn() -> io::Result<()>, fn(&std::path::Path) -> io::Result<()>, fn() -> io::Result<()>>;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PublishPhase {
+    Replay,
+    Readback,
+}
+
 fn no_hooks() -> NoHooks {
     Hooks {
         before_manifest: || Ok(()),
@@ -733,7 +739,7 @@ impl CheckpointStore {
     /// the writer gate. See the module notes for the verification model.
     pub(super) fn publish_delta_locked(&self, state: &mut StateWrite<'_>) -> io::Result<()> {
         let result = self.fence_uncertain(state, |store, state| {
-            store.publish_delta_inner(state, no_hooks(), || {})
+            store.publish_delta_inner(state, no_hooks(), |_| {})
         });
         if result.is_ok() {
             // A new run may make a merge or fold eligible.
@@ -761,7 +767,7 @@ impl CheckpointStore {
         result
     }
 
-    pub(super) fn publish_delta_inner(
+    fn publish_delta_inner(
         &self,
         state: &mut StateWrite<'_>,
         hooks: Hooks<
@@ -769,7 +775,7 @@ impl CheckpointStore {
             impl FnOnce(&std::path::Path) -> io::Result<()>,
             impl FnOnce() -> io::Result<()>,
         >,
-        before_replay: impl FnOnce(),
+        mut observe: impl FnMut(PublishPhase),
     ) -> io::Result<()> {
         let selected = state
             .selection
@@ -824,7 +830,7 @@ impl CheckpointStore {
         let replay = state
             .state
             .unlocked(|| {
-                before_replay();
+                observe(PublishPhase::Replay);
                 let mut hasher = match cached {
                     Some(prefix) if prefix.boundary == start && prefix.log_id == Some(log_id) => {
                         prefix.hasher
@@ -852,19 +858,36 @@ impl CheckpointStore {
             prefix_digest: hasher.clone().finalize().into(),
         };
         let path = run_path(&self.path, boundary);
-        let run = self.stage_run(
-            &path,
-            header,
-            limits,
-            overlay.iter().map(|(k, v)| Ok((Box::from(&k[..]), *v))),
-            |run| {
-                require_equal(
-                    run.stream(),
-                    &overlay,
-                    "staged delta run does not read back",
-                )
-            },
-        )?;
+        // Orphan cleanup also takes the writer gate. No reader can see
+        // the new file through the selection until publication below.
+        let staged = state.state.unlocked(|| {
+            self.stage_run(
+                &path,
+                header,
+                limits,
+                overlay.iter().map(|(k, v)| Ok((k.as_ref(), *v))),
+                |run| {
+                    observe(PublishPhase::Readback);
+                    require_equal(
+                        run.stream(),
+                        &overlay,
+                        "staged delta run does not read back",
+                    )
+                },
+            )
+        });
+        // On poison, remove only a file we successfully created. stage_run
+        // handles partial files and never unlinks a pre-existing path.
+        if staged.is_err() || self.ensure_healthy(state).is_err() {
+            if staged
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .is_ok()
+            {
+                let _ = std::fs::remove_file(&path);
+            }
+            return Err(super::uncertain());
+        }
+        let run = staged.expect("checked for poison")?;
         references.push(DeltaRef {
             path: path.clone(),
             digest: run.1.digest,
@@ -903,12 +926,12 @@ impl CheckpointStore {
     // Writes a new run, synchronizes it and its directory, reopens it against
     // what was written and runs `check`. Before the manifest changes, a
     // failure leaves nothing referenced and removes only this file.
-    fn stage_run(
+    fn stage_run<K: AsRef<[u8]>>(
         &self,
         path: &std::path::Path,
         header: RunHeader,
         limits: DeltaLimits,
-        entries: impl IntoIterator<Item = io::Result<RunEntry>>,
+        entries: impl IntoIterator<Item = io::Result<RunEntry<K>>>,
         check: impl FnOnce(&BlockRun) -> io::Result<()>,
     ) -> io::Result<(BlockRun, Written)> {
         let max_keys = limits.max_entries();

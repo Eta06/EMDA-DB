@@ -73,6 +73,29 @@ fn collect(run: &BlockRun) -> Model {
 }
 
 #[test]
+fn borrowed_overlay_and_owned_merge_entries_write_identical_runs() {
+    let dir = tempfile::tempdir().unwrap();
+    let changes = model(&mut Rng(0xcafe), 1024, 1000, 1_000_000);
+    let header = header(1000, 1_000_000);
+    let (owned, _) = write(dir.path(), "owned", header, &changes);
+    let borrowed = dir.path().join("borrowed");
+    let written = write_new(
+        &borrowed,
+        header,
+        1 << 24,
+        changes.iter().map(|(k, v)| Ok((k.as_slice(), *v))),
+    )
+    .unwrap();
+    assert_eq!(
+        std::fs::read(owned).unwrap(),
+        std::fs::read(&borrowed).unwrap()
+    );
+    let run = BlockRun::open(&borrowed, written, LIMITS).unwrap();
+    assert!(run.block_count() > 10);
+    assert_eq!(collect(&run), changes);
+}
+
+#[test]
 fn roundtrip_stream_and_point_reads_match_the_model() {
     let dir = tempfile::tempdir().unwrap();
     let mut rng = Rng(0xabcdef);
@@ -363,13 +386,21 @@ fn limits_refuse_before_reading_the_directory() {
     assert!(write_new(&small, header(10, 100_000), 100, entries(&model)).is_err());
     assert!(!small.exists());
     // Unordered input and an empty run are refused, leaving no file.
-    let unordered = vec![
+    let unordered: Vec<io::Result<RunEntry>> = vec![
         Ok((Box::from(&b"b"[..]), None)),
         Ok((Box::from(&b"a"[..]), None)),
     ];
     assert!(write_new(&small, header(10, 100_000), 1 << 20, unordered).is_err());
     assert!(!small.exists());
-    assert!(write_new(&small, header(10, 100_000), 1 << 20, Vec::new()).is_err());
+    assert!(
+        write_new(
+            &small,
+            header(10, 100_000),
+            1 << 20,
+            Vec::<io::Result<RunEntry>>::new()
+        )
+        .is_err()
+    );
     assert!(!small.exists());
 }
 

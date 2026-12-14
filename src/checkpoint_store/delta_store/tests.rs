@@ -180,7 +180,7 @@ fn publication_failures_are_classified_by_phase() {
         let mut state = store.write().unwrap();
         let error = store
             .fence_uncertain(&mut state, |store, state| {
-                store.publish_delta_inner(state, hooks(fail, sync_ok, ok), || {})
+                store.publish_delta_inner(state, hooks(fail, sync_ok, ok), |_| {})
             })
             .unwrap_err();
         assert_ne!(error.kind(), io::ErrorKind::Other, "{error}");
@@ -195,7 +195,7 @@ fn publication_failures_are_classified_by_phase() {
         let mut state = store.write().unwrap();
         let error = store
             .fence_uncertain(&mut state, |store, state| {
-                store.publish_delta_inner(state, hooks(ok, sync_fail, ok), || {})
+                store.publish_delta_inner(state, hooks(ok, sync_fail, ok), |_| {})
             })
             .unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::Other);
@@ -1318,10 +1318,12 @@ fn replay_allows_committed_reads_and_snapshot_but_excludes_writers() {
     store.put(b"k00001", b"published").unwrap();
     store.delete(b"k00002").unwrap();
     let mut snapshot = None;
+    let mut phases = Vec::new();
     {
         let mut state = store.write().unwrap();
         store
-            .publish_delta_inner(&mut state, no_hooks(), || {
+            .publish_delta_inner(&mut state, no_hooks(), |phase| {
+                phases.push(phase);
                 assert!(matches!(
                     store.writers.try_read(),
                     Err(std::sync::TryLockError::WouldBlock)
@@ -1342,6 +1344,7 @@ fn replay_allows_committed_reads_and_snapshot_but_excludes_writers() {
     assert_eq!(store.delta_runs().unwrap(), 2);
     store.put(b"k00001", b"later").unwrap();
     store.put(b"k00002", b"restored").unwrap();
+    assert!(phases == [PublishPhase::Replay, PublishPhase::Readback]);
     let pinned = snapshot.unwrap();
     assert_eq!(pinned.get(b"k00001").unwrap().unwrap(), b"published");
     assert!(pinned.get(b"k00002").unwrap().is_none());
@@ -1350,6 +1353,12 @@ fn replay_allows_committed_reads_and_snapshot_but_excludes_writers() {
 
 #[test]
 fn intervening_state_poison_prevents_staging_or_publication() {
+    for at in [PublishPhase::Replay, PublishPhase::Readback] {
+        poison_publication(at);
+    }
+}
+
+fn poison_publication(at: PublishPhase) {
     let root = tempfile::tempdir().unwrap();
     let path = managed(root.path(), 1);
     let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
@@ -1357,7 +1366,14 @@ fn intervening_state_poison_prevents_staging_or_publication() {
     {
         let mut state = store.write().unwrap();
         let err = store
-            .publish_delta_inner(&mut state, no_hooks(), || {
+            .publish_delta_inner(&mut state, no_hooks(), |phase| {
+                if phase != at {
+                    return;
+                }
+                assert_eq!(
+                    runs_on_disk(&path).len(),
+                    usize::from(at == PublishPhase::Readback)
+                );
                 assert!(store.state.try_read().is_ok());
                 let fault = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     let _guard = store.state.write().unwrap();

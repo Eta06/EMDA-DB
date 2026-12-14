@@ -41,7 +41,7 @@ pub(crate) const MAX_BLOCK: usize = TARGET_BLOCK + MAX_ENTRY;
 const DIRECTORY_FIXED: usize = 2 + 8 + 4 + 4 + 32;
 
 /// One run entry: a key and its change, `None` for a tombstone.
-pub(crate) type RunEntry = (Box<[u8]>, Option<ValueLocation>);
+pub(crate) type RunEntry<K = Box<[u8]>> = (K, Option<ValueLocation>);
 
 /// Identity of a run, written in its header.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -121,11 +121,11 @@ fn encode_header(header: &RunHeader, entries: u64, blocks: u64, data: u64) -> Ve
 /// The data region streams to disk; only the directory is held in memory,
 /// within `max_directory_bytes`. The file is synchronized before returning.
 /// On any error the partly written file, which this call created, is removed.
-pub(crate) fn write_new(
+pub(crate) fn write_new<K: AsRef<[u8]>>(
     path: &Path,
     header: RunHeader,
     max_directory_bytes: u64,
-    entries: impl IntoIterator<Item = io::Result<RunEntry>>,
+    entries: impl IntoIterator<Item = io::Result<RunEntry<K>>>,
 ) -> io::Result<Written> {
     let mut created = false;
     let result = write_created(path, header, max_directory_bytes, entries, &mut created);
@@ -135,11 +135,11 @@ pub(crate) fn write_new(
     result
 }
 
-fn write_created(
+fn write_created<K: AsRef<[u8]>>(
     path: &Path,
     header: RunHeader,
     max_directory_bytes: u64,
-    entries: impl IntoIterator<Item = io::Result<RunEntry>>,
+    entries: impl IntoIterator<Item = io::Result<RunEntry<K>>>,
     created: &mut bool,
 ) -> io::Result<Written> {
     if header.boundary <= header.parent {
@@ -164,7 +164,7 @@ fn write_created(
     let mut data = 0_u64;
     let mut count = 0_u64;
     let mut blocks = 0_u64;
-    let mut previous: Option<Box<[u8]>> = None;
+    let mut previous: Option<K> = None;
     let flush = |block: &mut Vec<u8>,
                  first: &mut Option<Box<[u8]>>,
                  block_entries: &mut u32,
@@ -198,10 +198,10 @@ fn write_created(
     };
     for entry in entries {
         let (key, location) = entry?;
-        record::validate_key(&key)?;
+        record::validate_key(key.as_ref())?;
         if previous
             .as_ref()
-            .is_some_and(|previous| previous[..] >= key[..])
+            .is_some_and(|previous| previous.as_ref() >= key.as_ref())
         {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidInput,
@@ -212,9 +212,9 @@ fn write_created(
             check_location(location, header.parent, header.boundary)?;
         }
         if block_first.is_none() {
-            block_first = Some(key.clone());
+            block_first = Some(Box::from(key.as_ref()));
         }
-        encode_entry(&mut block, &key, location);
+        encode_entry(&mut block, key.as_ref(), location);
         block_entries += 1;
         count += 1;
         if block.len() >= TARGET_BLOCK {
