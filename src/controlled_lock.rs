@@ -29,6 +29,18 @@ pub(crate) struct WriteGuard<'a, T> {
 }
 
 impl<'a, T> WriteGuard<'a, T> {
+    /// Temporarily release exclusive access, then reacquire before returning
+    /// (also on unwind). As on initial acquisition, report intervening poison.
+    /// Callers must revalidate or independently protect any captured state.
+    pub(crate) fn unlocked<R>(&mut self, work: impl FnOnce() -> R) -> LockResult<R> {
+        let inner = self.inner.as_mut().expect("write guard is held");
+        let result = RwLockWriteGuard::unlocked(inner, work);
+        if self.poisoned.load(Ordering::Acquire) {
+            return Err(PoisonError::new(result));
+        }
+        Ok(result)
+    }
+
     /// Atomically converts exclusive access into shared access, so readers
     /// may enter while no writer can. Shared access does not poison on panic,
     /// as for any reader.

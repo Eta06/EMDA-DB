@@ -38,7 +38,9 @@ before making another change.
   reduced paired replay time by 6.45% while request p99 rose 4.66%
   and throughput fell 2.70%. [Earlier publication](../benchmarks/results/2026-12-14-publication-target/)
   reduced the maximum in all 24 pairs but raised p99 in 22. Keep
-  the current threshold. Repeat p99 and maximum checks on the pinned build
+  the current threshold. [Concurrent reads during replay](../benchmarks/results/2026-12-14-replay-readers/)
+  took a median 0.39 ms versus 145.42 ms when aligned with replay start.
+  The triggering writer and queued writers still wait. Repeat p99 and maximum checks on the pinned build
   and controlled host load before claiming a tail latency improvement.
 
 - **Memory and service availability.** In [mixed trials](../benchmarks/results/2026-12-12-mixed-soak)

@@ -180,7 +180,7 @@ fn publication_failures_are_classified_by_phase() {
         let mut state = store.write().unwrap();
         let error = store
             .fence_uncertain(&mut state, |store, state| {
-                store.publish_delta_inner(state, hooks(fail, sync_ok, ok))
+                store.publish_delta_inner(state, hooks(fail, sync_ok, ok), || {})
             })
             .unwrap_err();
         assert_ne!(error.kind(), io::ErrorKind::Other, "{error}");
@@ -195,7 +195,7 @@ fn publication_failures_are_classified_by_phase() {
         let mut state = store.write().unwrap();
         let error = store
             .fence_uncertain(&mut state, |store, state| {
-                store.publish_delta_inner(state, hooks(ok, sync_fail, ok))
+                store.publish_delta_inner(state, hooks(ok, sync_fail, ok), || {})
             })
             .unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::Other);
@@ -1306,4 +1306,72 @@ fn publication_replays_shared_prefixes_and_checks_superseded_record_crc() {
     for key in keys {
         assert_eq!(reopened.get(&key).unwrap().unwrap(), b"final");
     }
+}
+
+#[test]
+fn replay_allows_committed_reads_and_snapshot_but_excludes_writers() {
+    let root = tempfile::tempdir().unwrap();
+    let path = managed(root.path(), 3);
+    let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+    store.put(b"k00000", b"previous run").unwrap();
+    store.publish_delta().unwrap();
+    store.put(b"k00001", b"published").unwrap();
+    store.delete(b"k00002").unwrap();
+    let mut snapshot = None;
+    {
+        let mut state = store.write().unwrap();
+        store
+            .publish_delta_inner(&mut state, no_hooks(), || {
+                assert!(matches!(
+                    store.writers.try_read(),
+                    Err(std::sync::TryLockError::WouldBlock)
+                ));
+                assert!(store.state.try_read().is_ok());
+                assert_eq!(store.delta_runs().unwrap(), 1);
+                assert_eq!(store.get(b"k00000").unwrap().unwrap(), b"previous run");
+                assert_eq!(store.get(b"k00001").unwrap().unwrap(), b"published");
+                assert!(store.get(b"k00002").unwrap().is_none());
+                snapshot = Some(store.snapshot().unwrap());
+            })
+            .unwrap();
+        assert!(matches!(
+            store.state.try_read(),
+            Err(std::sync::TryLockError::WouldBlock)
+        ));
+    }
+    assert_eq!(store.delta_runs().unwrap(), 2);
+    store.put(b"k00001", b"later").unwrap();
+    store.put(b"k00002", b"restored").unwrap();
+    let pinned = snapshot.unwrap();
+    assert_eq!(pinned.get(b"k00001").unwrap().unwrap(), b"published");
+    assert!(pinned.get(b"k00002").unwrap().is_none());
+    assert_eq!(store.get(b"k00001").unwrap().unwrap(), b"later");
+}
+
+#[test]
+fn intervening_state_poison_prevents_staging_or_publication() {
+    let root = tempfile::tempdir().unwrap();
+    let path = managed(root.path(), 1);
+    let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+    store.put(b"k00000", b"ack").unwrap();
+    {
+        let mut state = store.write().unwrap();
+        let err = store
+            .publish_delta_inner(&mut state, no_hooks(), || {
+                assert!(store.state.try_read().is_ok());
+                let fault = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    let _guard = store.state.write().unwrap();
+                    panic!("intervening state writer panic");
+                }));
+                assert!(fault.is_err());
+            })
+            .unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::Other);
+    }
+    assert!(store.get(b"k00000").is_err());
+    assert!(runs_on_disk(&path).is_empty());
+    drop(store);
+    let reopened = CheckpointStore::open_managed_with_deltas(path).unwrap();
+    assert_eq!(reopened.delta_runs().unwrap(), 0);
+    assert_eq!(reopened.get(b"k00000").unwrap().unwrap(), b"ack");
 }

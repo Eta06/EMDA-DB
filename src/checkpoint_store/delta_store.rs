@@ -733,7 +733,7 @@ impl CheckpointStore {
     /// the writer gate. See the module notes for the verification model.
     pub(super) fn publish_delta_locked(&self, state: &mut StateWrite<'_>) -> io::Result<()> {
         let result = self.fence_uncertain(state, |store, state| {
-            store.publish_delta_inner(state, no_hooks())
+            store.publish_delta_inner(state, no_hooks(), || {})
         });
         if result.is_ok() {
             // A new run may make a merge or fold eligible.
@@ -746,8 +746,8 @@ impl CheckpointStore {
     // reopening resolves the visible manifest.
     fn fence_uncertain(
         &self,
-        state: &mut State,
-        action: impl FnOnce(&Self, &mut State) -> io::Result<()>,
+        state: &mut StateWrite<'_>,
+        action: impl FnOnce(&Self, &mut StateWrite<'_>) -> io::Result<()>,
     ) -> io::Result<()> {
         if !self.delta_mode {
             return Err(unsupported("delta runs need open_managed_with_deltas"));
@@ -763,12 +763,13 @@ impl CheckpointStore {
 
     pub(super) fn publish_delta_inner(
         &self,
-        state: &mut State,
+        state: &mut StateWrite<'_>,
         hooks: Hooks<
             impl FnOnce() -> io::Result<()>,
             impl FnOnce(&std::path::Path) -> io::Result<()>,
             impl FnOnce() -> io::Result<()>,
         >,
+        before_replay: impl FnOnce(),
     ) -> io::Result<()> {
         let selected = state
             .selection
@@ -814,21 +815,35 @@ impl CheckpointStore {
         let fold_files = self.fold_files_of(state);
         let _quota = self.reserve_delta_quota(bound, (ReserveUse::Run, fold_files))?;
         self.log.verify_witness()?;
-        let mut hasher = match state.prefix_hash.take() {
-            Some(prefix) if prefix.boundary == start && prefix.log_id == Some(log_id) => {
-                prefix.hasher
-            }
-            _ => crate::checkpoint::hash_log_prefix(&self.log, start)?,
-        };
+        // The writer gate still excludes appends and selection changes.
+        // Readers (including new snapshots) may pin this committed overlay
+        // throughout replay. Reacquire exclusive state before staging files.
+        let cached = state.prefix_hash.take();
+        let overlay = Arc::clone(&state.view.overlay);
         let limits = self.delta_limits();
-        verify_overlay(
-            &self.log,
-            start,
-            boundary,
-            &mut hasher,
-            &state.view.overlay,
-            limits.max_keys,
-        )?;
+        let replay = state
+            .state
+            .unlocked(|| {
+                before_replay();
+                let mut hasher = match cached {
+                    Some(prefix) if prefix.boundary == start && prefix.log_id == Some(log_id) => {
+                        prefix.hasher
+                    }
+                    _ => crate::checkpoint::hash_log_prefix(&self.log, start)?,
+                };
+                verify_overlay(
+                    &self.log,
+                    start,
+                    boundary,
+                    &mut hasher,
+                    &overlay,
+                    limits.max_keys,
+                )?;
+                Ok::<_, io::Error>(hasher)
+            })
+            .map_err(|_| super::uncertain())?;
+        self.ensure_healthy(state)?;
+        let hasher = replay?;
         let header = RunHeader {
             level: 0,
             log_id,
@@ -837,7 +852,6 @@ impl CheckpointStore {
             prefix_digest: hasher.clone().finalize().into(),
         };
         let path = run_path(&self.path, boundary);
-        let overlay = Arc::clone(&state.view.overlay);
         let run = self.stage_run(
             &path,
             header,
