@@ -415,6 +415,16 @@ class NodeConsumerContract(unittest.TestCase):
           await assert.rejects(target.kvCompareDelete('c', null), TypeError);
           assert.equal(sentEnvelopes.length, beforeBadCmp);
 
+          scriptedReplies.push({ ok: true, result: null });
+          assert.equal(await target.kvPutMany([['a', Buffer.alloc(0)], [longUtf8, new Uint8Array([0, 255])]]), null);
+          assert.deepEqual(sentEnvelopes.at(-1).parsed.operation, {
+            op: 'kv_put_many', entries: [{ key: 'a', value_hex: '' }, { key: longUtf8, value_hex: '00ff' }],
+          });
+          const beforeBadPut = sentEnvelopes.length;
+          await assert.rejects(target.kvPutMany([['a', view], ['a', view]]), RangeError);
+          await assert.rejects(target.kvPutMany([['a', '00ff']]), TypeError);
+          assert.equal(sentEnvelopes.length, beforeBadPut);
+
           // --- Post-v0.9 kvGetMany(keys) ---
           const inputKeys = ['a', longUtf8, 'a'];
           scriptedReplies.push({ ok: true, result: ['00ff', null, ''] });
@@ -521,6 +531,7 @@ class NodeConsumerContract(unittest.TestCase):
         shardedInput.push(shards[2]); // defensive copy
         assert.equal(sharded.kvKeys, undefined);
         assert.equal(sharded.kvGetMany, undefined);
+        assert.equal(sharded.kvPutMany, undefined);
         assert.equal(sharded.kvComparePut, undefined);
         assert.equal(sharded.kvCompareDelete, undefined);
 

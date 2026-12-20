@@ -174,6 +174,10 @@ passed provenance, same-host restore and process-loss checks on Linux.
 The [macOS identity measurements](../benchmarks/results/2026-12-13-identity-cost)
 cover direct connections and storage wake with the server running.
 
+Collect signed Linux evidence using the [unpublished candidate workflow](VERSIONING.md#qualifying-an-unpublished-10-candidate).
+Keep each item open until its evidence has been reviewed. Both RC and stable
+release tags require all six decisions.
+
 - [ ] <!-- acceptance:contracts --> Freeze supported API, SDK, wire and storage contracts. Maintain fixtures
   for old readers, upgrades and rollback. Resolve unsupported combinations
   before advertising feature parity.

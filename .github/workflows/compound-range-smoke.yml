@@ -14,6 +14,7 @@ run-name: Compound range cross-engine ${{ inputs.comparison_scale || 'smoke' }}
   push:
     branches: [main]
     paths:
+      - "docs/RELEASE_PLAN.md"
       - ".github/workflows/compound-range-smoke.yml"
       - "Cargo.lock"
       - "Cargo.toml"

@@ -7,6 +7,18 @@ import check_release_ci as gate
 
 
 class ReleaseCI(unittest.TestCase):
+    def test_acceptance_only_commit_triggers_required_main_workflows(self):
+        root = Path(__file__).resolve().parents[2]
+        for path in gate.REQUIRED:
+            with self.subTest(path=path):
+                workflow = (root / path).read_text()
+                push = workflow.split("\n  push:\n", 1)[1].split("\n  pull_request:", 1)[0]
+                self.assertIn("branches: [main]", push)
+                if "    paths:" in push:
+                    self.assertIn('      - "docs/RELEASE_PLAN.md"', push)
+                if "    paths-ignore:" in push:
+                    self.assertEqual(push.split("    paths-ignore:")[1].strip(), '- "benchmarks/results/**"')
+
     def test_same_commit_and_latest_success_required(self):
         runs = [dict(path=path, event="push", head_sha="abc", head_branch="main", id=i,
                      head_repository={"full_name": "owner/repo"}, status="completed", conclusion="success")

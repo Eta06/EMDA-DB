@@ -30,8 +30,8 @@ class VersionChecks(unittest.TestCase):
             "CFBundleVersion": "15", "CFBundleShortVersionString": version.partition("-")[0],
         }))
 
-    def check(self):
-        return subprocess.run([sys.executable, str(SCRIPT), "--root", str(self.root)],
+    def check(self, *flags):
+        return subprocess.run([sys.executable, str(SCRIPT), "--root", str(self.root), *flags],
                               capture_output=True, text=True)
 
     def test_release_and_prerelease(self):
@@ -65,6 +65,23 @@ class VersionChecks(unittest.TestCase):
             path.write_text(complete)
             result = self.check()
             self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_qualification_permits_open_markers_only_on_numbered_candidates(self):
+        path = self.root / "docs/RELEASE_PLAN.md"
+        path.parent.mkdir()
+        plan = "".join(f"- [ ] <!-- acceptance:{key} --> Pending drill.\n"
+                       for key in ("contracts", "durability", "cryptography", "distribution", "upgrade", "production"))
+        path.write_text(plan)
+        for version in ("1.0.0", "1.0.0-rc", "1.0.0-rc.0", "1.0.0-rc.1.extra"):
+            self.populate(version)
+            self.assertNotEqual(self.check("--qualification").returncode, 0)
+        self.populate("1.0.0-rc.1")
+        self.assertEqual(self.check("--qualification").returncode, 0)
+        for flags in ((), ("--check-1-0",), ("--qualification", "--check-1-0")):
+            self.assertNotEqual(self.check(*flags).returncode, 0)
+        for bad in (plan + plan, plan.replace("upgrade", "other"), plan.split("\n", 1)[1], ""):
+            path.write_text(bad)
+            self.assertNotEqual(self.check("--qualification").returncode, 0)
 
     def test_reports_every_stale_file(self):
         self.populate("0.9.0-rc.1")

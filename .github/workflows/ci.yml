@@ -54,7 +54,7 @@ jobs:
       - name: Install Rust toolchain
         run: rustup toolchain install ${{ matrix.toolchain }} --profile minimal --component rustfmt --component clippy
       - name: Check release metadata against Cargo.toml
-        run: python3 scripts/check_versions.py
+        run: python3 scripts/check_versions.py --qualification
       - name: Test release validation
         run: python3 -m unittest discover -s scripts/tests -v
       - name: Check benchmark isolation, workload matching and result validation

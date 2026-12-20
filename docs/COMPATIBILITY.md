@@ -20,7 +20,7 @@ routing through a compatible gateway.
 | SQL | Enabled on unsharded projects | Set `economy_sql: true` independently of documents |
 | Packed SQL | Requires the corresponding build and project configuration. Incompatible with `store_key_file` or `kv_shard` | Unsupported |
 | Native store encryption | Configure `store_key_file` | Unsupported. Protect the storage volume separately |
-| Fixed KV shards | Only KV get, put and delete for data requests. No key listing or conditional writes | Unsupported |
+| Fixed KV shards | Only KV get, put and delete for data requests. No key listing, conditional writes, or batched KV reads/writes | Unsupported |
 | Capacity | Per-store log and live-index limits | Shared byte quota, maintenance reservations and temporary copies |
 | Backup | Use a coordinated project backup for both stores | Back up the data log. Restore offline and rebuild its selection |
 | Reclaim | Economy administration does not apply | Project transition, grant zero by default, other requests can receive `busy` |
@@ -111,13 +111,16 @@ configuration or a specific filesystem. Lens is a separate macOS build.
 | Harbor Web | Imported usage files are snapshots. Live controls require the local bridge. Resolve unknown maintenance outcomes before another attempt. | [Control and import paths](../apps/harbor/README.md) |
 
 A 0.7 client does not gain conditional updates by connecting to a newer
-server. Never fall back to an unconditional edit on rejection. Key paging
-and conditional writes do not apply to fixed-layout KV shards.
+server. Never fall back to an unconditional edit on rejection. Key paging,
+conditional writes, and batched KV reads/writes do not apply to fixed-layout
+KV shards.
 
 After 0.9.0, unsharded ordinary and economy projects also support
 `kv_get_many` and [atomic `kv_put_many`](SELF_HOSTED_SERVER.md#writing-kv-pairs-atomically). Upgrade every worker and ingress on the route first.
 Older releases reject these operations with `invalid_request`. Retire the
-session. Never split either operation into separate requests as a fallback. See [mixed-version checks](UPGRADE_DRILL.md#batched-kv-and-mixed-versions).
+session. Never split either operation into separate requests as a fallback.
+`kv_put_many` writes standard `DB02` atomic batch records and adds no new
+on-disk format. See [mixed-version checks](UPGRADE_DRILL.md#batched-kv-and-mixed-versions).
 
 SQL over TLS does not support standalone CREATE INDEX, DROP INDEX or DROP TABLE.
 Check [SQL coverage](SQL_ORACLE.md) before moving a schema.
@@ -149,7 +152,7 @@ Results apply to the named formats and operations only.
 | Returning to 0.9.0 | For the fixture workload the current engine writes the log, witness, base and run bytes that 0.9.0 wrote, including edits after an upgrade | Other operations, encrypted writes and reclaim output are not compared byte for byte |
 | Older formats | [Legacy, V2, V3, retained, 0.8 economy and 0.8 archive files](../tests/fixtures/README.md). [Unknown log markers](../tests/future_log_format_guard.rs) are refused without changes | [Mixed V3 stores](../tests/fixtures/mixed-v3/README.md) include documents and SQL. Metadata tests require Linux with xattr support |
 | Wire protocol 1 | [0.7, 0.8 and candidate examples](VERSIONING.md#client-compatibility-fixtures) through the Rust parser and both SDKs | `kv_get_many` and `kv_put_many` have no released baseline |
-| Python and Node calls | [0.8 signature baseline](../scripts/tests/fixtures/sdk_api_v08.json). The 0.9.0 SDKs have the same public calls. [Node consumer checks](../scripts/tests/test_node_consumer.py) cover option names, argument validation and optional parameters | Unknown option names may be ignored. The offline transport cannot prove live revocation enforcement |
+| Python and Node calls | [0.8 signature baseline](../scripts/tests/fixtures/sdk_api_v08.json) and [candidate additions](../scripts/tests/fixtures/sdk_api_rc.json). The 0.9.0 SDKs have the same public calls as 0.8.0. [Node consumer checks](../scripts/tests/test_node_consumer.py) cover option names, argument validation and optional parameters | Unknown option names may be ignored. The offline transport cannot prove live revocation enforcement |
 | Rust source | [0.9 literals and exhaustive matches](../tests/public_consumer/v09.rs) | Most public symbols and trait implementations |
 
 On 2026-12-13 the mixed test passed on macOS arm64 with the source trees
@@ -189,6 +192,30 @@ The additive [`Client::with_ca_pem_and_server_chain_crls`](SELF_HOSTED_SERVER.md
 also checks the intermediate using a second list. The existing constructors
 retain their behavior. Prebuilt Rust root stores still require caller-managed expiry.
 
+### Post-0.9 configuration, CLI and disk compatibility
+
+On-disk log (`EMDALOG2`/`EMDALOG3`, `DB01`/`DB02`), witness (`EMDAWIT2`),
+checkpoint (`EMDAIDX1`/`EMDAIDX2`), selection (`EMDASEL1`/`EMDASEL2`) and
+delta (`EMDADLT2`) formats are unchanged from 0.9.0.
+
+Harbor ingress now checks KV, document, administrative and scoped SQL grants
+before waking or contacting a worker. Align ingress and worker grants before
+upgrading. All shards in a layout must share the same worker CRL policy, and
+a live replacement cannot weaken it.
+
+Older 0.9.0 binaries strictly reject unknown configuration fields. Remove
+these post-0.9.0 settings before rolling back:
+
+- Worker `server.json`: `economy_admission_wait_ms`, `economy_reclaim_wait_ms`,
+  `economy_point_reads`
+- Harbor ingress: `worker_crl`, `worker_issuer_crl`
+- Harbor router (`deploy/harbor/route.py`): `check_server_crl`,
+  `check_server_crl_chain`
+- Management gateway: `client_issuer_crl`
+
+Offline CLI additions unavailable on 0.9.0 are `emda-server verify-plain-log`
+and `emda-server rebuild-economy-data ... --luks2-volume-uuid UUID` (Linux).
+
 ## Pre-freeze inventory at 64810519
 
 Relative to v0.9.0, the Rust library adds `get_many_bounded` to both stores
@@ -197,7 +224,8 @@ and, with
 and session. The doc-hidden
 `CheckpointStore::open_managed_with_delta_point_reads` is an internal tuning
 entry point excluded from the supported API. Python exposes `kv_get_many` and Node exposes `kvGetMany` on
-unsharded clients and sessions. The Cargo feature declarations are unchanged.
+unsharded clients and sessions. At `64810519`, the Cargo feature declarations
+were unchanged.
 The removed `from_hex` helper belonged to the server binary's internal
 protocol module. The [1.0 decisions](VERSIONING.md#10-compatibility-decisions)
 preserve exhaustive matches and complete public literals.
@@ -219,7 +247,7 @@ python3.15 -m unittest scripts.tests.test_sdk_api_contract \
 
 Require Node on PATH and check for zero skips. Also run
 `python3.15 -m unittest scripts.tests.test_node_consumer` for four additional
-offline checks, including the newer `serverCrl`, `kvGetMany` and
+offline checks, including the newer `serverCrl`, `kvGetMany`, `kvPutMany` and
 `sqlReadAll` concurrency options.
 
 The [Rustdoc surface comparison](../benchmarks/results/2026-12-13-rust-surface/)
@@ -231,6 +259,36 @@ budget boundaries on both stores, rejects empty remote reads locally
 and compiles the session and CRL signatures. Repeat on the final
 candidate, including Linux-specific APIs.
 
+### Changes after 64810519 (through 107391db)
+
+Additional surface changes landed after the `64810519` inventory and
+`2d89c7ac` Rustdoc comparison:
+
+- **Rust library (default features):** adds
+  `CheckpointStore::write_batch_detailed_until`. The [public consumer](../tests/public_consumer.rs)
+  verifies deadline refusal and persistence on both stores.
+- **Rust library (`remote-client`):** adds `remote::KvPutEntry` (publicly
+  constructible struct with `deny_unknown_fields`), `Client::kv_put_many`,
+  `Session::kv_put_many`, `Client::with_ca_pem_and_server_crl` and
+  `Client::with_ca_pem_and_server_chain_crls` (all compiled in
+  [public_consumer.rs](../tests/public_consumer.rs)). `remote::Operation`
+  remains unchanged for exhaustive matches.
+- **Internal `#[doc(hidden)]` exclusions:** adds
+  `CheckpointStore::start_delta_maintenance_worker_with_replay` and crate-root
+  `verify_plain_log` alongside `CheckpointStore::open_managed_with_delta_point_reads`.
+- **Cargo features:** the four feature names remain unchanged, while
+  `remote-client` now also enables optional `x509-cert` (`0.2.5`) for PEM
+  trust-bundle date checks.
+- **Python and Node SDKs:** Python adds `kv_put_many` on `Client` and
+  `Session` and `check_server_crl_chain=False` on `Client`. Node adds
+  `kvPutMany` on `Client` and `Session`, `Client({ serverCrl })` and
+  `PartitionedProject.sqlReadAll` concurrency (1–4). The
+  [API fixture](../scripts/tests/fixtures/sdk_api_rc.json) captures both
+  Python CRL defaults and the batch methods. The
+  [Node consumer](../scripts/tests/test_node_consumer.py) checks batch
+  encoding and rejection before send.
+
+Repeat the Rustdoc surface comparison and feature matrix on the final candidate.
 Before freezing, review the final API diff including trait implementations,
 list intentional breaks, and repeat old-reader and rollback checks with the exact candidate archives.
 The inventory alone does not certify the candidate.

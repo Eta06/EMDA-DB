@@ -71,13 +71,13 @@ live store. Keep trusted backups separately.
 The [SDK signature baseline](../scripts/tests/fixtures/sdk_api_v08.json)
 comes from the 0.8.0 candidate at `86ae79ad` and also matches v0.9.0.
 The [candidate additions](../scripts/tests/fixtures/sdk_api_rc.json)
-at `e6d9ba15` cover bulk reads and the Python CRL option. The
+at `107391db` cover bulk reads, atomic writes and both Python CRL options. The
 [wire baseline](../scripts/tests/fixtures/sdk_wire_v07.json) captures
 protocol 1 requests from the 0.7.0 clients. The
 [0.8 supplement](../scripts/tests/fixtures/sdk_wire_v08.json) contains
 constructed examples of conditional edits, SQL and administration.
 The [candidate examples](../scripts/tests/fixtures/sdk_wire_rc.json) cover
-bulk reads and explicit wake. The Rust tests check request parsing and response encoding for these
+bulk reads, atomic writes and explicit wake. The Rust tests check request parsing and response encoding for these
 independent examples. Python and Node also replay all three fixtures through
 their request encoders and response decoders. SQL defaults to an empty
 parameter list when omitted. These checks do not execute operations
@@ -112,7 +112,63 @@ version changes and release tags for intentional releases.
 The package is experimental. The [release list](https://github.com/Eta06/EMDA-DB/releases)
 shows published versions. To prepare a release:
 
-Before preparing a 1.0.0 release candidate or the final release, run
+### Qualifying an unpublished 1.0 candidate
+
+Prepare the numbered RC metadata and dated notes as in steps 1–4 below.
+Use `python3 scripts/check_versions.py --qualification` during preparation.
+For a numbered 1.0 RC this checks all six marker definitions and version
+agreement while allowing evidence collection to continue. After the six
+main push workflows pass on the pinned commit, dispatch the release workflow
+on main. This path builds, tests and attests the Linux assets without
+creating a tag or a GitHub release. Dispatch recovery fuzzing separately.
+
+```sh
+set -eu
+repo=Eta06/EMDA-DB
+sha=$(git rev-parse HEAD)
+tag=v1.0.0-rc.1
+python3 scripts/check_versions.py --qualification
+python3 scripts/release_notes.py --tag "$tag"
+gh workflow run release.yml --repo "$repo" --ref main -f candidate_tag="$tag"
+gh workflow run fuzz.yml --repo "$repo" --ref main
+```
+
+Record both run IDs. If main advanced, discard evidence from a different
+commit. On Linux, set `run` to the Release run ID and `fuzz` to the recovery
+fuzzing run ID. In the same checkout and shell, verify both outcomes and
+the downloaded assets before testing.
+
+```sh
+for id in "$run" "$fuzz"; do
+  test "$(gh run view "$id" --repo "$repo" --json headSha,conclusion,event --jq '[.headSha,.conclusion,.event]|join(" ")')" = "$sha success workflow_dispatch"
+done
+dir=$(mktemp -d)
+gh run download "$run" --repo "$repo" -n linux-x86_64-release -D "$dir"
+archive="emda-db-${tag#v}-x86_64-unknown-linux-gnu.tar.gz"
+for asset in "$archive" SHA256SUMS; do
+  gh attestation verify "$dir/$asset" --repo "$repo" \
+    --signer-workflow "$repo/.github/workflows/release.yml" \
+    --source-ref refs/heads/main --source-digest "$sha" \
+    --signer-digest "$sha" --deny-self-hosted-runners \
+    --predicate-type https://slsa.dev/provenance/v1
+done
+(cd "$dir" && sha256sum -c SHA256SUMS)
+python3 scripts/package_linux_release.py verify --tag "$tag" --commit "$sha" \
+  --source-date-epoch "$(git log -1 --format=%ct "$sha")" --directory "$dir"
+tar -xOf "$dir/$archive" "${archive%.tar.gz}/bin/emda-server" > "$dir/emda-server"
+sha256sum "$dir/$archive" "$dir/emda-server"
+```
+
+Record the archive and executable hashes separately in the
+[qualification record](RC_CHECKLIST.md). Closing the checklist changes the
+commit embedded in the package. Recheck the new commit and provenance,
+repeat archive checks on rebuilt packages and repeat affected runtime
+checks whenever executable bytes change. Keep main and tag attestations
+separate. Only tag provenance qualifies a published release.
+
+### Publishing
+
+Before tagging a 1.0.0 release candidate or the final release, run
 `python3 scripts/check_versions.py --check-1-0`. The normal metadata
 check in the release workflow applies the same check automatically
 to 1.0.0 and its RC tags. The [release plan](RELEASE_PLAN.md) must have

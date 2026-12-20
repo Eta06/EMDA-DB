@@ -5,6 +5,7 @@ name: Disposable ENOSPC checks
   push:
     branches: [main]
     paths:
+      - "docs/RELEASE_PLAN.md"
       - ".github/workflows/enospc.yml"
       - "Cargo.lock"
       - "Cargo.toml"

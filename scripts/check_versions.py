@@ -26,7 +26,7 @@ def lock_version(data: bytes) -> str:
 ACCEPTANCE = {"contracts", "durability", "cryptography", "distribution", "upgrade", "production"}
 
 
-def check_acceptance(root: Path) -> list[str]:
+def check_acceptance(root: Path, *, require_closed: bool = True) -> list[str]:
     """Catch an unfinished or accidentally deleted release checklist."""
     name = "docs/RELEASE_PLAN.md"
     try:
@@ -37,7 +37,7 @@ def check_acceptance(root: Path) -> list[str]:
     seen = set()
     for number, line in enumerate(lines, 1):
         item = re.fullmatch(r"\s*(?:[-*+]|[0-9]+[.)])\s+\[([ xX])\]\s+(.+)", line)
-        if item and item[1] == " ":
+        if require_closed and item and item[1] == " ":
             label = item[2].partition("--> ")[2] or item[2]
             errors.append(f"{name}:{number}: open item {label}")
         if "acceptance:" not in line:
@@ -52,7 +52,7 @@ def check_acceptance(root: Path) -> list[str]:
     return errors
 
 
-def check_versions(root: Path, *, preview_acceptance: bool = False) -> list[str]:
+def check_versions(root: Path, *, preview_acceptance: bool = False, qualification: bool = False) -> list[str]:
     manifest = tomllib.loads((root / "Cargo.toml").read_text(encoding="utf-8"))
     version = validate_tag("v" + manifest["package"]["version"])
     # Finder's short version is numeric, including for prerelease builds.
@@ -73,18 +73,23 @@ def check_versions(root: Path, *, preview_acceptance: bool = False) -> list[str]
             errors.append(f"{name}: {error}")
     base, _, suffix = version.partition("-")
     if preview_acceptance or (base == "1.0.0" and (not suffix or suffix.lower().startswith("rc"))):
-        errors.extend(check_acceptance(root))
+        # Only an unpublished numbered RC build may collect evidence with open items.
+        preparing = qualification and not preview_acceptance and re.fullmatch(r"rc\.[1-9][0-9]*", suffix)
+        errors.extend(check_acceptance(root, require_closed=not preparing))
     return errors
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=ROOT)
-    parser.add_argument("--check-1-0", action="store_true",
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--qualification", action="store_true",
+                      help="allow open items for a non-publishing 1.0.0-rc.N build")
+    mode.add_argument("--check-1-0", action="store_true",
                         help="preview open release-plan items before preparing 1.0.0")
     args = parser.parse_args()
     try:
-        errors = check_versions(args.root, preview_acceptance=args.check_1_0)
+        errors = check_versions(args.root, preview_acceptance=args.check_1_0, qualification=args.qualification)
     except (OSError, ValueError, KeyError, TypeError) as error:
         errors = [f"Cargo.toml: {error}"]
     for error in errors:

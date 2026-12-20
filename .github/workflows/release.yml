@@ -1,8 +1,17 @@
 name: Release
 
 "on":
+  workflow_dispatch:
+    inputs:
+      candidate_tag:
+        description: "Unpublished main build (v1.0.0-rc.N)"
+        required: true
+        type: string
   push:
     tags: ["v*"]
+
+env:
+  PACKAGE_TAG: ${{ inputs.candidate_tag || github.ref_name }}
 
 permissions:
   contents: read
@@ -24,7 +33,7 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
-      - name: Require a tagged commit on main
+      - name: Require a release source on main
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
@@ -50,16 +59,26 @@ jobs:
       matrix:
         toolchain: ["1.89.0", "stable"]
     steps:
-      - name: Check out tag
+      - name: Check out source
         uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
         with:
           persist-credentials: false
       - name: Install Rust toolchain
         run: rustup toolchain install ${{ matrix.toolchain }} --profile minimal --component rustfmt --component clippy
+      - name: Check build mode and release metadata
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_EVENT_NAME" == workflow_dispatch ]]; then
+            test "$GITHUB_REF" = refs/heads/main
+            [[ "$PACKAGE_TAG" =~ ^v1\.0\.0-rc\.[1-9][0-9]*$ ]] || exit 1
+            python3 scripts/check_versions.py --qualification
+          else
+            test "$GITHUB_EVENT_NAME" = push
+            test "$GITHUB_REF" = "refs/tags/$PACKAGE_TAG"
+            python3 scripts/check_versions.py
+          fi
       - name: Validate release notes
-        run: python3 scripts/release_notes.py --tag "$GITHUB_REF_NAME" --output "$RUNNER_TEMP/release-notes.md"
-      - name: Check release metadata against Cargo.toml
-        run: python3 scripts/check_versions.py
+        run: python3 scripts/release_notes.py --tag "$PACKAGE_TAG" --output "$RUNNER_TEMP/release-notes.md"
       - name: Test release validation
         run: python3 -m unittest discover -s scripts/tests -v
       - name: Check formatting
@@ -70,7 +89,7 @@ jobs:
         run: |
           cargo +${{ matrix.toolchain }} test --locked --features server,packed-sql --bin emda-server --test service --test verify_plain_log --test encrypted_backup --test encrypted_v08_fixture --test public_consumer --test archive_v09_fixture --test mixed_v09_fixture --test mixed_v3_fixture --test optional_v09_fixture
           cargo +${{ matrix.toolchain }} test --locked --features server,packed-sql --lib packed
-          test "$(target/debug/emda-server --version)" = "emda-server ${GITHUB_REF_NAME#v}"
+          test "$(target/debug/emda-server --version)" = "emda-server ${PACKAGE_TAG#v}"
       - name: Replay recovery, document and SQL regressions
         if: matrix.toolchain == 'stable'
         run: bash scripts/replay_fuzz_regressions.sh
@@ -112,21 +131,21 @@ jobs:
           cargo +stable test --release --locked --features server,packed-sql --bin emda-server --test service --test verify_plain_log --test encrypted_backup --test encrypted_v08_fixture --test public_consumer --test archive_v09_fixture --test mixed_v09_fixture --test mixed_v3_fixture --test optional_v09_fixture
           cargo +stable build --release --locked --features server,packed-sql --bin emda-server
           cargo +stable build --release --locked --features server,packed-sql --example tls_identity_client --example kv_upgrade_client
-          test "$(target/release/emda-server --version)" = "emda-server ${GITHUB_REF_NAME#v}"
+          test "$(target/release/emda-server --version)" = "emda-server ${PACKAGE_TAG#v}"
       - name: Package Linux x86_64 release
         if: matrix.toolchain == 'stable'
         run: |
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           cargo +stable metadata --locked --format-version 1 --features server,packed-sql \
             --filter-platform x86_64-unknown-linux-gnu > "$RUNNER_TEMP/cargo-metadata.json"
-          python3 scripts/package_linux_release.py build --tag "$GITHUB_REF_NAME" \
+          python3 scripts/package_linux_release.py build --tag "$PACKAGE_TAG" \
             --commit "$(git rev-parse HEAD)" --source-date-epoch "$(git log -1 --format=%ct)" \
             --binary target/release/emda-server --cargo-metadata "$RUNNER_TEMP/cargo-metadata.json" \
             --output "$RUNNER_TEMP/linux-release"
-          python3 scripts/package_linux_release.py verify --tag "$GITHUB_REF_NAME" \
+          python3 scripts/package_linux_release.py verify --tag "$PACKAGE_TAG" \
             --commit "$(git rev-parse HEAD)" --source-date-epoch "$(git log -1 --format=%ct)" \
             --directory "$RUNNER_TEMP/linux-release" --cargo-metadata "$RUNNER_TEMP/cargo-metadata.json"
-          python3 scripts/dependency_review.py --tag "$GITHUB_REF_NAME" \
+          python3 scripts/dependency_review.py --tag "$PACKAGE_TAG" \
             --commit "$(git rev-parse HEAD)" --source-date-epoch "$(git log -1 --format=%ct)" \
             --directory "$RUNNER_TEMP/linux-release" --cargo-metadata "$RUNNER_TEMP/cargo-metadata.json" \
             > "$RUNNER_TEMP/release-dependencies.json"
@@ -142,7 +161,7 @@ jobs:
         if: matrix.toolchain == 'stable'
         run: |
           set -euo pipefail
-          package="emda-db-${GITHUB_REF_NAME#v}-x86_64-unknown-linux-gnu"
+          package="emda-db-${PACKAGE_TAG#v}-x86_64-unknown-linux-gnu"
           unpack="$(mktemp -d)"
           trap 'rm -rf "$unpack"' EXIT
           (cd "$RUNNER_TEMP/linux-release" && sha256sum -c SHA256SUMS)
@@ -159,7 +178,7 @@ jobs:
           done
 
           (cd sdk/node && npm test)
-          candidate_version="${GITHUB_REF_NAME#v}"
+          candidate_version="${PACKAGE_TAG#v}"
           candidate_core="${candidate_version%%-*}"
           for baseline in \
             "0.8.0=625c1c184c4b18e1a4b49784ede1964fdbbb4ef43c4e007c322a53c2bfdcd094" \
@@ -253,7 +272,7 @@ jobs:
         working-directory: ${{ runner.temp }}/linux-release
         run: |
           set -euo pipefail
-          archive="emda-db-${GITHUB_REF_NAME#v}-x86_64-unknown-linux-gnu.tar.gz"
+          archive="emda-db-${PACKAGE_TAG#v}-x86_64-unknown-linux-gnu.tar.gz"
           sha256sum "$archive" | cmp - SHA256SUMS
           echo "archive=$archive" >> "$GITHUB_OUTPUT"
       - name: Attest Linux build provenance
@@ -266,6 +285,7 @@ jobs:
 
   publish:
     name: Publish GitHub release
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
     needs: attest
     runs-on: ubuntu-24.04
     timeout-minutes: 5

@@ -5,6 +5,7 @@ name: macOS correctness
   push:
     branches: [main]
     paths:
+      - "docs/RELEASE_PLAN.md"
       - ".github/workflows/macos.yml"
       - "Cargo.toml"
       - "Cargo.lock"

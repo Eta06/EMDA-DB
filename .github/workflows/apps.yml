@@ -4,6 +4,7 @@ name: Desktop and web
   push:
     branches: [main]
     paths:
+      - "docs/RELEASE_PLAN.md"
       - ".github/workflows/apps.yml"
       - "apps/**"
       - "scripts/harbor_live.py"

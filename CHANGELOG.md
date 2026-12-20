@@ -4,6 +4,8 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 ## [Unreleased]
 
+## [1.0.0-rc.1] - 2026-12-20
+
 ### Added
 
 - Optional `--luks2-volume-uuid UUID` for offline economy rebuilds on Linux.
@@ -18,7 +20,9 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
   synchronous publication path remains the default.
 
 - Management gateways can check both client and intermediate revocation
-  with [two DER lists](docs/CRL_OPERATIONS.md#management-clients-with-an-intermediate).
+  with [two DER lists](docs/CRL_OPERATIONS.md#management-clients-with-an-intermediate)
+  via `client_issuer_crl` alongside `client_crl`. Older gateways reject the
+  new field.
 
 - [Atomic KV writes](docs/SELF_HOSTED_SERVER.md#writing-kv-pairs-atomically)
   for up to 64 distinct keys on unsharded ordinary and economy projects
@@ -28,6 +32,13 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 - [Batched KV reads](docs/SELF_HOSTED_SERVER.md#reading-known-kv-keys-together)
   for unsharded ordinary and economy projects in Rust, Python and Node.
   Each call reads up to 64 keys from one state with a 127 KiB value budget.
+  `Store::get_many_bounded` and `CheckpointStore::get_many_bounded` enforce
+  a caller-supplied value byte cap.
+
+- Optional [economy reclaim wait](deploy/harbor/README.md#waiting-for-reclaim)
+  (`economy_reclaim_wait_ms`, 0–500 ms, default 0) queues up to eight data
+  requests during an active reclaim within the request deadline. Remove the
+  option before downgrading to 0.9.0.
 
 - Harbor [on-demand routing](deploy/harbor/README.md#on-demand-routing)
   accepts `check_server_crl` to check worker leaf revocation at readiness.
@@ -84,10 +95,23 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
   includes acquiring the project state lock and takes precedence over the
   shared wake budget.
 
+- Economy `economy_reclaim` enforces its original request deadline across
+  closing admission and draining active requests. Expiring before closing
+  admission returns `timeout`; expiring while draining restores admission
+  and returns `busy` without staging a new generation.
+
 - Node single requests no longer send after a failed or expired TLS handshake.
   A synchronous socket write failure reports an unknown outcome without retry.
 
+- Harbor Web keeps keyboard focus inside the reclaim dialog during blocking
+  runs, declines file drops while a project sheet is open, preserves contrast
+  and focus indicators under forced colors and 200% text scaling, and serves
+  bundled license notices at `/assets/LICENSES.txt` in live mode.
+
 ### Changed
+
+- Committed economy reads and snapshots stay available while delta runs stage
+  and replay. Harbor worker TLS relays enable `TCP_NODELAY`.
 
 - Python `kv_put_many` avoids intermediate hex strings for common large
   batches. [Frame CPU measurements](benchmarks/results/2026-12-14-python-hex/)

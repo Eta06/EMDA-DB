@@ -37,10 +37,13 @@ box. Repeat affected checks after any candidate change.
   candidate with real high-contrast settings and screen readers.
   Verify safe recovery after failed or ambiguous maintenance operations.
 
-## One pinned build after integration
+## One pinned source revision after integration
 
 - [ ] **Release owner.** Record clean source SHA, toolchains, features and
-  artifact hashes. Run all CI suites and the [dependency review](#dependency-review).
+  separate archive, executable and Lens hashes. Verify the six main push
+  workflows and the separate recovery fuzzing run at that SHA. Follow the
+  [unpublished candidate procedure](VERSIONING.md#qualifying-an-unpublished-10-candidate)
+  and the [dependency review](#dependency-review).
   Record
   blocking and high-impact regressions with owners and reproducers.
 - [ ] **Production · performance owner.** Run matched SQLite, PostgreSQL,

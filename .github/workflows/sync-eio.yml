@@ -11,6 +11,7 @@ name: Filesystem EIO checks
   push:
     branches: [main]
     paths:
+      - "docs/RELEASE_PLAN.md"
       - ".github/workflows/sync-eio.yml"
       - "Cargo.lock"
       - "Cargo.toml"

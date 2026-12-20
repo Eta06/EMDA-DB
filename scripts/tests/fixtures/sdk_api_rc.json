@@ -1,5 +1,5 @@
 {
-  "revision": "e6d9ba1536d86165a46679082a76e72ac02a2543",
+  "revision": "107391db52ed4b2e2683240dad45ce0b3b548e75",
   "python": {
     "Client": {
       "keyword_only": [
@@ -11,11 +11,13 @@
         "token",
         "ca_file",
         "timeout",
-        "check_server_crl"
+        "check_server_crl",
+        "check_server_crl_chain"
       ],
       "defaults": {
         "timeout": "3",
-        "check_server_crl": "False"
+        "check_server_crl": "False",
+        "check_server_crl_chain": "False"
       }
     },
     "Client.kv_get_many": {

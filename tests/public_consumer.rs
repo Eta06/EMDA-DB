@@ -1,7 +1,7 @@
 //! Source compatibility smoke test using only the public crate API.
 use database_engine::{
-    CheckpointStore, CollectionSchema, DocumentDatabase, SqlDatabase, SqlError, SqlOutcome,
-    SqlValue, Store,
+    BatchOperation, CheckpointStore, CollectionSchema, DocumentDatabase, MutationFailure,
+    SqlDatabase, SqlError, SqlOutcome, SqlValue, Store,
 };
 use serde_json::json;
 
@@ -17,6 +17,43 @@ fn check_quantity(sql: &SqlDatabase<'_>, expected: i64) -> Result<(), SqlError> 
             rows: vec![vec![SqlValue::Integer(expected)]],
         }
     );
+    Ok(())
+}
+
+#[test]
+fn timed_batches_reject_before_submission_and_persist_on_success()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::time::{Duration, Instant};
+    let root = tempfile::tempdir()?;
+    let path = root.path().join("store");
+    let base = root.path().join("base");
+    let write = |value| [BatchOperation::Put { key: b"k", value }];
+    let digest = {
+        let store = Store::open(&path)?;
+        assert!(matches!(
+            store.write_batch_detailed_until(&write(b"late"), Instant::now()),
+            Err(MutationFailure::Rejected(e)) if e.kind() == std::io::ErrorKind::TimedOut
+        ));
+        assert_eq!(store.get(b"k")?, None);
+        store.write_batch_detailed_until(
+            &write(b"first"),
+            Instant::now() + Duration::from_secs(30),
+        )?;
+        store.checkpoint_to(&base)?
+    };
+    {
+        let store = CheckpointStore::open(&path, &base, &digest)?;
+        assert!(matches!(
+            store.write_batch_detailed_until(&write(b"late"), Instant::now()),
+            Err(MutationFailure::Rejected(e)) if e.kind() == std::io::ErrorKind::TimedOut
+        ));
+        assert_eq!(store.get(b"k")?, Some(b"first".to_vec()));
+        store.write_batch_detailed_until(
+            &write(b"second"),
+            Instant::now() + Duration::from_secs(30),
+        )?;
+    }
+    assert_eq!(Store::open(&path)?.get(b"k")?, Some(b"second".to_vec()));
     Ok(())
 }
 

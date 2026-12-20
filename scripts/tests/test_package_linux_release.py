@@ -362,6 +362,31 @@ class ReleaseWorkflowTests(unittest.TestCase):
         self.attest_job, self.publish_job = rest.split("\n  publish:\n")
         self.text = text
 
+    def test_qualification_is_main_only_and_never_publishes(self):
+        self.assertIn("PACKAGE_TAG: ${{ inputs.candidate_tag || github.ref_name }}", self.verify_job)
+        self.assertIn("    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')",
+                      self.publish_job.split("    steps:", 1)[0])
+        step = self.verify_job.split("Check build mode and release metadata", 1)[1]
+        script = step.split("run: |", 1)[1].split("      - name:", 1)[0]
+        tag = "v1.0.0-rc.1"
+        for event, ref, version, expected in (
+            ("workflow_dispatch", "refs/heads/main", tag, "scripts/check_versions.py --qualification"),
+            ("workflow_dispatch", "refs/heads/other", tag, None),
+            ("workflow_dispatch", "refs/tags/" + tag, tag, None),
+            ("workflow_dispatch", "refs/heads/main", "v1.0.0", None),
+            ("workflow_dispatch", "refs/heads/main", "v1.0.0-rc.0", None),
+            ("push", "refs/heads/main", tag, None),
+            ("push", "refs/tags/v1.0.0", tag, None),
+            ("push", "refs/tags/" + tag, tag, "scripts/check_versions.py"),
+            ("push", "refs/tags/v1.0.0", "v1.0.0", "scripts/check_versions.py"),
+        ):
+            with self.subTest(event=event, ref=ref, version=version):
+                result = subprocess.run(["bash", "-c", 'python3() { echo "$*"; }\n' + script],
+                                        env=dict(GITHUB_EVENT_NAME=event, GITHUB_REF=ref, PACKAGE_TAG=version),
+                                        capture_output=True, text=True)
+                self.assertEqual(result.returncode == 0, expected is not None)
+                self.assertEqual(result.stdout.strip(), expected or "")
+
     def test_only_the_publish_job_can_write_contents(self):
         self.assertEqual(self.text.count("contents: write"), 1)
         self.assertIn("contents: write", self.publish_job)
@@ -409,7 +434,7 @@ class ReleaseWorkflowTests(unittest.TestCase):
             archive = Path(directory) / ARCHIVE
             archive.write_bytes(b"tested")
             line = f"{hashlib.sha256(archive.read_bytes()).hexdigest()}  {ARCHIVE}\n"
-            env = dict(GITHUB_REF_NAME="v0.1.0", GITHUB_OUTPUT=str(output),
+            env = dict(PACKAGE_TAG="v0.1.0", GITHUB_OUTPUT=str(output),
                        PATH=f"{Path(shutil.which('sha256sum')).parent}:/usr/bin:/bin")
             for contents, checksum in [(b"tested", line), (b"changed", line), (b"tested", line * 2)]:
                 with self.subTest(contents=contents, checksum=checksum):
@@ -652,6 +677,7 @@ uv() {
                 ("v0.9.0-rc.1", "UNPINNED", "", True, v08, ""),
                 ("v0.9.0", "UNPINNED", "", True, v08, ""),
                 ("v0.9.1-rc.1", pin09, "", True, v08 + v09, ""),
+                ("v1.0.0-rc.1", pin09, "", True, v08 + v09, ""),
                 ("v0.10.0-rc.1", pin09, "", True, v08 + v09, ""),
                 ("v0.10.0-rc.1", "UNPINNED", "", False, v08, "Expected a pinned SHA-256"),
                 ("v0.10.0-rc.1", "0" * 64, "", False, v08 + v09[:1], ""),
@@ -660,7 +686,7 @@ uv() {
                 with self.subTest(tag=tag, pin=pin, moved=moved):
                     result = subprocess.run(
                         ["bash", "-euo", "pipefail", "-c", mocks + variables + gate.replace(pin09, pin)],
-                        env=env | {"GITHUB_REF_NAME": tag, "MOVED_TAG": moved},
+                        env=env | {"PACKAGE_TAG": tag, "MOVED_TAG": moved},
                         capture_output=True, text=True, check=False,
                     )
                     self.assertEqual(result.returncode == 0, passes, result.stdout + result.stderr)
