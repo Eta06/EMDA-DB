@@ -1,0 +1,6 @@
+candidate.tar.gz: OK
+package/bin/emda-server: OK
+8f4cd3d0c5cf508bf7764828c050944ef3abaaf909f60cd8716becf0db83e1e2  scripts/benchmarks/kv_competitors/soak.py
+ec583d0399102175f314869fdbeee3594e915719945d445e4aedf34746c5bf87  scripts/benchmarks/kv_competitors/soak.py
+Mon Dec 14 04:54:47 UTC 2026
+Mon Dec 14 04:59:41 UTC 2026

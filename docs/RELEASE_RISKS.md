@@ -144,7 +144,10 @@ before making another change.
   observed reclaim intervals. Investigate stalls outside maintenance too.
   The [hour-long wide probe run](../benchmarks/results/2026-12-14-wide-soak/)
   recorded a 1.840 s ordinary KV update and a 1.835 s economy SQL update.
-  Recheck overlap with maintenance and host stalls on the pinned build.
+  A [short follow-up with a separate sync probe](../benchmarks/results/2026-12-14-sync-tail/)
+  found 144 of 148 slow economy calls overlapped reclaim by at least
+  10 ms. No worker request reached 250 ms. The longer stalls remain
+  unexplained. Recheck on the pinned build.
   Periodically resuming grouped reads after a scattered prefix improved mixed medians but showed
   long Linux stalls. The experimental patch remains outside the engine.
 - **SQL point reads.** The [Linux 64 MiB trials](../benchmarks/results/2026-12-13-sql-linux)
