@@ -10,13 +10,13 @@ Website: [https://emda.tr](https://emda.tr)
 
 ### License and redistribution
 
-EMDA distributes this revision under the [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE).
-Keep the copyright and permission notices and the Section 2 exclusion as
-required by the license, including when redistributing derivative works.
+EMDA distributes this revision under the [EMDA-DB License 1.0](LICENSE).
+Section 4 sets out the requirements for sharing copies and modified files,
+including the license and applicable attribution notices. Section 10
+excludes Anthropic and related parties and must be preserved on redistribution.
 
-Earlier versions distributed under the Apache License, Version 2.0 remain
-available under those terms. Third-party components retain their own
-licenses and notices.
+Earlier Apache-2.0 and MITNC-1.0 revisions retain their respective terms.
+Third-party components retain their own licenses and notices.
 
 ### Independent Development
 

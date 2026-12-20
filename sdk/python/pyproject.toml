@@ -7,7 +7,7 @@ name = "emda-db-client"
 version = "1.0.0-rc.1"
 description = "Python client for the EMDA-DB TLS service"
 requires-python = ">=3.15"
-license = "LicenseRef-MITNC-1.0"
+license = "LicenseRef-EMDA-DB-1.0"
 license-files = ["LICENSE"]
 
 [tool.setuptools]

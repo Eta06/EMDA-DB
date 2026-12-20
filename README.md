@@ -6,7 +6,7 @@
 </h1>
 
 [![CI](https://github.com/Eta06/EMDA-DB/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Eta06/EMDA-DB/actions/workflows/ci.yml)
-[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](LICENSE)
+[![License: EMDA-DB 1.0](https://img.shields.io/badge/License-EMDA--DB%201.0-blue.svg)](LICENSE)
 [![Version 0.9.0, experimental](https://img.shields.io/badge/version-0.9.0%20experimental-orange.svg)](https://github.com/Eta06/EMDA-DB/releases/tag/v0.9.0)
 [![MSRV 1.85](https://img.shields.io/badge/rust-1.85%2B-informational.svg)](Cargo.toml)
 
@@ -592,7 +592,12 @@ Each drill covers its documented configuration and failure conditions.
 
 ## License
 
-EMDA-DB is available under the [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE).
-This source-available license excludes Anthropic and related parties as defined
-in Section 2. Earlier Apache-2.0 versions retain their original terms.
-See [NOTICE](NOTICE) for attribution and third-party licensing.
+EMDA-DB and its Node.js and Python clients use the source-available
+[EMDA-DB License 1.0](LICENSE). It retains the patent grant, patent litigation
+clause and redistribution requirements of Apache 2.0, with an additional
+restriction in Section 10. Anthropic and the related parties defined there
+receive no rights under this license. Independent users may choose their own
+tools for their own purposes as described in Section 10(d).
+
+Earlier revisions distributed under Apache-2.0 or MITNC-1.0 retain their
+original terms. See [NOTICE](NOTICE) for attribution and third-party notices.
