@@ -4,13 +4,6 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 ## [Unreleased]
 
-### Changed
-
-- Replaced MITNC-1.0 with the [EMDA-DB License 1.0](LICENSE) for EMDA-DB
-  and its Node.js and Python clients. This restores the Apache 2.0 patent
-  and redistribution provisions while retaining the No Claude exclusion
-  in Section 10. Earlier revisions and third-party licenses are unchanged.
-
 ## [1.0.0-rc.1] - 2026-12-20
 
 ### Added
@@ -69,6 +62,12 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 - Node `PartitionedProject.sqlReadAll` accepts an optional `concurrency` of
   1–4. The default stays sequential. See the [loopback results](benchmarks/results/2026-12-13-node-fanout).
+
+### Changed
+
+- EMDA-DB and its Node.js and Python clients now ship under the
+  [EMDA-DB License 1.0](LICENSE), including the No Claude exclusion in
+  Section 10. Earlier revisions and third-party licenses are unchanged.
 
 ### Fixed
 

@@ -176,7 +176,10 @@ cover direct connections and storage wake with the server running.
 
 Collect signed Linux evidence using the [unpublished candidate workflow](VERSIONING.md#qualifying-an-unpublished-10-candidate).
 Keep each item open until its evidence has been reviewed. Both RC and stable
-release tags require all six decisions.
+release tags require all six decisions. Verify the license and notice
+in each rebuilt package against its source revision. A change to these
+files requires new package and provenance checks even when the server
+executable has the same digest.
 
 - [ ] <!-- acceptance:contracts --> Freeze supported API, SDK, wire and storage contracts. Maintain fixtures
   for old readers, upgrades and rollback. Resolve unsupported combinations
