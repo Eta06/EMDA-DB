@@ -150,6 +150,46 @@ class PackageLinuxReleaseTests(unittest.TestCase):
         (self.output / ARCHIVE).write_bytes(compressed)
         (self.output / "SHA256SUMS").write_text(f"{hashlib.sha256(compressed).hexdigest()}  {ARCHIVE}\n")
 
+    def test_vendored_notices_keep_distinct_paths_and_verify_contents(self):
+        nested = self.crate / "vendor" / "b" / "LICENSE-MIT"
+        self.write(nested, "second component\n")
+        self.write(self.crate / "vendor/a/LICENSE-MIT", "first component\n")
+        self.write(self.crate / "vendor/a/NOTICE", "attribution\n")
+        self.built()
+        data = self.members()[f"{NAME}/THIRD_PARTY_LICENSES.txt"][1]
+        self.assertIn(b"--- LICENSE-MIT ---\ndependency license\n"
+                      b"--- vendor/a/LICENSE-MIT ---\nfirst component\n"
+                      b"--- vendor/a/NOTICE ---\nattribution\n"
+                      b"--- vendor/b/LICENSE-MIT ---\nsecond component\n", data)
+        self.write(nested, "changed component\n")
+        result = self.run_script("verify", "--directory", str(self.output),
+                                 "--cargo-metadata", str(self.metadata))
+        self.assert_rejected(result, "differs from the Cargo dependency graph")
+
+    def test_nested_notice_does_not_replace_the_crate_license(self):
+        (self.crate / "LICENSE-MIT").unlink()
+        self.write(self.crate / "vendor/LICENSE", "component only\n")
+        self.assert_rejected(self.build(), "no license file found for dep")
+        self.write(self.crate / "legal/terms.txt", "declared crate license\n")
+        graph = json.loads(self.metadata.read_text())
+        dep = next(pkg for pkg in graph["packages"] if pkg["name"] == "dep")
+        dep["license_file"] = "legal/terms.txt"
+        self.metadata.write_text(json.dumps(graph))
+        self.built()
+        text = self.members()[f"{NAME}/THIRD_PARTY_LICENSES.txt"][1]
+        self.assertIn(b"--- legal/terms.txt ---\ndeclared crate license\n", text)
+
+    def test_notice_walk_refuses_linked_subtrees_and_external_declarations(self):
+        link = self.crate / "vendor"
+        link.symlink_to(self.root, target_is_directory=True)
+        self.assert_rejected(self.build(), "symlink in release dependency")
+        link.unlink()
+        graph = json.loads(self.metadata.read_text())
+        dep = next(pkg for pkg in graph["packages"] if pkg["name"] == "dep")
+        dep["license_file"] = str(self.root / "LICENSE")
+        self.metadata.write_text(json.dumps(graph))
+        self.assert_rejected(self.build(), "external declared license file")
+
     def test_transitive_build_licenses_and_graph_verification(self):
         graph = json.loads(self.metadata.read_text())
         tool = self.directory / "build-tool"

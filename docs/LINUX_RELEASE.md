@@ -24,7 +24,11 @@ notice file from the same resolved graph and checks it byte for byte
 with `package_linux_release.py verify --cargo-metadata`. Verification
 without that argument checks archive integrity and reconstructs the
 inventory from notice headers and the checked-out lock. Only the check
-with Cargo metadata compares the full graph and license texts.
+with Cargo metadata compares the full graph and license texts. Notice
+headers retain crate-relative paths so nested components with the same
+license filename remain distinguishable. The scan includes conventional
+license, copyright and notice filenames and the manifest license file.
+Source comments and other attribution requirements need separate review.
 
 In packages built after 0.9.0, `BUILD-INFO.json` includes
 `cargo_lock_sha256` for the complete source lock and a sorted `crates_io`

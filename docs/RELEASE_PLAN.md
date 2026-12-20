@@ -179,7 +179,8 @@ Keep each item open until its evidence has been reviewed. Both RC and stable
 release tags require all six decisions. Verify the license and notice
 in each rebuilt package against its source revision. A change to these
 files requires new package and provenance checks even when the server
-executable has the same digest.
+executable has the same digest. Compare nested third-party notices against
+the resolved crate sources when checking the rebuilt archive.
 
 - [ ] <!-- acceptance:contracts --> Freeze supported API, SDK, wire and storage contracts. Maintain fixtures
   for old readers, upgrades and rollback. Resolve unsupported combinations

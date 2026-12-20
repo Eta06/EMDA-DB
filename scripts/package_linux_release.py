@@ -99,6 +99,27 @@ def release_crates(metadata_path: Path, version: str) -> list[dict]:
     return sorted((packages[key] for key in reached), key=lambda p: (p["name"], p["version"]))
 
 
+def notice_paths(directory: Path, declared: str | None) -> list[Path]:
+    """Keep vendored terms with their crate, even when basenames repeat."""
+    names = []
+    pending = [directory]
+    while pending:
+        for path in pending.pop().iterdir():
+            if path.is_symlink():
+                raise ValueError(f"symlink in release dependency: {path}")
+            if path.is_dir():
+                pending.append(path)
+                continue
+            relative = path.relative_to(directory)
+            if LICENSE_NAME.match(path.name) or (declared and relative == Path(declared)):
+                if any(char in relative.as_posix() for char in "\r\n"):
+                    raise ValueError("invalid crate notice path")
+                names.append(relative)
+    if declared and Path(declared) not in names:
+        raise ValueError(f"missing or external declared license file: {declared}")
+    return sorted(names, key=Path.as_posix)
+
+
 def third_party_licenses(metadata_path: Path, version: str) -> bytes:
     output = [b"Normal and build dependencies from the emda-server Cargo metadata graph.\n"]
     crates = release_crates(metadata_path, version)
@@ -107,16 +128,15 @@ def third_party_licenses(metadata_path: Path, version: str) -> bytes:
             raise ValueError("expected a crates.io release dependency")
         label = f"{package['name']} {package['version']}"
         directory = Path(package["manifest_path"]).parent
-        files = {path for path in directory.iterdir() if LICENSE_NAME.match(path.name) and path.is_file()}
-        if package.get("license_file"):
-            files.add(directory / package["license_file"])
-        if not files:
+        files = notice_paths(directory, package.get("license_file"))
+        # A vendored notice cannot substitute for the enclosing crate's terms.
+        if not package.get("license_file") and not any(len(path.parts) == 1 for path in files):
             raise ValueError(f"no license file found for {label}")
         output.append(NOTICE_SEPARATOR)
         output.append(f"{label} ({package.get('license') or 'see license file'})\n".encode())
-        for path in sorted(files, key=lambda p: p.name):
-            output.append(f"--- {path.name} ---\n".encode())
-            output.append(read_input(path, f"license file of {label}").rstrip(b"\n") + b"\n")
+        for path in files:
+            output.append(f"--- {path.as_posix()} ---\n".encode())
+            output.append(read_input(directory / path, f"license file of {label}").rstrip(b"\n") + b"\n")
     notices = b"".join(output)
     if notices.count(NOTICE_SEPARATOR) != len(crates):
         raise ValueError("ambiguous crate notice separator")
