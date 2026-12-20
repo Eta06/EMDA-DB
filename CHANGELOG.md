@@ -4,6 +4,12 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 ## [Unreleased]
 
+### Changed
+
+- Adopted the source-available [MIT + NO CLAUDE License (MITNC-1.0)](LICENSE) for EMDA-DB
+  and its Node.js and Python clients. Earlier Apache-2.0 versions and
+  third-party components retain their original licenses.
+
 ## [1.0.0-rc.1] - 2026-12-20
 
 ### Added
