@@ -127,10 +127,18 @@ aborted with a Metal assertion, `Target device architecture is nil`.
 The [diagnostic repeat](https://github.com/Eta06/EMDA-DB/actions/runs/50849259300)
 reported an Apple Paravirtual device on Intel. Exit 134 reproduced outside
 the relocation sandbox, including with CA_DISABLE_GPU=1. Reproduce with
-`Lens.app/Contents/MacOS/Lens --check-accessibility`. This is an open
-Intel qualification failure. It does not establish the result on physical
-Intel graphics hardware. Do not assume a successful signature assessment
-means the interface works. Require a clean interactive launch, keyboard
+`Lens.app/Contents/MacOS/Lens --check-accessibility`. This failure affected the
+superseded ZIP (SHA-256 `7924664044e19a55b224249389bb18bbd57f75c3e012e4d3a86d205a6c860d6b`).
+
+The replacement built from fca53c0f uses shapes and keyed image swaps.
+Apple accepted the Developer ID submission and the ticket was stapled.
+The [signed download replay](https://github.com/Eta06/EMDA-DB/actions/runs/50853023492)
+verified the new draft ZIP and both server DMGs on macOS 15. Both Intel
+and Apple silicon reported an Apple Paravirtual device, passed the
+accessibility check and completed the relocated application test.
+[Source builds](https://github.com/Eta06/EMDA-DB/actions/runs/50852545127)
+also passed on both architectures. The recorded Intel abort is resolved
+on this configuration. Require a clean interactive launch, keyboard
 and screen-reader checks on Lens and Harbor before distribution sign-off.
 
 ### Additional local checks against draft downloads

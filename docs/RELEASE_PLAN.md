@@ -176,6 +176,10 @@ cover direct connections and storage wake with the server running.
 
 Collect signed Linux evidence using the [unpublished candidate workflow](VERSIONING.md#qualifying-an-unpublished-10-candidate).
 Consult the [RC1 evidence and decision record](../benchmarks/results/2026-12-21-rc1-review/) before changing a decision.
+The [signed Lens replay](https://github.com/Eta06/EMDA-DB/actions/runs/50853023492)
+resolved the Intel crash on the tested runner. Interactive accessibility,
+independent security review, dedicated power cuts and production storage
+fencing still require evidence.
 Reopen affected decisions if the executable or supported scope changes.
 Keep each item open until its evidence has been reviewed. Both RC and stable
 release tags require all six decisions. Verify the license and notice
