@@ -1,0 +1,252 @@
+{
+  "document_update_budget": {
+    "shard": "2",
+    "count": 1887,
+    "seconds": 61
+  },
+  "recovery": {
+    "shard": "2",
+    "count": 95200,
+    "seconds": 61
+  },
+  "staging_cleanup": {
+    "shard": "2",
+    "count": 45848,
+    "seconds": 61
+  },
+  "transaction_read_set": {
+    "shard": "2",
+    "count": 9926,
+    "seconds": 61
+  },
+  "recovered_view_order": {
+    "shard": "2",
+    "count": 64429,
+    "seconds": 61
+  },
+  "checkpoint_recovery": {
+    "shard": "2",
+    "count": 17858,
+    "seconds": 61
+  },
+  "compact_exchange": {
+    "shard": "2",
+    "count": 14250,
+    "seconds": 61
+  },
+  "document_online_index": {
+    "shard": "2",
+    "count": 10413,
+    "seconds": 61
+  },
+  "shared_snapshot": {
+    "shard": "2",
+    "count": 21339,
+    "seconds": 61
+  },
+  "document_partial_planner": {
+    "shard": "2",
+    "count": 7403,
+    "seconds": 61
+  },
+  "document_range_planner": {
+    "shard": "2",
+    "count": 6463,
+    "seconds": 61
+  },
+  "direct_write_admission": {
+    "shard": "2",
+    "count": 16874,
+    "seconds": 61
+  },
+  "document_scalar_updates": {
+    "shard": "3",
+    "count": 16739,
+    "seconds": 61
+  },
+  "checkpoint": {
+    "shard": "3",
+    "count": 184517,
+    "seconds": 61
+  },
+  "controlled_transactions": {
+    "shard": "3",
+    "count": 24467,
+    "seconds": 61
+  },
+  "readonly_recovery_limits": {
+    "shard": "3",
+    "count": 39886,
+    "seconds": 61
+  },
+  "backup_restore": {
+    "shard": "3",
+    "count": 64422,
+    "seconds": 61
+  },
+  "backup_roundtrip": {
+    "shard": "3",
+    "count": 9429,
+    "seconds": 61
+  },
+  "document_model": {
+    "shard": "3",
+    "count": 18559,
+    "seconds": 61
+  },
+  "document_schema_migration": {
+    "shard": "3",
+    "count": 23303,
+    "seconds": 61
+  },
+  "document_array_update": {
+    "shard": "3",
+    "count": 9222,
+    "seconds": 61
+  },
+  "document_membership": {
+    "shard": "3",
+    "count": 9816,
+    "seconds": 61
+  },
+  "document_query_planner": {
+    "shard": "3",
+    "count": 6415,
+    "seconds": 61
+  },
+  "snapshot_budget_controls": {
+    "shard": "3",
+    "count": 37249,
+    "seconds": 61
+  },
+  "bounded_rebuild": {
+    "shard": "1",
+    "count": 2597,
+    "seconds": 61
+  },
+  "json_string_budget": {
+    "shard": "1",
+    "count": 4034,
+    "seconds": 61
+  },
+  "document_aggregate_stats": {
+    "shard": "1",
+    "count": 8968,
+    "seconds": 61
+  },
+  "checkpoint_order": {
+    "shard": "1",
+    "count": 96173,
+    "seconds": 61
+  },
+  "log_limit": {
+    "shard": "1",
+    "count": 17964,
+    "seconds": 61
+  },
+  "checkpoint_read_set": {
+    "shard": "1",
+    "count": 7924,
+    "seconds": 61
+  },
+  "automatic_checkpoint": {
+    "shard": "1",
+    "count": 1183,
+    "seconds": 61
+  },
+  "checkpoint_worker": {
+    "shard": "1",
+    "count": 3914,
+    "seconds": 61
+  },
+  "online_reclamation_worker": {
+    "shard": "1",
+    "count": 4921,
+    "seconds": 61
+  },
+  "document_membership_union": {
+    "shard": "1",
+    "count": 7119,
+    "seconds": 61
+  },
+  "document_compound_planner": {
+    "shard": "1",
+    "count": 5280,
+    "seconds": 61
+  },
+  "group_commit_limits": {
+    "shard": "1",
+    "count": 21099,
+    "seconds": 61
+  },
+  "sql": {
+    "shard": "1",
+    "count": 2140,
+    "seconds": 61
+  },
+  "transaction_budget_limit": {
+    "shard": "4",
+    "count": 37869,
+    "seconds": 61
+  },
+  "large_record_recovery": {
+    "shard": "4",
+    "count": 33777,
+    "seconds": 61
+  },
+  "checkpoint_view_limits": {
+    "shard": "4",
+    "count": 4804,
+    "seconds": 61
+  },
+  "key_byte_limit": {
+    "shard": "4",
+    "count": 33890,
+    "seconds": 61
+  },
+  "checkpoint_store": {
+    "shard": "4",
+    "count": 17198,
+    "seconds": 61
+  },
+  "retained_recovery": {
+    "shard": "4",
+    "count": 313967,
+    "seconds": 61
+  },
+  "managed_checkpoint": {
+    "shard": "4",
+    "count": 9847,
+    "seconds": 61
+  },
+  "checkpoint_exchange": {
+    "shard": "4",
+    "count": 9605,
+    "seconds": 61
+  },
+  "online_compaction": {
+    "shard": "4",
+    "count": 17313,
+    "seconds": 61
+  },
+  "document_array_queries": {
+    "shard": "4",
+    "count": 14885,
+    "seconds": 61
+  },
+  "document_compound_range": {
+    "shard": "4",
+    "count": 6224,
+    "seconds": 61
+  },
+  "document_filter_budget": {
+    "shard": "4",
+    "count": 1430,
+    "seconds": 61
+  },
+  "document_collection_drop": {
+    "shard": "4",
+    "count": 9364,
+    "seconds": 61
+  }
+}

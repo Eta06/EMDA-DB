@@ -52,8 +52,8 @@ such as `/Applications`. It carries its own copy of `bridge.py`, the Python SDK,
 changes to any of them. It never uses another copy of the SDK: without the
 bundled one it fails.
 
-For one app that runs on both Apple silicon and Intel Macs, opt in to a
-universal binary:
+To include both Apple silicon and Intel slices, build a universal binary.
+The [RC1 Intel graphics check](../../benchmarks/results/2026-12-21-rc1-review/#signed-mac-downloads) remains open.
 
 ```sh
 ./package.sh --universal
@@ -84,7 +84,7 @@ To see which interpreter and bridge an app will use:
 It starts the bridge once and sets up TLS without connecting anywhere. It runs
 from your shell, so your `PATH` and `EMDA_LENS_PYTHON` apply.
 
-The app is only ad-hoc signed. It has no Developer ID signature and is not
+The default local build is only ad-hoc signed. It has no Developer ID signature and is not
 notarized, so Gatekeeper can block a copy downloaded or received from elsewhere.
 
 ### Distribute outside this Mac (manual)

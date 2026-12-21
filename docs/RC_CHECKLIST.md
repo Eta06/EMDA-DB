@@ -6,6 +6,9 @@ owner reviews and integrates each lane. Link the exact revision, artifact
 digest, test command, outcome and remaining limitations before checking a
 box. Repeat affected checks after any candidate change.
 
+The [21 December review](../benchmarks/results/2026-12-21-rc1-review/) records the current evidence,
+including the shared-disk limitation of the two Pi cuts and signed Mac checks.
+
 ## Parallel work before freezing the candidate
 
 - [x] **Production · Harbor.** On Linux verify automatic stop, zero starts
@@ -85,7 +88,7 @@ box. Repeat affected checks after any candidate change.
   [ten Linux arm64 repetitions](../benchmarks/results/2026-12-14-wide-admission/#harbor-handoff-and-tls)
   passed.
   Repeat on the pinned build and qualify the actual fencing provider.
-- [ ] **Upgrade · release owner.** On clean supported hosts install the
+- [x] **Upgrade · release owner.** On clean supported hosts install the
   packaged binary, run 0.8 and 0.9 upgrade, SDK skew, old-reader, rollback
   and encrypted restore checks. Confirm provenance and wrong-identity refusal.
   The [7d16ac5f unsigned package](../benchmarks/results/2026-12-13-pinned-linux/) passed both upgrade paths and cross-host restores.
@@ -104,7 +107,7 @@ box. Repeat affected checks after any candidate change.
   Preserve failed media and record device, firmware and write cache.
   The [six process kills](../benchmarks/results/2026-12-13-observer-writer/README.md)
   and [atomic overwrite/insert trials](../benchmarks/results/2026-12-14-atomic-observer/)
-  preserved the kernel and page cache. Physical cuts are still required.
+  preserved the kernel and page cache. Repeat physical cuts on dedicated hardware.
 - [ ] **Cryptography · independent reviewer.** Check the candidate's TLS
   downgrade refusals, key rotation, ML-DSA interoperability, wake time and
   memory results. Record findings and resolve blockers before security claims.

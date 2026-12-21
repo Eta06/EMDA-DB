@@ -1,7 +1,8 @@
 # Compatibility through 1.0.0-rc.1
 
 This inventory covers 0.8.0 (`09d5af8e`), 0.9.0 and the RC1 additions. It applies to
-a single authoritative worker per project. The 1.0 contract is still open.
+a single authoritative worker per project. The [RC1 baseline](../benchmarks/results/2026-12-21-rc1-review/#contracts) is frozen for release review.
+Stable 1.x guarantees start with 1.0.0.
 A successful connection tells you which protocol the server accepts.
 It cannot establish support for a particular operation or project profile.
 
@@ -143,7 +144,7 @@ Check [SQL coverage](SQL_ORACLE.md) before moving a schema.
 
 ## Evidence status
 
-The contract is not frozen. Each row states what an automated test checks.
+Each row states what an automated test checks.
 Results apply to the named formats and operations only.
 
 | Contract | Automated evidence | Not established |
@@ -300,9 +301,9 @@ redistributing. Cargo uses `license-file`, Python declares
 `LicenseRef-EMDA-DB-1.0` and Node points to its packaged `LICENSE`.
 These manifest changes have no effect on stored bytes or protocol 1.
 
-Repeat the Rustdoc surface comparison and feature matrix on the final candidate.
-Before freezing, review the final API diff including trait implementations,
-list intentional breaks, and repeat old-reader and rollback checks with the exact candidate archives.
+The [RC1 review](../benchmarks/results/2026-12-21-rc1-review/) records the Rustdoc and trait comparison,
+consumer checks and old-reader and rollback results. Review any change to
+this baseline before tagging and repeat affected checks on replacement archives.
 The inventory alone does not certify the candidate.
 
 Track acceptance in the [release plan](RELEASE_PLAN.md).

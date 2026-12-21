@@ -1,0 +1,173 @@
+{
+  "binary_sha256": "4a864e2fe1310866390d8e23d93d15020a162dbea5386ed2fa926f72b22aa364",
+  "keys": 8192,
+  "cycles": 120,
+  "interval": 30,
+  "ordinary": {
+    "elapsed_seconds": 3603.03,
+    "memory_mib": 512,
+    "verified": 24576,
+    "reads": 4309520,
+    "writes": 6466301,
+    "busy": 0,
+    "by_kind": {
+      "kv": {
+        "completed": 3748877,
+        "completed_per_second": 1040.48,
+        "busy": 0,
+        "busy_percent": 0.0,
+        "worst_success_bucket_p99_us": 6621
+      },
+      "document": {
+        "completed": 2589257,
+        "completed_per_second": 718.63,
+        "busy": 0,
+        "busy_percent": 0.0,
+        "worst_success_bucket_p99_us": 6794
+      },
+      "sql": {
+        "completed": 4437687,
+        "completed_per_second": 1231.65,
+        "busy": 0,
+        "busy_percent": 0.0,
+        "worst_success_bucket_p99_us": 4700
+      }
+    },
+    "load_cost": {
+      "cpu_usec": 2094783394,
+      "cpu_usec_per_completion": 194.4,
+      "io_by_device": {
+        "254:0": {
+          "read_bytes": 8192,
+          "written_bytes": 21502832640,
+          "written_bytes_per_acknowledged_write": 3325.37
+        }
+      }
+    },
+    "reclaims": 0,
+    "oom_events": 0,
+    "memory": {
+      "load_peak_bytes": 535597056,
+      "load_peak_mib": 510.79,
+      "restart_peak_bytes": 7786496,
+      "restart_peak_mib": 7.43,
+      "max_anon_bytes": 19677184,
+      "max_anon_mib": 18.77,
+      "max_file_bytes": 499081216,
+      "max_file_mib": 475.96,
+      "max_kernel_bytes": 15425536,
+      "max_kernel_mib": 14.71
+    },
+    "maxima_overlapping_reclaim": {},
+    "atomic_probe": {
+      "batches": 120,
+      "width": 64,
+      "bytes_per_value": 1024,
+      "verified_reads": 242
+    }
+  },
+  "economy": {
+    "elapsed_seconds": 3623.22,
+    "memory_mib": 64,
+    "verified": 24576,
+    "reads": 1806491,
+    "writes": 2712714,
+    "busy": 2,
+    "by_kind": {
+      "kv": {
+        "completed": 1156063,
+        "completed_per_second": 319.07,
+        "busy": 0,
+        "busy_percent": 0.0,
+        "worst_success_bucket_p99_us": 15226
+      },
+      "document": {
+        "completed": 2240207,
+        "completed_per_second": 618.29,
+        "busy": 0,
+        "busy_percent": 0.0,
+        "worst_success_bucket_p99_us": 10754
+      },
+      "sql": {
+        "completed": 1122935,
+        "completed_per_second": 309.93,
+        "busy": 2,
+        "busy_percent": 0.00018,
+        "worst_success_bucket_p99_us": 17534
+      }
+    },
+    "load_cost": {
+      "cpu_usec": 848692702,
+      "cpu_usec_per_completion": 187.8,
+      "io_by_device": {
+        "254:0": {
+          "read_bytes": 8192,
+          "written_bytes": 11678208000,
+          "written_bytes_per_acknowledged_write": 4304.99
+        }
+      }
+    },
+    "reclaims": 120,
+    "oom_events": 0,
+    "memory": {
+      "load_peak_bytes": 14450688,
+      "load_peak_mib": 13.78,
+      "restart_peak_bytes": 7766016,
+      "restart_peak_mib": 7.41,
+      "max_anon_bytes": 6254592,
+      "max_anon_mib": 5.96,
+      "max_file_bytes": 6303744,
+      "max_file_mib": 6.01,
+      "max_kernel_bytes": 839680,
+      "max_kernel_mib": 0.8
+    },
+    "maxima_overlapping_reclaim": {
+      "kv_0": [
+        "read",
+        "delete"
+      ],
+      "document_0": [
+        "read"
+      ],
+      "sql_0": [
+        "insert",
+        "read"
+      ],
+      "kv_1": [
+        "read",
+        "delete"
+      ],
+      "document_1": [
+        "read",
+        "insert"
+      ],
+      "sql_1": [
+        "insert",
+        "read"
+      ]
+    },
+    "atomic_probe": {
+      "batches": 120,
+      "width": 64,
+      "bytes_per_value": 1024,
+      "verified_reads": 242
+    },
+    "reclaim_wait_ms": 250,
+    "economy_admission": {
+      "sql_storage_busy": 0,
+      "statement": {
+        "deadline": 0,
+        "expired": 2,
+        "full": 0
+      },
+      "transaction": {
+        "deadline": 0,
+        "expired": 0,
+        "full": 0
+      },
+      "wait_ms": 250
+    },
+    "reclaim_median_ms": 163.2,
+    "reclaim_max_ms": 234.09
+  }
+}

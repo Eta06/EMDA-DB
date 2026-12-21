@@ -175,6 +175,8 @@ The [macOS identity measurements](../benchmarks/results/2026-12-13-identity-cost
 cover direct connections and storage wake with the server running.
 
 Collect signed Linux evidence using the [unpublished candidate workflow](VERSIONING.md#qualifying-an-unpublished-10-candidate).
+Consult the [RC1 evidence and decision record](../benchmarks/results/2026-12-21-rc1-review/) before changing a decision.
+Reopen affected decisions if the executable or supported scope changes.
 Keep each item open until its evidence has been reviewed. Both RC and stable
 release tags require all six decisions. Verify the license and notice
 in each rebuilt package against its source revision. A change to these
@@ -182,7 +184,7 @@ files requires new package and provenance checks even when the server
 executable has the same digest. Compare nested third-party notices against
 the resolved crate sources when checking the rebuilt archive.
 
-- [ ] <!-- acceptance:contracts --> Freeze supported API, SDK, wire and storage contracts. Maintain fixtures
+- [x] <!-- acceptance:contracts --> Freeze supported API, SDK, wire and storage contracts. Maintain fixtures
   for old readers, upgrades and rollback. Resolve unsupported combinations
   before advertising feature parity.
 - [ ] <!-- acceptance:durability --> Run long mixed-load tests, crash and corruption matrices, disk exhaustion,
@@ -204,7 +206,7 @@ the resolved crate sources when checking the rebuilt archive.
 
 ## 1.0.0-rc.1 — candidate acceptance
 
-- [ ] <!-- acceptance:upgrade --> Rehearse the documented installation and upgrade from released artifacts
+- [x] <!-- acceptance:upgrade --> Rehearse the documented installation and upgrade from released artifacts
   on clean supported systems. Repeat end-to-end and recovery checks against
   those binaries. Publish provenance, compatibility matrix and remaining risks.
 - [ ] <!-- acceptance:production --> Require no unresolved data-loss, isolation, misleading-success or

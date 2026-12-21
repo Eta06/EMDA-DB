@@ -1,0 +1,134 @@
+# RC1 acceptance review · 2026-12-21
+
+Scope is the [a63bc884 Linux qualification build](https://github.com/Eta06/EMDA-DB/actions/runs/50703397539)
+and the [separately built previews](../../../docs/PLATFORM_BUILDS.md).
+[SHA-256 values](downloads.sha256) were checked after downloading the GitHub
+draft. The Linux x86-64 executable is
+`4a864e2fe1310866390d8e23d93d15020a162dbea5386ed2fa926f72b22aa364`.
+The engine, SDKs, Cargo manifests, lock and tests are unchanged between
+a63bc884 and b4ad354f. Packaging changed. Do not carry a decision over to
+changed code or binaries without repeating affected checks. The six main
+checks passed at a63bc884. Tag publication still requires six passing runs
+on the exact tag commit and separate tag provenance.
+
+## Contracts
+
+Freeze the [supported surface](../../../docs/COMPATIBILITY.md) at RC1.
+The stable 1.x guarantees start at 1.0.0. No intentional removal from the
+0.9 public Rust surface was identified. Keep exhaustive matches and public
+struct literals. New methods may affect method resolution. The optional
+features retain the same rules when enabled. Internal layouts and hidden
+helpers do not become public APIs.
+
+[Rendered Rustdoc comparison](current-api.txt) on macOS against v0.9.0
+covered ten feature sets. No declarations or implementation headers were
+removed. Ten methods and 31 entries for KvPutEntry were added. The changes
+match the Linux comparison at 090b6826, including trait implementations.
+The only Rust source difference since that run is a test fixture revision.
+To reproduce with Rust 1.100, export each source to v0.9.0 and HEAD, build
+`cargo doc --locked --lib --no-deps` for each feature set listed in
+[compare.py](compare.py), moving target/doc/database_engine to a fresh
+directory named for the set within each export. Use no features for none.
+Run `python3.15 compare.py` beside the two exports.
+
+The macOS replay ran 74 tests with all features, including public consumers,
+the service, remote session, RC crash tests and six old-file suites. Linux
+V3 xattrs are covered by the separate Linux rehearsal. The 94 Linux tests
+at 090b6826 used the same executable digest, mounted in place of the server
+in integration tests. Python and Node API and wire contracts, packaging,
+chain rotation and CRL tests passed 110 tests without skips using the
+signed ARM Mac server where required. The test commands follow.
+
+```sh
+cargo test --offline --locked --all-features --test public_consumer --test archive_v09_fixture --test optional_v09_fixture --test mixed_v09_fixture --test economy_v08_fixture --test encrypted_v08_fixture --test rc_durability --test remote_session --test service --test mixed_v3_fixture
+# Set EMDA_SERVER to the extracted native executable with Node on PATH.
+python3.15 -B -m unittest scripts.tests.test_sdk_api_contract scripts.tests.test_sdk_wire_compat scripts.tests.test_sdk_frame_parity scripts.tests.test_node_consumer scripts.tests.test_tls_management_rotation scripts.tests.test_tls_chain_rotation scripts.tests.test_publish_crl scripts.tests.test_package_harbor_web scripts.tests.test_package_linux_release
+```
+
+## Upgrade
+
+The previously released server archives for 0.8.0 and 0.9.0 target Linux
+x86-64. The qualification run above used both pinned releases. Both passed
+seed, upgrade, old-reader reopen, reclaim, old-reader reopen after reclaim,
+preserved-generation rollback, SDK skew and encrypted recovery. A fresh
+isolated Linux installation passed 73 installed Python client tests and 20
+Harbor and SQL tests. Independent restore passed in both directions between
+two Linux hosts on the same server bytes at 88db7d62, including six refused
+archives per direction. A clock discrepancy initially prevented fresh TLS
+connections in one direction. After clocks converged, both directions and
+both profiles passed with fresh identities. Monitor for recurrence.
+
+The downloaded Linux archive and SHA256SUMS matched the qualification
+artifacts byte for byte. Both passed GitHub provenance verification against
+main at a63bc884 with pinned signer, source and workflow. Prior identity
+controls rejected four substitutions per asset. Follow the [upgrade procedure](../../../docs/UPGRADE_DRILL.md)
+and [rollback exclusions](../../../docs/COMPATIBILITY.md). No prior Mac or
+ARM server release exists for an in-place upgrade trial. New platform
+downloads remain previews. This decision covers the rehearsed paths from
+released artifacts. Repeat verification of any replacement archive before
+publication. Main provenance cannot substitute for tag provenance.
+
+## Durability
+
+Replayed the [one-hour soak](soak.json) verifier on 77efcefe reports using
+the matching executable digest. Both profiles verified 24,576 model entries
+after restart. Ordinary had no busy replies and economy had two. The
+[fuzz run](https://github.com/Eta06/EMDA-DB/actions/runs/50701820730) covered
+[50 targets](fuzz.json) in 1,449,403 executions. Nine offline verifiers
+reproduced 63 Linux fault summaries from [88db7d62](https://github.com/Eta06/EMDA-DB/actions/runs/50691716444).
+These included 4,309 individual injections, 1,216 paired failures, 224 short
+writes and 48 interrupted syncs. Of the latter 24 had uncertain outcomes.
+
+The operator confirmed two physical Pi 5 cuts. Replaying
+`scripts/power_cut_evidence.py` with `--require-atomic` and pinned preflight
+and executable hashes reproduced the paired result. Ordinary recovered
+consistently with 705 receipts including 235 batches. Economy matched 642
+including 214 batches. Both final uncertain writes resolved to the earlier
+state. The Debian 12 ARM64 executable digest was
+`bfb30114f372836e8d58f03db7d5ad53cad2949e7874c380fe63a71d929d6715`.
+Samsung MZVLQ1T0HBLB-00B, firmware FXM7AK1Q, write back, ext4 rw,noatime.
+The system NVMe was shared with other services. This does not satisfy the
+dedicated hardware condition. Raw private journals remain off-repository.
+
+## Security and production
+
+The packaged workflow exercised direct, Harbor ingress, worker and management
+TLS, including downgrade refusal, root changes, expiry and revocation.
+The ARM64 guest completed ordinary, native encrypted and economy LUKS2
+restore drills. [TLS medians](summary.txt) were regenerated from 77efcefe
+measurements on identical x86-64 bytes. Route columns give handshake,
+wake read, total and warm read in microseconds, worker and ingress peak MiB,
+then client and worker handshake bytes sent and received. Gateway rows give
+handshake, request and total microseconds, bytes sent and received and peak
+MiB. These are loopback trials with test issuers. RS256 federation and
+release signing remain separate classical dependencies. Independent
+cryptography review remains outstanding.
+
+The OSV query on 2026-12-21 checked 214 registry versions with no matches.
+This does not establish absence of vulnerabilities. All 137 notices were
+checked against 67 crate archives. Thirty fleet, quorum, Ceph, Redfish and
+term-provider tests passed. Four two-host handoffs denied stale writes and
+reconnects with test callbacks. Neither host exposed a configured production
+storage fencing provider during read-only inspection. No production failover
+claim follows. A real deployment must prove old-writer exclusion and access
+to the replacement endpoint. Do not automatically retry unknown outcomes.
+An earlier incomplete macOS reply lacks a retained store for diagnosis.
+
+## Signed Mac downloads
+
+The [first clean-host check](https://github.com/Eta06/EMDA-DB/actions/runs/50848716382)
+verified the download hashes before extracting the artifacts. The Apple
+silicon runner accepted the DMG, verified its contents and ran the signed
+server, Lens and relocated bridge tests. Both the Intel DMG and the
+Universal app passed Developer ID and ticket checks on the Intel runner.
+The runtime probe passed twice. The offscreen accessibility test then
+aborted with a Metal assertion, `Target device architecture is nil`.
+
+The [diagnostic repeat](https://github.com/Eta06/EMDA-DB/actions/runs/50849259300)
+reported an Apple Paravirtual device on Intel. Exit 134 reproduced outside
+the relocation sandbox, including with CA_DISABLE_GPU=1. Reproduce with
+`Lens.app/Contents/MacOS/Lens --check-accessibility`. This is an open
+Intel qualification failure. It does not establish the result on physical
+Intel graphics hardware. Do not assume a successful signature assessment
+means the interface works. Require a clean interactive launch, keyboard
+and screen-reader checks on Lens and Harbor before distribution sign-off.

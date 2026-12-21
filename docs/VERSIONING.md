@@ -26,7 +26,7 @@ engine operations on complete stores, not parsing internal files directly
 or opening newer writes with older engines. These guarantees start with stable 1.0.0.
 The pre-1.0 policies below apply to 0.x and to 1.0.0 prereleases,
 including `1.0.0-rc.1`. The [compatibility matrix](COMPATIBILITY.md)
-tracks qualification gaps before the freeze.
+records the frozen RC1 baseline and its tested boundaries.
 
 ## Independent compatibility boundaries
 
