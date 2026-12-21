@@ -52,6 +52,18 @@ such as `/Applications`. It carries its own copy of `bridge.py`, the Python SDK,
 changes to any of them. It never uses another copy of the SDK: without the
 bundled one it fails.
 
+For one app that runs on both Apple silicon and Intel Macs, opt in to a
+universal binary:
+
+```sh
+./package.sh --universal
+```
+
+This cross-builds `arm64` and `x86_64` release slices, each targeting macOS 14,
+and combines them with `lipo` into a single `Lens.app`. Without the flag,
+`package.sh` still builds for this Mac's architecture only. Set `LENS_DIST` or
+`LENS_SCRATCH` to redirect the output directory or the Swift build scratch. A custom output directory must not already contain `Lens.app`.
+
 `package.sh` renders the Finder icon from the same artwork as the Dock icon, so
 no image file is kept in the repository.
 
@@ -247,7 +259,9 @@ imports apart from the bundled SDK. Dynamic Python imports are outside this
 check. The suite also verifies strict code signing, PNG snapshot dimensions and light/dark difference, icon
 sizes, and that copies missing the bundled SDK or `bridge.py` fail closed. It
 then runs the server tests against the moved app's bridge. Set
-`LENS_SNAPSHOT_DIR` to an existing folder to keep the snapshots.
+`LENS_SNAPSHOT_DIR` to an existing folder to keep the snapshots. Pass
+`--universal` to run the whole suite against a universal package; it then also
+asserts the moved binary contains both the `arm64` and `x86_64` slices.
 
 A second temporary copy gets an ad-hoc hardened runtime signature. The suite
 checks its runtime, accessibility tree and seal without contacting Apple.
@@ -294,7 +308,9 @@ Use a disposable project and test credentials for these checks.
 - `host` must be an IP address.
 - Each request starts a Python process and a new TLS connection. "Connected"
   means the last check succeeded, not that a socket is held open.
-- `package.sh` builds for the host architecture only, not a universal binary.
+- `package.sh` builds for the host architecture only unless `--universal` is
+  passed. On an Apple-silicon Mac without Rosetta 2 the x86_64 slice of a
+  universal build is built and sealed but not executed.
 - `package.sh` does not add a Developer ID signature or notarization. There is no
   installer or updater.
 - Python and OpenSSL are not bundled.

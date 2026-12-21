@@ -3,6 +3,20 @@
 Inspect local usage snapshots offline, or connect a single project through
 the local operator process. The two modes share the React and HeroUI views.
 
+## Portable offline ZIP
+
+From the repository root with Python 3.11 or newer, build the archive in
+a new directory and check it against the source files.
+
+```sh
+python3 scripts/package_harbor_web.py --output-dir dist/harbor
+python3 scripts/package_harbor_web.py --verify --output-dir dist/harbor
+```
+
+Extract the whole ZIP on Windows, macOS or Linux, then open `index.html`
+in a browser. Offline mode reads exported snapshots. For live project
+operations use the operator process below.
+
 ## Live operator mode (0.7 onward)
 
 Run from a trusted checkout in a private interactive terminal on macOS or

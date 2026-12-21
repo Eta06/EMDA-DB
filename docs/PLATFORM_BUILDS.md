@@ -47,3 +47,18 @@ are distributed as runtime packages. They require a compatible TLS runtime.
 Harbor Web opens offline in a browser. The live operator needs a separately
 configured local process. Lens uses macOS AppKit and SwiftUI. The Windows
 server and a native Linux or Windows Lens application are unsupported.
+
+The [Desktop and web workflow](https://github.com/Eta06/EMDA-DB/actions/workflows/apps.yml)
+produces two more test downloads on successful main builds.
+
+* **Harbor-Web-and-SDKs** contains the [offline web app](../apps/harbor/README.md),
+  a Python 3.15+ wheel and a Node package. Extract the Harbor ZIP before opening
+  `index.html`. The ZIP does not start a live operator or database.
+* **Lens-universal-local** contains the [Mac app](../apps/lens/README.md)
+  for Intel and Apple silicon in one ZIP. It requires macOS 14 or newer and
+  an external Python 3.15 runtime with hybrid TLS support. The local signature
+  is ad hoc. Gatekeeper may block downloaded copies.
+
+Verify the SHA256SUMS file inside each download directory before extraction
+of the inner packages. These builds do not publish to GitHub Releases, npm
+or PyPI.

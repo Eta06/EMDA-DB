@@ -7,6 +7,10 @@ name: Desktop and web
       - "docs/RELEASE_PLAN.md"
       - ".github/workflows/apps.yml"
       - "apps/**"
+      - "scripts/package_harbor_web.py"
+      - "scripts/tests/test_package_harbor_web.py"
+      - "sdk/node/**"
+      - "Cargo.toml"
       - "scripts/harbor_live.py"
       - "scripts/tests/test_harbor_live.py"
       - "sdk/python/**"
@@ -51,7 +55,10 @@ jobs:
         if: runner.os == 'macOS'
         run: |
           apps/lens/test.sh
-          apps/lens/test_app.sh
+          apps/lens/test_app.sh --universal
+          mkdir -p client-artifacts
+          ditto -c -k --keepParent apps/lens/dist/Lens.app client-artifacts/Lens-universal-local.zip
+          (cd client-artifacts && shasum -a 256 Lens-universal-local.zip > SHA256SUMS)
       - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6
         if: runner.os == 'Linux'
         with:
@@ -79,3 +86,24 @@ jobs:
             echo "Testing Harbor in $engine"
             HARBOR_ENGINE="$engine" HARBOR_BROWSER=1 uv run --managed-python --no-project --python 3.15 --with playwright==1.66.0 python -m unittest -v scripts.tests.test_harbor_live.Controls.test_tls
           done
+
+      - name: Package offline Harbor and client libraries
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          py=(uv run --managed-python --no-project --python 3.15 python -B)
+          "${py[@]}" -m unittest scripts.tests.test_package_harbor_web
+          "${py[@]}" scripts/package_harbor_web.py --output-dir client-artifacts/harbor
+          "${py[@]}" scripts/package_harbor_web.py --verify --output-dir client-artifacts/harbor
+          mkdir -p client-artifacts/sdk
+          uv build --wheel --python 3.15 --out-dir "$PWD/client-artifacts/sdk" sdk/python
+          npm pack ./sdk/node --ignore-scripts --pack-destination "$PWD/client-artifacts/sdk"
+          (cd client-artifacts/sdk && sha256sum *.whl *.tgz > SHA256SUMS)
+      - name: Upload development packages
+        if: github.event_name != 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ runner.os == 'macOS' && 'Lens-universal-local' || 'Harbor-Web-and-SDKs' }}
+          path: client-artifacts/
+          if-no-files-found: error

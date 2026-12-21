@@ -1,17 +1,34 @@
 #!/bin/sh
 # Package Lens, move it out of the checkout and test it there.
+# Pass --universal to package for both Apple silicon and Intel.
 # Needs target/debug/emda-server (or EMDA_SERVER) for the bridge tests.
 set -eu
 distribution=false
-if [ "$#" -ne 0 ]; then
-    if [ "$#" -ne 3 ] || [ "$1" != --distribution ] || [ "${3##*/}" != Lens.app ]; then
-        echo "usage: test_app.sh [--distribution TEAM_ID path/to/Lens.app]" >&2
-        exit 2
-    fi
-    distribution=true
-    team="$2"
-    source_app="$(cd -- "$(dirname -- "$3")" && pwd -P)/Lens.app"
-fi
+universal=false
+team=
+source_app=
+while [ "$#" -ne 0 ]; do
+    case "$1" in
+        --universal)
+            universal=true
+            shift
+            ;;
+        --distribution)
+            if [ "$#" -lt 3 ] || [ "${3##*/}" != Lens.app ]; then
+                echo "usage: test_app.sh [--universal] [--distribution TEAM_ID path/to/Lens.app]" >&2
+                exit 2
+            fi
+            distribution=true
+            team="$2"
+            source_app="$(cd -- "$(dirname -- "$3")" && pwd -P)/Lens.app"
+            shift 3
+            ;;
+        *)
+            echo "usage: test_app.sh [--universal] [--distribution TEAM_ID path/to/Lens.app]" >&2
+            exit 2
+            ;;
+    esac
+done
 cd "$(dirname "$0")"
 lens="$(pwd -P)"
 checkout="$(cd ../.. && pwd -P)"
@@ -26,8 +43,12 @@ if "$distribution"; then
         exit 1
     fi
 else
-    ./package.sh
-    source_app=dist/Lens.app
+    if "$universal"; then
+        ./package.sh --universal
+    else
+        ./package.sh
+    fi
+    source_app=${LENS_DIST:-dist}/Lens.app
 fi
 work="$(cd "$(mktemp -d)" && pwd -P)"
 trap 'rm -rf "$work"' EXIT
@@ -88,7 +109,19 @@ cmp -s ../../sdk/python/emda_db.py "$app/Contents/Resources/python/emda_db.py"
 cmp -s ../../LICENSE "$app/Contents/Resources/LICENSE"
 cmp -s ../../NOTICE "$app/Contents/Resources/NOTICE"
 test -z "$(find "$app" -name '__pycache__' -o -name '*.pyc')"
-bad_libs="$(otool -L "$app/Contents/MacOS/Lens" | tail -n +2 | awk '{print $1}' \
+if "$universal"; then
+    fat="$(lipo -info "$app/Contents/MacOS/Lens")"
+    case "$fat" in
+        *arm64*x86_64* | *x86_64*arm64*) ;;
+        *)
+            echo "test_app.sh: $app is not a universal arm64+x86_64 binary: $fat" >&2
+            exit 1
+            ;;
+    esac
+fi
+# otool -L repeats a header line per architecture in a fat binary, so keep the
+# indented library lines only; thin binaries indent every line after the first.
+bad_libs="$(otool -L "$app/Contents/MacOS/Lens" | grep '^[[:space:]]' | awk '{print $1}' \
     | grep -Ev '^(/System/Library/|/usr/lib/)' || true)"
 if [ -n "$bad_libs" ]; then
     echo "test_app.sh: Lens links non-system libraries:" >&2

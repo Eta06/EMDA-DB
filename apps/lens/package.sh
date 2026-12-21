@@ -1,15 +1,49 @@
 #!/bin/sh
 # Build a relocatable dist/Lens.app from a clean release build, for this Mac's architecture.
-# The app needs an installed Python 3.15; it does not need this checkout.
+# Pass --universal to build arm64+x86_64 instead. The app needs an installed
+# Python 3.15; it does not need this checkout.
 set -eu
 cd "$(dirname "$0")"
 
-scratch=.build/package
-app=dist/Lens.app
-rm -rf "$scratch" "$app"
+universal=false
+while [ "$#" -ne 0 ]; do
+    case "$1" in
+        --universal) universal=true ;;
+        *)
+            echo "usage: package.sh [--universal]" >&2
+            exit 2
+            ;;
+    esac
+    shift
+done
 
-swift build -c release --product Lens --scratch-path "$scratch"
-binary="$(swift build -c release --scratch-path "$scratch" --show-bin-path)/Lens"
+scratch_root=${LENS_SCRATCH:-.build/package}
+mkdir -p -- "$scratch_root"
+scratch=$(mktemp -d "$scratch_root/build.XXXXXXXX")
+trap 'rm -rf -- "$scratch"' EXIT
+dist=${LENS_DIST:-dist}
+app=$dist/Lens.app
+if [ -n "${LENS_DIST:-}" ]; then
+    mkdir -p -- "$dist"
+    mkdir -- "$app" || exit 1
+else
+    rm -rf -- "$app"
+fi
+
+if "$universal"; then
+    arm64=arm64-apple-macosx14.0
+    x86_64=x86_64-apple-macosx14.0
+    for triple in "$arm64" "$x86_64"; do
+        swift build -c release --product Lens --scratch-path "$scratch/$triple" --triple "$triple"
+    done
+    lipo -create -output "$scratch/Lens" \
+        "$(swift build -c release --scratch-path "$scratch/$arm64" --triple "$arm64" --show-bin-path)/Lens" \
+        "$(swift build -c release --scratch-path "$scratch/$x86_64" --triple "$x86_64" --show-bin-path)/Lens"
+    binary=$scratch/Lens
+else
+    swift build -c release --product Lens --scratch-path "$scratch"
+    binary="$(swift build -c release --scratch-path "$scratch" --show-bin-path)/Lens"
+fi
 
 mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources/python"
 cp "$binary" "$app/Contents/MacOS/Lens"
@@ -32,4 +66,4 @@ if grep -rqF "$checkout" "$app"; then
     echo "package.sh: $app still refers to $checkout" >&2
     exit 1
 fi
-echo "Built $(pwd)/$app"
+echo "Built $(cd "$app" && pwd -P)"
