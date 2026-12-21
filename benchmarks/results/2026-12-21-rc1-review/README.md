@@ -1,8 +1,23 @@
 # RC1 acceptance review · 2026-12-21
 
+## Refreshed draft at 0d9ca459
+
+All six push workflows and [recovery fuzzing](https://github.com/Eta06/EMDA-DB/actions/runs/50853750952)
+passed. The [Linux workflow](https://github.com/Eta06/EMDA-DB/actions/runs/50856638719)
+attested the x86-64 archive and SHA256SUMS against main. Publication was
+skipped. The verified executable matched a63bc884 byte for byte. All 137
+notice texts matched 67 crate sources. OSV reported no matches for 214
+registry versions. The isolated Atlas install passed 73 Python SDK tests
+and 20 Harbor and SQL checks. All [nine draft packages](downloads.sha256)
+matched after download. The previous Linux package is superseded.
+The signed Mac test below applies to the unchanged replacement ZIP.
+The four open decisions in the release plan still block tagging.
+
+## Earlier Linux evidence
+
 Scope is the [a63bc884 Linux qualification build](https://github.com/Eta06/EMDA-DB/actions/runs/50703397539)
 and the [separately built previews](../../../docs/PLATFORM_BUILDS.md).
-[SHA-256 values](downloads.sha256) were checked after downloading the GitHub
+[Earlier Linux and replacement Lens digests](previous-downloads.sha256) were checked after downloading the GitHub
 draft. The Linux x86-64 executable is
 `4a864e2fe1310866390d8e23d93d15020a162dbea5386ed2fa926f72b22aa364`.
 The engine, SDKs, Cargo manifests, lock and tests are unchanged between
