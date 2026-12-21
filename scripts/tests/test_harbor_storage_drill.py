@@ -124,6 +124,14 @@ class ProcessAndIoSafetyTest(unittest.TestCase):
             with self.subTest(path=path), self.assertRaises(drill.DrillError):
                 drill.device_name(path)
 
+    def test_one_post_fence_ack_fails_immediately(self):
+        with patch.object(drill, "write_sync", side_effect=[
+            None, OSError(errno.EIO, "late disconnect")
+        ]) as write:
+            with self.assertRaisesRegex(drill.DrillError, "acknowledged"):
+                drill.expect_revoked_write(1, bytes(drill.BLOCK), 0)
+            write.assert_called_once()
+
     def test_revoked_write_requires_a_storage_error(self):
         with patch.object(drill.os, "pwrite", side_effect=OSError(errno.ENOTCONN, "closed")):
             self.assertEqual(drill.expect_revoked_write(1, bytes(drill.BLOCK), 0), "ENOTCONN")

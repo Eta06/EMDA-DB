@@ -162,3 +162,53 @@ and screen-reader checks on Lens and Harbor before distribution sign-off.
 - [Harbor storage retirement](../../../docs/HARBOR_STORAGE_DRILL.md) passed on a local Linux NBD fixture. Production multi-host fencing remains open.
 - [Firefox and Orca](../../../apps/harbor/ACCESSIBILITY.md) covered the offline importer with synthetic data.
 - [Automated evidence review](../../../docs/RC1_SECURITY_EVIDENCE_REVIEW.md) identified gaps in the original private review packet. A separate local copy now includes the full workflow log, job metadata, archive, executable, package checksum list and notice verification log. The 25 file checks passed. Independent review remains open.
+
+### Ceph RBD retirement on isolated Linux ARM64
+
+The [three runs](ceph.jsonl) used fresh 64 MiB RBD images with exclusive
+locking on a private Docker network in one disposable Ubuntu VM. Ceph
+18.2.7 used one monitor and one BlueStore OSD backed by a 2 GiB file.
+All eight placement groups were active and clean. This single-replica lab
+does not provide redundancy. Two separate QEMU 10.0.13 gateway containers
+used distinct pool-scoped CephX clients and private Unix sockets. The
+controller used the guest's kernel NBD clients and the Harbor modules
+from 0d9ca459. The test placement callback held state in memory.
+The controller invoked Ceph commands inside the storage container.
+
+1. Flush a unique 4 KiB block at 1 MiB through the first gateway. Verify
+   the old key works from a separate client. Withhold retirement proof.
+   Require rejection of the replacement claim, an unchanged watcher and
+   a second acknowledged block immediately after the first.
+2. Advance the term. Stop the first gateway by immutable container ID,
+   verify it is stopped, revoke its CephX identity and let Harbor blocklist
+   the recorded watcher. Discard the reply and repeat the epoch-2 claim at
+   the next term. Exactly one gateway retirement ran in each case.
+3. Require EIO on the **first** write through the retained old descriptor
+   at 2 MiB. A later error cannot excuse an earlier acknowledgement.
+   Reject a stale controller term. Connect the replacement, verify its
+   distinct watcher and both old blocks, check the rejected block is
+   zero, and flush a new block at 3 MiB. The original key failed a new
+   RBD connection with exit 13. The replacement key succeeded.
+4. Stop the replacement. A separate read-only librbd client compared
+   SHA-256 values at all four offsets with the expected bytes. All matched.
+   Both kernel devices returned to zero capacity. The private cluster,
+   containers, credentials and network were removed.
+
+The earlier raw NBD drill also reproduced its recorded result after
+tightening the first-write assertion. The private experiment files are
+identified below. The cluster bootstrap uses the Debian ARM64 absolute
+RADOS class directory, since the default relative path failed to load
+libcls_rbd on the first setup attempt.
+
+```text
+07db2b7cf5a542b84246141a9b61c4fc6ac8767c591f28d53dd447474a712afd  deploy/harbor/term_provider.py
+19d739535175be72035e066819b2ce058086fb1c171af8457de1711a05cb1df0  deploy/harbor/ceph_nbd_fence.py
+3f46835a24b16de5462c4abd60482228b2b40d68ac960fa7f5961dcff0141570  scripts/tests/harbor_storage_drill.py
+e6d0921a319e5074240957258a018a939bf888d49d95124bfac93222270f84ae  bootstrap.sh
+e3d97d247a67e6609778b5a3fb62ca2d010e31414d9b62cf6331bb8eff72dce9  run.py
+```
+
+This exercises real CephX revocation, session blocklisting and storage
+I/O. The stop proof is for a container only. The test does not establish
+independent host power fencing, network partition safety, multihost
+quorum or end-to-end database recovery. Production approval remains open.

@@ -429,18 +429,15 @@ def write_sync(fd, payload, offset):
 
 
 def expect_revoked_write(fd, payload, offset):
-    deadline = time.monotonic() + 10
-    last_errno = None
-    while True:
-        try:
-            write_sync(fd, payload, offset)
-        except OSError as error:
-            require(error.errno in REVOCATION_ERRNOS,
-                    f"Unexpected post-fence write error: {error}")
-            last_errno = error.errno
-            return errno.errorcode.get(last_errno, str(last_errno))
-        require(time.monotonic() < deadline, "Old NBD writer still acknowledges writes")
-        time.sleep(0.05)
+    # A single acknowledged post-fence write violates ownership, even if
+    # later attempts fail and the acknowledged bytes never reach storage.
+    try:
+        write_sync(fd, payload, offset)
+    except OSError as error:
+        require(error.errno in REVOCATION_ERRNOS,
+                f"Unexpected post-fence write error: {error}")
+        return errno.errorcode.get(error.errno, str(error.errno))
+    raise DrillError("Old NBD writer acknowledged a post-fence write")
 
 
 def marker(label, run_id):
