@@ -419,7 +419,7 @@ struct DocumentView: View {
         Button(action: copy) {
             HStack(spacing: 6) {
                 Image(systemName: copied.value ? "checkmark" : "doc.on.doc")
-                    .contentTransition(.symbolEffect(.replace))
+                    .id(copied.value)
                     .frame(width: 14)
                 ZStack(alignment: .leading) {
                     Text("Copy").opacity(copied.value ? 0 : 1)
@@ -531,6 +531,7 @@ private struct DocumentEditor: View {
             HStack(spacing: 10) {
                 Label(looksValid ? "Looks like a JSON object" : "Not a JSON object yet",
                       systemImage: looksValid ? "checkmark.seal" : "exclamationmark.triangle")
+                    .id(looksValid)
                     .font(.system(size: 11))
                     .foregroundStyle(looksValid ? Theme.accent : Theme.tertiary)
                 Text("\(byteCount.formatted()) / \(Self.maxBytes.formatted()) bytes")

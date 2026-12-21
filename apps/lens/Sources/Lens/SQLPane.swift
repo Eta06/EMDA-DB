@@ -359,7 +359,7 @@ struct ResultTable: View {
         Button(action: copy) {
             HStack(spacing: 6) {
                 Image(systemName: copied.value ? "checkmark" : "doc.on.doc")
-                    .contentTransition(.symbolEffect(.replace)).frame(width: 14)
+                    .id(copied.value).frame(width: 14)
                 ZStack(alignment: .leading) {
                     Text("Copy TSV").opacity(copied.value ? 0 : 1)
                     Text("Copied").opacity(copied.value ? 1 : 0)

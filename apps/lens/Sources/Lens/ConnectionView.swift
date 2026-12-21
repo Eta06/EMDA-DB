@@ -203,7 +203,7 @@ struct ConnectionView: View {
                 Text(summary).font(.system(size: 12)).foregroundStyle(Theme.tertiary)
                 Spacer()
                 Image(systemName: ready ? "checkmark.circle.fill" : "circle.dashed")
-                    .contentTransition(.symbolEffect(.replace))
+                    .id(ready)
                     .font(.system(size: 14, weight: .medium))
                     .foregroundStyle(ready ? Theme.accent : Theme.tertiary)
                     .accessibilityLabel(ready ? "Complete" : "Incomplete")
@@ -380,7 +380,7 @@ private struct RouteView: View {
 
     private var lock: some View {
         Image(systemName: serverReady ? "lock.fill" : "lock.open")
-            .contentTransition(.symbolEffect(.replace))
+            .id(serverReady)
             .font(.system(size: 10, weight: .semibold))
             .foregroundStyle(serverReady ? Theme.accent : Theme.tertiary)
             .frame(width: 26, height: 26)
@@ -408,13 +408,14 @@ private struct RouteLink: View {
 
     private var pulses: some View {
         TimelineView(.animation) { timeline in
-            Canvas { context, size in
+            GeometryReader { proxy in
                 let time = timeline.date.timeIntervalSinceReferenceDate
-                for index in 0..<2 {
+                ForEach(0..<2, id: \.self) { index in
                     let progress = (time / 1.3 + Double(index) / 2).truncatingRemainder(dividingBy: 1)
-                    let dot = CGRect(x: size.width * CGFloat(progress) - 3, y: size.height / 2 - 3, width: 6, height: 6)
-                    context.fill(
-                        Path(ellipseIn: dot), with: .color(Theme.accent.opacity(min(1, 4 * sin(progress * .pi)))))
+                    Circle()
+                        .fill(Theme.accent.opacity(min(1, 4 * sin(progress * .pi))))
+                        .frame(width: 6, height: 6)
+                        .position(x: proxy.size.width * CGFloat(progress), y: proxy.size.height / 2)
                 }
             }
         }

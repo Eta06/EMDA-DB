@@ -349,7 +349,7 @@ private struct ValueView: View {
         Button(action: copy) {
             HStack(spacing: 6) {
                 Image(systemName: copied.value ? "checkmark" : "doc.on.doc")
-                    .contentTransition(.symbolEffect(.replace))
+                    .id(copied.value)
                     .frame(width: 14)
                 // Both labels reserve space, so the button never changes width.
                 ZStack(alignment: .leading) {

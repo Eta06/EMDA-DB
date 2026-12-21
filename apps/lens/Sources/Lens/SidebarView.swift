@@ -146,7 +146,7 @@ private struct ProfileRow<Actions: View>: View {
         let shape = RoundedRectangle(cornerRadius: 9, style: .continuous)
         HStack(spacing: 10) {
             Image(systemName: connected ? "checkmark.circle.fill" : "server.rack")
-                .contentTransition(.symbolEffect(.replace))
+                .id(connected)
                 .font(.system(size: 12, weight: .medium))
                 .foregroundStyle(selected || connected ? Theme.accent : Theme.secondary)
                 .frame(width: 18)
@@ -205,7 +205,7 @@ private struct ThemeSwitch: View {
                 let selected = theme.choice == choice
                 Button { theme.choice = choice } label: {
                     HStack(spacing: 4) {
-                        Image(systemName: choice.symbol).symbolVariant(selected ? .fill : .none)
+                        Image(systemName: choice.symbol).symbolVariant(selected ? .fill : .none).id(selected)
                         Text(choice.title)
                     }
                     .font(.system(size: 11, weight: selected ? .semibold : .medium))
