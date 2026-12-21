@@ -2,6 +2,23 @@
 
 ## Decision
 
+On 2026-12-21, the downloaded RC1 ARM64 server passed the
+[encrypted volume drill](LUKS2_DRILL.md#linux-evidence) and
+[systemd isolation checks](../benchmarks/results/2026-12-21-rc1-review/strict-systemd.log).
+Both ordinary and economy worker pairs negotiated X25519MLKEM768 and
+TLS_AES_256_GCM_SHA384. All four listeners refused both classical-only
+and AES-128-only offers. The tests checked local isolation and credential
+reload on a disposable Ubuntu guest. The SHA-256 in each log identifies
+the executable. These tests do not establish x86-64 systemd behavior or
+replace the [independent review](RC1_SECURITY_EVIDENCE_REVIEW.md).
+
+To replay the systemd checks on a disposable Linux VM with sudo, run
+
+```sh
+bash scripts/tests/systemd_project_isolation.sh --strict-hybrid-tls --profile both /path/to/emda-server
+```
+
+
 The [management chain rehearsal](../benchmarks/results/2026-12-14-management-chain-crl/)
 tested revocation of either the client or its intermediate and failed reloads
 on macOS and Linux development builds. Repeat against the signed candidate.

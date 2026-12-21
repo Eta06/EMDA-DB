@@ -1,0 +1,21 @@
+d1cf98710e9b96fa78cd3be27ecc31cdfacf897357365a87e8a40861c1a66312  scripts/tests/systemd_project_isolation.sh
+Isolation run: profile=ordinary strict_hybrid_tls=true binary_sha256=505260a57d17775d3c0c95155ab37bf6bd6fd35b595a5bd7149cbe13fa134752 binary=emda-server
+Host: Linux 7.3.0-10-generic aarch64; systemd=systemd 261 (261.3-0ubuntu3); openssl=OpenSSL 4.0.3 29 Sep 2026 (Library: OpenSSL 4.0.3 29 Sep 2026); server=emda-server 1.0.0-rc.1
+TLS proof (profile=ordinary project=alpha): protocol=TLSv1.3 group=X25519MLKEM768 suite=TLS_AES_256_GCM_SHA384 verifier=openssl-s_client
+TLS refusal (profile=ordinary project=alpha case=classical-only): rejected reason=TLS_ALERT_HANDSHAKE_FAILURE verifier=openssl-s_client
+TLS refusal (profile=ordinary project=alpha case=aes128-only): rejected reason=TLS_ALERT_HANDSHAKE_FAILURE verifier=openssl-s_client
+TLS proof (profile=ordinary project=beta): protocol=TLSv1.3 group=X25519MLKEM768 suite=TLS_AES_256_GCM_SHA384 verifier=openssl-s_client
+TLS refusal (profile=ordinary project=beta case=classical-only): rejected reason=TLS_ALERT_HANDSHAKE_FAILURE verifier=openssl-s_client
+TLS refusal (profile=ordinary project=beta case=aes128-only): rejected reason=TLS_ALERT_HANDSHAKE_FAILURE verifier=openssl-s_client
+Isolated systemd workers reported CPU time and resident memory (profile=ordinary alpha_rss_bytes=11001856 beta_rss_bytes=10604544)
+Verified project UIDs, access boundaries, cgroup limits and credential reload (profile=ordinary strict_hybrid_tls=true binary_sha256=505260a57d17775d3c0c95155ab37bf6bd6fd35b595a5bd7149cbe13fa134752)
+Isolation run: profile=economy strict_hybrid_tls=true binary_sha256=505260a57d17775d3c0c95155ab37bf6bd6fd35b595a5bd7149cbe13fa134752 binary=emda-server
+Host: Linux 7.3.0-10-generic aarch64; systemd=systemd 261 (261.3-0ubuntu3); openssl=OpenSSL 4.0.3 29 Sep 2026 (Library: OpenSSL 4.0.3 29 Sep 2026); server=emda-server 1.0.0-rc.1
+TLS proof (profile=economy project=alpha): protocol=TLSv1.3 group=X25519MLKEM768 suite=TLS_AES_256_GCM_SHA384 verifier=openssl-s_client
+TLS refusal (profile=economy project=alpha case=classical-only): rejected reason=TLS_ALERT_HANDSHAKE_FAILURE verifier=openssl-s_client
+TLS refusal (profile=economy project=alpha case=aes128-only): rejected reason=TLS_ALERT_HANDSHAKE_FAILURE verifier=openssl-s_client
+TLS proof (profile=economy project=beta): protocol=TLSv1.3 group=X25519MLKEM768 suite=TLS_AES_256_GCM_SHA384 verifier=openssl-s_client
+TLS refusal (profile=economy project=beta case=classical-only): rejected reason=TLS_ALERT_HANDSHAKE_FAILURE verifier=openssl-s_client
+TLS refusal (profile=economy project=beta case=aes128-only): rejected reason=TLS_ALERT_HANDSHAKE_FAILURE verifier=openssl-s_client
+Isolated systemd workers reported CPU time and resident memory (profile=economy alpha_rss_bytes=13520896 beta_rss_bytes=13303808)
+Verified project UIDs, access boundaries, cgroup limits and credential reload (profile=economy strict_hybrid_tls=true binary_sha256=505260a57d17775d3c0c95155ab37bf6bd6fd35b595a5bd7149cbe13fa134752)
