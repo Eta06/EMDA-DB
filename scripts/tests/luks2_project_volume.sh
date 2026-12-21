@@ -4,6 +4,10 @@
 set -euo pipefail
 binary=$(realpath "${1:?pass the Linux emda-server binary}")
 [[ -x "$binary" ]]
+case ${EMDA_LUKS_STRICT_TLS:-0} in
+    0|1) ;;
+    *) echo "EMDA_LUKS_STRICT_TLS must be 0 or 1" >&2; exit 2 ;;
+esac
 cryptsetup=${CRYPTSETUP:-$(command -v cryptsetup)}
 scratch=$(mktemp -d /tmp/emda-luks2.XXXXXXXX)
 volume="$scratch/projects/app"
@@ -99,6 +103,7 @@ openssl req -x509 -newkey rsa:2048 -nodes -days 1 -subj /CN=localhost \
     -addext subjectAltName=DNS:localhost -keyout "$scratch/tls-key.pem" \
     -out "$scratch/tls-cert.pem" 2>/dev/null
 python3 - "$scratch" "$uuid" <<'CONFIG'
+import os
 import hashlib
 import json
 import pathlib
@@ -117,7 +122,7 @@ project = {
 config = {
     "bind": "127.0.0.1:0", "data_root": str(root / "projects"),
     "tls_cert": str(root / "tls-cert.pem"), "tls_key": str(root / "tls-key.pem"),
-    "require_hybrid_kex": False, "max_connections": 8, "timeout_ms": 3000,
+    "require_hybrid_kex": os.environ.get("EMDA_LUKS_STRICT_TLS") == "1", "max_connections": 8, "timeout_ms": 3000,
     "projects": [project],
 }
 (root / "server.json").write_text(json.dumps(config))
@@ -232,6 +237,20 @@ start_server() {
         sleep 0.05
     done
     if [[ -z "$port" ]]; then cat "$scratch/server.err" >&2; return 1; fi
+    if [[ ${EMDA_LUKS_STRICT_TLS:-0} == 1 ]]; then
+        local -a probe=(openssl s_client -brief -tls1_3 -connect "127.0.0.1:$port"
+            -servername localhost -verify_hostname localhost -verify_return_error
+            -CAfile "$scratch/tls-cert.pem" -ciphersuites TLS_AES_256_GCM_SHA384)
+        "${probe[@]}" -groups X25519MLKEM768 </dev/null >"$scratch/accepted" 2>&1 ||
+            { cat "$scratch/accepted" >&2; fail "hybrid handshake failed"; }
+        grep -q 'TLS_AES_256_GCM_SHA384' "$scratch/accepted" || fail "unexpected cipher"
+        if "${probe[@]}" -groups X25519 </dev/null >"$scratch/refused" 2>&1; then
+            fail "classical handshake succeeded"
+        fi
+        grep -Eqi 'alert handshake failure|alert number 40' "$scratch/refused" ||
+            { cat "$scratch/refused" >&2; fail "unexpected classical refusal"; }
+        echo "$profile TLS 1.3 X25519MLKEM768 TLS_AES_256_GCM_SHA384 accepted, X25519 refused"
+    fi
 }
 # run_client <phase> <config>: one phase against the running server.
 run_client() {

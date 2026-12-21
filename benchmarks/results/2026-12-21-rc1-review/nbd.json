@@ -1,0 +1,47 @@
+{
+  "checks": {
+    "endpoint_access": [
+      {
+        "endpoint": "alpha",
+        "identity": "alpha",
+        "result": "connected"
+      },
+      {
+        "endpoint": "alpha",
+        "identity": "beta",
+        "result": "EACCES"
+      },
+      {
+        "endpoint": "alpha",
+        "identity": "alpha",
+        "result": "ENOENT"
+      },
+      {
+        "endpoint": "beta",
+        "identity": "alpha",
+        "result": "EACCES"
+      },
+      {
+        "endpoint": "beta",
+        "identity": "beta",
+        "result": "connected"
+      }
+    ],
+    "old_writer_reconnect_refused": true,
+    "old_writer_revoked": "EIO",
+    "raw_image_durable_readback": true,
+    "rejected_write_absent": true,
+    "replacement_read_old_bytes": true,
+    "replacement_write_read": true,
+    "stale_initial_controller_rejected": true,
+    "stale_replacement_controller_rejected": true
+  },
+  "devices": [
+    "/dev/nbd0",
+    "/dev/nbd1"
+  ],
+  "image_bytes": 16777216,
+  "kernel": "7.3.0-10-generic",
+  "project": "storage-drill",
+  "schema": 1
+}

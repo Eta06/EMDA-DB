@@ -132,3 +132,10 @@ Intel qualification failure. It does not establish the result on physical
 Intel graphics hardware. Do not assume a successful signature assessment
 means the interface works. Require a clean interactive launch, keyboard
 and screen-reader checks on Lens and Harbor before distribution sign-off.
+
+### Additional local checks against draft downloads
+
+- [Encrypted-volume recovery and TLS](../../../docs/LUKS2_DRILL.md#linux-evidence) passed on Linux ARM64.
+- [Harbor storage retirement](../../../docs/HARBOR_STORAGE_DRILL.md) passed on a local Linux NBD fixture. Production multi-host fencing remains open.
+- [Firefox and Orca](../../../apps/harbor/ACCESSIBILITY.md) covered the offline importer with synthetic data.
+- [Automated evidence review](../../../docs/RC1_SECURITY_EVIDENCE_REVIEW.md) identified gaps in the original private review packet. A separate local copy now includes the full workflow log, job metadata, archive, executable, package checksum list and notice verification log. The 25 file checks passed. Independent review remains open.

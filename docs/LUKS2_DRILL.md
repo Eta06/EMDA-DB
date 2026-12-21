@@ -9,6 +9,16 @@ creates a 48 MiB image, loop device, mapper and ext4 mount under
 
 ## Linux evidence
 
+On 2026-12-21 the draft Linux ARM64 RC1 binary passed all three storage
+passes on a disposable Ubuntu guest with OpenSSL 4.0.3.
+[The log](../benchmarks/results/2026-12-21-rc1-review/strict-luks.log)
+includes the expected interrupted restores. Set `EMDA_LUKS_STRICT_TLS=1`
+on the normal invocation to require hybrid key exchange and probe each
+listener with OpenSSL. All 17 listeners accepted the single offered
+X25519MLKEM768 group with TLS_AES_256_GCM_SHA384 and refused X25519
+alone with a handshake failure. These probes use separate connections
+from the Python storage operations.
+
 The [guarded rebuild run](../benchmarks/results/2026-12-14-luks2/linux.log)
 used a disposable ARM64 Lima guest and the source at `a29a467b` plus
 the rebuild and drill changes identified by SHA-256 in the log.
@@ -216,5 +226,5 @@ interrupted. No offline test exercises LUKS2, volume enforcement or
   are not covered.
 - The plaintext scan looks for two known markers. It does not inspect swap,
   memory, core dumps or locations outside the scratch directory.
-- TLS uses an ephemeral RSA certificate with hybrid key exchange not required;
+- TLS uses an ephemeral RSA certificate with hybrid key exchange optional by default;
   TLS is qualified separately.

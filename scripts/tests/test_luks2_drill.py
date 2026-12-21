@@ -15,6 +15,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 
 SCRIPT = Path(__file__).with_name("luks2_project_volume.sh")
@@ -59,6 +60,14 @@ class SyntaxAndConfigTest(Scratch):
         subprocess.run(["bash", "-n", str(SCRIPT)], check=True)
         for tag in ("CONFIG", "FINGERPRINT", "CLIENT", "PLACEMENT", "KEYS"):
             compile(heredoc(tag), tag, "exec")
+
+    def test_hybrid_policy_applies_to_every_server_profile(self):
+        for flag in ("0", "1"):
+            with patch.dict(os.environ, EMDA_LUKS_STRICT_TLS=flag):
+                self.assertEqual(python("CONFIG", self.root, "unit").returncode, 0)
+            for name in ("server", "native", "native-idle", "economy"):
+                config = json.loads((self.root / f"{name}.json").read_text())
+                self.assertIs(config["require_hybrid_kex"], flag == "1")
 
     def test_jobs_cover_both_stores_on_one_bound_project(self):
         self.assertEqual(python("CONFIG", self.root, "uuid-under-test").returncode, 0)

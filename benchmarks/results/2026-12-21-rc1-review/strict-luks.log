@@ -1,0 +1,35 @@
+505260a57d17775d3c0c95155ab37bf6bd6fd35b595a5bd7149cbe13fa134752  emda-db-1.0.0-rc.1-aarch64-unknown-linux-gnu/bin/emda-server
+c1d30d466d247839a0b398bd523ee24c6f00d8ae17bfda1e7e28d5eb26b5e5dc  scripts/tests/luks2_project_volume.sh
+505260a57d17775d3c0c95155ab37bf6bd6fd35b595a5bd7149cbe13fa134752  /var/tmp/rc1.g7WTK8Vv/emda-db-1.0.0-rc.1-aarch64-unknown-linux-gnu/bin/emda-server
+emda-server 1.0.0-rc.1
+Linux 7.3.0-10-generic aarch64
+cryptsetup 2.8.7 flags: UDEV BLKID KEYRING FIPS KERNEL_CAPI HW_OPAL
+/dev/mapper/emda-luks2-waX7mUE5 ext4 rw,nosuid,nodev,noexec,relatime
+server TLS 1.3 X25519MLKEM768 TLS_AES_256_GCM_SHA384 accepted, X25519 refused
+server TLS 1.3 X25519MLKEM768 TLS_AES_256_GCM_SHA384 accepted, X25519 refused
+No key available with this passphrase.
+server TLS 1.3 X25519MLKEM768 TLS_AES_256_GCM_SHA384 accepted, X25519 refused
+server TLS 1.3 X25519MLKEM768 TLS_AES_256_GCM_SHA384 accepted, X25519 refused
+server TLS 1.3 X25519MLKEM768 TLS_AES_256_GCM_SHA384 accepted, X25519 refused
+ordinary backup, restore and reopen passed
+native TLS 1.3 X25519MLKEM768 TLS_AES_256_GCM_SHA384 accepted, X25519 refused
+native TLS 1.3 X25519MLKEM768 TLS_AES_256_GCM_SHA384 accepted, X25519 refused
+native TLS 1.3 X25519MLKEM768 TLS_AES_256_GCM_SHA384 accepted, X25519 refused
+scripts/tests/luks2_project_volume.sh: line 632: 28462 File size limit exceeded   (core dumped) ( ulimit -c 0 || exit 1; if [[ $OSTYPE == linux* ]]; then
+    printf '0\n' > /proc/self/coredump_filter || exit 1;
+fi; ulimit -f 1 || exit 1; exec "$binary" project-maintenance "$scratch/native.json" "$scratch/restore-native-$1.json" "$scratch/archive.key" ) > "$scratch/refusal" 2>&1
+scripts/tests/luks2_project_volume.sh: line 632: 28483 File size limit exceeded   (core dumped) ( ulimit -c 0 || exit 1; if [[ $OSTYPE == linux* ]]; then
+    printf '0\n' > /proc/self/coredump_filter || exit 1;
+fi; ulimit -f 1 || exit 1; exec "$binary" project-maintenance "$scratch/native.json" "$scratch/restore-native-$1.json" "$scratch/archive.key" ) > "$scratch/refusal" 2>&1
+native TLS 1.3 X25519MLKEM768 TLS_AES_256_GCM_SHA384 accepted, X25519 refused
+native-idle-wrong TLS 1.3 X25519MLKEM768 TLS_AES_256_GCM_SHA384 accepted, X25519 refused
+native-idle TLS 1.3 X25519MLKEM768 TLS_AES_256_GCM_SHA384 accepted, X25519 refused
+native TLS 1.3 X25519MLKEM768 TLS_AES_256_GCM_SHA384 accepted, X25519 refused
+native encrypted backup, restore, interruption and cold wake passed
+economy TLS 1.3 X25519MLKEM768 TLS_AES_256_GCM_SHA384 accepted, X25519 refused
+economy TLS 1.3 X25519MLKEM768 TLS_AES_256_GCM_SHA384 accepted, X25519 refused
+economy TLS 1.3 X25519MLKEM768 TLS_AES_256_GCM_SHA384 accepted, X25519 refused
+economy TLS 1.3 X25519MLKEM768 TLS_AES_256_GCM_SHA384 accepted, X25519 refused
+economy TLS 1.3 X25519MLKEM768 TLS_AES_256_GCM_SHA384 accepted, X25519 refused
+economy backup, restore, rebuild and reopen passed
+LUKS2 project volume verification passed

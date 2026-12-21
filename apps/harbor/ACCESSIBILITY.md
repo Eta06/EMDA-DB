@@ -146,3 +146,30 @@ retries through a successful second manual refresh.
 - [ ] Drag a file from the desktop with a project sheet open. Check the
       refusal cursor and spoken alert, then close the sheet and retry.
 - [ ] Voice control names for the icon buttons.
+
+## Firefox and Orca import check, 2026-12-21
+
+The draft RC1 offline ZIP (SHA-256
+`c21507cb2502c4d5e4a564a94a2586a9bd01bae1642c4a877d40678cb39f3084`)
+passed [both keyboard scenarios](tests/orca_import.sh) on Debian 13 ARM64
+with Firefox ESR 153.9.0 and Orca 48.1. The Orca speech log recorded one
+syntax alert for invalid input. For valid input it recorded search focus,
+one five-project announcement, the status filter and the project table.
+Audio went to a null sink. Human listening, live mode and the remaining
+manual checklist are open.
+
+Run each case in a fresh disposable container as an unprivileged user,
+without a network or access to the host display. Install orca,
+speech-dispatcher-espeak-ng, xvfb, xauth, xdotool, firefox-esr, openbox,
+dbus-x11, fonts-dejavu-core and at-spi2-core. In the same working directory
+put the extracted emda-harbor-web-* directory, the script, and
+`tests/fixtures/sample-bundle.json` as valid.json. Use `valid` or `invalid`
+as the script argument.
+
+```sh
+printf '{\n' > invalid.json
+mkdir -p ~/.config/speech-dispatcher
+printf 'AudioOutputMethod "alsa"\nAudioALSADevice "null"\nDefaultModule "espeak-ng"\n' > ~/.config/speech-dispatcher/speechd.conf
+echo 'pcm.!default { type null }' > ~/.asoundrc
+bash orca_import.sh valid
+```
