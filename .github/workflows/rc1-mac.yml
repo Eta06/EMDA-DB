@@ -47,6 +47,10 @@ jobs:
           name: verified-mac
           path: ${{ runner.temp }}/mac
       - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9
+      - name: Record graphics support
+        run: |
+          sw_vers
+          swift -e 'import Metal; print("Metal devices", MTLCopyAllDevices().map { $0.name })'
       - name: Verify and run downloaded Lens and native server
         run: |
           set -euo pipefail
@@ -66,3 +70,14 @@ jobs:
           test "$("$EMDA_SERVER" --version)" = "emda-server 1.0.0-rc.1"
           ditto -x -k "$dir/Lens-universal.zip" "$dir"
           apps/lens/test_app.sh --universal --distribution 8V42DU9L2V "$dir/Lens.app"
+      - name: Isolate graphics failures outside the relocation sandbox
+        if: failure()
+        run: |
+          app="$RUNNER_TEMP/mac/Lens.app"
+          apps/lens/verify_distribution.sh 8V42DU9L2V "$app"
+          cd "$RUNNER_TEMP"
+          for mode in normal software; do
+            echo "Testing $mode"
+            (if [[ $mode == software ]]; then export CA_DISABLE_GPU=1; fi
+             "$app/Contents/MacOS/Lens" --check-accessibility) || echo "Probe exited $?"
+          done
