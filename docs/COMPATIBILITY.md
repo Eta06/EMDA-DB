@@ -1,6 +1,6 @@
-# Compatibility baseline for the 0.9 review
+# Compatibility through 1.0.0-rc.1
 
-This inventory describes 0.9.0 relative to 0.8.0 at `09d5af8e`. It applies to
+This inventory covers 0.8.0 (`09d5af8e`), 0.9.0 and the RC1 additions. It applies to
 a single authoritative worker per project. The 1.0 contract is still open.
 A successful connection tells you which protocol the server accepts.
 It cannot establish support for a particular operation or project profile.
@@ -77,20 +77,22 @@ can break downstream source. Review such changes explicitly before
 updating the fixture. The test does not cover every public symbol, field
 type or trait implementation.
 
-To replay against the release, use a scratch directory outside the repository.
+To replay the v0.9.0 source contract, copy only its standalone tests into
+a scratch directory. The current consumer also calls APIs added after v0.9.0.
+Run that full suite separately on the candidate.
 
 ```sh
 scratch=$(mktemp -d)
 git archive v0.9.0 Cargo.toml Cargo.lock src examples tests/fixtures scripts/tests/fixtures | tar xf - -C "$scratch"
-cp -R tests/public_consumer.rs tests/public_consumer "$scratch/tests/"
+cp tests/public_consumer/v09.rs "$scratch/tests/public_consumer.rs"
 (cd "$scratch" && cargo test --locked --test public_consumer)
 (cd "$scratch" && cargo test --locked --all-features --test public_consumer)
 ```
 
 In a disposable v0.9.0 copy, adding `#[non_exhaustive]` to `SqlValue`
 and `remote::ClientOptions` produced E0004 and E0639 respectively in
-the fixture. The released source passed three default tests and seven
-with all features on macOS arm64.
+the fixture. The standalone fixture passed two default tests and three
+with all features on the released source on macOS arm64.
 
 Each run created its own files. For compatibility with existing files,
 see the [upgrade trials](UPGRADE_DRILL.md).
@@ -167,8 +169,10 @@ macOS arm64 and 38 on Linux x86-64 (Rust bookworm container). Linux ran
 18 additional metadata witness tests. Both platforms passed all seven
 mixed-store checks against the [fixture digests](../tests/fixtures/mixed-v09/SHA256SUMS).
 The ten feature builds passed on macOS with Rust 1.85 and the default
-consumer toolchain. The [candidate SDK additions](../scripts/tests/fixtures/sdk_api_rc.json)
-passed the original nine offline API, wire and frame checks with Node and Python.
+consumer toolchain. The SDKs at that revision passed the original nine offline API, wire and
+frame checks with Node and Python. These counts predate the atomic write
+example at `b4f5d6e2` and the [API fixture](../scripts/tests/fixtures/sdk_api_rc.json)
+at `107391db`.
 Including the bulk-read and wake examples, all 11 SDK checks and 11 Rust
 protocol tests passed.
 
@@ -287,6 +291,14 @@ Additional surface changes landed after the `64810519` inventory and
   Python CRL defaults and the batch methods. The
   [Node consumer](../scripts/tests/test_node_consumer.py) checks batch
   encoding and rejection before send.
+
+### RC1 packaging through `88db7d62`
+
+The Rust crate, Python distribution and Node package now identify the
+1.0.0-rc.1 prerelease. Check the bundled [license](../LICENSE) when
+redistributing. Cargo uses `license-file`, Python declares
+`LicenseRef-EMDA-DB-1.0` and Node points to its packaged `LICENSE`.
+These manifest changes have no effect on stored bytes or protocol 1.
 
 Repeat the Rustdoc surface comparison and feature matrix on the final candidate.
 Before freezing, review the final API diff including trait implementations,

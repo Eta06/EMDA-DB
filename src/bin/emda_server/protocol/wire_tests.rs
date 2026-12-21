@@ -72,7 +72,7 @@ fn wire_v07_and_v08_fixtures_parse_and_frame_with_historical_semantics() {
         ),
         (
             "post-v0.9",
-            "e6d9ba1536d86165a46679082a76e72ac02a2543",
+            "b4f5d6e21e0fdfd59a290899313dfea7217eb626",
             include_str!("../../../../scripts/tests/fixtures/sdk_wire_rc.json"),
         ),
     ];

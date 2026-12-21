@@ -23,8 +23,9 @@ For supported 1.x configurations, preserve the ability to reopen existing
 catalogs, index state, managed selections and referenced checkpoints.
 A required offline migration is a breaking change. This commitment covers
 engine operations on complete stores, not parsing internal files directly
-or opening newer writes with older engines. The pre-1.0 policies below
-still apply to the current release. The [compatibility matrix](COMPATIBILITY.md)
+or opening newer writes with older engines. These guarantees start with stable 1.0.0.
+The pre-1.0 policies below apply to 0.x and to 1.0.0 prereleases,
+including `1.0.0-rc.1`. The [compatibility matrix](COMPATIBILITY.md)
 tracks qualification gaps before the freeze.
 
 ## Independent compatibility boundaries
@@ -77,7 +78,9 @@ protocol 1 requests from the 0.7.0 clients. The
 [0.8 supplement](../scripts/tests/fixtures/sdk_wire_v08.json) contains
 constructed examples of conditional edits, SQL and administration.
 The [candidate examples](../scripts/tests/fixtures/sdk_wire_rc.json) cover
-bulk reads, atomic writes and explicit wake. The Rust tests check request parsing and response encoding for these
+bulk reads, atomic writes and explicit wake. Their commit identifies
+`b4f5d6e2`, the revision that added the atomic write example to the set.
+The Rust tests check request parsing and response encoding for these
 independent examples. Python and Node also replay all three fixtures through
 their request encoders and response decoders. SQL defaults to an empty
 parameter list when omitted. These checks do not execute operations
@@ -240,7 +243,7 @@ little-endian CRC-32 over all preceding bytes. The format accepts 45 through
 or index key encoding require a cursor version decision. Cursor payloads are
 separate from the database files and do not change the stored document format.
 
-The document interface reserves a versioned byte-key namespace and stores versioned collection metadata, JSON objects, and secondary index keys in the ordinary log. Its atomic transactions emit DB02 records, so revisions that cannot read DB02 cannot reopen logs containing document commits. Unknown collection metadata versions and fields are rejected on access. Older engines that can read the log do not protect or maintain document indexes and can corrupt the document model through raw writes. The experimental document format can change between minor versions. Back up data and use the same revision for recovery. See [document namespace and semantics](DOCUMENT_MODEL.md).
+The document interface reserves a versioned byte-key namespace and stores versioned collection metadata, JSON objects, and secondary index keys in the ordinary log. Its atomic transactions emit DB02 records, so revisions that cannot read DB02 cannot reopen logs containing document commits. Unknown collection metadata versions and fields are rejected on access. Older engines that can read the log do not protect or maintain document indexes and can corrupt the document model through raw writes. Before stable 1.0.0, the experimental document format may change between releases. Back up data and use the same revision for recovery. See [document namespace and semantics](DOCUMENT_MODEL.md).
 
 The two bounded field types extend the schema inside existing metadata
 versions. Readers that predate these variants reject a collection
