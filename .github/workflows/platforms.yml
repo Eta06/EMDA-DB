@@ -1,0 +1,66 @@
+name: Native server packages
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  server:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: x86_64-unknown-linux-gnu
+            runner: ubuntu-24.04
+          - target: aarch64-unknown-linux-gnu
+            runner: ubuntu-24.04-arm
+          - target: aarch64-apple-darwin
+            runner: macos-15
+          - target: x86_64-apple-darwin
+            runner: macos-15-intel
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
+    env:
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@94527f2e458b27549849d47d273a16bec83a01e9 # v7
+      - name: Build for the native host
+        shell: bash
+        run: |
+          set -euo pipefail
+          rustup toolchain install stable --profile minimal
+          rustc +stable -vV
+          test "$(rustc +stable -vV | sed -n 's/^host: //p')" = "$TARGET"
+          cargo +stable build --locked --release --features server,packed-sql --bin emda-server
+          cargo +stable metadata --locked --format-version 1 --filter-platform "$TARGET" --features server,packed-sql > "$RUNNER_TEMP/metadata.json"
+      - name: Package and verify the extracted executable
+        shell: bash
+        run: |
+          set -euo pipefail
+          py=(uv run --managed-python --no-project --python 3.15 python -B)
+          version=$("${py[@]}" -c 'import tomllib;print(tomllib.load(open("Cargo.toml","rb"))["package"]["version"])')
+          args=(--target "$TARGET" --tag "v$version" --commit "$GITHUB_SHA" --source-date-epoch "$(git log -1 --format=%ct)" --cargo-metadata "$RUNNER_TEMP/metadata.json")
+          "${py[@]}" -m unittest scripts.tests.test_package_linux_release
+          "${py[@]}" scripts/package_linux_release.py build "${args[@]}" --binary target/release/emda-server --output dist-platform
+          "${py[@]}" scripts/package_linux_release.py verify "${args[@]}" --directory dist-platform
+          name="emda-db-$version-$TARGET"
+          tar -xzf "dist-platform/$name.tar.gz" -C "$RUNNER_TEMP"
+          export EMDA_SERVER="$RUNNER_TEMP/$name/bin/emda-server"
+          cmp "$EMDA_SERVER" target/release/emda-server
+          test "$("$EMDA_SERVER" --version)" = "emda-server $version"
+          "${py[@]}" - <<'PY'
+          from scripts.packaged_tests import run_required
+          raise SystemExit(run_required("native recovery", [
+              "scripts.tests.test_durability_observer.ObserverTest.test_tls_restart",
+              "scripts.tests.test_durability_observer.ObserverTest.test_tls_atomic_restart",
+          ]))
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: emda-server-${{ matrix.target }}
+          path: dist-platform/
+          if-no-files-found: error

@@ -26,6 +26,11 @@ in one engine. Embed it in a Rust application or run a standalone TLS server.
 > [review](docs/RC_CHECKLIST.md) and has not been published.
 > APIs and file formats may change before stable 1.0.
 
+[Native test builds](docs/PLATFORM_BUILDS.md) cover Linux x86-64, Linux ARM64,
+Apple silicon and Intel Macs. The [build workflow](https://github.com/Eta06/EMDA-DB/actions/workflows/platforms.yml)
+produces separate test archives. Only the Linux x86-64 server is available
+on the v0.9.0 release page.
+
 ## Quick start
 
 ### Run the server on Linux

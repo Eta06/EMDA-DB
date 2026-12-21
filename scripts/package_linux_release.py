@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Package and verify the Linux x86_64 release archive without publishing it.
+"""Package and verify a Linux or macOS server archive without publishing it.
 
 ``build`` takes an already built and tested emda-server binary. ``verify``
 checks a downloaded artifact against the checked-out tag. Neither executes the
@@ -22,6 +22,8 @@ from release_notes import validate_tag
 
 ROOT = Path(__file__).resolve().parent.parent
 TARGET = "x86_64-unknown-linux-gnu"
+ELF_TARGETS = {TARGET: 62, "aarch64-unknown-linux-gnu": 183}
+MACH_TARGETS = {"x86_64-apple-darwin": 0x01000007, "aarch64-apple-darwin": 0x0100000C}
 PACKAGE = "database-engine"
 # Must match the cargo --features list in .github/workflows/release.yml.
 FEATURES = ["packed-sql", "server"]
@@ -48,15 +50,44 @@ def read_input(path: Path, label: str) -> bytes:
     return data
 
 
-def require_x86_64_elf(data: bytes) -> None:
+def require_binary(data: bytes, target: str) -> None:
+    if target in MACH_TARGETS:
+        # Only thin MH_EXECUTE images. Both ARM64 and Intel use 64-bit headers.
+        if len(data) < 32 or data[:4] != bytes.fromhex("cffaedfe"):
+            raise ValueError("expected a little-endian 64-bit Mach-O executable")
+        cpu, _, kind, count, size = struct.unpack_from("<5I", data, 4)
+        if cpu != MACH_TARGETS[target] or kind != 2:
+            raise ValueError(f"wrong Mach-O architecture or file type for {target}")
+        offset, end = 32, 32 + size
+        if end > len(data) or count > size // 8:
+            raise ValueError("truncated Mach-O load commands")
+        macos = False
+        for _ in range(count):
+            if offset + 8 > end:
+                raise ValueError("short Mach-O load command")
+            cmd, length = struct.unpack_from("<II", data, offset)
+            if length < 8 or length % 8 or offset + length > end:
+                raise ValueError("invalid Mach-O load command size")
+            if cmd == 0x32:  # LC_BUILD_VERSION, PLATFORM_MACOS
+                if length < 24 or struct.unpack_from("<I", data, offset + 8)[0] != 1:
+                    raise ValueError("expected macOS build platform")
+                macos = True
+            elif cmd == 0x24 and length == 16:  # LC_VERSION_MIN_MACOSX
+                macos = True
+            offset += length
+        if offset != end or not macos:
+            raise ValueError("missing or invalid macOS deployment target")
+        return
+    if target not in ELF_TARGETS:
+        raise ValueError(f"unsupported target: {target}")
     # 64-bit little-endian ELF; type EXEC or DYN (PIE); machine EM_X86_64.
     if len(data) < 64 or data[:6] != b"\x7fELF\x02\x01":
         raise ValueError("binary is not a 64-bit little-endian ELF file")
     kind, machine = struct.unpack_from("<HH", data, 16)
     if kind not in (2, 3):
         raise ValueError("binary is not an ELF executable")
-    if machine != 62:
-        raise ValueError(f"binary targets ELF machine {machine}, not x86_64")
+    if machine != ELF_TARGETS[target]:
+        raise ValueError(f"binary targets ELF machine {machine}, not {target.split('-')[0]}")
 
 
 def release_version(tag: str, root: Path) -> str:
@@ -178,14 +209,15 @@ def checksum_lines(files: dict[str, bytes]) -> bytes:
     return "".join(f"{digest(files[name])}  {name}\n" for name in sorted(files)).encode()
 
 
-def build_info(version: str, commit: str, epoch: int, binary: bytes, inventory: dict) -> bytes:
+def build_info(version: str, commit: str, epoch: int, binary: bytes, inventory: dict,
+               target: str = TARGET) -> bytes:
     info = {
         **inventory,
         "binary_sha256": digest(binary),
         "commit": commit,
         "features": FEATURES,
         "source_date_epoch": epoch,
-        "target": TARGET,
+        "target": target,
         "version": version,
     }
     return (json.dumps(info, indent=2, sort_keys=True) + "\n").encode()
@@ -204,23 +236,30 @@ def canonical_tar(files: dict[str, bytes], prefix: str, epoch: int) -> bytes:
     return buffer.getvalue()
 
 
-def package_name(version: str) -> str:
-    return f"emda-db-{version}-{TARGET}"
+def package_name(version: str, target: str = TARGET) -> str:
+    return f"emda-db-{version}-{target}"
+
+
+def package_sources(target: str) -> dict[str, str]:
+    if target == TARGET:
+        return REPOSITORY_FILES
+    return {**REPOSITORY_FILES, "README.md": "docs/PLATFORM_BUILDS.md"}
 
 
 def build(args: argparse.Namespace) -> Path:
     version = release_version(args.tag, args.root)
     check_source(args.commit, args.source_date_epoch)
+    target = getattr(args, "target", TARGET)
     binary = read_input(args.binary, "binary")
-    require_x86_64_elf(binary)
-    files = {name: read_input(args.root / source, source) for name, source in REPOSITORY_FILES.items()}
+    require_binary(binary, target)
+    files = {name: read_input(args.root / source, source) for name, source in package_sources(target).items()}
     files[BINARY_MEMBER] = binary
     files[THIRD_PARTY_MEMBER] = third_party_licenses(args.cargo_metadata, version)
     inventory = cargo_inventory(args.root, files[THIRD_PARTY_MEMBER])
-    files[INFO_MEMBER] = build_info(version, args.commit, args.source_date_epoch, binary, inventory)
+    files[INFO_MEMBER] = build_info(version, args.commit, args.source_date_epoch, binary, inventory, target)
     files[CHECKSUMS] = checksum_lines(files)
 
-    prefix = package_name(version)
+    prefix = package_name(version, target)
     compressed = io.BytesIO()
     with gzip.GzipFile(filename="", mode="wb", fileobj=compressed, mtime=0, compresslevel=9) as stream:
         stream.write(canonical_tar(files, prefix, args.source_date_epoch))
@@ -242,7 +281,8 @@ def verify_details(args: argparse.Namespace) -> tuple[Path, dict]:
     """Return provenance from the same bytes that passed all archive checks."""
     version = release_version(args.tag, args.root)
     check_source(args.commit, args.source_date_epoch)
-    prefix = package_name(version)
+    target = getattr(args, "target", TARGET)
+    prefix = package_name(version, target)
     name = f"{prefix}.tar.gz"
     if not args.directory.is_dir():
         raise ValueError(f"artifact directory is missing: {args.directory}")
@@ -267,11 +307,11 @@ def verify_details(args: argparse.Namespace) -> tuple[Path, dict]:
 
     if files[CHECKSUMS] != checksum_lines({k: v for k, v in files.items() if k != CHECKSUMS}):
         raise ValueError("archive contents do not match the internal SHA256SUMS")
-    require_x86_64_elf(files[BINARY_MEMBER])
+    require_binary(files[BINARY_MEMBER], target)
     inventory = cargo_inventory(args.root, files[THIRD_PARTY_MEMBER])
-    if files[INFO_MEMBER] != build_info(version, args.commit, args.source_date_epoch, files[BINARY_MEMBER], inventory):
+    if files[INFO_MEMBER] != build_info(version, args.commit, args.source_date_epoch, files[BINARY_MEMBER], inventory, target):
         raise ValueError("BUILD-INFO.json does not match this tag, commit and binary")
-    for member, source in REPOSITORY_FILES.items():
+    for member, source in package_sources(target).items():
         if files[member] != read_input(args.root / source, source):
             raise ValueError(f"packaged {member} differs from {source}")
     if args.cargo_metadata is not None:
@@ -293,6 +333,7 @@ def main() -> int:
     for command, handler in (("build", build), ("verify", verify)):
         sub = commands.add_parser(command)
         sub.set_defaults(handler=handler)
+        sub.add_argument("--target", choices=[*ELF_TARGETS, *MACH_TARGETS], default=TARGET)
         sub.add_argument("--tag", required=True)
         sub.add_argument("--commit", required=True)
         sub.add_argument("--source-date-epoch", type=int, required=True)
@@ -309,7 +350,7 @@ def main() -> int:
     try:
         path = args.handler(args)
     except (OSError, ValueError, KeyError, EOFError, tarfile.TarError, tomllib.TOMLDecodeError) as error:
-        print(f"linux release packaging failed: {error}", file=sys.stderr)
+        print(f"server packaging failed: {error}", file=sys.stderr)
         return 1
     print(path)
     return 0

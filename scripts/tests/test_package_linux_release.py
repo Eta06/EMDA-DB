@@ -50,6 +50,41 @@ class PackageLinuxReleaseTests(unittest.TestCase):
         self.write_metadata()
         self.output = self.directory / "dist"
 
+    def test_native_targets_round_trip_and_refuse_mismatches(self):
+        self.write(self.root / "docs" / "PLATFORM_BUILDS.md", "Native archive\n")
+
+        def mach(cpu, platform=1, kind=2):
+            return (struct.pack("<8I", 0xfeedfacf, cpu, 0, kind, 1, 24, 0, 0)
+                    + struct.pack("<6I", 0x32, 24, platform, 0, 0, 0))
+
+        arm = "aarch64-apple-darwin"
+        intel = "x86_64-apple-darwin"
+        linux = "aarch64-unknown-linux-gnu"
+        for target, binary in [(arm, mach(0x100000c)), (intel, mach(0x1000007)),
+                               (linux, elf(machine=183))]:
+            with self.subTest(target=target):
+                self.binary.write_bytes(binary)
+                output = self.directory / target
+                flags = ["--target", target, "--cargo-metadata", str(self.metadata)]
+                result = self.run_script("build", "--binary", str(self.binary),
+                                         "--output", str(output), *flags)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                result = self.run_script("verify", "--directory", str(output), *flags)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                with tarfile.open(output / f"emda-db-0.1.0-{target}.tar.gz") as archive:
+                    info = archive.extractfile(f"emda-db-0.1.0-{target}/BUILD-INFO.json")
+                    self.assertEqual(json.load(info)["target"], target)
+                self.assertNotEqual(self.run_script("verify", "--directory", str(output)).returncode, 0)
+
+        for target, binary in [(linux, elf()), (arm, elf(machine=183)),
+                               (intel, mach(0x100000c)), (arm, mach(0x100000c, 2)),
+                               (arm, mach(0x100000c, kind=6)), (arm, mach(0x100000c)[:-1])]:
+            self.binary.write_bytes(binary)
+            result = self.run_script("build", "--binary", str(self.binary), "--target", target,
+                                     "--cargo-metadata", str(self.metadata), "--output", str(self.output))
+            self.assertEqual(result.returncode, 1, result.stderr)
+            self.assertFalse(self.output.exists())
+
     def test_review_binds_only_the_verified_archive_and_graph(self):
         import argparse
         import copy
