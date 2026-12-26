@@ -82,13 +82,20 @@ class HarborGrantsTest(unittest.TestCase):
                         self.assertEqual(len(connections), start + 1)
                         self.assertEqual(admin.project_status()["storage"], "closed")
                         self.assertEqual(session.request({"op": "project_ping"}), {"authenticated": True})
-                        self.assertEqual(via("admin").project_wake()["storage"], "open")
-                        via("admin").sql("CREATE TABLE items (id INTEGER PRIMARY KEY, tenant TEXT)")
-                        via("writer").sql("INSERT INTO items VALUES (1, 'a'), (2, 'b')")
+
+                    # Setup on other connections can outlast the server's one-second
+                    # session idle limit. Keep the denial and filtered read together.
+                    self.assertEqual(via("admin").project_wake()["storage"], "open")
+                    via("admin").sql("CREATE TABLE items (id INTEGER PRIMARY KEY, tenant TEXT)")
+                    via("writer").sql("INSERT INTO items VALUES (1, 'a'), (2, 'b')")
+                    with via("scoped-writer").open_session() as session:
+                        with self.assertRaises(ServerError) as ctx:
+                            session.sql_read("SELECT * FROM local_only")
+                        self.assertEqual(ctx.exception.code, "forbidden")
                         self.assertEqual(session.sql_read("SELECT id FROM items")["rows"], [[1]])
-                        self.assertEqual(via("reader").sql("SELECT id FROM items ORDER BY id")["rows"],
-                                         [[1], [2]])
-                        self.assertEqual(len(connections), start + 7)
+                    self.assertEqual(via("reader").sql("SELECT id FROM items ORDER BY id")["rows"],
+                                     [[1], [2]])
+                    self.assertEqual(len(connections), start + 7)
 
     def test_harbor_denies_before_routing_and_relays_exact_batch_limit(self):
         fx = _ServerFixture()
@@ -117,6 +124,12 @@ class HarborGrantsTest(unittest.TestCase):
                     writer = via("scoped-writer")
                     worker_reader = fx.client(profile, "scoped-reader")
                     self.assertEqual(worker_reader.kv_get_many(["app/worker-only/x"]), [None])
+                    # Finish durable writes before opening the reader session.
+                    value = bytes(range(256)) * 127
+                    admin = fx.client(profile, "admin")
+                    admin.kv_put("app/big", value)
+                    admin.kv_put("app/one", b"x")
+                    admin.kv_put("app/empty", b"")
                     start = len(connections)
                     with reader.open_session() as session:
                         for denied in ("app", "app2/a", "outside/x"):
@@ -152,11 +165,6 @@ class HarborGrantsTest(unittest.TestCase):
                         self.assertEqual(ctx.exception.code, "forbidden")
                         self.assertEqual(len(connections), start + 1)
 
-                        value = bytes(range(256)) * 127
-                        admin = fx.client(profile, "admin")
-                        admin.kv_put("app/big", value)
-                        admin.kv_put("app/one", b"x")
-                        admin.kv_put("app/empty", b"")
                         keys = ["app/big"] * 4 + ["app/missing", "app/empty"] * 30
                         with self.assertRaises(ServerError) as ctx:
                             session.kv_get_many(keys[:-1] + ["app/one"])
