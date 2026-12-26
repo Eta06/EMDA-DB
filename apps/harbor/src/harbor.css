@@ -1332,6 +1332,8 @@ main {
   grid-template-rows: auto 1fr auto;
 }
 
+.comparison-filename { white-space: break-spaces; }
+
 .comparison-source dt,
 .comparison-warning strong {
   font-weight: 600;
@@ -1357,6 +1359,14 @@ main {
 
 .comparison-label strong { font-weight: 600; color: var(--muted); }
 .comparison-label .comparison-change { color: var(--mark); }
+.comparison-delta {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0 10px;
+  margin-inline-start: auto;
+  text-align: right;
+}
 
 .comparison-row {
   display: grid;
@@ -1375,6 +1385,8 @@ main {
 .comparison-row:last-child svg { color: var(--mark); }
 
 @container (width >= 27rem) {
+  .comparison-delta .comparison-exact { min-width: 10.5rem; }
+
   .comparison-metric dl:has(.comparison-exact) .comparison-row {
     grid-template-columns: 4.5rem minmax(0, 1fr) 6rem 10.5rem;
   }

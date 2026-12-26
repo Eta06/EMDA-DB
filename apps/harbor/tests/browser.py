@@ -1355,7 +1355,9 @@ def exercise_comparison_capture_order(browser):
             ("invalid-day", later, rolled, [nine], "invalid"),
             ("no-offset", later, local, [nine], "invalid"),
         )
-        filenames = ("previous" + "A" * 128 + ".json", "current" + "B" * 128 + ".json")
+        # Only the space count distinguishes these two valid filenames.
+        suffix = "A" * 128 + ".json"
+        filenames = ("daily copy " + suffix, "daily  copy " + suffix)
         fixture = json.loads((FIXTURES / "multi-project-snapshot.json").read_text())["projects"][0]
         picker = page.locator("#usage-file-input")
         for index, filename in enumerate(filenames):
@@ -1372,9 +1374,10 @@ def exercise_comparison_capture_order(browser):
             })
             if index == 0:
                 assert_announced(page, f"Imported {len(cases)} projects")
-                fixture["usage"]["data"]["records_file_bytes"] += 16 << 20
-                fixture["usage"]["data"]["records_allocated_bytes"] += 16 << 20
-                fixture["usage"]["worker"]["peak_resident_bytes"] -= 12 << 20
+                # The final byte is invisible at the displayed MiB precision.
+                fixture["usage"]["data"]["records_file_bytes"] += (16 << 20) + 1
+                fixture["usage"]["data"]["records_allocated_bytes"] += (16 << 20) + 1
+                fixture["usage"]["worker"]["peak_resident_bytes"] -= (12 << 20) + 1
 
         sheet = page.locator("#detail-pane")
         warning = "Imported out of time order"
@@ -1391,18 +1394,21 @@ def exercise_comparison_capture_order(browser):
             assert comparison.locator("time").all_inner_texts() == times, (project, content)
             for source, filename, stamp in zip(("Previous", "Current"), filenames, (previous, current)):
                 detail = comparison.locator(".comparison-source > div").filter(has_text=f"{source} import")
-                assert detail.get_by_text(filename, exact=True).is_visible(), (project, source, filename)
+                name = detail.locator(".comparison-filename")
+                assert name.is_visible() and name.inner_text() == filename, (project, source, filename)
                 if stamp in (invalid, rolled, local):
                     assert stamp in detail.inner_text(), (project, stamp)
                 elif stamp is not None and stamp is not omitted:
                     assert detail.locator("time").get_attribute("datetime") == stamp, (project, stamp)
 
             if order == "reversed":
-                differences = ("+16.0 MiB", "−12.0 MiB")
+                differences = ("+16.0 MiB", "+16,777,217 B", "−12.0 MiB", "−12,582,913 B")
                 for difference in differences:
                     assert comparison.get_by_text(difference, exact=True).is_visible(), difference
                 snapshot = comparison.aria_snapshot()
-                for text in (*filenames, warning, *times, *differences):
+                # Accessibility trees can normalize consecutive spaces.
+                assert " ".join(snapshot.split()).count(filenames[0]) >= 2, snapshot
+                for text in (warning, *times, *differences):
                     assert text in snapshot, snapshot
                 assert_reflow_clean(page, width, project)
                 # Check the rendered text fragments so an overflowing or truncated

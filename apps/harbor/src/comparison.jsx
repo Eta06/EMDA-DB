@@ -5,7 +5,7 @@ function Source({ label, record, capture }) {
   return (
     <div>
       <dt>{label} import</dt>
-      <dd><bdi>{record.sourceFile}</bdi></dd>
+      <dd className="comparison-filename"><bdi>{record.sourceFile}</bdi></dd>
       <dd className="comparison-capture">
         {capture ? (
           <>Captured <time dateTime={record.capturedAt}>{capture}</time></>
@@ -21,13 +21,19 @@ function Metric({ label, before, after }) {
   const reported = Number.isSafeInteger(before) && Number.isSafeInteger(after);
   const change = reported ? after - before : null;
   const scale = Math.max(before ?? 0, after ?? 0, 1);
+  const sign = change > 0 ? "+" : "−";
   const difference = !reported ? "Not comparable" : change === 0 ? "Unchanged"
-    : `${change > 0 ? "+" : "−"}${formatBytes(Math.abs(change))}`;
+    : `${sign}${formatBytes(Math.abs(change))}`;
   return (
     <div className="comparison-metric">
       <div className="comparison-label">
         <h4>{label}</h4>
-        <strong className={change ? "comparison-change" : undefined}>{difference}</strong>
+        <div className="comparison-delta">
+          <strong className={change ? "comparison-change" : undefined}>{difference}</strong>
+          {reported && Math.abs(change) >= 1024 && (
+            <span className="comparison-exact">{sign}{formatRawBytes(Math.abs(change))}</span>
+          )}
+        </div>
       </div>
       <dl>
         {["Previous", "Current"].map((name, i) => {

@@ -119,7 +119,8 @@ capture time. Save two files with different names and import or drop the earlier
 file first, then the later one. Select the project row marked with two bars.
 In **Overview**, **Previous import** and **Current import** show each filename
 and capture time. Each change is the current value minus the previous value.
-Each pair of bars has its own scale.
+When a change reaches 1 KiB in either direction, its exact signed byte count
+appears beside the rounded value. Each pair of bars has its own scale.
 
 **Imported out of time order** means the current snapshot was captured earlier.
 Harbor keeps your import order. It compares only valid ISO timestamps with an

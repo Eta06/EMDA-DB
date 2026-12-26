@@ -10,15 +10,15 @@ Environment on macOS included Google Chrome 159.0.8154.113,
 Playwright Firefox 162.0 and Playwright WebKit 27.2,
 Python 3.15.2, Playwright 1.66.0 and assets rebuilt with Deno 2.9.8.
 The offline suite used `HARBOR_APP_DIR` to open the extracted development
-ZIP with SHA-256 `5ed7654cdd5d845adbbe6da63ce722643ab10c8497330dcada19be145a641e43`.
+ZIP with SHA-256 `6ddd058732efb07152ed82c93d18e14e451bface7d55f365041f4397ab30de70`.
 The live TLS suite used the checkout and a local debug server with SHA-256
-`e8a7a365245895d7dc71c1f9034c4c38c62f81c6a53d17389e5f3b179af3fa6a`.
+`2519c11c05a6bf1a49788c87aac4cac9ee8cb242f5f78f0c1baf2c4af0ab2300`.
 Repeat against the signed release artifacts.
 
 The extracted files matched the rebuilt assets by SHA-256.
 
-- `assets/harbor.css` — `656a5a40dec50ce708f498994ba5b4789807e81f304b915e1160fe143bb0e6d1`
-- `assets/harbor.js` — `8f5baa4e67425f2e56712f179a176c6d8aceaf43891f80d9dcfabb2d79ef61d5`
+- `assets/harbor.css` — `c92ab05417f59f21bf4a54dde410480cd5026ce45463bf65e3302d5942e3a408`
+- `assets/harbor.js` — `4e65fcc1de5bc94360133530fd6879a64b772c635eec6a86710ea22507511a39`
 - `assets/LICENSES.txt` — `ed751400aeb6325db71bc2feef6d695d8eab0422cde8dd3bc1ebeb19cf1e8616` (unchanged)
 
 | Check | Result |
@@ -27,14 +27,20 @@ The extracted files matched the rebuilt assets by SHA-256.
 | `HARBOR_A11Y=1` `apps/harbor/tests/browser.py` | 26 scenarios passed in each engine, 78 total, including import order, 200% root fonts, simulated zoom, text spacing and reduced motion |
 | `EMDA_SERVER=... HARBOR_BROWSER=1 python -m unittest scripts.tests.test_harbor_live` | 8 passed in each engine, including live TLS and lost maintenance replies |
 
+A Firefox content process exited during page creation in one trial with
+an extra macOS sandbox around the test runner. The final run used each
+browser's default settings and completed all 24 live checks without retries.
+
 The live drill needs a server built from the current sources. An older
 `target/debug/emda-server` without `project_wake` fails it at the wake step.
 Build the CSS and JavaScript with `deno run -A build.mjs` in `apps/harbor`.
 
-At 320 CSS pixels the import test checks long filenames, both capture
-times, the order warning and signed differences in the accessibility
-tree. Eleven pairs cover time zone offsets, fractional seconds, equal
-instants, missing times and invalid calendar dates.
+At 320 CSS pixels the import test checks that long filenames differing
+by a single space remain visually distinct. It checks both filenames,
+capture times, the order warning and signed differences down to the
+last byte in the accessibility tree. Eleven pairs cover time zone
+offsets, fractional seconds, equal instants, missing times and invalid
+calendar dates.
 
 ## Fixed
 
