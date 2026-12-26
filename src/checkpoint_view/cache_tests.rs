@@ -1,4 +1,6 @@
-use super::{BlockCache, CheckpointBlockCacheStatus, MAX_CHECKPOINT_VIEW_BLOCKS};
+use super::{
+    BlockCache, CheckpointBlockCacheStatus, CheckpointView, MAX_CHECKPOINT_VIEW_BLOCKS, ViewOptions,
+};
 use std::sync::{Arc, Barrier};
 use std::thread;
 
@@ -9,6 +11,52 @@ fn block(byte: u8, len: usize) -> Arc<[u8]> {
 fn assert_usage(cache: &BlockCache, bytes: usize, blocks: usize) {
     let status = cache.status().unwrap();
     assert_eq!((status.cached_bytes, status.cached_blocks), (bytes, blocks));
+}
+
+#[test]
+fn a_hot_block_costs_the_same_read_budget_as_an_uncached_block() {
+    let tmp = tempfile::tempdir().unwrap();
+    let path = tmp.path().join("store");
+    let file = tmp.path().join("base");
+    let store = crate::Store::open(&path).unwrap();
+    store.put(b"k", b"v").unwrap();
+    let digest = store.checkpoint_to(&file).unwrap();
+    store.close_private_store().unwrap();
+    let original = CheckpointView::open(&path, &file, &digest).unwrap();
+    let file_bytes = file.metadata().unwrap().len();
+    let block_bytes = original.index.blocks[0].length;
+
+    // Opening charges the file once. Each get makes a fresh lookup, even
+    // when the first lookup populated a cache large enough for this block.
+    for (limit, expected) in [
+        (0, (0, 0)),
+        (block_bytes - 1, (0, 2)),
+        (block_bytes, (1, 1)),
+    ] {
+        let view = CheckpointView::open_locked_with_limits(
+            &path,
+            &file,
+            &digest,
+            original.share_store_lock().unwrap(),
+            ViewOptions {
+                limits: Default::default(),
+                point_reads: false,
+                max_checkpoint_read_bytes: Some(file_bytes + 2 * u64::from(block_bytes)),
+            },
+        )
+        .unwrap();
+        view.set_block_cache_limit(usize::from(limit)).unwrap();
+        for _ in 0..2 {
+            assert_eq!(view.get(b"k").unwrap().as_deref(), Some(&b"v"[..]));
+        }
+        let status = view.block_cache_status().unwrap();
+        assert_eq!((status.hits, status.misses), expected);
+        let error = view
+            .get_admitted(b"k", |_| panic!("exhausted budget admitted a value"))
+            .unwrap_err();
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidInput);
+        assert!(error.to_string().contains("checkpoint read byte limit"));
+    }
 }
 
 #[test]
