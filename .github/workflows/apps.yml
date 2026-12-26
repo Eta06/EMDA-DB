@@ -71,12 +71,22 @@ jobs:
           npm run build
           git diff --exit-code -- assets
           node tests/schema.test.mjs
-      - name: Exercise Harbor offline and against real project storage
+      - name: Exercise the extracted Harbor app offline and the live console over TLS
         if: runner.os == 'Linux'
+        shell: bash
         run: |
+          set -euo pipefail
+          py=(uv run --managed-python --no-project --python 3.15 python -B)
+          "${py[@]}" -m unittest scripts.tests.test_package_harbor_web
+          "${py[@]}" scripts/package_harbor_web.py --output-dir client-artifacts/harbor
+          "${py[@]}" scripts/package_harbor_web.py --verify --output-dir client-artifacts/harbor
+          unpack=$(mktemp -d "$RUNNER_TEMP/harbor.XXXXXXXX")
+          "${py[@]}" -m zipfile -e client-artifacts/harbor/*.zip "$unpack"
+          app_dir=$(cd "$unpack"/emda-harbor-web-* && pwd)
+          (cd "$app_dir" && sha256sum -c SHA256SUMS)
           export CHROME_BIN="$(command -v google-chrome)"
           test -x "$CHROME_BIN"
-          HARBOR_A11Y=1 uv run --managed-python --no-project --python 3.15 --with playwright==1.66.0 python apps/harbor/tests/browser.py
+          HARBOR_APP_DIR="$app_dir" HARBOR_A11Y=1 uv run --managed-python --no-project --python 3.15 --with playwright==1.66.0 python apps/harbor/tests/browser.py
           HARBOR_BROWSER=1 uv run --managed-python --no-project --python 3.15 --with playwright==1.66.0 python -m unittest -v scripts.tests.test_harbor_live
       - name: Verify Harbor maintenance recovery in Firefox and WebKit
         if: runner.os == 'Linux'
@@ -87,15 +97,11 @@ jobs:
             HARBOR_ENGINE="$engine" HARBOR_BROWSER=1 uv run --managed-python --no-project --python 3.15 --with playwright==1.66.0 python -m unittest -v scripts.tests.test_harbor_live.Controls.test_tls
           done
 
-      - name: Package offline Harbor and client libraries
+      - name: Package client libraries
         if: runner.os == 'Linux'
         shell: bash
         run: |
           set -euo pipefail
-          py=(uv run --managed-python --no-project --python 3.15 python -B)
-          "${py[@]}" -m unittest scripts.tests.test_package_harbor_web
-          "${py[@]}" scripts/package_harbor_web.py --output-dir client-artifacts/harbor
-          "${py[@]}" scripts/package_harbor_web.py --verify --output-dir client-artifacts/harbor
           mkdir -p client-artifacts/sdk
           uv build --wheel --python 3.15 --out-dir "$PWD/client-artifacts/sdk" sdk/python
           npm pack ./sdk/node --ignore-scripts --pack-destination "$PWD/client-artifacts/sdk"

@@ -9,7 +9,8 @@ from urllib.parse import urlsplit
 
 from playwright.sync_api import sync_playwright
 
-APP = Path(__file__).resolve().parents[1]
+SOURCE = Path(__file__).resolve().parents[1]
+APP = Path(os.environ.get("HARBOR_APP_DIR", SOURCE)).resolve()
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 FAKE_PROJECT_IDS = (
     "free-catalog-kv",
@@ -24,7 +25,7 @@ def check_accessibility(page, state, *, contrast_selector=None):
     if os.environ.get("HARBOR_A11Y") != "1":
         return
     if not page.evaluate("Boolean(window.axe)"):
-        page.evaluate((APP / "node_modules/axe-core/axe.min.js").read_text())
+        page.evaluate((SOURCE / "node_modules/axe-core/axe.min.js").read_text())
     page.evaluate("""async () => {
         await document.fonts.ready;
         await Promise.allSettled(document.getAnimations()
@@ -1312,6 +1313,125 @@ def assert_reflow_clean(page, width, label):
     assert not issues, (label, issues)
 
 
+def exercise_comparison_capture_order(browser):
+    """Compare capture instants without changing the order of the imported metrics."""
+    width = 320
+    with browser.new_context(
+        viewport={"width": width, "height": 844}, color_scheme="dark",
+        reduced_motion="reduce", locale="en-US", timezone_id="UTC", offline=True,
+    ) as context:
+        page = context.new_page()
+        # The first navigation includes cold browser startup. Keep the
+        # four-second limit for the UI actions that follow.
+        page.goto((APP / "index.html").as_uri(), timeout=15000)
+        page.set_default_timeout(4000)
+        page.locator("#import-dropzone").wait_for()
+        page.evaluate("document.fonts.ready")
+
+        earlier = "2026-12-12T11:00:00+04:00"  # 07:00 UTC
+        later = "2026-12-12T08:00:00-01:00"  # 09:00 UTC, despite the earlier wall time
+        same_instant = "2026-12-12T12:00:00+03:00"  # Also 09:00 UTC
+        invalid = "2026-13-12T09:00:00Z"
+        rolled = "2026-02-30T09:00:00Z"  # Date.parse can normalize this to March.
+        local = "2026-12-12T07:00:00"  # No explicit offset
+        first = "2026-12-12T09:00:00.0000001Z"
+        second = "2026-12-12T09:00:00.0000002Z"
+        omitted = object()
+        seven, nine = page.evaluate("""() => [7, 9].map(hour =>
+            new Intl.DateTimeFormat(undefined, {dateStyle: "medium", timeStyle: "short"})
+                .format(new Date(Date.UTC(2026, 11, 12, hour))))""")
+        cases = (
+            ("reversed-offsets", later, earlier, [nine, seven], "reversed"),
+            ("ordered-offsets", earlier, later, [seven, nine], "ordered"),
+            ("equal-offsets", later, same_instant, [nine, nine], "same"),
+            ("equal-fractions", first, "2026-12-12T12:00:00.000000100+03:00", [nine, nine], "same"),
+            ("precise", second, first, [
+                "2026-12-12 09:00:00.0000002 UTC", "2026-12-12 09:00:00.0000001 UTC",
+            ], "reversed"),
+            ("omitted-previous", omitted, earlier, [seven], "missing"),
+            ("null-current", later, None, [nine], "missing"),
+            ("invalid-previous", invalid, earlier, [seven], "invalid"),
+            ("invalid-current", later, invalid, [nine], "invalid"),
+            ("invalid-day", later, rolled, [nine], "invalid"),
+            ("no-offset", later, local, [nine], "invalid"),
+        )
+        filenames = ("previous" + "A" * 128 + ".json", "current" + "B" * 128 + ".json")
+        fixture = json.loads((FIXTURES / "multi-project-snapshot.json").read_text())["projects"][0]
+        picker = page.locator("#usage-file-input")
+        for index, filename in enumerate(filenames):
+            projects = []
+            for project, previous, current, _, _ in cases:
+                entry = {"project": project, "usage": fixture["usage"]}
+                captured_at = (previous, current)[index]
+                if captured_at is not omitted:
+                    entry["captured_at"] = captured_at
+                projects.append(entry)
+            picker.set_input_files({
+                "name": filename, "mimeType": "application/json",
+                "buffer": json.dumps({"projects": projects}).encode(),
+            })
+            if index == 0:
+                assert_announced(page, f"Imported {len(cases)} projects")
+                fixture["usage"]["data"]["records_file_bytes"] += 16 << 20
+                fixture["usage"]["data"]["records_allocated_bytes"] += 16 << 20
+                fixture["usage"]["worker"]["peak_resident_bytes"] -= 12 << 20
+
+        sheet = page.locator("#detail-pane")
+        warning = "Imported out of time order"
+        for project, previous, current, times, order in cases:
+            row = page.locator(f'[data-project-id="{project}"]')
+            row.locator(".has-comparison").wait_for()
+            row.press("Enter")
+            comparison = sheet.get_by_role("region", name="Import comparison")
+            comparison.wait_for()
+            content = comparison.inner_text()
+            for label, case in ((warning, "reversed"), ("Same capture time", "same"),
+                                ("Capture time not reported", "missing"), ("Unrecognized capture time", "invalid")):
+                assert (label in content) == (order == case), (project, label, content)
+            assert comparison.locator("time").all_inner_texts() == times, (project, content)
+            for source, filename, stamp in zip(("Previous", "Current"), filenames, (previous, current)):
+                detail = comparison.locator(".comparison-source > div").filter(has_text=f"{source} import")
+                assert detail.get_by_text(filename, exact=True).is_visible(), (project, source, filename)
+                if stamp in (invalid, rolled, local):
+                    assert stamp in detail.inner_text(), (project, stamp)
+                elif stamp is not None and stamp is not omitted:
+                    assert detail.locator("time").get_attribute("datetime") == stamp, (project, stamp)
+
+            if order == "reversed":
+                differences = ("+16.0 MiB", "−12.0 MiB")
+                for difference in differences:
+                    assert comparison.get_by_text(difference, exact=True).is_visible(), difference
+                snapshot = comparison.aria_snapshot()
+                for text in (*filenames, warning, *times, *differences):
+                    assert text in snapshot, snapshot
+                assert_reflow_clean(page, width, project)
+                # Check the rendered text fragments so an overflowing or truncated
+                # filename cannot pass just because its element fits the drawer.
+                for filename in filenames:
+                    lines, fits = comparison.evaluate("""(region, filename) => {
+                        const bounds = region.getBoundingClientRect();
+                        const nodes = document.createTreeWalker(region, NodeFilter.SHOW_TEXT);
+                        for (let node = nodes.nextNode(); node; node = nodes.nextNode()) {
+                            const offset = node.data.indexOf(filename);
+                            if (offset < 0) continue;
+                            const range = document.createRange();
+                            range.setStart(node, offset);
+                            range.setEnd(node, offset + filename.length);
+                            const boxes = Array.from(range.getClientRects());
+                            return [new Set(boxes.map(box => Math.round(box.top))).size,
+                                boxes.every(box => box.left >= bounds.left - 1 &&
+                                    box.right <= bounds.right + 1 && box.right <= innerWidth + 1)];
+                        }
+                        return [0, false];
+                    }""", filename)
+                    assert lines > 1 and fits, (project, filename, lines, fits)
+                check_accessibility(page, "reversed import comparison")
+
+            page.keyboard.press("Escape")
+            sheet.wait_for(state="hidden")
+    print("PASS import comparison capture times, order and narrow reflow")
+
+
 def assert_dialog_usable(page, dialog_selector, body_selector, reachable_selectors, label):
     """Ensure a dialog or sheet fits horizontally and scrolls to expose all key controls."""
     info = page.evaluate("""({ dialogSelector, bodySelector, reachable }) => {
@@ -1656,6 +1776,7 @@ def main():
         engine = getattr(playwright, args.engine)
         executable = os.environ.get("CHROME_BIN") if args.engine == "chromium" else None
         browser = engine.launch(executable_path=executable)
+        exercise_comparison_capture_order(browser)
         for width, scheme in [(1360, "light"), (1280, "dark"), (768, "light"), (390, "dark"), (360, "light")]:
             exercise(browser, width, scheme, args.screenshots)
         for width, scheme in [(1360, "light"), (1280, "dark"), (768, "light"), (390, "dark"), (360, "light")]:

@@ -118,11 +118,52 @@ export function mergeSnapshots(current, incoming) {
   return [...byProject.values()];
 }
 
-const ISO_TIME = /^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:\d\d)$/;
+const ISO_TIME = /^(\d{4}-\d\d-\d\dT\d\d:\d\d)(?::(\d\d)(?:\.(\d+))?)?(Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/;
+
+/** Capture labels are free text. Only an explicit offset identifies an instant. */
+function captureTime(text) {
+  const match = ISO_TIME.exec(text);
+  if (!match) return null;
+  const [, minute, second = "00", digits = "", offset] = match;
+  const clock = `${minute}:${second}`;
+  // Round-trip the wall clock before applying the offset. Date.parse can silently
+  // roll February 30 or 24:00 into the next day.
+  const check = new Date(clock + "Z");
+  if (!Number.isFinite(check.getTime()) || !check.toISOString().startsWith(clock)) return null;
+  const instant = new Date(clock + offset);
+  if (!Number.isFinite(instant.getTime())) return null;
+  // Keep fractional digits separate so even sub-millisecond captures compare exactly.
+  const fraction = digits.replace(/0+$/, "");
+  const label = new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(instant);
+  return { instant, fraction, label };
+}
 
 export function formatCaptured(text) {
-  if (!ISO_TIME.test(text) || Number.isNaN(Date.parse(text))) return text;
-  return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(
-    new Date(text),
-  );
+  return captureTime(text)?.label ?? text;
+}
+
+function preciseTime({ instant, fraction }) {
+  const utc = instant.toISOString().split(".")[0].replace("T", " ");
+  return `${utc}${fraction ? "." + fraction : ""} UTC`;
+}
+
+export function comparisonTimes(previousText, currentText) {
+  const previous = captureTime(previousText);
+  const current = captureTime(currentText);
+  if (!previous || !current) return { previous: previous?.label, current: current?.label };
+
+  const elapsed = current.instant - previous.instant;
+  const same = elapsed === 0 && current.fraction === previous.fraction;
+  const reversed = elapsed === 0 ? current.fraction < previous.fraction : elapsed < 0;
+
+  // Short local times can hide seconds or even reverse the apparent order when clocks fall back.
+  const offsetChange = current.instant.getTimezoneOffset() - previous.instant.getTimezoneOffset();
+  const localElapsed = elapsed - offsetChange * 60_000;
+  const precise = !same && (current.label === previous.label || Math.sign(elapsed) !== Math.sign(localElapsed));
+  return {
+    previous: precise ? preciseTime(previous) : previous.label,
+    current: precise ? preciseTime(current) : current.label,
+    same,
+    reversed,
+  };
 }

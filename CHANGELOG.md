@@ -4,6 +4,13 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 ## [Unreleased]
 
+### Changed
+
+- [Harbor Web comparisons](apps/harbor/README.md#compare-two-snapshots)
+  show both filenames, capture times and exact byte counts. A warning
+  identifies snapshots imported out of time order. Differences always
+  subtract the previous import from the current one.
+
 ## [1.0.0-rc.1] - 2026-12-20
 
 ### Added

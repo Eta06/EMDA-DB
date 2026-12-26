@@ -115,20 +115,31 @@ python3.15 -I scripts/export_project_usage.py --host 127.0.0.1 --port 7443 \
 ### Compare two snapshots
 
 Keep `--bundle` on the export command above to include the project ID and UTC
-capture time. Save two files using different names. Import or drop the earlier file
-first, then the later one. Select the row marked with a two-bar symbol to see the changes
-in **Overview**. Each metric has its own scale.
+capture time. Save two files with different names and import or drop the earlier
+file first, then the later one. Select the project row marked with two bars.
+In **Overview**, **Previous import** and **Current import** show each filename
+and capture time. Each change is the current value minus the previous value.
+Each pair of bars has its own scale.
+
+**Imported out of time order** means the current snapshot was captured earlier.
+Harbor keeps your import order. It compares only valid ISO timestamps with an
+explicit offset (`Z` or `±HH:MM`). Equal instants show **Same capture time**.
+Missing or unrecognized times don't trigger a warning. Times normally appear
+in your local time zone. If two different captures would look identical or
+appear in reverse order when clocks go back, Harbor shows both in UTC with
+seconds and any fractional digits.
 
 Harbor keeps only the current and previous imports for each project ID.
-It follows import order, even if the timestamps are reversed. Only compare
-files from the same server environment. Identical project IDs across hosts
-cannot be distinguished. Raw files use filename labels and cannot supply
-a comparison baseline. Switching between normal and economy storage also
-resets the baseline. Clear or reload to remove all snapshots.
+Only compare files from the same server environment. Identical project IDs
+across hosts cannot be distinguished. Raw files use filename labels and cannot
+supply a comparison baseline. Switching between normal and economy storage
+also resets the baseline. Clear or reload to remove all snapshots.
 
 Normal storage totals the logical data and SQL log sizes. Economy storage
 uses the reported directory usage. Peak memory is the worker process high
-water mark and can reset on restart. Missing values stay unreported.
+water mark and can reset on restart. Exact byte counts appear alongside rounded
+values when available. If either value is missing, the metric shows
+**Not comparable** and the missing value reads **Not reported**.
 
 ### Appearance and navigation
 
@@ -296,6 +307,10 @@ for engine in firefox webkit; do
     python apps/harbor/tests/browser.py --engine "$engine" || exit 1
 done
 ```
+
+To test a portable ZIP, extract it first and set `HARBOR_APP_DIR` to the
+directory containing its `index.html`. The browser opens the extracted
+files directly. Test fixtures and axe-core still come from the checkout.
 
 ### Accessibility checks
 
