@@ -1,0 +1,6 @@
+base keys=1 reads=120000 open_bytes=46151 alloc_calls=120000 requested_bytes=7680000 retained_bytes=33092 payload_bytes=32742 over_payload_bytes=350
+base keys=64 reads=120000 open_bytes=46151 alloc_calls=137143 requested_bytes=10971456 retained_bytes=2102888 payload_bytes=2095488 over_payload_bytes=7400
+base keys=192 reads=120000 open_bytes=46151 alloc_calls=139592 requested_bytes=11676768 retained_bytes=6305000 payload_bytes=6286464 over_payload_bytes=18536
+candidate keys=1 reads=120000 open_bytes=46239 alloc_calls=120000 requested_bytes=7680000 retained_bytes=32900 payload_bytes=32742 over_payload_bytes=158
+candidate keys=64 reads=120000 open_bytes=46239 alloc_calls=120000 requested_bytes=7680000 retained_bytes=2100872 payload_bytes=2095488 over_payload_bytes=5384
+candidate keys=192 reads=120000 open_bytes=46239 alloc_calls=120000 requested_bytes=7680000 retained_bytes=6298376 payload_bytes=6286464 over_payload_bytes=11912

@@ -525,6 +525,12 @@ A separate instrumented single-client run counted 981 futex calls before and thr
 
 ## Checkpoint reader memory and lookup measurement
 
+The [verified block cache comparison](../benchmarks/results/2026-12-26-verified-cache/README.md)
+measures embedded point reads with one or four readers on ARM64 Linux
+and macOS. The largest gains came from repeatedly reading many cached
+blocks. Wide random reads in a 64 MiB Linux cgroup showed no reliable gain.
+The report includes the raw trial order, allocation counts and reproduction steps.
+
 The Linux-only `index_memory_bench` and `scripts/index_memory_compare.py` compare a checkpoint-loaded writable store, a historical view and a recovered view in separate fresh processes. They prepare a disposable fixture, rotate measured order, check every returned value, report each open and point-read time and Linux process RSS, and record VM/cgroup noise. An optional witnessed log suffix adds distinct keys after the checkpoint; the historical view checks that it cannot see those keys, while the other modes check their values. Both views hold a shared lock excluding cooperating writers, and only the recovered view validates and replays the bounded suffix. RSS excludes the OS page cache and is not a memory quota. Every opening hashes the full checkpoint prefix.
 
 For example, from the repository root, with an existing directory for temporary fixtures and a new output path:
