@@ -708,6 +708,19 @@ fn launch(config: &Path) -> Child {
         .unwrap()
 }
 
+fn write_private_fixture(path: &Path, contents: impl AsRef<[u8]>) {
+    use std::os::unix::fs::OpenOptionsExt;
+
+    fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path)
+        .unwrap()
+        .write_all(contents.as_ref())
+        .unwrap();
+}
+
 fn credential(id: &str, token: &str, role: &str, expiry: u64) -> Value {
     let token: Vec<_> = token
         .as_bytes()
@@ -2245,8 +2258,7 @@ fn ingress_adopts_a_complete_kv_layout_and_keeps_it_across_restart() {
         .collect();
     let sockets: Vec<_> = dirs.iter().map(|dir| dir.join("s")).collect();
     let probe_key = root.join("probe.key");
-    fs::write(&probe_key, [1; 32]).unwrap();
-    fs::set_permissions(&probe_key, fs::Permissions::from_mode(0o600)).unwrap();
+    write_private_fixture(&probe_key, [1; 32]);
     let manifest_shards = |start: usize, end: usize| {
         (start..end)
             .map(|i| {
@@ -2259,21 +2271,19 @@ fn ingress_adopts_a_complete_kv_layout_and_keeps_it_across_restart() {
             .collect::<Vec<_>>()
     };
     let policy = root.join("credentials.json");
-    fs::write(
+    write_private_fixture(
         &policy,
         json!({"projects":[{"id":"events","credentials":[
             credential("admin",ADMIN,"admin",u64::MAX),
             credential("reader",READER,"read",u64::MAX)
         ]}]})
         .to_string(),
-    )
-    .unwrap();
+    );
     let active = root.join("active.json");
     let candidate = root.join("candidate.json");
     let save = |path: &Path, value: &Value| {
         let candidate = path.with_extension("stage");
-        fs::write(&candidate, value.to_string()).unwrap();
-        fs::set_permissions(&candidate, fs::Permissions::from_mode(0o600)).unwrap();
+        write_private_fixture(&candidate, value.to_string());
         fs::rename(candidate, path).unwrap();
     };
     let initial = json!({"generation":0,"layout":prior,"shards":manifest_shards(0,2)});
@@ -2281,7 +2291,7 @@ fn ingress_adopts_a_complete_kv_layout_and_keeps_it_across_restart() {
     let activated = root.join("activated");
     fs::create_dir(&activated).unwrap();
     fs::set_permissions(&activated, fs::Permissions::from_mode(0o700)).unwrap();
-    fs::write(activated.join("reshard-cutover.receipt"), [90; 32]).unwrap();
+    write_private_fixture(&activated.join("reshard-cutover.receipt"), [90; 32]);
     let next = json!({"generation":1,"layout":successor,"previous_layout":prior,
         "activation":{"directory":activated,"id":"5a".repeat(32)},"shards":manifest_shards(2,5)});
     let ingress_config = root.join("ingress.json");
@@ -3986,14 +3996,14 @@ fn management_accounts_delegate_keys_without_crossing_project_boundaries() {
             .unwrap();
         policies.push(json!({"id":project["id"],"credentials":credentials}));
     }
-    fs::write(&policy, json!({"projects":policies}).to_string()).unwrap();
+    write_private_fixture(&policy, json!({"projects":policies}).to_string());
     config["credentials_file"] = json!(policy);
     config["credentials_poll_ms"] = 100.into();
     fs::write(&config_path, config.to_string()).unwrap();
     let digest = format!("{:x}", Sha256::digest([0x11_u8; 32]));
     let identity = json!({"id":"automation","token_sha256":digest,"expires_unix_seconds":4102444800_u64,
         "projects":{"alpha":"manage_write","beta":"list"}});
-    fs::write(&accounts, json!({"accounts":[identity]}).to_string()).unwrap();
+    write_private_fixture(&accounts, json!({"accounts":[identity]}).to_string());
     let data = fixture.start();
     let start_manager = || {
         let mut child = Command::new(env!("CARGO_BIN_EXE_emda-server"))
@@ -4126,17 +4136,16 @@ fn remote_key_gateway_requires_client_certificate_and_management_grant() {
     }
     config["credentials_file"] = json!(policy);
     fs::write(&path, config.to_string()).unwrap();
-    fs::write(
+    write_private_fixture(
         &policy,
         json!({"projects":[
             {"id":"alpha","credentials":[]},{"id":"beta","credentials":[]}
         ]})
         .to_string(),
-    )
-    .unwrap();
+    );
     let grants = root.join("grants.json");
-    fs::write(&accounts, r#"{"accounts":[]}"#).unwrap();
-    fs::write(&grants, r#"{"alpha":"manage_read"}"#).unwrap();
+    write_private_fixture(&accounts, r#"{"accounts":[]}"#);
+    write_private_fixture(&grants, r#"{"alpha":"manage_read"}"#);
     let manage = |args: &[&str]| {
         Command::new(env!("CARGO_BIN_EXE_emda-server"))
             .arg("key-accounts")
@@ -4244,15 +4253,14 @@ fn remote_key_gateway_requires_client_certificate_and_management_grant() {
             "expires_unix_seconds":4102444800_u64,"projects":{"alpha":"manage_read"}}]
     });
     fs::write(&accounts, identities.to_string()).unwrap();
-    fs::write(
+    write_private_fixture(
         &gateway,
         json!({
             "bind":"127.0.0.1:0","tls_cert":"cert.pem","tls_key":"key.pem","client_ca":"ca.pem",
             "max_connections":1,"timeout_ms":3000
         })
         .to_string(),
-    )
-    .unwrap();
+    );
     // A configured list must never turn into a gateway without revocation checks.
     let valid_gateway = fs::read(&gateway).unwrap();
     let mut invalid: Value = serde_json::from_slice(&valid_gateway).unwrap();
@@ -4512,8 +4520,7 @@ fn remote_key_gateway_requires_client_certificate_and_management_grant() {
         let mut current: Value = serde_json::from_slice(&fs::read(&accounts).unwrap()).unwrap();
         current["federation"]["jwks"]["keys"] = keys;
         let staged = root.join("accounts.next");
-        fs::copy(&accounts, &staged).unwrap();
-        fs::write(&staged, current.to_string()).unwrap();
+        write_private_fixture(&staged, current.to_string());
         fs::rename(staged, &accounts).unwrap();
     };
     let next_token = |kid, alg| issue_token("at+jwt", &claims, kid, alg, "next-issuer.key");
