@@ -15,6 +15,12 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
   identifies snapshots imported out of time order. Differences always
   subtract the previous import from the current one.
 
+### Fixed
+
+- Online checkpoint compaction now reports the replacement log size at
+  handoff. Writes that start after handoff and finish before the call
+  returns no longer inflate `OnlineCompactionReport::compacted_log_bytes`.
+
 ## [1.0.0-rc.1] - 2026-12-20
 
 ### Added

@@ -107,6 +107,9 @@ enum Point {
     SelectionBeforeSync,
     BeforeExchange,
     AfterExchange,
+    // A non-reclaiming handoff admits new writes before returning its report.
+    #[cfg(test)]
+    AfterHandoff,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1285,6 +1288,9 @@ impl OnlineCheckpointStore {
         if enabled {
             candidate.enable_automatic_checkpoints()?;
         }
+        // Capture the handoff boundary while the replacement is still private.
+        // A writer can append as soon as we publish it and release the state lock.
+        let compacted_log_bytes = candidate.log.len()?;
         // Carry the budget into the replacement and prove that the private
         // replacement stayed within its reservation before exchanging.
         let mut exchange_accounting = None;
@@ -1297,12 +1303,12 @@ impl OnlineCheckpointStore {
                 ));
             }
             candidate.max_log_bytes = current.max_log_bytes;
-            let live_log = candidate.log.len()?;
-            let live_other = super::disk_budget::live_other_bytes(&previous, live_log, None)?;
+            let live_other =
+                super::disk_budget::live_other_bytes(&previous, compacted_log_bytes, None)?;
             // Writers are excluded, so this is the retired generation's size.
             let retired = crate::staging::tree_bytes(&source)?;
             *candidate.disk_budget.get_mut().map_err(|_| uncertain())? = Some(Arc::clone(budget));
-            exchange_accounting = Some((live_other, live_log, retired));
+            exchange_accounting = Some((live_other, retired));
         }
         let candidate_lock = candidate.read()?.view.base.share_store_lock()?;
         original_lock.verify_identity(&source)?;
@@ -1341,12 +1347,10 @@ impl OnlineCheckpointStore {
         })?;
         drop(candidate_lock);
         candidate.path = source.clone();
-        if let (Some(budget), Some((live_other, live_log, retired))) =
-            (&budget, exchange_accounting)
-        {
+        if let (Some(budget), Some((live_other, retired))) = (&budget, exchange_accounting) {
             budget.complete_exchange(
                 &previous,
-                (live_other, live_log, candidate.log.id()),
+                (live_other, compacted_log_bytes, candidate.log.id()),
                 (current.generation_token(), retired),
             )?;
             reservation.0 = None;
@@ -1367,6 +1371,10 @@ impl OnlineCheckpointStore {
         state.store = Arc::clone(&candidate);
         state.failed = false;
         drop(state);
+        #[cfg(test)]
+        if retire_hook.is_none() {
+            hook(Point::AfterHandoff)?;
+        }
         // Snapshots still reading the retired generation do so uncached.
         if let Ok(retired) = current.read() {
             let _ = retired.view.base.set_block_cache_limit(0);
@@ -1387,7 +1395,7 @@ impl OnlineCheckpointStore {
             final_log_bytes: final_boundary,
             concurrent_replay_bytes,
             final_replay_bytes,
-            compacted_log_bytes: candidate.log.len()?,
+            compacted_log_bytes,
         };
         let reclamation = retire_hook.map(|hook| {
             retire(&source, &previous, &parent, &candidate, &current, hook).and_then(|()| {

@@ -117,14 +117,16 @@ fn handoff_catches_up_concurrent_writes_and_keeps_open_snapshots() {
         let snapshot = online.snapshot().unwrap();
         let online = Arc::new(online);
         let stop = Arc::new(AtomicBool::new(false));
-        // An independent writer and an atomic counter run throughout.
+        // Race an independent writer and atomic increments with the copy.
+        // Keep replay batch headers well below the space saved by compacting
+        // the fixture, even if the compactor is descheduled for a long time.
         let writer = {
             let (online, stop) = (Arc::clone(&online), Arc::clone(&stop));
             thread::spawn(move || {
                 let mut written = Model::new();
                 let mut increments = 0_i64;
                 let mut index = 0_u32;
-                while !stop.load(Ordering::Acquire) || index < 50 {
+                while index < 512 && (index < 50 || !stop.load(Ordering::Acquire)) {
                     let key = format!("concurrent-{index:05}").into_bytes();
                     let value = format!("value-{index}").into_bytes();
                     online.with_store(|store| store.put(&key, &value)).unwrap();
@@ -139,14 +141,24 @@ fn handoff_catches_up_concurrent_writes_and_keeps_open_snapshots() {
             })
         };
         let mut hooked = Model::new();
+        let mut handoff_bytes = None;
         let report = online
             .compact_internal(
                 &fixture.previous,
                 &OnlineCheckpointCompactionOptions::default(),
                 (
                     |point| {
+                        if point == Point::AfterExchange {
+                            handoff_bytes =
+                                Some(fs::metadata(fixture.source.join("records.log"))?.len());
+                        }
                         let key = format!("hook-{point:?}").into_bytes();
-                        if matches!(point, Point::InitialCopy | Point::BeforeFinalBarrier) {
+                        // Make one post-handoff append deterministic even if the
+                        // independent writer does not run before the report.
+                        if matches!(
+                            point,
+                            Point::InitialCopy | Point::BeforeFinalBarrier | Point::AfterHandoff
+                        ) {
                             online.with_store(|store| store.put(&key, b"hooked"))?;
                             hooked.insert(key, b"hooked".to_vec());
                         }
@@ -165,6 +177,18 @@ fn handoff_catches_up_concurrent_writes_and_keeps_open_snapshots() {
         model.extend(written);
         model.insert(b"counter".to_vec(), increments.to_le_bytes().to_vec());
         assert!(report.concurrent_replay_bytes > 0, "{report:?}");
+        assert!(report.final_replay_bytes > 0, "{report:?}");
+        assert_eq!(
+            report.compacted_log_bytes,
+            handoff_bytes.unwrap(),
+            "{report:?}"
+        );
+        assert!(
+            fs::metadata(fixture.source.join("records.log"))
+                .unwrap()
+                .len()
+                > report.compacted_log_bytes
+        );
         assert!(
             report.compacted_log_bytes < report.final_log_bytes,
             "{report:?}"
@@ -194,6 +218,7 @@ fn handoff_catches_up_concurrent_writes_and_keeps_open_snapshots() {
         // The previous generation is complete up to its final boundary.
         let previous = retry_lock(|| Store::open(&fixture.previous)).unwrap();
         assert_eq!(previous.get(b"after").unwrap(), None);
+        assert_eq!(previous.get(b"hook-AfterHandoff").unwrap(), None);
         assert_eq!(
             previous.get(b"hook-InitialCopy").unwrap(),
             Some(b"hooked".to_vec())
