@@ -5,9 +5,10 @@ use crate::log::{Log, ValueLocation};
 use crate::record;
 use crate::{Entry, MAX_SCAN_BYTES, MAX_SCAN_ENTRIES};
 use sha2::{Digest, Sha256};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 use std::fs::File;
 use std::io;
+use std::num::NonZeroU32;
 use std::ops::ControlFlow;
 use std::os::unix::fs::FileExt;
 use std::path::Path;
@@ -413,19 +414,87 @@ pub struct CheckpointBlockCacheStatus {
     pub misses: u64,
 }
 
+// A one-based ID keeps each optional link at four bytes. Positions are
+// already checked against the verified block directory before cache access.
+const _: () = assert!(MAX_CHECKPOINT_VIEW_BLOCKS <= u32::MAX as usize);
+
+fn cache_id(position: usize) -> NonZeroU32 {
+    debug_assert!(position < MAX_CHECKPOINT_VIEW_BLOCKS);
+    NonZeroU32::new(position as u32 + 1).expect("one-based block ID")
+}
+
+// Links are immutable directory positions, so rehashing cannot invalidate
+// them. A hit only relinks its neighbours and the previous newest block.
+struct CachedBlock {
+    bytes: Arc<[u8]>,
+    older: Option<NonZeroU32>,
+    newer: Option<NonZeroU32>,
+}
+
 #[derive(Default)]
 struct CacheState {
     limit: usize,
     used: usize,
-    tick: u64,
-    blocks: HashMap<usize, (Arc<[u8]>, u64)>,
-    order: BTreeMap<u64, usize>,
+    blocks: HashMap<NonZeroU32, CachedBlock>,
+    oldest: Option<NonZeroU32>,
+    newest: Option<NonZeroU32>,
     hits: u64,
     misses: u64,
 }
 
+impl CacheState {
+    fn append(&mut self, position: NonZeroU32) {
+        if let Some(last) = self.newest {
+            self.blocks.get_mut(&last).expect("newest block").newer = Some(position);
+        } else {
+            self.oldest = Some(position);
+        }
+        self.newest = Some(position);
+    }
+
+    fn lookup(&mut self, position: NonZeroU32) -> Option<Arc<[u8]>> {
+        let Some(block) = self.blocks.get_mut(&position) else {
+            self.misses += 1;
+            return None;
+        };
+        self.hits += 1;
+        let bytes = Arc::clone(&block.bytes);
+        // The newest block needs no promotion. Keep its hash bucket
+        // read-only when readers repeatedly request that same block.
+        if let Some(newer) = block.newer {
+            block.newer = None;
+            let older = std::mem::replace(&mut block.older, self.newest);
+            if let Some(previous) = older {
+                self.blocks.get_mut(&previous).expect("older block").newer = Some(newer);
+            } else {
+                self.oldest = Some(newer);
+            }
+            self.blocks.get_mut(&newer).expect("newer block").older = older;
+            self.append(position);
+        }
+        Some(bytes)
+    }
+
+    fn trim_to(&mut self, target: usize) {
+        while self.used > target {
+            let position = self.oldest.expect("nonempty cache");
+            let block = self.blocks.remove(&position).expect("oldest block");
+            self.used -= block.bytes.len();
+            self.oldest = block.newer;
+            if let Some(next) = block.newer {
+                self.blocks.get_mut(&next).expect("newer block").older = None;
+            } else {
+                self.newest = None;
+            }
+        }
+    }
+}
+
 // A least-recently-used cache of verified block bytes. The checkpoint file is
 // immutable once its directory is verified, so cached bytes stay correct.
+// Keep a contended cache lock away from the read-only checkpoint
+// directory and its shared reference count on multi-core readers.
+#[repr(align(64))]
 #[derive(Default)]
 struct BlockCache {
     // Fast-path mirror of `state.limit` so a disabled cache costs one atomic
@@ -449,22 +518,7 @@ impl BlockCache {
         if state.limit == 0 {
             return Ok(None);
         }
-        let current_tick = state.tick;
-        let Some((bytes, used)) = state.blocks.get_mut(&position) else {
-            state.misses += 1;
-            return Ok(None);
-        };
-        let bytes = Arc::clone(bytes);
-        let previous = *used;
-        if previous != current_tick {
-            let next_tick = current_tick + 1;
-            *used = next_tick;
-            state.tick = next_tick;
-            state.order.remove(&previous);
-            state.order.insert(next_tick, position);
-        }
-        state.hits += 1;
-        Ok(Some(bytes))
+        Ok(state.lookup(cache_id(position)))
     }
 
     fn insert(&self, position: usize, bytes: Arc<[u8]>) -> io::Result<()> {
@@ -478,22 +532,22 @@ impl BlockCache {
         if bytes.len() > limit {
             return Ok(());
         }
+        let position = cache_id(position);
         if state.blocks.contains_key(&position) {
             return Ok(());
         }
-        while state.used + bytes.len() > limit {
-            let Some((_, evicted)) = state.order.pop_first() else {
-                break;
-            };
-            if let Some((old, _)) = state.blocks.remove(&evicted) {
-                state.used -= old.len();
-            }
-        }
-        state.tick += 1;
-        let tick = state.tick;
+        state.trim_to(limit - bytes.len());
         state.used += bytes.len();
-        state.order.insert(tick, position);
-        state.blocks.insert(position, (bytes, tick));
+        let older = state.newest;
+        state.append(position);
+        state.blocks.insert(
+            position,
+            CachedBlock {
+                bytes,
+                older,
+                newer: None,
+            },
+        );
         Ok(())
     }
 
@@ -501,14 +555,7 @@ impl BlockCache {
         let mut state = self.lock()?;
         state.limit = limit;
         self.limit.store(limit, Ordering::Release);
-        while state.used > limit {
-            let Some((_, evicted)) = state.order.pop_first() else {
-                break;
-            };
-            if let Some((old, _)) = state.blocks.remove(&evicted) {
-                state.used -= old.len();
-            }
-        }
+        state.trim_to(limit);
         Ok(())
     }
 
@@ -1827,6 +1874,9 @@ impl<'a> BlockCursor<'a> {
         Ok((key, ValueLocation::new(offset, length, checksum), inline))
     }
 }
+
+#[cfg(test)]
+mod cache_tests;
 
 #[cfg(test)]
 mod tests {

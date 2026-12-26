@@ -6,6 +6,10 @@ Notable changes are recorded here. See [the versioning policy](docs/VERSIONING.m
 
 ### Changed
 
+- Economy reads update the order of verified checkpoint blocks in place.
+  This reduces allocations when readers revisit several cached blocks.
+  The cache byte limit and integrity checks are unchanged.
+
 - [Harbor Web comparisons](apps/harbor/README.md#compare-two-snapshots)
   show both filenames, capture times and exact byte counts. A warning
   identifies snapshots imported out of time order. Differences always
