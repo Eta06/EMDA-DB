@@ -268,12 +268,12 @@ fn killed_writers_keep_every_acknowledged_write() {
 }
 
 fn copy_dir(from: &Path, to: &Path) {
-    let status = Command::new("cp")
-        .arg("-R")
-        .arg(from)
-        .arg(to)
-        .status()
-        .unwrap();
+    let mut copy = Command::new("cp");
+    // A Linux V3 log carries the commit boundary in an extended attribute.
+    // Plain recursive copies drop it and leave every trial unable to open.
+    #[cfg(target_os = "linux")]
+    copy.arg("--preserve=xattr");
+    let status = copy.arg("-R").arg(from).arg(to).status().unwrap();
     assert!(status.success());
 }
 
