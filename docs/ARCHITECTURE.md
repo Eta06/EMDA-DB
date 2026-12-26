@@ -1,34 +1,145 @@
 # Storage engine architecture
 
-This document describes the current prototype, not a promised final design. The product and package names are placeholders. See the [storage and transaction contract](STORAGE_TRANSACTION_CONTRACT.md) for current behavior, proposed guarantees, and the rule that performance optimizations must not violate durability, isolation, or recovery guarantees.
+[Embed in Rust](../README.md#embed-in-rust) · [Compare stores](#ordinary-and-economy) ·
+[Reads](#reads-and-memory) · [Writes](#writes-and-transactions) ·
+[Recovery](#log-format) · [Backups and compaction](#backups-and-compaction)
+
+When embedding EMDA-DB, use [`Store`](../src/store.rs) if the live key index
+fits in memory.
+[`CheckpointStore`](../src/checkpoint_store.rs) keeps the base index on disk
+and limits the keys and bytes held for recent changes. Both append to
+`records.log` and synchronize writes before reporting success.
 
 ## Boundaries
 
-- `store` and `store/commit`: public key/value API, exclusive process ownership, bounded group commit, synchronization, and outcome handling. `store/compact_exchange` provides an opt-in blocking Linux handoff to a verified compacted sibling, retaining the previous store. `store/online` provides an opt-in guarded ordinary-store wrapper that captures a bounded snapshot, verifies the source prefix, copies and catches up while callbacks continue, then pauses them for final verification and atomic exchange; an explicit option or a separately started worker can reclaim the old copy after the synchronized handoff while temporarily blocking new mutations.
-- `record`: versioned binary framing, length limits, encoding, and checksum verification.
-- `log`, `log_io`, `recovery`, and `witness`: append and sync, positional reads, bounded buffered replay, the checksummed commit boundary, the in-memory key-to-offset index, and testable I/O boundaries.
-- `backup`: checksummed full-log backup and validated, non-overwriting restore.
-- `checkpoint`: explicit persisted index snapshots bound to a separately trusted digest and witnessed log prefix; opening still hashes the full covered prefix.
-- `checkpoint_view`: a shared-lock reader of a verified historical index with configurable logical file-size, scan and block-directory limits (retaining packed first-key prefixes up to 256 bytes per block with full-block fallback for longer shared prefixes); it does not validate or replay later log records and cannot coexist with a cooperating writable store. Its limits are not a total-memory quota.
-- `recovered_view` and `checkpoint_store`: merge a validated, bounded witnessed suffix with the verified checkpoint. The former is read-only; the latter takes an exclusive lock, serializes synchronized mutations, enables a lazy 8 MiB default verified-block LRU cache (configurable down to 0, cleared on rollover and compaction handoff), and supports optimistic transactions, bounded process-local snapshots and full-log backups, but has no group commit or online log compaction. Opt-in automatic rollover clears its bounded suffix with two managed checkpoint slots, with a separately started and stoppable background worker; a blocking compaction handoff on supported Linux filesystems and macOS APFS retains the old store. Scans and bulk/batched log reads use an ephemeral 64 KiB read-ahead window while still verifying every value's CRC-32.
-- `document`: experimental versioned JSON collections, schemas, indexes, bounded queries and aggregation, all using the shared transaction machinery. See [document semantics and limits](DOCUMENT_MODEL.md).
-- `directory`: synchronization of created store paths and their ancestors.
-- `tests`: behavior across reopen, deterministic I/O failures, concurrent clients, corruption, backups, and process termination.
+The [Rust API](../src/lib.rs) supports ordered key-value (KV) pairs.
+Keys are nonempty byte strings. Values can be empty.
+[`DocumentDatabase`](DOCUMENT_MODEL.md) adds indexed JSON collections.
+[`SqlDatabase`](SQL_SUBSET.md) runs a SQL subset over that layer.
+Keep raw writes out of reserved key spaces. The [Rust example](../tests/public_consumer.rs)
+uses all three interfaces on both stores.
 
-The ordinary `Store` API supports `put`, `get`, and `delete` on nonempty byte keys and backup/restore. Values may be empty. Its commit coordinator reserves bounded capacity before preparing a write outside the queue lock. It queues prepared records, appends each batch in queue order, synchronizes the log, and only then publishes index changes and returns success. Multi-record batches use vectored writes when the I/O implementation supports them, with a sequential fallback. A batch contains at most 64 records; admission limits reserved and queued encoded bytes and record count. A reader locks the index to select an immutable log location, then releases the lock before reading and verifying the value. Ordinary snapshots retain immutable shared index roots; a writer prepares a copy when a root is shared and checks its identity and generation before publishing changes. A separate barrier makes backups wait for in-flight writes and prevents new writes during the copy. Completed writers are woken individually; queued writers periodically recheck leadership if a handoff is delayed. This does not provide a bound on scheduling or request latency. Grouping independent mutations does not provide multi-key transactions. An I/O error or leader panic leaves unacknowledged outcomes uncertain and makes that store instance refuse further operations until it is reopened.
+Transactions stay within one store. A writer holds an exclusive advisory
+lock on the directory, so all processes must cooperate. The optional
+[`emda-server`](SELF_HOSTED_SERVER.md) exposes selected operations over
+its own TLS protocol with one active worker per project.
+
+## Ordinary and economy
+
+An ordinary project uses `Store`. For an economy project, the server
+configures a managed `CheckpointStore` with a shared quota, group commit
+and background index maintenance. A direct `CheckpointStore::open` in Rust
+leaves these features off.
+
+| Unsharded project | Ordinary | Economy |
+| --- | --- | --- |
+| Layout | `data/` for KV and documents, `sql/` for SQL. | One `data/` store with separate key spaces. Enable [documents and SQL](SELF_HOSTED_SERVER.md#economy-project-data) independently. |
+| In memory | All live keys with value offsets, lengths and checksums. | Block directories, recent changes and a configurable cache of verified checkpoint blocks. |
+| Point read | Find the offset, release the index lock and read the log. | Check recent changes, then delta runs on disk from newest to oldest, then the base checkpoint. |
+| Writes | A bounded queue lets independent records share a sync. | By default, only independent `kv_put` and `kv_delete` requests can share a sync. |
+| Capacity | Per-store log and live-key limits. | `economy_data_bytes` covers the shared log, indexes and maintenance space. |
+| Reopen | Replay the log into the in-memory index. | Verify the checkpoint and its log prefix, check each run against its log range and replay the tail. |
+| Offline backup | [Archive both stores together](SELF_HOSTED_SERVER.md#back-up-and-restore-an-entire-project). | [Archive the shared log](../deploy/harbor/README.md#restore-economy-data-from-an-encrypted-backup) and run `rebuild-economy-data` after restore. |
+| Compaction | `compact_to` creates a separate copy of one plaintext store. | An administrator runs [`economy_reclaim`](../deploy/harbor/README.md#waiting-for-reclaim) for the whole project. |
+
+[Native store encryption, packed SQL and fixed KV shards](COMPATIBILITY.md#pick-a-deployment)
+require an ordinary project. Shards allow only KV get, put and delete for
+data requests. Use an encrypted volume to protect economy data at rest.
+Switching profiles in place is unsupported.
+
+## Reads and memory
+
+When the map of recent changes fills, the economy store writes a sorted
+file called a **delta run**. The newest match wins. A deletion marker
+hides older values. Scans merge these sources in key order.
+Both stores verify the CRC of values read from
+the log. A checkpoint can also supply a verified inline value without
+reading its log copy.
+
+`get_many` captures one view. Use a process-local snapshot for stable
+paging across scans. Snapshots can retain older indexes and files.
+Set the [block cache limit](../deploy/harbor/README.md#economy-block-cache)
+to zero to disable caching of verified blocks. The limit excludes block
+directories, active reads and filesystem cache. Neither store caps total
+process memory.
+
+A checkpoint indexes a log prefix and depends on the original log.
+Protect the digest from `checkpoint_to` separately or safeguard the
+managed selection file.
+`Store::open_with_checkpoint` still loads the index into memory.
+`CheckpointView` shows historical state. `RecoveredCheckpointView` also
+replays a bounded, witnessed suffix. Both read-only views take a
+shared lock that excludes cooperating writers.
+
+## Writes and transactions
+
+Both profiles append records and synchronize the log and commit witness
+before publishing index changes and acknowledging writes. Overlapping
+reads can still see the previous value.
+
+- **Group commit** shares synchronization across independent records.
+  A crash can leave only a prefix of an unacknowledged group on disk.
+- **`write_batch`** publishes ordered puts and deletes together in one
+  atomic record. It requires a witnessed log.
+- **Rust KV transactions** see their own staged writes and commit them in
+  one batch. By default, any intervening write causes a conflict. Read-set
+  mode checks observed keys and complete scan ranges. The callback runs
+  at most once. Callback errors discard staged writes but cannot undo
+  external effects.
+
+An append or sync error leaves the write outcome uncertain. Reopen the
+failed store.
+[Detailed mutation errors](STORAGE_TRANSACTION_CONTRACT.md#identifying-transaction-conflicts)
+distinguish `Rejected` from `OutcomeUnknown`. Reconcile unknown outcomes,
+including lost replies after submission, before retrying.
 
 ## Log format
 
-Records use a four-byte `DB01` magic/version, one-byte operation, little-endian 32-bit key and value lengths, a CRC32 of the header fields, the key and value bytes, and a CRC32 of the header and payload. New Linux stores use `EMDALOG3` when user xattrs are supported: a checksummed boundary lives in the log inode's `user.db.commit.v3` xattr. One full inode `fsync` covers the records and boundary before index publication or acknowledgement. An immutable `commit.state` identity anchor detects missing or substituted log headers. The boundary is outside the log bytes, preserving detection of log-only truncation/rollback below the boundary. Before sync completes, either records or metadata can persist first; a boundary ahead of complete valid data fails closed. Existing V2 (`EMDALOG2`) stores, new macOS stores, and creation on unsupported Linux filesystems keep the separate witness and two ordered syncs: on local macOS APFS/HFS+ volumes (`fstatfs` `MNT_LOCAL`) reporting `VOL_CAP_INT_BARRIERFSYNC` via `fgetattrlist` where `records.log` and `commit.state` share a device (`st_dev`), V2 orders `records.log` via `F_BARRIERFSYNC` (retrying `EINTR`, falling back strictly to `F_FULLFSYNC` on `ENOTSUP`/`EOPNOTSUPP`/`EINVAL`/`ENOTTY`, and propagating every other error such as `EIO` without updating `commit.state`) before a mandatory strict `F_FULLFSYNC` on `commit.state` (retrying `EINTR` only, never silently degrading to plain `fsync(2)`). Per Apple's documented `fcntl(2)` semantics, `F_BARRIERFSYNC` orders the log write ahead of the witness's drive-cache flush; unwitnessed legacy logs, cross-device V2 stores, and non-APFS/HFS+ or network volumes keep full syncs. Enabling V3 (`EMDALOG3`) on macOS was considered and deferred because Apple does not explicitly document power-loss persistence of APFS extended attributes under `F_FULLFSYNC`, it would change the on-disk format of every new macOS store, and APFS profiling showed nearly identical commit latency to V2 barrier-ordered sync. Missing or unsupported V3 metadata is an error, never a downgrade. No format guarantees protection against combined rollback of data and witness. [Format details and upgrade rules](VERSIONING.md) describe the filesystem requirements. A preserved witness detects truncation before its recorded record boundary. Recovery reads the log sequentially through a buffer of at most 64 KiB, validates full records, and reconstructs the index in order. A complete tail beyond the witness is synchronized and adopted; an incomplete tail, invalid header, or checksum error fails opening without truncating the log. Legacy unwrapped logs remain supported without the new boundary guarantee. CRC32 detects accidental corruption; it does not prevent tampering or repair lost data.
+`DB01` holds one checksummed put or delete. `DB02` wraps ordered `DB01`
+records in one checksummed batch. The **commit witness** records the
+committed byte boundary and log identity with a checksum.
 
-Atomic write batches are encoded as a single `DB02` record containing checksummed `DB01` child operations; all child index updates are published under one index lock after the commit witness is synchronized. Read-modify-write transactions capture a bounded index snapshot and the in-process commit generation, stage writes, and validate under the exclusive write barrier before committing one atomic batch. The default mode conflicts on any intervening mutation; an opt-in read-set mode checks observed points and complete scan ranges against the current index. Callback errors discard staged writes. The callback runs without the writer lock and is never automatically retried. Earlier software cannot read `DB02`; see the versioning policy.
+- **V2** orders log writes before synchronizing `commit.state`. New standard
+  stores use V2 on macOS and on Linux without extended attribute support.
+- **V3** uses the Linux `user.db.commit.v3` extended attribute. One full
+  inode sync covers data and boundary. `commit.state` anchors the log
+  identity. Missing V3 metadata prevents reopening.
 
-The ordinary store's index keeps keys, offsets, lengths, and value checksums in memory and is not bounded. The experimental checkpoint-backed store keeps its base index on disk and bounds the suffix overlay, but its limits are not total-memory guarantees. It can stream a new checkpoint and switch to it without releasing its exclusive lock; persistent on-demand rollover can also be enabled with managed checkpoint selection and two reusable slots. On open it validates a complete unacknowledged tail within the suffix limits and synchronizes it before adopting it. Values are read by offset and verified. The live log grows without automatic compaction. A guarded ordinary-store wrapper can explicitly prepare a compacted copy concurrently, but pauses callbacks for the final check and retains the previous directory; the checkpoint-backed handoff remains blocking. Recovery scans or hashes the complete log prefix. The directory lock is advisory and assumes cooperating processes and a suitable filesystem. Store initialization synchronizes the created directory path and its ancestors; this does not prove power-loss behavior on all filesystems. Successful `sync_data` is not a guarantee against faulty hardware or filesystem behavior. Tests that kill a process do not simulate a power failure.
+Writable recovery can verify, synchronize and adopt complete records
+beyond the witness. Normal recovery rejects incomplete tails, checksum
+failures and truncation below the witness without trimming the log.
+[Legacy logs](VERSIONING.md#independent-compatibility-boundaries) lack a
+witness. Rolling back a log and its witness together can evade detection.
 
-Backups copy the full log while writes are blocked, include a SHA-256 digest and length, verify record checksums, and publish without overwriting an existing path. The full log retains old and deleted values; a delete is a tombstone, not secure erasure. Restore validates a backup, rechecks the copied data and record checksums in a staging directory, and publishes the new directory without replacing an existing path. Neither digest nor CRC authenticates data, and backups are not encrypted. Publication followed by a directory-sync error has an uncertain outcome. Only Linux has been tested; platform and filesystem behavior remain assumptions. Backups should be stored independently and restored in drills before relying on them.
+## Backups and compaction
 
-## Next boundaries to design
+On plaintext stores, `backup` blocks writes while copying and verifying
+the full log. This unencrypted copy includes obsolete and deleted values.
+`Store::restore` verifies a staged copy. Both require a new destination.
+A failed directory sync leaves publication uncertain. Stop the worker
+for server archives and [test restores independently](OPERATIONS.md).
 
-Expand transaction isolation and conflict testing, and complete a live on-disk index, bounded reclamation and recovery, cache management, broader fault injection, and power-loss validation. A worker lifecycle for project sleep/wake and a network API would be separate components from this embedded engine. The bounded document interface is implemented above the shared transaction API; SQL, a general optimizer, broad index features and stronger resource controls remain to be designed.
+**Checkpoint rollover and delta merges leave the log intact.** The
+economy worker can fold runs into a new base checkpoint. Compaction
+copies live keys into a new log. Neither deletion nor compaction
+guarantees secure erasure.
 
-Consider Rust SIMD or assembly only after profiling shows an end-to-end benefit. Optimized paths must retain a portable implementation, detect CPU support safely, and pass the same correctness and corruption tests.
+- **In Rust**, `compact_to` blocks writes while building a verified copy.
+  [`OnlineStore`](../src/store/online.rs) and
+  [`OnlineCheckpointStore`](../src/checkpoint_store/online.rs) allow
+  callbacks during preparation, then pause them for final replay,
+  verification and atomic exchange on supported Linux filesystems or
+  macOS APFS. Replacement retains the old copy unless reclamation is requested.
+- **Economy reclaim** drains active requests and needs room for both
+  copies. The default reserve can cause early write refusals.
+  Requests can receive `busy` during reclaim. The worker verifies the
+  replacement before removing the old copy.
+
+<a name="next-boundaries-to-design"></a>
+
+## Limits and evidence
+
+Checksums detect accidental damage but cannot authenticate a plain log.
+Durability depends on the filesystem and device. The
+[failure matrix](FOUNDATION_FAILURE_MATRIX.md) covers process crashes and
+injected faults. Physical power loss requires [separate validation](DURABILITY_OBSERVER.md).
