@@ -1,14 +1,14 @@
 //! Experimental delta-run publication, merging and delta-aware opening.
 //!
-//! Only a store opened with [`CheckpointStore::open_managed_with_deltas`]
-//! publishes, merges or reads delta runs. Every other open path refuses a
-//! manifest that lists them.
+//! [`CheckpointStore::open_managed_with_deltas`] and
+//! [`CheckpointStore::open_managed_with_delta_point_reads`] support
+//! manifests that reference delta runs.
 //!
-//! Runs are disk-block files (`EMDADLT2`). Opening a store verifies every run
-//! against the log: the whole prefix is hashed once, and each run's range is
-//! replayed into a map of at most `max_tail_keys` keys and compared with the
-//! run entry by entry. Publication and merging only produce runs that fit
-//! that bound, so a published store can always be reopened this way.
+//! Runs are disk-block files (`EMDADLT2`). Opening a store verifies every
+//! selected run against the replay of its log range, continuing the prefix
+//! hash across runs. Small ranges use a bounded in-memory map. Larger merged
+//! runs use bounded temporary spill files to compare the latest state of
+//! each key with the run.
 //!
 //! Verification differs from a full rollover in one documented way. A delta
 //! publication replays and hashes only its own log range, continuing a
@@ -125,9 +125,8 @@ pub(super) struct PrefixHash {
     pub(super) hasher: Sha256,
 }
 
-/// Bounds for one run, derived from the overlay limits: every run, merged or
-/// not, holds at most `max_keys` keys, so opening can verify it against the
-/// log within the same memory as the overlay.
+/// Overlay limits bound a single published run. Larger merged runs use
+/// the separate file, directory and replay limits in `large`.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct DeltaLimits {
     pub(super) max_keys: usize,
@@ -693,8 +692,9 @@ impl CheckpointStore {
     /// Experimental: opens a managed store and its delta runs, verifying the
     /// whole log prefix once and every run against the replay of its range.
     /// Rollovers on this handle publish delta runs instead of a new base.
-    /// A run that fails verification fails the open; it never falls back to
-    /// the base alone. An unwitnessed complete tail is not adopted here.
+    /// Every selected run must verify and end at or before the witness.
+    /// Writable recovery can adopt a complete, verified tail beyond the
+    /// witness after rechecking the replayed suffix against the writer.
     #[doc(hidden)]
     pub fn open_managed_with_deltas(path: impl AsRef<std::path::Path>) -> io::Result<Self> {
         Self::open_delta_reader(path.as_ref(), false)

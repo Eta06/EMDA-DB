@@ -1,10 +1,11 @@
-//! Real process interruption (SIGKILL), separate from error injection: a
-//! child writes, publishes and merges delta runs and is killed at random
-//! points. Recovery must preserve all ACKs and at most one full pending
+//! Managed delta recovery after process interruption and at fixed witness
+//! boundaries. Recovery must preserve all ACKs and at most one full pending
 //! batch. A torn append requires explicit repair on the test fixture.
 use database_engine::{BatchOperation, CheckpointStore, Store};
+use std::collections::BTreeMap;
+use std::fs;
 use std::io::{BufRead, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::time::Duration;
 
@@ -388,5 +389,183 @@ fn torn_batch_after_published_delta_requires_explicit_repair() {
                 (n < BATCH).then(|| value(n))
             );
         }
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+enum LogFormat {
+    V2,
+    #[cfg(target_os = "linux")]
+    V3,
+}
+
+const RECOVERY_FORMATS: &[LogFormat] = &[
+    LogFormat::V2,
+    #[cfg(target_os = "linux")]
+    LogFormat::V3,
+];
+
+#[cfg(target_os = "linux")]
+const WITNESS_XATTR: &str = "user.db.commit.v3";
+
+impl LogFormat {
+    fn witness(self, path: &Path) -> Vec<u8> {
+        match self {
+            Self::V2 => fs::read(path.join("commit.state")).unwrap(),
+            #[cfg(target_os = "linux")]
+            Self::V3 => {
+                let file = fs::File::open(path.join("records.log")).unwrap();
+                let mut bytes = [0; 36];
+                assert_eq!(
+                    rustix::fs::fgetxattr(&file, WITNESS_XATTR, &mut bytes).unwrap(),
+                    bytes.len()
+                );
+                bytes.to_vec()
+            }
+        }
+    }
+
+    fn restore_witness(self, path: &Path, bytes: &[u8]) {
+        match self {
+            Self::V2 => fs::write(path.join("commit.state"), bytes).unwrap(),
+            #[cfg(target_os = "linux")]
+            Self::V3 => {
+                let file = fs::File::open(path.join("records.log")).unwrap();
+                rustix::fs::fsetxattr(&file, WITNESS_XATTR, bytes, rustix::fs::XattrFlags::REPLACE)
+                    .unwrap();
+            }
+        }
+    }
+}
+
+struct DeltaRecoveryFixture {
+    root: tempfile::TempDir,
+    path: PathBuf,
+    before_run: Vec<u8>,
+    after_overlay: Vec<u8>,
+    after_batch: Vec<u8>,
+}
+
+fn delta_recovery_fixture(format: LogFormat) -> DeltaRecoveryFixture {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("store");
+    let base = root.path().join("initial");
+    fs::create_dir(&path).unwrap();
+    let magic = match format {
+        LogFormat::V2 => {
+            fs::write(
+                path.join("records.log"),
+                include_bytes!("fixtures/v2-empty-records.log"),
+            )
+            .unwrap();
+            fs::write(
+                path.join("commit.state"),
+                include_bytes!("fixtures/v2-empty-commit.state"),
+            )
+            .unwrap();
+            b"EMDALOG2"
+        }
+        #[cfg(target_os = "linux")]
+        LogFormat::V3 => b"EMDALOG3",
+    };
+    let store = Store::open(&path).unwrap();
+    assert!(
+        fs::read(path.join("records.log"))
+            .unwrap()
+            .starts_with(magic)
+    );
+    store.put(b"base", b"selected").unwrap();
+    let digest = store.checkpoint_to(&base).unwrap();
+    drop(store);
+    CheckpointStore::open(&path, base, &digest)
+        .unwrap()
+        .rollover_managed(root.path().join("managed"))
+        .unwrap();
+
+    let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
+    let before_run = format.witness(&path);
+    write_batch(0, |ops| store.write_batch(ops).unwrap());
+    store.publish_delta().unwrap();
+    assert_eq!(store.delta_runs().unwrap(), 1);
+    store.put(b"overlay", b"witnessed").unwrap();
+    let after_overlay = format.witness(&path);
+    write_batch(BATCH, |ops| store.write_batch(ops).unwrap());
+    drop(store);
+    let after_batch = format.witness(&path);
+    assert_ne!(before_run, after_overlay);
+    assert_ne!(after_overlay, after_batch);
+    DeltaRecoveryFixture {
+        root,
+        path,
+        before_run,
+        after_overlay,
+        after_batch,
+    }
+}
+
+#[test]
+fn complete_batch_after_selected_delta_is_adopted_through_eof() {
+    let mut expected = BTreeMap::from([
+        (b"base".to_vec(), b"selected".to_vec()),
+        (b"overlay".to_vec(), b"witnessed".to_vec()),
+    ]);
+    expected.extend((0..2 * BATCH).map(|n| (key(n), value(n))));
+    let expected: Vec<_> = expected.into_iter().collect();
+
+    for &format in RECOVERY_FORMATS {
+        let fixture = delta_recovery_fixture(format);
+        let path = &fixture.path;
+        // The batch bytes remain complete while the witness lags at the overlay.
+        format.restore_witness(path, &fixture.after_overlay);
+        let mut files = file_contents(fixture.root.path());
+        // Only the V2 witness file changes. V3 adoption updates the log xattr.
+        if matches!(format, LogFormat::V2) {
+            files.insert(path.join("commit.state"), fixture.after_batch.clone());
+        }
+
+        // Check both the adopting open and a fresh open of the adopted store.
+        for _ in 0..2 {
+            let store = CheckpointStore::open_managed_with_deltas(path).unwrap();
+            assert_eq!(format.witness(path), fixture.after_batch, "{format:?}");
+            assert_eq!(store.delta_runs().unwrap(), 1, "{format:?}");
+            assert_eq!(
+                store.scan(None, None, 1024).unwrap(),
+                expected,
+                "{format:?}"
+            );
+            assert_eq!(file_contents(fixture.root.path()), files, "{format:?}");
+        }
+    }
+}
+
+fn file_contents(root: &Path) -> BTreeMap<PathBuf, Vec<u8>> {
+    let mut files = BTreeMap::new();
+    for entry in fs::read_dir(root).unwrap() {
+        let entry = entry.unwrap();
+        let path = entry.path();
+        if entry.file_type().unwrap().is_dir() {
+            files.extend(file_contents(&path));
+        } else {
+            let bytes = fs::read(&path).unwrap();
+            files.insert(path, bytes);
+        }
+    }
+    files
+}
+
+#[test]
+fn selected_delta_beyond_witness_is_rejected_without_changes() {
+    for &format in RECOVERY_FORMATS {
+        let fixture = delta_recovery_fixture(format);
+        let path = &fixture.path;
+        // Use a valid earlier witness from this same log, before the run.
+        format.restore_witness(path, &fixture.before_run);
+        let files = file_contents(fixture.root.path());
+        let error = CheckpointStore::open_managed_with_deltas(path)
+            .err()
+            .expect("selected delta extends beyond the witness");
+        assert_eq!(error.kind(), std::io::ErrorKind::InvalidData, "{format:?}");
+        assert_eq!(format.witness(path), fixture.before_run, "{format:?}");
+        assert_eq!(file_contents(fixture.root.path()), files, "{format:?}");
     }
 }
