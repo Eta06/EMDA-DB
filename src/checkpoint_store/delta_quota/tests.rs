@@ -482,74 +482,96 @@ fn the_reserve_admits_the_exact_bound_and_refuses_one_byte_more() {
 
 #[test]
 fn concurrent_appends_and_maintenance_keep_the_reserve_and_a_reclaim_fits() {
+    use crate::checkpoint_store::delta_store::{Hooks, MaintenanceBarriers, MaintenanceOutcome};
+
+    fn append_until_quota(store: &CheckpointStore, writer: usize) -> (usize, Model) {
+        let mut acked = Model::new();
+        // Cycle through a small live set so the reserve must release old
+        // versions. Even one writer cannot fit 1,024 such records in 1 MiB.
+        for n in 0..1024 {
+            let key = format!("t{writer}-{:02}", n % 16).into_bytes();
+            let mut value = format!("{writer}:{n}").into_bytes();
+            value.resize(1024, 0);
+            if let Err(error) = store.put(&key, &value) {
+                assert!(is_quota(&error), "{error}");
+                return (n, acked);
+            }
+            acked.insert(key, value);
+        }
+        panic!("writer {writer} never reached the quota");
+    }
+
     let root = tempfile::tempdir().unwrap();
     let path = managed(root.path());
-    let store = Arc::new(CheckpointStore::open_managed_with_deltas(&path).unwrap());
+    let store = CheckpointStore::open_managed_with_deltas(&path).unwrap();
     let limit = used(&store) + 1024 * 1024;
     store.set_delta_quota(Some(limit)).unwrap();
     store.set_delta_reclaim_reserve(true).unwrap();
-    let worker = CheckpointStore::start_delta_maintenance_worker(&store).unwrap();
-    // Runs are published while writers append, so the worker merges
-    // concurrently; writes go on until the reserve refuses them.
-    let writing = std::sync::atomic::AtomicBool::new(true);
-    let acked: Vec<Vec<(Vec<u8>, Vec<u8>)>> = std::thread::scope(|scope| {
-        let publisher = scope.spawn(|| {
-            while writing.load(std::sync::atomic::Ordering::Relaxed) {
-                let _ = store.publish_delta();
-                std::thread::sleep(std::time::Duration::from_millis(20));
-            }
-        });
-        let handles: Vec<_> = (0..8)
-            .map(|t| {
-                let store = &store;
-                scope.spawn(move || {
-                    let mut acked = Vec::new();
-                    let mut refusals = 0;
-                    for n in 0..200_000u32 {
-                        let key = format!("t{t}-{:05}", n % 600).into_bytes();
-                        let value = format!("{t}:{n}").repeat(4).into_bytes();
-                        match store.put(&key, &value) {
-                            Ok(()) => acked.push((key, value)),
-                            Err(error) => {
-                                assert!(error.kind() == io::ErrorKind::StorageFull, "{error}");
-                                refusals += 1;
-                                if refusals > 50 {
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                    acked
-                })
-            })
-            .collect();
-        let acked = handles.into_iter().map(|h| h.join().unwrap()).collect();
-        writing.store(false, std::sync::atomic::Ordering::Relaxed);
-        publisher.join().unwrap();
-        acked
-    });
-    let status_worker = worker.stop();
-    assert!(
-        status_worker.merges + status_worker.folds > 0,
-        "{status_worker:?}"
-    );
-    assert_invariant(&store);
-    let mut model = std::collections::HashMap::new();
-    for (key, value) in acked.into_iter().flatten() {
-        model.insert(key, value);
+
+    // Capture three eligible runs while there is still room to stage the
+    // merge. Writers on a fast filesystem can otherwise fill the quota
+    // before a timer-driven publisher has created the third run.
+    let mut model = model_of_managed();
+    for n in 0..3 {
+        let key = format!("seed-{n}").into_bytes();
+        store.put(&key, b"initial").unwrap();
+        store.publish_delta().unwrap();
+        model.insert(key, b"initial".to_vec());
     }
-    eprintln!(
-        "concurrent reserve: {} keys acknowledged, used {} of {limit}, reserve {}, worker {status_worker:?}",
-        model.len(),
-        used(&store),
-        status(&store).reclaim_reserve_bytes
+    let seeded = model.len();
+    let outcome = store
+        .run_delta_maintenance_with(
+            MaintenanceBarriers {
+                after_capture: &mut || {
+                    // A newer run must survive the merge of the captured prefix.
+                    store.put(b"seed-0", b"newer")?;
+                    store.publish_delta()?;
+                    Ok(())
+                },
+                before_publish: &mut || {
+                    // The verified output and its reservation are both live.
+                    // Saturate the quota with eight disjoint writer streams.
+                    assert!(status(&store).reserved_bytes > 0);
+                    let shared = &store;
+                    std::thread::scope(|scope| {
+                        let writers: Vec<_> = (0..8)
+                            .map(|t| scope.spawn(move || append_until_quota(shared, t)))
+                            .collect();
+                        let mut writes = 0;
+                        for writer in writers {
+                            let (count, acked) = writer.join().unwrap();
+                            model.extend(acked);
+                            writes += count;
+                        }
+                        assert!(writes > model.len() - seeded, "expected overwrites");
+                    });
+                    assert_invariant(&store);
+                    Ok(())
+                },
+            },
+            Hooks {
+                before_manifest: || Ok(()),
+                sync_manifest: crate::checkpoint_store::selection::sync_ancestors,
+                before_cleanup: || Ok(()),
+            },
+        )
+        .unwrap();
+    assert!(
+        matches!(outcome, MaintenanceOutcome::Merged { inputs: 3, .. }),
+        "{outcome:?}"
     );
-    let store = Arc::into_inner(store).unwrap();
+    assert_eq!(store.delta_runs().unwrap(), 2);
+    assert_eq!(status(&store).reserved_bytes, 0);
+    assert_invariant(&store);
+    model.insert(b"seed-0".to_vec(), b"newer".to_vec());
+    assert!(model.len() > seeded);
+    assert_eq!(contents(&store), model);
     let previous = path.with_file_name("store.reclaim");
     let (store, _) = store
         .reclaim_delta(&previous, 0)
         .map_err(|(_, e)| e)
         .unwrap();
+    assert_eq!(contents(&store), model);
     for (key, value) in &model {
         assert_eq!(store.get(key).unwrap().as_deref(), Some(&value[..]));
     }
